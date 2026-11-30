@@ -24,8 +24,13 @@ module Caps : sig
   val stock : t
 end
 
-(** The model a kind of step runs on when one is named; the goal's model otherwise. *)
-type steps = { planner : string option; part : string option; maker : string option; arranger : string option }
+(** Who judges what the widget maker's self-review measured, when a finding needs judgement: the model the maker
+    writes with, a model named apart, or nobody. *)
+type critic = Maker_model | Critic_named of string | No_critic
+
+(** The model a kind of step runs on when one is named; the goal's model otherwise. The maker writes on Sonnet and its
+    critic is Haiku unless the person named a model for the session. *)
+type steps = { planner : string option; part : string option; maker : string option; arranger : string option; critic : critic }
 
 type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; steps : steps }
 

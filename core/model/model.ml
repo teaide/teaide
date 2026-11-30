@@ -33,8 +33,10 @@ type provider =
       arrangements : arranged list;
       critiques : critiqued list;
       received : string;
+      stepped : string option;
     }
-      (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn. *)
+      (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn, with
+          [stepped], the model a step named that a live run would use. *)
 
 (** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
 type t = { provider : provider; tape : string option }
@@ -138,6 +140,7 @@ let read ~project =
                          (fun critiqued -> { subject = Option.value ~default:"" (to_string_option (member "subject" critiqued)); answers = turns (member "turns" critiqued) })
                          (Option.value ~default:[] (to_option to_list (member "critiques" recorded)));
                      received = List.fold_left Filename.concat project [ ".teaide"; "replay"; "received.jsonl" ];
+                     stepped = None;
                    }))
       | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
@@ -152,9 +155,14 @@ let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
   | Command { command; args } ->
-      let rec swapped = function "--model" :: _ :: rest -> "--model" :: chosen :: rest | arg :: rest -> arg :: swapped rest | [] -> [] in
-      { t with provider = Command { command; args = swapped args } }
-  | Replay _ -> t
+      let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
+      let args =
+        Option.value
+          ~default:(match Filename.basename command with "claude" -> args @ [ "--model"; chosen ] | _ -> args)
+          (swapped args)
+      in
+      { t with provider = Command { command; args } }
+  | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
 
 let content ~project (message : Llm.message) =
   let pieces = Design.Shot.pieces message.text in
@@ -179,7 +187,9 @@ let content ~project (message : Llm.message) =
                          ])))
            pieces)
 
-let turn t ~cue ~system history =
+let turn t ~cue ?stable ~system history =
+  let varying = system in
+  let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
   let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in
   let prompted = estimated system + List.fold_left (fun sum (message : Llm.message) -> sum + estimated message.text) 0 history in
@@ -285,7 +295,7 @@ let turn t ~cue ~system history =
         result)
   @@
   match t.provider with
-  | Replay { goals; questions; widgets; arrangements; critiques; received; _ } ->
+  | Replay { goals; questions; widgets; arrangements; critiques; received; stepped; _ } ->
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -344,6 +354,7 @@ let turn t ~cue ~system history =
                   (`Assoc
                      [
                        ("cue", `String label);
+                       ("model", Option.fold ~none:`Null ~some:(fun model -> `String model) stepped);
                        ("system", `String system);
                        ( "prompt",
                          `String
@@ -425,13 +436,25 @@ let turn t ~cue ~system history =
               Curl.set_postfields curl
                 (Yojson.Safe.to_string
                    (`Assoc
-                      [
-                        ("model", `String model);
-                        ("max_tokens", `Int 16000);
-                        ("thinking", `Assoc [ ("type", `String "adaptive") ]);
-                        ("output_config", `Assoc [ ("effort", `String "high") ]);
-                        ("fallbacks", `String "default");
-                        ("system", `String system);
+                      ([
+                         ("model", `String model);
+                         ("max_tokens", `Int 16000);
+                         ("thinking", `Assoc [ ("type", `String "adaptive") ]);
+                         ( "output_config",
+                           `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
+                       ]
+                      @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
+                      @ Option.fold ~none:[] ~some:(fun _ -> [ ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ]) stable
+                      @ [
+                        ( "system",
+                          Option.fold ~none:(`String system)
+                            ~some:(fun stable ->
+                              `List
+                                [
+                                  `Assoc [ ("type", `String "text"); ("text", `String stable); ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ];
+                                  `Assoc [ ("type", `String "text"); ("text", `String varying) ];
+                                ])
+                            stable );
                         ( "messages",
                           `List
                             (List.mapi
@@ -445,7 +468,7 @@ let turn t ~cue ~system history =
                                        | false -> `String message.text );
                                    ])
                                history) );
-                      ]));
+                      ])));
               Curl.set_writefunction curl (fun chunk -> Buffer.add_string body chunk; String.length chunk);
               match Curl.perform curl with
               | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))

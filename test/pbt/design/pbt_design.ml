@@ -306,6 +306,32 @@ let () =
           && List.exists (fun (finding : Design.Critique.finding) -> finding.check = Overflow && finding.severity = Must_fix) findings = (page > 1001)
           && List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Verify) (of_check States)) = 1
           && List.exists (fun (finding : Design.Critique.finding) -> String.starts_with ~prefix:"1 of 2 interactive" finding.summary) (of_check Density));
+      Test.make ~name:"the critique: one hand_made finding for each way a text is drawn with characters, none for plain words" ~count:(Pbt.count 300)
+        ~print:Print.(list string)
+        Gen.(
+          list_size (int_range 0 8)
+            (oneof_list
+               [ "Name | Params | Row"; "┌──┐"; "+--+--+"; "███░░░ 50%"; "[x] done"; "[ ] todo"; "✅ pass"; "❌ fail"; "Run tests"; "3 errors"; "test/a.sql:3"; "a|b" ]))
+        (fun words ->
+          let texts =
+            List.mapi
+              (fun at text ->
+                match text_json ~where:(Printf.sprintf "p%d" at) ~colour:"rgb(0, 0, 0)" ~background:"rgb(255, 255, 255)" with
+                | `Assoc fields -> `Assoc (List.map (fun (key, value) -> (key, if key = "text" then `String text else value)) fields)
+                | other -> other)
+              words
+          in
+          let kind = function
+            | "Name | Params | Row" -> Some `Pipes
+            | "┌──┐" | "+--+--+" -> Some `Box
+            | "███░░░ 50%" -> Some `Blocks
+            | "[x] done" | "[ ] todo" -> Some `Brackets
+            | "✅ pass" | "❌ fail" -> Some `Emoji
+            | _ -> None
+          in
+          let findings = Design.Critique.judge Design.Scale.carbon (Design.Critique.measured (measured ~texts ~spacing:[] ~page:1000)) in
+          List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.check = Hand_made && finding.severity = Should_fix) findings)
+          = List.length (List.sort_uniq compare (List.filter_map kind words)));
       Test.make
         ~name:
           "the critique's insets: one inset finding exactly when a line is closer than the inset to its region's side, a should-fix when one touches it; one alignment finding exactly when a block is more than 1 px off its heading's edge; one for broken words"

@@ -1,0 +1,3 @@
+(test
+ (name pbt_brief)
+ (libraries pbt brief integration widgets qcheck-core))

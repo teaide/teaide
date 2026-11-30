@@ -1,0 +1,3 @@
+(test
+ (name pbt_edits)
+ (libraries pbt edits qcheck-core))

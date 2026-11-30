@@ -15,6 +15,12 @@ type cue =
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 val name : t -> string
+
+(** The same provider on the model of this name: the API's model, or the command's [--model] (added for [claude]);
+    a replay is left as it is. *)
 val named : t -> string -> t
-val turn : t -> cue:cue -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
+
+(** One turn. [stable] is the start of the system prompt that stays the same from one ask to the next, before
+    [system]: the API caches it and the conversation after it. *)
+val turn : t -> cue:cue -> ?stable:string -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t

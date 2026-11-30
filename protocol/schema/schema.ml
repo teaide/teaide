@@ -787,6 +787,7 @@ let protocol =
               named "gaps" "design_gaps" [];
               named "field_icons" "design_field_icons" [];
               named "accessibility" "design_accessibility" [];
+              named "hand_made" "design_hand_made" [];
             ];
         };
         {

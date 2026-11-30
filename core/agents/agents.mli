@@ -13,6 +13,7 @@ val create :
   skills:Skills.Catalog.roots ->
   studio:Studio.t ->
   sight:(Protocol.widget_id -> Widgets.Host.sighting option Lwt.t) ->
+  outlines:(unit -> string list) ->
   person:string ->
   arranged:(Layout.Store.t * Protocol.person_id) Lwt.t ->
   t

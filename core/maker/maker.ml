@@ -78,6 +78,7 @@ type basis = New_widget | Changing of { widget : Protocol.widget_id; source : st
 
 type bench = {
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
+  outlines : unit -> string list;
   studio : Studio.t;
   caller : Studio.caller;
   again : unit -> unit Lwt.t;
@@ -89,16 +90,21 @@ type outcome = Runs | Breaks of Protocol.widget_failure | Silent
 (** Whether an empty state on first data already went back to the model once; the second time it is the project's own. *)
 type emptiness = Unasked | Asked_once
 
+(** What the model has been told so far: whether an empty state on first data went back once, the tools its brief
+    showed, how many times it asked to see more, and the last module it has, which blocks of changes apply to. *)
+type told = { emptiness : emptiness; shown : Brief.Choice.t; looked : int; draft : string option }
+
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
-let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) model wish =
+let made log ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) model wish =
   let rec anew work =
     Lwt.bind
       (Lwt.pick [ Lwt.map (fun result -> `Done result) (work ()); Lwt.map (fun () -> `Again) (bench.again ()) ])
       (function `Done result -> Lwt.return result | `Again -> anew work)
   in
   let critic_patience = 90. in
+  let critic = match tuning.steps.critic with Maker_model -> Some model | Critic_named name -> Some (Model.named model name) | No_critic -> None in
   let shots studio caller (Protocol.Widget_id name) ~label =
     anew @@ fun () ->
     Option.fold
@@ -111,29 +117,63 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
   in
   let patience = 30 in
   let attempts = tuning.effort.attempts and fixes = tuning.effort.fixes in
-  let system =
+  let catalogue =
+    Brief.Catalogue.make
+      ~primitives:[ Widgets.Library.widget; Widgets.Library.action; Widgets.Library.feed; Widgets.Library.auto ]
+      ~modules:(Widgets.Library.bus :: bench.outlines ())
+  in
+  let referenced text =
+    let tokens = ref [] and token = Buffer.create 16 in
+    let flush () =
+      (match String.index_opt (Buffer.contents token) '.' with
+      | Some at when at > 0 && Buffer.nth token 0 >= 'A' && Buffer.nth token 0 <= 'Z' && at + 1 < Buffer.length token -> tokens := Buffer.contents token :: !tokens
+      | Some _ | None -> ());
+      Buffer.clear token
+    in
+    String.iter (fun c -> match c with 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' -> Buffer.add_char token c | _ -> flush ()) text;
+    flush ();
+    List.rev !tokens
+  in
+  let chosen =
+    let asked = Brief.Choice.asked catalogue wish in
+    match basis with New_widget -> asked | Changing { source; _ } -> Brief.Choice.widened catalogue (referenced source) asked
+  in
+  let brief = Brief.made catalogue chosen in
+  let found = Skills.Catalog.discover skills in
+  let stable =
     String.concat "\n"
       [
         "You write widgets for TeaIDE in Dartea, the subset of Elm that the core interprets.";
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
         "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
-        "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules below; invent nothing.";
-        "When none of the integrations below gives the data the person asks for, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a SQLite integration that lists the tables of a database file`.";
+        "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
+        "When no integration gives the data the person asks for, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a SQLite integration that lists the tables of a database file`.";
         "Integration answers are typed: a tool with a typed answer has `nameLive arguments ToMsg` (a Sub, for a tool that only reads) and `nameOnce arguments ToMsg` (a Cmd), and both hand your update a `Feed T` of the record type T its module declares. Use them, keep the Feed in your model and draw each of its states; never write a decoder for an integration's answer. A tool without a typed answer is drawn with `Auto.view` or `Auto.tool`.";
-        "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (density, the colour budget, every state with its copy, readable in a 17 rem dock).";
-        "After it builds, the core runs it once against the live integrations and then shoots it at a dock's and a tab's size and critiques the shots: what goes wrong comes back to you to fix.";
-        (match basis with
-        | New_widget -> ""
-        | Changing { widget = Widget_id name; _ } ->
-            "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
+        "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (Carbon components before anything drawn by hand, density, the colour budget, every state with its copy, readable in a 17 rem dock, a live tile face).";
+        "After it builds, the core runs it once against the live integrations and then shoots it at a dock's and a tab's size and measures the shots: what goes wrong comes back to you to fix.";
+        Edits.asked;
         "";
-        Skills.Catalog.inlined ~cap:tuning.caps.skills
-          (List.filter_map (Skills.Catalog.find (Skills.Catalog.discover skills)) [ "carbon-design"; "project-widgets" ]);
+        Skills.Catalog.inlined ~cap:tuning.caps.skills (List.filter_map (Skills.Catalog.find found) [ "carbon-design"; "project-widgets" ]);
         "";
-        (match In_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "brief.md" ]) In_channel.input_all with
-        | exception Sys_error _ -> "(the reference is not ready yet)"
-        | text -> text);
+        brief.stable;
       ]
+  in
+  let system =
+    String.concat "\n\n"
+      (List.filter (( <> ) "")
+         [
+           brief.asked;
+           (match (chosen :> Brief.Tool.t list) with
+           | [] -> ""
+           | _ :: _ ->
+               Option.fold ~none:""
+                 ~some:(fun skill -> Result.fold ~ok:(fun text -> "## Patterns for data widgets\n\n" ^ String.trim text) ~error:(fun _ -> "") (Skills.Skill.file skill "reference/patterns.md"))
+                 (Skills.Catalog.find found "project-widgets"));
+           (match basis with
+           | New_widget -> ""
+           | Changing { widget = Widget_id name; _ } ->
+               "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
+         ])
   in
   let explained : Protocol.widget_failure -> string = function
     | Compile_failed { report } | Misshaped { report } -> report
@@ -162,6 +202,17 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
       | _ :: rest -> opening rest
     in
     Option.value ~default:answer (opening lines)
+  in
+  let written ~draft answer : (string, [ `Edits of Edits.error ]) result =
+    match (Edits.parse answer, draft) with
+    | Some edits, Some draft -> Edits.apply edits draft
+    | Some _, None | None, _ -> Ok (code answer)
+  in
+  let unapplied (`Edits (error : Edits.error)) =
+    let piece = match error with Missing piece | Repeated piece -> piece in
+    Printf.sprintf "A block of your changes did not apply: its search text was found %s in the module:\n%s\n\nSend the whole module."
+      (match error with Missing _ -> "nowhere" | Repeated _ -> "more than once")
+      (match String.length piece > 400 with true -> String.sub piece 0 400 ^ "…" | false -> piece)
   in
   let named source =
     List.find_map
@@ -202,7 +253,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
     Lwt.map (fun outcome -> (seen, outcome)) (Lwt.pick [ watch seen; Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ])
   in
   let turned number history =
-    Lwt.bind (anew (fun () -> Model.turn model ~cue:(Widget { wish }) ~system history)) (function
+    Lwt.bind (anew (fun () -> Model.turn model ~cue:(Widget { wish }) ~stable ~system history)) (function
       | Error (`Model fault) -> Lwt.return_error fault
       | Ok (reply : Llm.reply) ->
           Lwt.map
@@ -229,27 +280,27 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
               Printf.sprintf "- [%s] %s: %s%s" (Design.Critique.severity_name finding.severity) (Design.Critique.check_name finding.check) finding.summary
                 (match finding.places with [] -> "" | places -> " (" ^ String.concat ", " places ^ ")"))
             findings
-        @ [ String.concat "\n" (List.map (fun (shot : Studio.shot) -> Design.Shot.marker shot.id) shots); "Fix these, keep everything else as it is, and send the whole module." ])
+        @ [ String.concat "\n" (List.map (fun (shot : Studio.shot) -> Design.Shot.marker shot.id) shots); "Fix these and keep everything else as it is: send the blocks of changes, or the whole module." ])
     in
     let weighty (finding : Design.Critique.finding) = match finding.severity with Must_fix | Should_fix -> true | Consider | Verify -> false in
     let finished ~on_disk first rest =
       let order ((_, tally) : version * Design.Rounds.tally) = (tally.must_fix, tally.should_fix, tally.consider) in
       let least = List.fold_left (fun least version -> min least (order version)) (order first) rest in
       let* preference =
-        match List.filter (fun version -> order version = least) (first :: rest) with
-        | (earliest, _) :: (_ :: _ as later) ->
+        match (List.filter (fun version -> order version = least) (first :: rest), critic) with
+        | (earliest, _) :: (_ :: _ as later), Some critic ->
             let latest, _ = List.nth later (List.length later - 1) in
             Lwt.map
               (fun preference -> Some (earliest.round, latest.round, preference))
               (anew (fun () ->
                    Lwt.pick
                      [
-                       Studio.preferred model
+                       Studio.preferred critic
                          ~subject:(Printf.sprintf "the widget %s, round %d against round %d" name earliest.round latest.round)
                          ~first:earliest.shots ~second:latest.shots;
                        Lwt.map (fun () -> Design.Rounds.Neither) (Lwt_unix.sleep critic_patience);
                      ]))
-        | [ _ ] | [] -> Lwt.return_none
+        | ([ _ ] | []), _ | _, None -> Lwt.return_none
       in
       let prefer (a : version) (b : version) =
         Option.fold ~none:Design.Rounds.Neither
@@ -293,20 +344,26 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
               (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy | Accessibility -> false | _ -> true)
               (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots)
           in
+          let judgement (finding : Design.Critique.finding) =
+            match finding.check with
+            | States | Gaps | Inset | Alignment | Hand_made -> weighty finding
+            | Contrast | Hierarchy | Spacing | Type_scale | Overflow | Density | Word_breaks | Clipped_text | Field_icons | Accessibility -> false
+          in
           let* criticised =
-            match (List.find_opt weighty measured, shots, Design.Target.widget name) with
-            | None, _, _ -> Lwt.return_error (`Critic "nothing weighty to judge")
-            | Some _, (first_shot : Studio.shot) :: _, Some target ->
+            match (List.find_opt judgement measured, critic, shots, Design.Target.widget name) with
+            | None, _, _, _ -> Lwt.return_error (`Critic "nothing that needs judgement")
+            | Some _, None, _, _ -> Lwt.return_error (`Critic "no critic")
+            | Some _, Some critic, (first_shot : Studio.shot) :: _, Some target ->
                 let* () = on (Criticising { round = number; widget }) in
                 anew (fun () ->
                     Lwt.pick
                       [
-                        Studio.criticise bench.studio bench.caller model ~subject:(Printf.sprintf "the widget %s, round %d" name number) target first_shot.viewport
+                        Studio.criticise bench.studio bench.caller critic ~subject:(Printf.sprintf "the widget %s, round %d" name number) target first_shot.viewport
                           ~shots:(List.map (fun (shot : Studio.shot) -> shot.id) shots)
                           measured;
                         Lwt.map (fun () -> Error (`Critic "the critic did not answer in time")) (Lwt_unix.sleep critic_patience);
                       ])
-            | Some _, [], _ | Some _, _, None -> Lwt.return_error (`Critic "nothing to show")
+            | Some _, Some _, [], _ | Some _, Some _, _, None -> Lwt.return_error (`Critic "nothing to show")
           in
           let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised in
           let* () =
@@ -333,10 +390,10 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
               let history = history @ [ { Llm.role = User; text = note } ] in
               let* () = on (Fixing { round = number + 1; widget }) in
               let* answer = turned (attempts + number + 1) history in
-              match Result.map (fun answer -> (answer, code answer)) answer with
-              | Error _ -> finished ~on_disk:source first rest
-              | Ok (_, fixed) when fixed = source || named fixed <> Some name -> finished ~on_disk:source first rest
-              | Ok (answer, fixed) -> (
+              match Result.map (fun answer -> (answer, written ~draft:(Some source) answer)) answer with
+              | Error _ | Ok (_, Error _) -> finished ~on_disk:source first rest
+              | Ok (_, Ok fixed) when fixed = source || named fixed <> Some name -> finished ~on_disk:source first rest
+              | Ok (answer, Ok fixed) -> (
                   let* () = on (Wrote { attempt = attempts + number + 1; widget }) in
                   let* _, outcome = built name fixed in
                   match outcome with
@@ -348,40 +405,63 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
     in
     round 0 source history None
   in
-  let rec attempt number history emptiness =
+  let rec attempt number history (told : told) =
     Telemetry.Span.lwt Entry "maker.attempt" [ ("teaide.attempt", `Int number) ] @@ fun _ ->
     let* () = on (Asked { attempt = number }) in
     let* answer = turned number history in
     match answer with
     | Error fault -> Lwt.return_error (Protocol.Model_failed { fault })
     | Ok answer -> (
-        let source = code answer in
         let again note = history @ [ { Llm.role = Assistant; text = answer }; { Llm.role = User; text = note } ] in
-        match (named source, needed answer, basis) with
-        | Some name, _, Changing { widget = Widget_id kept; _ } when name <> kept && number < attempts ->
-            attempt (number + 1) (again ("Keep the module name " ^ kept ^ ": this changes " ^ kept ^ " in place. Send the whole module again.")) emptiness
-        | None, Some integration, _ -> Lwt.return_ok (Needs integration)
-        | None, None, _ when number < attempts -> attempt (number + 1) (again "It has no line `module Name exposing (main)`. Send the whole module.") emptiness
-        | None, None, _ -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
-        | Some name, _, _ -> (
-            let widget = Protocol.Widget_id name in
-            let* () = on (Wrote { attempt = number; widget }) in
-            let* seen, outcome = built name source in
-            match outcome with
-            | Silent -> Lwt.return_error (Protocol.Widget_unanswered { widget; seconds = patience })
-            | Breaks failure when number < attempts ->
-                let* () = on (Broke { attempt = number; widget; failure }) in
-                attempt (number + 1) (again ("The core answered:\n" ^ explained failure ^ "\n\nFix it and send the whole module.")) emptiness
-            | Breaks failure -> Lwt.return_error (Protocol.Widget_build_failed { widget; attempts = number; failure })
-            | Runs -> (
-                let* trial = tried widget seen in
-                let* () = on (Tried { attempt = number; widget; trial }) in
-                let kept = history @ [ { Llm.role = Assistant; text = answer } ] in
-                match (trial, Trial.retry trial, emptiness) with
-                | Trial.Empty _, Some _, Asked_once -> Lwt.map Result.ok (reviewed widget ~trial ~source ~history:kept)
-                | _, Some note, _ when number < attempts ->
-                    attempt (number + 1) (again (note ^ "\n\nFix it and send the whole module.")) (match trial with Empty _ -> Asked_once | _ -> emptiness)
-                | _, (Some _ | None), _ -> Lwt.map Result.ok (reviewed widget ~trial ~source ~history:kept))))
+        let reference names =
+          let later = Brief.Choice.widened catalogue names told.shown in
+          let added = Brief.Choice.added ~earlier:told.shown ~later in
+          (later, match (added :> Brief.Tool.t list) with [] -> "" | _ :: _ -> Brief.shown added)
+        in
+        match written ~draft:told.draft answer with
+        | Error unfit when number < attempts -> attempt (number + 1) (again (unapplied unfit)) told
+        | Error (`Edits _) -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
+        | Ok source -> (
+            let told = { told with draft = Option.fold ~none:told.draft ~some:(fun _ -> Some source) (named source) } in
+            match (named source, needed answer, Brief.requested answer, basis) with
+            | None, _, (_ :: _ as names), _ when told.looked < 2 ->
+                let shown, text = reference names in
+                attempt number
+                  (again
+                     (match text with
+                     | "" -> "Everything you asked to see is in the brief already. Write the widget now: send the whole module."
+                     | text -> "What you asked to see, as the modules declare it:\n\n" ^ text ^ "\n\nNow write the widget: send the whole module."))
+                  { told with shown; looked = told.looked + 1 }
+            | Some name, _, _, Changing { widget = Widget_id kept; _ } when name <> kept && number < attempts ->
+                attempt (number + 1) (again ("Keep the module name " ^ kept ^ ": this changes " ^ kept ^ " in place. Send the whole module again.")) told
+            | None, Some integration, _, _ -> Lwt.return_ok (Needs integration)
+            | None, None, _, _ when number < attempts -> attempt (number + 1) (again "It has no line `module Name exposing (main)`. Send the whole module.") told
+            | None, None, _, _ -> Lwt.return_error (Protocol.Model_sent_no_module { attempts = number })
+            | Some name, _, _, _ -> (
+                let widget = Protocol.Widget_id name in
+                let* () = on (Wrote { attempt = number; widget }) in
+                let* seen, outcome = built name source in
+                match outcome with
+                | Silent -> Lwt.return_error (Protocol.Widget_unanswered { widget; seconds = patience })
+                | Breaks failure when number < attempts ->
+                    let* () = on (Broke { attempt = number; widget; failure }) in
+                    let shown, text = reference (referenced (explained failure)) in
+                    attempt (number + 1)
+                      (again
+                         ("The core answered:\n" ^ explained failure
+                         ^ (match text with "" -> "" | text -> "\n\nWhat it calls, as the modules declare it:\n\n" ^ text)
+                         ^ "\n\nFix it: send the blocks of changes, or the whole module."))
+                      { told with shown }
+                | Breaks failure -> Lwt.return_error (Protocol.Widget_build_failed { widget; attempts = number; failure })
+                | Runs -> (
+                    let* trial = tried widget seen in
+                    let* () = on (Tried { attempt = number; widget; trial }) in
+                    let kept = history @ [ { Llm.role = Assistant; text = answer } ] in
+                    match (trial, Trial.retry trial, told.emptiness) with
+                    | Trial.Empty _, Some _, Asked_once -> Lwt.map Result.ok (reviewed widget ~trial ~source ~history:kept)
+                    | _, Some note, _ when number < attempts ->
+                        attempt (number + 1) (again (note ^ "\n\nFix it: send the blocks of changes, or the whole module.")) (match trial with Empty _ -> { told with emptiness = Asked_once } | _ -> told)
+                    | _, (Some _ | None), _ -> Lwt.map Result.ok (reviewed widget ~trial ~source ~history:kept)))))
   in
   attempt 1
     [
@@ -394,7 +474,7 @@ let made log ~project ~skills ~folder ~on ~basis ~bench ~(tuning : Tuning.t) mod
               "The person asks you to change the widget " ^ name ^ ": " ^ wish ^ "\n\nIts whole source now:\n\n```elm\n" ^ source ^ "\n```");
       };
     ]
-    Unasked
+    { emptiness = Unasked; shown = chosen; looked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
 
 let checked_line = function
   | Clean -> "Checked: no must-fix findings"
@@ -414,7 +494,7 @@ let ask log ~project ~skills ~bench ~reply wish =
       let attempts = ref 1 in
       Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () ->
           Lwt.bind
-            (made log ~project ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget ~bench ~tuning:Tuning.stock
+            (made log ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget ~bench ~tuning:Tuning.stock
                ~on:(function
                  | Broke { attempt; widget; _ } -> info (Widget_retrying { widget; attempt = attempt + 1 })
                  | Asked { attempt } ->

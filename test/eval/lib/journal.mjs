@@ -45,6 +45,8 @@ const described = (call) =>
 
 const shortened = (text) => (text.length > 400 ? `${text.slice(0, 150)} … ${text.slice(-250)}` : text);
 
+import { liveSeconds } from "./pace.mjs";
+
 export const measure = ({ events, goal, consents = [], estimates = null, kind = "recorded" }) => {
   const mine = ofGoal(events, goal);
   const of = (name) => mine.filter((event) => event.kind === name);
@@ -68,6 +70,7 @@ export const measure = ({ events, goal, consents = [], estimates = null, kind = 
       estimated: estimates === null ? null : estimates.reduce((sum, turn) => ({ input: sum.input + turn.input, output: sum.output + turn.output }), { input: 0, output: 0 }),
     },
     turns: ticks.length,
+    live: estimates === null ? null : liveSeconds(estimates),
     seconds: created && ended ? Math.round((ended.ts - created.ts) * 10) / 10 : null,
     agents: of("agent.spawned").length,
     asks: { questions: questions.length, consents: asked.length, total: questions.length + asked.length },

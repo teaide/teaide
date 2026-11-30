@@ -67,3 +67,38 @@ shell already uses through `@carbon/*` packages (Apache License 2.0).
 - **Licence:** ISC; the notice is kept at the top of the file
 - **Changes made by TeaIDE:** ported to a self-contained function with no module system, so it can be injected into a
   page and loaded in Node for the property tests (`test/e2e/pixels.mjs`).
+
+## Design rules in the widget skills
+
+`skills/project-widgets/SKILL.md` ("Taste, in eight rules"), `skills/project-widgets/reference/patterns.md`,
+`skills/carbon-design/SKILL.md` and `skills/carbon-design/reference/widgets.md` ("Carbon has a component for it") are
+TeaIDE's own text. Some of their rules restate, shortened and fitted to Carbon and TeaIDE's Widget library, rules from
+the works below; no file of them is shipped. Each work's licence asks for its notice with substantial portions; the
+notices are kept here.
+
+- **Impeccable** (`reference/mode-operate.md`: every control a standard one, never a costume of a tool; real content
+  and one state worth seeing, never placeholder tiles): https://github.com/pbakaus/impeccable, Copyright 2025 Paul
+  Bakaus, Apache License 2.0 (`skills/impeccable/LICENSE`, above).
+- **Web Interface Guidelines** (redundant status cues, never colour alone; empty, sparse, dense and error states and
+  no dead ends; skeletons that mirror the content; the ellipsis on loading and on what opens more; resilience to long
+  content; tabular numbers): https://github.com/vercel-labs/web-interface-guidelines, Copyright (c) 2025 Vercel Labs,
+  MIT License.
+- **Design engineering** by Emil Kowalski (never animate what a key or a click does a hundred times a day; motion
+  only with a purpose): the skill `emil-design-eng`, Copyright (c) 2026 Emil Kowalski, MIT License.
+- **tasteskill** (real data only, never invented figures; one system; headings name things and buttons say a verb and
+  an object; no filler words): the skill `taste-skill` 2.5, Copyright (c) 2026 Leonxlnx, MIT License.
+
+The MIT License of the last three reads:
+
+> Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+> documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+> rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+> permit persons to whom the Software is furnished to do so, subject to the following conditions:
+>
+> The above copyright notice and this permission notice shall be included in all copies or substantial portions of
+> the Software.
+>
+> THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+> WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+> COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+> OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

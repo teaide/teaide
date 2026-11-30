@@ -1,6 +1,6 @@
 ---
 name: project-widgets
-description: "Recipes for widgets about the person's own project: typed integration answers as a Feed, every state of a source, Carbon tables, trees, code spans and diffs, opening a file at a line, and running a project command through the terminal integration. The widget maker reads it before writing a widget."
+description: "Recipes for widgets about the person's own project: typed integration answers as a Feed, every state of a source, Carbon tables with toolbars, trees, code panes and diffs, split views, opening a file at a line, running a project command through the terminal integration, and a live tile face. The widget maker reads it before writing a widget."
 globs:
   - "widgets/**/*.elm"
   - ".teaide/workspace/widgets/**/*.elm"
@@ -9,7 +9,31 @@ globs:
 # Project widgets
 
 A project widget shows something of the person's repository: its files, its tests, its build output, its changes. It
-reads the project only through the integrations (Workspace, Git, Terminal, Tests, Lsp), never by guessing.
+reads the project only through the integrations (Workspace, Git, Terminal, Tests, Lsp), never by guessing, and it
+looks like a part of the IDE: a pane of Carbon components, dense, calm, with the one fact the person came for first.
+
+## Taste, in eight rules
+
+1. **The first fact first.** Decide what the person checks in five seconds (3 tests fail; 146 queries; exit 1) and put
+   it in the first line, in words and a number. Everything else is detail under it.
+2. **Carbon before anything drawn by hand.** Every control is a standard one: `Widget.table` for rows, `Widget.tag` or
+   `Widget.status` for a state, `Widget.checkbox`, `Widget.progress`, `Widget.tabs`, `Widget.search`. Never a table of
+   pipes, a board of characters, a checkbox of brackets, emoji for status or a button made of text: the self-review
+   flags them as `hand_made`. A picture of a tool is not the tool.
+3. **Real data only.** Show what the integrations answered, with units; never invent figures, names or examples, and
+   never fill a view with placeholder rows.
+4. **Every state is designed,** each with its copy: loading (a skeleton shaped like the content), empty (what is
+   missing, in one line, and one action), error (what happened, what to do, the detail folded away), partial, and the
+   long string (a 120-character path, a 6-digit count). No dead end: every state offers the next step.
+5. **Status is an icon or a tag with a word,** never colour alone. Green, red and yellow mean pass, fail and needs you;
+   everything else is gray. At most one accent per view: the one primary button.
+6. **Few columns, identifier first.** Tables and rows keep 2–4 columns that read in a 17 rem dock; the rest goes to
+   the detail. Counts and paths in mono (`Widget.code` cells line up). Long lists page or filter before they scroll far.
+7. **Words of a tool.** Sentence case; buttons a verb and an object ("Run all tests", "Accept new output"); an
+   ellipsis on what opens more ("Rename…") and on loading ("Running…"); no exclamation marks, no "Click here", no
+   filler words (seamless, powerful, robust). Times short and relative.
+8. **Calm motion.** Nothing animates but a running thing's inline loading; never animate what a key or a click does a
+   hundred times a day.
 
 ## Typed answers, every state
 
@@ -69,7 +93,7 @@ runs, the exit code as a tag (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`
 ## Parts that read like an IDE
 
 - **Tables**: `Widget.keyedTable [ "Query", "Params", "Row" ] rows`, the identifying column first, few columns, short
-  cells; `Widget.table` only for rows that never move.
+  cells; a `Widget.toolbar` above it with a search, a filter and the count; `Widget.table` only for rows that never move.
 - **Trees**: `Widget.tree "Files" [ Widget.folder "test" "test" [ Widget.file "test/a.sql" "a.sql" ] ] Picked`.
 - **Code**: `Widget.code text` for output, signatures and generated code; `Widget.editableEditor path "sql" text Edited Saved`
   for text the person edits (⌘S calls `Saved`); `Widget.codeDiff path "xml" expected actual` for expected against actual.
@@ -86,3 +110,10 @@ runs, the exit code as a tag (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`
 A tool that prints `file:line: message` or `Error: line N: message` gets one row per error: the line as a link that
 opens it (`Action.Line path n`), the message in the second column. Count them in the panel's title ("2 errors"), and
 keep the rest of the output under `Widget.details "Output" (Widget.code output)`.
+
+## A live tile face, always
+
+Wrap the body in `Widget.liveTile` so the widget is a live tile on the Live tiles start screen: `Small` says the first
+fact (a number and its word), `Medium` adds one line, the badge only when something waits for the person
+(failures, conflicts). A face says something real, never a decorative icon. `reference/patterns.md` has the whole
+recipe beside the tables with toolbars, every state, code panes and split views.

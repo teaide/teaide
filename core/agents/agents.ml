@@ -61,6 +61,7 @@ type t = {
   skills : Skills.Catalog.roots;
   studio : Studio.t;
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
+  outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
   arranged : (Layout.Store.t * Protocol.person_id) Lwt.t;  (** The layout store and the person whose arrangement words change. *)
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
@@ -95,7 +96,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~hub ~skills ~studio ~sight ~person ~arranged =
+let create log ~session ~project ~hub ~skills ~studio ~sight ~outlines ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -121,7 +122,7 @@ let create log ~session ~project ~hub ~skills ~studio ~sight ~person ~arranged =
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
+    { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -681,10 +682,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
   Hashtbl.replace t.goals goal_key halt;
-  let model =
+  let model, maker =
     match (opening, settings.model) with
-    | `Followed { chosen = Some name; _ }, _ | (`Fresh _ | `Raised _ | `Followed _), Named name -> Model.named model name
-    | (`Fresh _ | `Raised _ | `Followed _), Project_model -> model
+    | `Followed { chosen = Some name; _ }, _ | (`Fresh _ | `Raised _ | `Followed _), Named name -> (Model.named model name, Model.named model name)
+    | (`Fresh _ | `Raised _ | `Followed _), Project_model -> (model, stepped model settings.tuning.steps.maker)
   in
   let spent = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.spent)
   and merged = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.merged)
@@ -821,7 +822,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     in
     armed ();
     let bench : Maker.bench =
-      { sight = t.sight; studio = t.studio; caller = Agent { agent; tree = t.project; staged = [] }; again = (fun () -> Lwt_condition.wait retried) }
+      {
+        sight = t.sight;
+        outlines = t.outlines;
+        studio = t.studio;
+        caller = Agent { agent; tree = t.project; staged = [] };
+        again = (fun () -> Lwt_condition.wait retried);
+      }
     in
     let progressed : Maker.progress -> unit Lwt.t = function
           | Asked { attempt = 1 } ->
@@ -861,9 +868,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name)
     in
     let making =
-      Maker.made t.log ~project:t.project ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
+      Maker.made t.log ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
         ~on:(fun progress -> match Lwt.state cancelled with Lwt.Sleep -> progressed progress | Return _ | Fail _ -> Lwt.return_unit)
-        (stepped model settings.tuning.steps.maker) task.brief
+        maker task.brief
     in
     let* outcome = Lwt.pick [ Lwt.map (fun made -> `Made made) making; Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled) ] in
     let* () =

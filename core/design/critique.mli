@@ -20,6 +20,9 @@ type check =
   | Gaps  (** A hole between siblings stacked in one column, wider than the scale's largest step. *)
   | Field_icons  (** A field's icon outside the field's box, or a field past its column's edge. *)
   | Accessibility  (** A WCAG 2 violation axe-core or IBM Equal Access found. *)
+  | Hand_made
+      (** Something drawn with characters where Carbon has a component: a table of pipes, a board of box-drawing or
+          block characters, a checkbox of brackets, a status of emoji. *)
 
 (** How much a finding matters. *)
 type severity =

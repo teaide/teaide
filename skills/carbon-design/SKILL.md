@@ -45,29 +45,33 @@ UI), not like a dashboard of cards.
    `Widget.masterDetail`, `Widget.form`, `Widget.feed`, `Widget.timeline`, `Widget.kanban`, `Widget.dashboard` (a
    strip of KPI tiles, use sparingly), `Widget.split` (panes the person resizes). `Auto.tool` draws any tool's
    answer first; customise only what the person asked for.
-2. **Lists that change order carry keys**: `Widget.keyed`, `Widget.keyedTable`, tree branches with ids. A positional
+2. **Carbon before anything drawn by hand**: a table, a tag, a checkbox, a progress bar, tabs and buttons are
+   constructors; never draw them with characters, emoji or plain text (`reference/widgets.md`, "Carbon has a component
+   for it"). A picture of a tool is not the tool.
+3. **Lists that change order carry keys**: `Widget.keyed`, `Widget.keyedTable`, tree branches with ids. A positional
    list is only for static structure.
-3. **Rows**: `Widget.row { icon, title, detail, meta, pick, run }` is the dense IDE row (icon, title, a second line,
+4. **Rows**: `Widget.row { icon, title, detail, meta, pick, run }` is the dense IDE row (icon, title, a second line,
    a fact at the right). Prefer it to cards of one line each. Tables: `Widget.table` / `keyedTable`, few columns, the
    identifying column first, numbers short and with units.
-4. **Actions**: the pane's own actions go to `Widget.paneBar [ Widget.iconButton icon label action ]` (ghost,
+5. **Actions**: the pane's own actions go to `Widget.paneBar [ Widget.iconButton icon label action ]` (ghost,
    icon-only, with a tooltip); one primary `Widget.button` per view for the decision; destructive actions confirm
    with `Widget.dangerDialog`. No blue text buttons in rows; row actions are icon buttons.
-5. **Every state is designed**: loading (`Widget.skeleton n` for a first load, `Widget.loading Active "Saving"` for an
+6. **Every state is designed**: loading (`Widget.skeleton n` for a first load, `Widget.loading Active "Saving"` for an
    action), empty (`Widget.emptyState NoData title text [ action ]`: in a pane it is text only, one line and one
    action), error (`Widget.notification Error title text` or `Widget.callout Error label [ ... ]`), partial data, and the long
    string (a 120-character branch name, a 6-digit count). Write the copy for each.
-6. **Dock-aware**: a widget never knows where it is drawn. The same tree must read in a 17 rem dock, a half-width
+7. **Dock-aware**: a widget never knows where it is drawn. The same tree must read in a 17 rem dock, a half-width
    pane and a full page: the shell's container queries collapse grids to one column, inset fields like text and let
    tables give up width before they scroll. So: put the most important fact first in every row, keep tables to 2–4
    columns (move the rest to the detail), avoid `Widget.grid` spans that only work wide, and never rely on a fixed
    height.
-7. **Live tile faces**: a widget that appears on the Live tiles start screen wraps its body in `Widget.liveTile
+8. **Live tile faces**: every widget wraps its body in `Widget.liveTile
    { badge, faces }`: `Small` (1×1) one figure, `Medium` (2×2) the figure and one line, `Wide` (4×2) the figure and two
    or three frames, `Large` (4×4) a short list. A face says something real (the count that needs you, the last run's
    result), never a decorative icon; the badge only when something waits for the person.
-8. **Words**: sentence case everywhere, verbs on buttons ("Run tests", not "OK"), no exclamation marks, numbers with
-   units, times relative and short ("4 min ago").
+9. **Words**: sentence case everywhere, verbs on buttons ("Run tests", not "OK"), an ellipsis on what opens more
+   ("Rename…") and on loading ("Running…"), no exclamation marks, numbers with units, times relative and short
+   ("4 min ago"). Real data only: never invented figures, names or placeholder rows.
 
 ## Before you call it done
 

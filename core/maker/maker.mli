@@ -51,6 +51,7 @@ type basis = New_widget | Changing of { widget : Protocol.widget_id; source : st
     what resolves each time the person asks it to try what it waits on again. *)
 type bench = {
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
+  outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
   studio : Studio.t;
   caller : Studio.caller;
   again : unit -> unit Lwt.t;
@@ -58,7 +59,6 @@ type bench = {
 
 val made :
   Log.t ->
-  project:string ->
   skills:Skills.Catalog.roots ->
   folder:string ->
   on:(progress -> unit Lwt.t) ->

@@ -1,0 +1,3 @@
+(executable
+ (name show)
+ (libraries brief widgets))

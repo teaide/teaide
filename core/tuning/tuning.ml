@@ -14,7 +14,8 @@ module Caps = struct
   let stock = { rules = 16_384; skills = 24_576 }
 end
 
-type steps = { planner : string option; part : string option; maker : string option; arranger : string option }
+type critic = Maker_model | Critic_named of string | No_critic
+type steps = { planner : string option; part : string option; maker : string option; arranger : string option; critic : critic }
 type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; steps : steps }
 
 let stock =
@@ -23,7 +24,7 @@ let stock =
     hints = Stock;
     effort = Effort.stock;
     caps = Caps.stock;
-    steps = { planner = None; part = None; maker = None; arranger = None };
+    steps = { planner = None; part = None; maker = Some "claude-sonnet-5-5"; arranger = None; critic = Critic_named "claude-haiku-5-5" };
   }
 
 let overlaid t json =
@@ -48,7 +49,21 @@ let overlaid t json =
     steps =
       (match member "steps" json with
       | `Assoc _ as models ->
-          { planner = named models "planner"; part = named models "part"; maker = named models "maker"; arranger = named models "arranger" }
+          let step key kept =
+            match List.assoc_opt key (to_assoc models) with None -> kept | Some `Null -> None | Some (`String _) -> named models key | Some _ -> kept
+          in
+          {
+            planner = step "planner" t.steps.planner;
+            part = step "part" t.steps.part;
+            maker = step "maker" t.steps.maker;
+            arranger = step "arranger" t.steps.arranger;
+            critic =
+              (match List.assoc_opt "critic" (to_assoc models) with
+              | Some `Null -> Maker_model
+              | Some (`String "none") -> No_critic
+              | Some (`String _) -> Option.fold ~none:t.steps.critic ~some:(fun name -> Critic_named name) (named models "critic")
+              | Some _ | None -> t.steps.critic);
+          }
       | _ -> t.steps);
   }
 
@@ -63,5 +78,12 @@ let json t =
       ("rules_cap", `Int t.caps.rules);
       ("skills_cap", `Int t.caps.skills);
       ( "steps",
-        `Assoc [ ("planner", named t.steps.planner); ("part", named t.steps.part); ("maker", named t.steps.maker); ("arranger", named t.steps.arranger) ] );
+        `Assoc
+          [
+            ("planner", named t.steps.planner);
+            ("part", named t.steps.part);
+            ("maker", named t.steps.maker);
+            ("arranger", named t.steps.arranger);
+            ("critic", match t.steps.critic with Maker_model -> `Null | Critic_named name -> `String name | No_critic -> `String "none");
+          ] );
     ]

@@ -145,7 +145,7 @@ let () =
           in
           let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
           let arranged, arranging = Lwt.wait () in
-          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~person:config ~arranged in
+          let agents = Agents.create log ~session ~project:root_dir ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~person:config ~arranged in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
@@ -266,7 +266,7 @@ let () =
                       | Some wish ->
                           Lwt.async (fun () ->
                               Maker.ask log ~project:root_dir ~skills
-                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) }
+                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; outlines = (fun () -> Widgets.Host.outlines host); studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) }
                                 ~reply wish);
                           Lwt.return_unit
                       | None ->

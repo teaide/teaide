@@ -94,7 +94,8 @@ let shoot t caller target ~label look viewports =
                                   | Clipped_text -> Design_clipped_text
                                   | Gaps -> Design_gaps
                                   | Field_icons -> Design_field_icons
-                                  | Accessibility -> Design_accessibility);
+                                  | Accessibility -> Design_accessibility
+                                  | Hand_made -> Design_hand_made);
                                 severity =
                                   (match finding.severity with
                                   | Must_fix -> Must_fix
@@ -483,7 +484,8 @@ let serve t caller ~tool arguments =
                            | Design_clipped_text -> Clipped_text
                            | Design_gaps -> Gaps
                            | Design_field_icons -> Field_icons
-                           | Design_accessibility -> Accessibility);
+                           | Design_accessibility -> Accessibility
+                           | Design_hand_made -> Hand_made);
                          severity =
                            (match finding.severity with
                            | Must_fix -> Must_fix

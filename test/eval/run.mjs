@@ -122,7 +122,7 @@ const turnsIn = (json) =>
     ? json.flatMap(turnsIn)
     : json !== null && typeof json === "object"
       ? "reply" in json && "estimated" in json
-        ? [json.estimated]
+        ? [{ ...json.estimated, model: json.model }]
         : Object.values(json).flatMap(turnsIn)
       : [];
 
@@ -292,7 +292,7 @@ const runTask = async (task, variant) => {
   const events = read(journal);
   const estimates =
     provider === "replay"
-      ? read(join(project, ".teaide/replay/received.jsonl")).map((line) => line.estimated ?? { input: 0, output: 0 })
+      ? read(join(project, ".teaide/replay/received.jsonl")).map((line) => ({ ...(line.estimated ?? { input: 0, output: 0 }), model: line.model ?? null }))
       : existsSync(tape)
         ? turnsIn(JSON.parse(readFileSync(tape, "utf8")))
         : null;

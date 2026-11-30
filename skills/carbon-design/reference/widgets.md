@@ -99,3 +99,37 @@ three frames; Large a short list. The body is what opens when the tile is presse
 The compositor sets density (`Widget.Density`): in a pack, tables and trees draw `xs` rows and empty states drop
 their illustration. Container queries reflow a widget made for a page into a 17 rem dock. Design for both: first
 fact first, short labels, no fixed heights, no wide-only grids.
+
+## Carbon has a component for it
+
+Never draw with characters or plain text what a constructor draws. The self-review measures these and flags them as
+`hand_made`; the critic asks the same of anything else drawn by hand.
+
+| Drawn by hand | The component |
+| --- | --- |
+| A table of pipes, or of text aligned with spaces | `table` / `keyedTable` |
+| A board or a box of `+--+`, `┌─┐` or `#` | `grid` of `tile`s, or a `table` |
+| A bar of `███░░░` | `progress`, `gauge`, or a `chart` |
+| `[x]` and `[ ]` | `checkbox`, or a status icon with its word |
+| ✅ ❌ ⚠️ 🟢 for a state | `status`, a status icon in a `row`, or `tag` with a word |
+| A tab bar of links | `tabs`, `tabsOn`, `tabNav` |
+| A button made of text or a link | `button` (the one primary), `iconButton`, `act` |
+| A heading made of bold text | `panel` title, `heading`, `page` |
+| A separator of `----` | nothing: regions touch, divided by the shell's hairlines |
+
+## Patterns, annotated
+
+`skills/project-widgets/reference/patterns.md` has each of these as working Elm with the reasons beside it:
+
+- **A table with a toolbar**: `toolbar [ search, select, the count ]` over a `keyedTable` of 2–4 columns, the
+  identifier first; `emptyState NotFound` with "Clear the filter" when the filter finds nothing; `pagination` past 50
+  rows.
+- **Every state of a source**: one function over the four `Feed` states; `skeleton n` shaped like the content;
+  `callout Error` with what happened, what to do, and the raw detail under `details`; empty as one line and one
+  action; partial data said in one muted line.
+- **A code pane**: a `line` of facts (language tag, exit tag, duration, `copy`) over `editor path language text`;
+  `codeDiff` for expected against actual.
+- **A split view**: `split key Across [ pane, pane ]` with keys and least widths; the run as the pane's `paneBar`
+  action or the one primary button.
+- **A live tile face**: `liveTile { badge, faces }` around the body: Small one figure and its word, Medium one more
+  line, the badge only for what waits for the person.

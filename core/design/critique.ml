@@ -13,6 +13,7 @@ type check =
   | Gaps
   | Field_icons
   | Accessibility
+  | Hand_made
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -77,7 +78,7 @@ type measured = {
   emptied : string list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -94,6 +95,7 @@ let check_name = function
   | Gaps -> "gaps"
   | Field_icons -> "field_icons"
   | Accessibility -> "accessibility"
+  | Hand_made -> "hand_made"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
@@ -504,4 +506,50 @@ let judge (scale : Scale.t) measured =
         })
       measured.violations
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility ]
+  let hand_made =
+    let drawn (text : text) =
+      let words = text.words and n = String.length text.words in
+      let has piece =
+        let k = String.length piece in
+        let rec at i = i + k <= n && (String.sub words i k = piece || at (i + 1)) in
+        at 0
+      in
+      let rec scan i =
+        if i + 2 >= n then None
+        else
+          match (words.[i], words.[i + 1], words.[i + 2]) with
+          | '\xE2', ('\x94' | '\x95'), _ -> Some `Box
+          | '\xE2', '\x96', c when c >= '\x80' && c <= '\x9F' -> Some `Blocks
+          | '\xE2', '\x9C', ('\x85' | '\x94' | '\x96') | '\xE2', '\x9D', '\x8C' | '\xE2', '\x9A', '\xA0' -> Some `Emoji
+          | '\xF0', '\x9F', ('\x9F' | '\x94') -> Some `Emoji
+          | _ -> scan (i + 1)
+      in
+      match scan 0 with
+      | Some kind -> Some kind
+      | None when has "+--" || has "--+" || has "|--" -> Some `Box
+      | None when has "[x]" || has "[X]" || has "[ ]" -> Some `Brackets
+      | None when List.length (String.split_on_char '|' words) >= 3 && has " | " -> Some `Pipes
+      | None -> None
+    in
+    let found = List.filter_map (fun (text : text) -> Option.map (fun kind -> (kind, text)) (drawn text)) measured.texts in
+    List.filter_map
+      (fun (kind, instead) ->
+        match List.filter (fun (seen, _) -> seen = kind) found with
+        | [] -> None
+        | ((_, (first : text)) :: _ as drawn) ->
+            Some
+              {
+                check = Hand_made;
+                severity = Should_fix;
+                summary = Printf.sprintf "%d texts are drawn with characters, such as \"%s\": %s" (List.length drawn) first.words instead;
+                places = places (List.map (fun (_, (text : text)) -> text.where) drawn);
+              })
+      [
+        (`Pipes, "a table of pipes is Widget.table or Widget.keyedTable");
+        (`Box, "a board or a box of line characters is a Widget.grid of tiles, a Widget.table or a Widget.panel");
+        (`Blocks, "a bar of block characters is Widget.progress, Widget.gauge or a chart");
+        (`Brackets, "a checkbox of brackets is Widget.checkbox or a status icon with its word");
+        (`Emoji, "a status of emoji is Widget.status, a status icon in a row, or a tag with a word");
+      ]
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made ]

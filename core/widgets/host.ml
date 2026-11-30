@@ -232,6 +232,20 @@ let failure : [< Live.error ] -> Protocol.widget_failure = function
 
 let devices t = t.teaide @ Integration.Hub.devices t.hub
 
+let outlines t =
+  List.filter_map
+    (function
+      | (Device.Hosted _ | Device.Api _) as device ->
+          let source = Device.source device and heading = Integration.Typed.coders_heading in
+          let rec at index =
+            if index + String.length heading > String.length source then source
+            else if String.sub source index (String.length heading) = heading then String.sub source 0 index
+            else at (index + 1)
+          in
+          Some (String.trim (at 0))
+      | _ -> None)
+    (devices t)
+
 let taken t =
   Integration.Hub.reserved
   @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
@@ -764,23 +778,7 @@ let run (t : t) =
   in
   let briefed generation =
     if generation <> Integration.Hub.generation t.hub then begin
-      let modules =
-        List.filter_map
-          (function
-            | (Device.Hosted _ | Device.Api _) as device ->
-                let source = Device.source device and heading = Integration.Typed.coders_heading in
-                let cut =
-                  let rec at index =
-                    if index + String.length heading > String.length source then source
-                    else if String.sub source index (String.length heading) = heading then String.sub source 0 index
-                    else at (index + 1)
-                  in
-                  at 0
-                in
-                Some ("```elm\n" ^ String.trim cut ^ "\n```")
-            | _ -> None)
-          (devices t)
-      in
+      let modules = List.map (fun outline -> "```elm\n" ^ outline ^ "\n```") (outlines t) in
       let debugger = Integration.Hub.module_name "debug" in
       let debugging =
         if List.exists (function Device.Hosted hosted -> hosted.name = debugger | _ -> false) (devices t) then

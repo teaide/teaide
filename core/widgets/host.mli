@@ -63,6 +63,10 @@ val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `
 
 val poke : t -> unit
 
+(** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's
+    own, up to its decoders and encoders. *)
+val outlines : t -> string list
+
 (** What a widget shows once every source it listens to has answered, or once its patience ran out: its tree, the
     sources that fed it and those still silent. *)
 type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }

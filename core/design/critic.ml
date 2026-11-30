@@ -17,6 +17,7 @@ let system =
       "Then list what else you see that is wrong and that no question names, each at one point of the first shot in CSS pixels (x from its left edge, y from its top), under one check: "
       ^ String.concat ", " (List.map Critique.check_name Critique.checks)
       ^ ". Say nothing you cannot point at.";
+      "hand_made is anything drawn by hand where Carbon has a component: a table of pipes or of aligned text, a board of characters, a checkbox of brackets, status as emoji or colour alone, a tab bar or a button made of plain text.";
       "Answer with one ```json block and nothing after it: {\"items\": [{\"id\": 1, \"verdict\": \"defect\" | \"no_defect\", \"why\": \"...\"}], \"claims\": [{\"summary\": \"...\", \"x\": 120, \"y\": 40, \"check\": \"alignment\"}]}";
     ]
 

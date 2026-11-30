@@ -189,7 +189,7 @@ let () =
       in
       let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
-      let agents = Agents.create log ~session ~project ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in
+      let agents = Agents.create log ~session ~project ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in
       Result.iter
         (fun converse ->
           ignore
@@ -217,7 +217,7 @@ let () =
               | None -> (
                   match Maker.wish text with
                   | Some wish ->
-                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) } ~reply wish);
+                      Lwt.async (fun () -> Maker.ask log ~project ~skills ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; outlines = (fun () -> Widgets.Host.outlines host); studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) } ~reply wish);
                       Lwt.return_unit
                   | None ->
                       let started = Protocol.Goal_id (fresh "g") in
