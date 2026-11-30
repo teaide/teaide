@@ -26,8 +26,9 @@ const out = join(root, "dist/promo");
 const { chromium } = createRequire(join(root, "test/e2e/package.json"))("playwright-core");
 
 const finish = async (browser, work) => {
-  const { full, short } = await assemble({ browser, work, out, recording: JSON.parse(readFileSync(join(work, "recording.json"), "utf8")), build, root, ffmpeg });
-  console.log(`${full.file} (${full.length.toFixed(1)} s)\n${short.file} (${short.length.toFixed(1)} s)`);
+  const read = (name) => JSON.parse(readFileSync(join(work, name), "utf8"));
+  const cuts = await assemble({ browser, work, out, recordings: [read("recording.json"), read("recording2.json")], build, root, ffmpeg });
+  for (const cut of cuts) console.log(`${cut.file} (${cut.length.toFixed(1)} s)`);
 };
 if (option("assemble", undefined) !== undefined) {
   mkdirSync(out, { recursive: true });
@@ -36,24 +37,30 @@ if (option("assemble", undefined) !== undefined) {
   await browser.close();
   process.exit(0);
 }
-const work = option("keep", undefined) ?? realpathSync(mkdtempSync(join(tmpdir(), "teaide-promo-")));
-rmSync(work, { recursive: true, force: true });
-for (const folder of ["home", "config", "elsewhere", "frames", "media"]) mkdirSync(join(work, folder), { recursive: true });
+const extending = option("extend", undefined) !== undefined;
+const work = extending ? resolve(option("extend")) : (option("keep", undefined) ?? realpathSync(mkdtempSync(join(tmpdir(), "teaide-promo-"))));
+if (!extending) rmSync(work, { recursive: true, force: true });
+rmSync(join(work, "frames2"), { recursive: true, force: true });
+for (const folder of ["home", "config", "elsewhere", "frames", "frames2", "media"]) mkdirSync(join(work, folder), { recursive: true });
 mkdirSync(out, { recursive: true });
 const project = join(work, "dev/Work/sqlgg");
 const identity = { GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" };
 const git = (cwd, ...args) => execFileSync("git", args, { cwd, env: { ...process.env, ...identity }, stdio: ["ignore", "pipe", "pipe"] }).toString().trim();
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
-const branch = git(source, "branch", "--show-current");
-mkdirSync(dirname(project), { recursive: true });
-execFileSync("git", ["clone", "-q", "--local", "--no-hardlinks", "--branch", branch, source, project]);
-rmSync(join(project, ".teaide"), { recursive: true, force: true });
-mkdirSync(join(project, "_build/default/src"), { recursive: true });
-cpSync(join(source, "_build/default/src/cli.exe"), join(project, "_build/default/src/cli.exe"));
-writeFileSync(join(project, ".git/info/exclude"), "/.teaide/\n", { flag: "a" });
-mkdirSync(join(work, "bin"));
-symlinkSync(join(project, "_build/default/src/cli.exe"), join(work, "bin/sqlgg"));
+if (!extending) {
+  mkdirSync(dirname(project), { recursive: true });
+  execFileSync("git", ["clone", "-q", "--local", "--no-hardlinks", "--branch", git(source, "branch", "--show-current"), source, project]);
+  rmSync(join(project, ".teaide"), { recursive: true, force: true });
+  mkdirSync(join(project, "_build/default/src"), { recursive: true });
+  cpSync(join(source, "_build/default/src/cli.exe"), join(project, "_build/default/src/cli.exe"));
+  writeFileSync(join(project, ".git/info/exclude"), "/.teaide/\n", { flag: "a" });
+  mkdirSync(join(work, "bin"));
+  symlinkSync(join(project, "_build/default/src/cli.exe"), join(work, "bin/sqlgg"));
+}
+mkdirSync(join(work, "zsh"), { recursive: true });
+writeFileSync(join(work, "zsh/.zshrc"), "PROMPT='%1~ $ '\nunsetopt PROMPT_SP\n");
+writeFileSync(join(work, "bin/shell"), `#!/bin/sh\nunset TERM_PROGRAM TERM_SESSION_ID SHELL_SESSION_ID\nexport ZDOTDIR='${join(work, "zsh")}'\nexec /bin/zsh -i\n`, { mode: 0o755 });
 
 const testSql = [
   "CREATE TABLE users (id INT PRIMARY KEY, name TEXT NOT NULL, email TEXT);",
@@ -98,6 +105,13 @@ const asks = {
   board: "Regression Board widget — every test/*.sql through cli.exe -gen xml against test/out/*.xml, pass or fail, and the diff of a failing one",
   show: "show Regression Board",
   layout: "make a review layout: Query Lab on the left, regressions on the right",
+  terminal: "show the terminal",
+  widgets: "show widgets",
+  tiles: "switch to live tiles",
+  tiled: "switch to the tiling window manager",
+  back: "switch back to the Agents layout",
+  budget: "Count the regression tests per dialect",
+  commit: "README: how to run the regression tests",
   test: "Add a test for the COALESCE function",
 };
 const replay = {
@@ -192,6 +206,37 @@ const replay = {
         },
       ],
     },
+    {
+      goal: "per dialect",
+      planner: [
+        {
+          reply: ["Where the regression tests live.", "", ...program(['    read "run_test"', '        |> mapErr (\\_ -> "no run_test")'])],
+          input: 6000,
+          output: 70,
+          wait: 0.5,
+        },
+        planned(
+          { target: "project", tasks: [{ title: "Tests per dialect", brief: "Count the regression tests in test/ per dialect, from the dialect-only syntax each one uses, and report the numbers" }] },
+          "One look over test/, no change to the code.",
+          0.6,
+        ),
+      ],
+      parts: [
+        {
+          part: "per dialect",
+          turns: [
+            {
+              reply: ["Listing the regression tests and the dialect-only syntax they use.", "", ...program(['    shell "ls test/*.sql | wc -l"', '        |> map (\\result -> String.trim result.out ++ " regression tests")'])],
+              input: 430000,
+              output: 120,
+              wait: 1.2,
+            },
+            { reply: ["test/ holds 41 regression tests; most are dialect-neutral, and the ones with ON CONFLICT, RETURNING or window functions need postgresql or sqlite."], input: 6000, output: 60, wait: 0.4 },
+            { reply: ["test/ holds 41 regression tests; most are dialect-neutral, and the ones with ON CONFLICT, RETURNING or window functions need postgresql or sqlite."], input: 6000, output: 60, wait: 0.4 },
+          ],
+        },
+      ],
+    },
   ],
   widgets: [
     { widget: "query lab", turns: [widgetTurn("A Query Lab: the SQL left, cli.exe's answer right, with each query's signature, parameters and row type, and errors at their line.", "QueryLab.elm", 2.4), widgetTurn("The same Query Lab, tightened.", "QueryLab.elm", 1.2)] },
@@ -199,6 +244,11 @@ const replay = {
   ],
   critiques: [critique("QueryLab"), critique("RegressionBoard")],
   arrangements: [
+    ...[
+      ["live tiles", "Live tiles it is.", [{ op: "workspace", pack: "tiles" }]],
+      ["tiling window manager", "The Tiling WM it is.", [{ op: "workspace", pack: "tiled" }]],
+      ["agents layout", "Back on Agents.", [{ op: "workspace", pack: "classic-ide" }, { op: "switch", layout: "Agents" }]],
+    ].map(([words, say, ops]) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ say, ops }), "```"], input: 1800, output: 50, wait: 0.5 }] })),
     {
       words: "review layout",
       turns: [
@@ -223,14 +273,13 @@ const replay = {
     },
   ],
 };
-mkdirSync(join(project, ".teaide"));
+mkdirSync(join(project, ".teaide"), { recursive: true });
 writeFileSync(join(work, "replay.json"), JSON.stringify(replay, null, 2));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(work, "replay.json") }));
 const catalog = JSON.parse(execFileSync(join(build, "integrations/teaide_mcp.exe"), ["catalog"], { encoding: "utf8" }));
 for (const entry of catalog.integrations) entry.use = entry.name === "terminal" ? "live" : ["workspace", "git"].includes(entry.name) ? entry.use : "off";
 writeFileSync(join(project, ".teaide/integrations.json"), JSON.stringify(catalog, null, 2));
-const entry = { id: "p1", path: project, device: statSync(project).dev, inode: statSync(project).ino };
-writeFileSync(join(work, "home/projects.json"), JSON.stringify({ next: 2, projects: [entry] }));
+if (!extending) writeFileSync(join(work, "home/projects.json"), JSON.stringify({ next: 2, projects: [{ id: "p1", path: project, device: statSync(project).dev, inode: statSync(project).ino }] }));
 
 const env = {
   ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key !== "TEAIDE_TRUST")),
@@ -242,8 +291,9 @@ const env = {
   TEAIDE_TEAM_STORE: "file",
   GIT_CEILING_DIRECTORIES: work,
   PATH: `${join(work, "bin")}:${process.env.PATH}`,
+  SHELL: join(work, "bin/shell"),
 };
-const core = spawn(join(build, "core/bin/main.exe"), ["--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { cwd: join(work, "elsewhere"), env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
+const core = spawn(join(build, "core/bin/main.exe"), [...(extending ? [project] : []), "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { cwd: join(work, "elsewhere"), env, detached: true, stdio: ["ignore", "pipe", "inherit"] });
 const stopAll = () => {
   try {
     process.kill(-core.pid, "SIGTERM");
@@ -316,12 +366,12 @@ await context.addInitScript(() => {
 const page = await context.newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
-const frames = [];
+const reel = { folder: "frames", frames: [] };
 const cdp = await context.newCDPSession(page);
 cdp.on("Page.screencastFrame", ({ data, metadata, sessionId }) => {
-  const file = join(work, "frames", `${String(frames.length).padStart(6, "0")}.jpg`);
+  const file = join(work, reel.folder, `${String(reel.frames.length).padStart(6, "0")}.jpg`);
   writeFileSync(file, Buffer.from(data, "base64"));
-  frames.push({ file, at: metadata.timestamp });
+  reel.frames.push({ file, at: metadata.timestamp });
   cdp.send("Page.screencastFrameAck", { sessionId }).catch(() => {});
 });
 const marks = {};
@@ -372,30 +422,6 @@ const keys = async (labels, chord) => {
   await page.keyboard.press(chord);
 };
 
-const start = new URL(url);
-start.searchParams.set("theme", "g100");
-await page.goto(start.toString());
-await until("the start prompt", () => document.activeElement?.id === "start-prompt", null, 60000);
-await page.evaluate(() => document.fonts.ready);
-await sleep(800);
-await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: 2880, maxHeight: 1620, everyNthFrame: 1 });
-await sleep(300);
-mark("start");
-await sleep(1200);
-await type("open sqlgg");
-await until("sqlgg among the completions", () => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "sqlgg"));
-await sleep(700);
-await page.keyboard.press("Enter");
-await until("the trust prompt", () => !!document.querySelector("#trust-folder[open]"), null, 60000);
-await sleep(400);
-mark("trust");
-await sleep(2400);
-await click("#trust-folder-grant", { hold: 350 });
-await until("the empty Agents canvas", () => !!document.querySelector('#canvas[data-view="start"] .sp-field') && !document.querySelector("#trust-folder[open]"), null, 60000);
-await sleep(300);
-mark("empty");
-await sleep(1300);
-
 const made = async (name, words, pace) => {
   const before = events().filter((event) => event.kind === "goal.created").length;
   const field = (await page.locator("#canvas .sp-field").count()) > 0 ? "#canvas .sp-field" : "#canvas .wb-composer-field";
@@ -430,13 +456,6 @@ const grant = async () => {
       { consent: asked.payload.consent },
     );
 };
-const granting = setInterval(() => grant().catch(() => {}), 150);
-
-await made("lab", asks.lab, 0.32);
-await sleep(900);
-await click(page.getByText("Open QueryLab", { exact: true }));
-await sleep(1700);
-mark("lab-open");
 const visible = (selector) => page.locator(selector).filter({ visible: true });
 const pick = async (index, value) => {
   const select = visible("cds-select").nth(index);
@@ -453,6 +472,42 @@ const pick = async (index, value) => {
   }, value);
 };
 const shows = (what, pattern, timeout = 30000) => until(what, (source) => new RegExp(source).test(document.body.innerText), pattern.source, timeout);
+
+const composer = async () => click(visible("#canvas .wb-composer-field, #canvas .sp-field"), { hold: 120 });
+
+const granting = setInterval(() => grant().catch(() => {}), 150);
+const start = new URL(url);
+start.searchParams.set("theme", "g100");
+await page.goto(start.toString());
+if (!extending) {
+await until("the start prompt", () => document.activeElement?.id === "start-prompt", null, 60000);
+await page.evaluate(() => document.fonts.ready);
+await sleep(800);
+await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: 2880, maxHeight: 1620, everyNthFrame: 1 });
+await sleep(300);
+mark("start");
+await sleep(1200);
+await type("open sqlgg");
+await until("sqlgg among the completions", () => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "sqlgg"));
+await sleep(700);
+await page.keyboard.press("Enter");
+await until("the trust prompt", () => !!document.querySelector("#trust-folder[open]"), null, 60000);
+await sleep(400);
+mark("trust");
+await sleep(2400);
+await click("#trust-folder-grant", { hold: 350 });
+await until("the empty Agents canvas", () => !!document.querySelector('#canvas[data-view="start"] .sp-field') && !document.querySelector("#trust-folder[open]"), null, 60000);
+await sleep(300);
+mark("empty");
+await sleep(1300);
+
+
+
+await made("lab", asks.lab, 0.32);
+await sleep(900);
+await click(page.getByText("Open QueryLab", { exact: true }));
+await sleep(1700);
+mark("lab-open");
 
 await click(visible(".cm-content").last(), { hold: 150 });
 await page.keyboard.press("Meta+ArrowDown");
@@ -473,7 +528,6 @@ await shows("the java signature", /public int add_user/);
 mark("lab-language");
 await sleep(1800);
 
-const composer = async () => click(visible("#canvas .wb-composer-field, #canvas .sp-field"), { hold: 120 });
 await composer();
 await keys(["⌘", "N"], "Meta+n");
 await sleep(500);
@@ -541,11 +595,115 @@ await until("the merge", () => !document.querySelector('#canvas .wb-awaiting-row
 mark("brought");
 await sleep(1500);
 mark("end");
+await cdp.send("Page.stopScreencast");
+await sleep(300);
+writeFileSync(join(work, "recording.json"), JSON.stringify({ marks, frames: reel.frames, errors }, null, 2));
+}
+
+for (const name of Object.keys(marks)) delete marks[name];
+reel.folder = "frames2";
+reel.frames = [];
+writeFileSync(join(project, "README.md"), readFileSync(join(project, "README.md"), "utf8").trimEnd() + "\n\n## Regression tests\n\nRun `./run_test` after a build: it compares every test/*.sql with its test/out/*.xml.\n");
+await until("the workbench", () => !!document.querySelector("#canvas"), null, 60000);
+await page.evaluate(() => document.fonts.ready);
+if (await page.locator('#modes [data-mode="Agents"]').count()) await page.keyboard.press("Meta+1");
+await until("the Agents canvas", () => !!document.querySelector("#canvas .wb-composer-field, #canvas .sp-field"), null, 30000);
+await sleep(1200);
+await cdp.send("Page.startScreencast", { format: "jpeg", quality: 88, maxWidth: 2880, maxHeight: 1620, everyNthFrame: 1 });
+await sleep(300);
+mark("start");
+const ask = async (name, words, { fresh = false, pace = 0.55 } = {}) => {
+  await composer();
+  if (fresh) {
+    await keys(["⌘", "N"], "Meta+n");
+    await sleep(400);
+    await composer();
+  }
+  mark(`${name}-typing`);
+  await type(words, { pace });
+  await sleep(250);
+  await page.keyboard.press("Enter");
+  mark(`${name}-sent`);
+};
+
+await ask("terminal", asks.terminal, { fresh: true });
+await until("the terminal", () => [...document.querySelectorAll('.wb-view[data-view="terminal"], .wb-view[data-view="terminals"]')].some((view) => view.checkVisibility()), null, 20000);
+mark("terminal-shown");
+await sleep(1600);
+await ask("widgets", asks.widgets);
+await until("the widgets list", () => [...document.querySelectorAll('.wb-view[data-view="widgets"]')].some((view) => view.checkVisibility()), null, 20000);
+mark("widgets-shown");
+await sleep(2000);
+
+await ask("tiles", asks.tiles, { fresh: true });
+await until("Live tiles", () => /workspace=tiles/.test(location.href) || !!document.querySelector(".tiles, .wb-tiles, x-tiles, [data-workspace='tiles']"), null, 30000);
+mark("tiles-shown");
+await sleep(2500);
+const command = async (name, words) => {
+  await keys(["⌘", "K"], "Meta+k");
+  await until("the palette", () => /Part of a path/.test(document.body.innerHTML), null, 10000);
+  await sleep(650);
+  await type(`>${words}`, { pace: 0.5 });
+  await sleep(350);
+  mark(`${name}-picked`);
+  await page.keyboard.press("Enter");
+};
+await command("tiled", "tiling wm");
+await until("the Tiling WM", () => /workspace=tiled/.test(location.href) || !!document.querySelector("[data-workspace='tiled'], .tiled, x-tiled"), null, 30000);
+mark("tiled-shown");
+await sleep(2300);
+await page.screenshot({ path: join(work, "probe-tiled.png") });
+await command("classic", "classic ide");
+await sleep(1200);
+await keys(["⌘", "1"], "Meta+1");
+await until("the Agents canvas again", () => !!document.querySelector("#canvas .wb-composer-field, #canvas .sp-field"), null, 30000);
+mark("back");
+await sleep(1500);
+
+await keys(["⌘", "2"], "Meta+2");
+await sleep(700);
+await click(visible("#canvas [role=tab], #canvas button, #canvas cds-tab, #canvas a").filter({ hasText: "Your changes" }));
+await until("README.md among your changes", () => !!document.querySelector('#canvas .wb-review-file[data-file="README.md"]'), null, 20000);
+mark("changes");
+await sleep(900);
+await click('#canvas .wb-review-file[data-file="README.md"] .wb-review-file-header [data-action="Stage"]');
+await until("the staged group", () => !!document.querySelector('#canvas .wb-review-group[data-group="Staged for the next commit"]'), null, 20000);
+await sleep(400);
+await click("#canvas .wb-changes-message", { hold: 120 });
+await type(asks.commit, { pace: 0.3 });
+await sleep(300);
+await click("#changes-commit-button");
+await until("the commit", () => /Committed/.test(document.querySelector("#canvas .wb-changes-said")?.textContent ?? "") || /No changes of yours/.test(document.querySelector("#canvas")?.innerText ?? ""), null, 30000);
+mark("committed");
+await sleep(1200);
+
+await click('[data-menu="branch"]');
+await until("the branch picker", () => [...document.querySelectorAll('[data-menu="branch"] > *')].some((item) => /Agents' branches/.test(item.textContent)), null, 10000);
+mark("branches");
+await sleep(2200);
+await click(page.locator('[data-menu="branch"] cds-header-menu-item', { hasText: "Show branches" }));
+await until("the branches view", () => [...document.querySelectorAll('.wb-view[data-view="branches"]')].some((view) => view.checkVisibility()), null, 20000);
+mark("branches-shown");
+await sleep(2200);
+
+await keys(["⌘", "1"], "Meta+1");
+await sleep(600);
+await ask("budget", asks.budget, { fresh: true });
+await until("the budget stop", () => /Raise budget and continue/.test(document.querySelector("#canvas")?.innerText ?? ""), null, 60000);
+mark("budget-stopped");
+await sleep(1200);
+await click(visible("#canvas cds-button, #canvas button, #canvas .wb-ruling").filter({ hasText: "Raise budget and continue" }));
+await sleep(1100);
+await click(page.getByText(/^Continue with/).filter({ visible: true }));
+await until("the goal to finish", () => /41 regression tests/.test(document.querySelector("#canvas")?.innerText ?? ""), null, 60000);
+mark("budget-done");
+await sleep(1800);
+mark("end");
 
 clearInterval(granting);
 await cdp.send("Page.stopScreencast");
 await sleep(300);
-writeFileSync(join(work, "recording.json"), JSON.stringify({ marks, frames, errors }, null, 2));
+writeFileSync(join(work, "recording2.json"), JSON.stringify({ marks, frames: reel.frames, errors }, null, 2));
 await page.close();
 stopAll();
 await finish(browser, work);

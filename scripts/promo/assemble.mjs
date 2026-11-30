@@ -1,5 +1,5 @@
-// Turns a recording (the screencast frames and the story's marks) into the promo's cuts: the intro, the app framed as
-// a macOS window, the captions and the outro, joined by ffmpeg.
+// Turns the recordings (the screencast frames and the story's marks) into the promo's cuts: the intro, the app framed
+// as a macOS window, the captions, the explainer cards and the outro, joined by ffmpeg.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -10,7 +10,7 @@ const fade = 0.25;
 const win = { x: 192, y: 50, width: 1536, bar: 30, height: 864, radius: 10 };
 const content = { x: win.x, y: win.y + win.bar, width: win.width, height: win.height };
 
-export const assemble = async ({ browser, work, out, recording, build, root, ffmpeg }) => {
+export const assemble = async ({ browser, work, out, recordings, build, root, ffmpeg }) => {
   const media = join(work, "media");
   rmSync(media, { recursive: true, force: true });
   mkdirSync(media, { recursive: true });
@@ -27,9 +27,7 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
     .map(([family, weight, prefix]) => `@font-face { font-family: "${family}"; font-weight: ${weight}; src: url(data:font/woff2;base64,${font(prefix)}) format("woff2"); }`)
     .join("\n");
   const icon = readFileSync(join(root, "packaging/macos/AppIcon.svg"), "utf8").replace(/<\?xml[^>]*>/, "");
-  const { marks, frames } = recording;
-  const t0 = frames[0].at;
-  const first = readFileSync(frames[0].file).toString("base64");
+  const first = readFileSync(recordings[0].frames[0].file).toString("base64");
   const r = win.radius;
   const hole = `M0 0H${size.width}V${size.height}H0Z M${content.x} ${content.y}H${content.x + content.width}V${content.y + content.height - r}Q${content.x + content.width} ${content.y + content.height} ${content.x + content.width - r} ${content.y + content.height}H${content.x + r}Q${content.x} ${content.y + content.height} ${content.x} ${content.y + content.height - r}Z`;
   const stage = `<!doctype html><html><head><meta charset="utf-8"><style>
@@ -138,26 +136,37 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
     },
   }));
 
-  const last = frames.at(-1);
-  const list = frames.map((frame, index) => `file '${frame.file}'\nduration ${((frames[index + 1]?.at ?? last.at + 0.5) - frame.at).toFixed(4)}`);
-  writeFileSync(join(media, "frames.txt"), `ffconcat version 1.0\n${list.join("\n")}\nfile '${last.file}'\n`);
-  run([
-    "-f", "concat", "-safe", "0", "-i", join(media, "frames.txt"),
-    "-loop", "1", "-i", join(media, "chrome.png"),
-    "-filter_complex", `[0]fps=${fps},scale=${content.width}:${content.height}:flags=lanczos,pad=${size.width}:${size.height}:${content.x}:${content.y}:black[app];[app][1]overlay=0:0:shortest=1,format=yuv420p`,
-    ...encode, join(media, "app.mp4"),
-  ]);
+  const reels = recordings.map((recording, index) => {
+    const { frames: shot, marks: marked } = recording;
+    const name = index === 0 ? "app" : `app${index + 1}`;
+    const last = shot.at(-1);
+    const list = shot.map((frame, at) => `file '${frame.file}'\nduration ${((shot[at + 1]?.at ?? last.at + 0.5) - frame.at).toFixed(4)}`);
+    writeFileSync(join(media, `${name}.txt`), `ffconcat version 1.0\n${list.join("\n")}\nfile '${last.file}'\n`);
+    run([
+      "-f", "concat", "-safe", "0", "-i", join(media, `${name}.txt`),
+      "-loop", "1", "-i", join(media, "chrome.png"),
+      "-filter_complex", `[0]fps=${fps},scale=${content.width}:${content.height}:flags=lanczos,pad=${size.width}:${size.height}:${content.x}:${content.y}:black[app];[app][1]overlay=0:0:shortest=1,format=yuv420p`,
+      ...encode, join(media, `${name}.mp4`),
+    ]);
+    return { file: join(media, `${name}.mp4`), marks: marked, t0: shot[0].at };
+  });
 
-  const at = (name, shift = 0) => {
-    if (marks[name] === undefined) throw new Error(`no mark ${name}`);
-    return marks[name] - t0 + shift;
+  const at = (name, shift = 0, reel = 0) => {
+    if (reels[reel].marks[name] === undefined) throw new Error(`no mark ${name}`);
+    return reels[reel].marks[name] - reels[reel].t0 + shift;
   };
+  const second = (name, shift = 0) => at(name, shift, 1);
   const captions = {
     trust: { text: "Nothing runs until you trust the folder", from: at("trust", 0.3), to: at("trust", 3.2) },
     maker: { text: "A widget from one sentence — type-checked, run on live data, design-checked", from: at("lab-sent", 0.6), to: at("lab-asked", 1.6) },
     live: { text: "Live answers from sqlgg's own CLI: errors at their line, any dialect, any language", from: at("lab-error", -0.4), to: at("lab-language", 1.8) },
     layout: { text: "The IDE rearranges itself by words", from: at("layout-sent", 0.2), to: at("layout-done", 0.6) },
     agents: { text: "Agents work on their own branch; you review with evidence", from: at("agent-done", -1.2), to: at("accepted", 0.4) },
+    summon: { reel: 1, text: "Summon any panel by name — instant, no model involved", from: second("terminal-sent", -0.4), to: second("widgets-shown", 1.6) },
+    looks: { reel: 1, text: "Ask the IDE to change how it looks — it is made of widgets too", from: second("tiles-sent", -0.4), to: second("tiled-shown", 1.8) },
+    changes: { reel: 1, text: "Your own edits: stage and commit, beside the agents' work", from: second("changes", -0.4), to: second("committed", 0.8) },
+    branches: { reel: 1, text: "Agents' branches are named by what you asked for", from: second("branches", -0.5), to: second("branches-shown", 1.2) },
+    budget: { reel: 1, text: "Every goal runs inside a budget; raise it to go on", from: second("budget-stopped", -1.2), to: second("budget-done", 1.2) },
   };
   for (const [name, caption] of Object.entries(captions)) {
     await set({ classes: { backdrop: "", win: "" }, texts: { caption: caption.text }, styles: { backdrop: hidden, shadow: hidden, win: hidden, icon: hidden, cursor: hidden, line: hidden, version: hidden, caption: { display: "flex" } } });
@@ -165,11 +174,28 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
   }
   await page.close();
 
+  const cardLength = 4.2;
+  const board = await browser.newPage({ viewport: size, deviceScaleFactor: 1 });
+  await board.setContent(cardsPage(faces));
+  await board.evaluate(() => document.fonts.ready);
+  const cards = [];
+  for (const card of [0, 1, 2, 3]) {
+    const folder = join(media, `card${card}`);
+    mkdirSync(folder);
+    for (let index = 0; index < Math.round(cardLength * fps); index++) {
+      await board.evaluate(({ card, t }) => window.draw(card, t), { card, t: index / fps });
+      await board.screenshot({ path: join(folder, `${String(index).padStart(5, "0")}.jpg`), type: "jpeg", quality: 95 });
+    }
+    run(["-framerate", String(fps), "-i", join(folder, "%05d.jpg"), ...encode, join(media, `card${card}.mp4`)]);
+    cards.push({ file: join(media, `card${card}.mp4`), length: cardLength });
+  }
+  await board.close();
+
   const cut = (name, parts) => {
     const clips = parts.map((part, index) => {
       if (part.file) return { ...part, length: part.length };
       const file = join(media, `${name}-${index}.mp4`);
-      run(["-ss", part.from.toFixed(3), "-to", part.to.toFixed(3), "-i", join(media, "app.mp4"), ...encode, file]);
+      run(["-ss", part.from.toFixed(3), "-to", part.to.toFixed(3), "-i", reels[part.reel ?? 0].file, ...encode, file]);
       return { ...part, file, length: part.to - part.from };
     });
     const starts = [];
@@ -220,6 +246,13 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
 
   const intro = { file: join(media, "intro.mp4"), length: introLength };
   const outro = { file: join(media, "outro.mp4"), length: outroLength };
+  const appended = [
+    { reel: 1, from: second("terminal-typing", -0.9), to: second("widgets-shown", 1.6), captions: ["summon"] },
+    { reel: 1, from: second("tiles-typing", -0.9), to: second("tiled-shown", 1.8), captions: ["looks"] },
+    { reel: 1, from: second("changes", -0.9), to: second("committed", 0.8), captions: ["changes"] },
+    { reel: 1, from: second("branches", -0.9), to: second("branches-shown", 1.2), captions: ["branches"] },
+    { reel: 1, from: second("budget-stopped", -1.6), to: second("budget-done", 1.2), captions: ["budget"] },
+  ];
   const full = cut("teaide-promo", [
     intro,
     { join: "cut", from: 0, to: at("lab-asked", 2.2), captions: ["trust", "maker"] },
@@ -229,6 +262,8 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
     { from: at("agent-typing", -1.0), to: at("agent-sent", 2.8) },
     { from: at("agent-done", -1.4), to: at("review", 4.4), captions: ["agents"] },
     { from: at("bring-preview", -0.6), to: at("end") },
+    ...appended,
+    ...cards,
     outro,
   ]);
   const short = cut("teaide-promo-30s", [
@@ -238,8 +273,133 @@ export const assemble = async ({ browser, work, out, recording, build, root, ffm
     { from: at("lab-asked", -3.2), to: at("lab-asked", 2.4), captions: ["maker"] },
     { from: at("lab-error", -0.3), to: at("lab-dialect", 0.6) },
     { from: at("layout-sent", -0.4), to: at("layout-done", -0.4), captions: ["layout"] },
+    { reel: 1, from: second("tiles-sent", -0.6), to: second("tiles-shown", 2.2), captions: ["looks"] },
     { from: at("review", -0.3), to: at("review", 4.4), captions: ["agents"] },
     outro,
   ]);
-  return { full, short };
+  const explainer = cut("teaide-explainer", [...cards, outro]);
+  return [full, short, explainer];
 };
+
+const cardsPage = (faces) => `<!doctype html><html><head><meta charset="utf-8"><style>
+  ${faces}
+  html, body { margin: 0; width: 1920px; height: 1080px; overflow: hidden; background: #161616; color: #f4f4f4; font-family: "IBM Plex Sans", sans-serif; -webkit-font-smoothing: antialiased; }
+  body { background: radial-gradient(1100px 700px at 18% 10%, #132322 0%, #161616 60%); }
+  .card { position: absolute; inset: 0; display: none; }
+  .eyebrow { position: absolute; left: 160px; top: 150px; font: 400 18px "IBM Plex Mono", monospace; color: #3ddbd9; letter-spacing: .06em; }
+  .title { position: absolute; left: 160px; top: 186px; font-size: 60px; font-weight: 300; letter-spacing: -.01em; }
+  .in { opacity: 0; transform: translateY(14px); }
+  .box { position: absolute; top: 430px; width: 330px; height: 230px; background: #262626; box-shadow: inset 0 3px 0 #0f62fe; padding: 34px 30px; box-sizing: border-box; }
+  .box.core { box-shadow: inset 0 3px 0 #3ddbd9; }
+  .box b { display: block; font-size: 32px; font-weight: 600; margin-bottom: 16px; }
+  .box span { display: block; font-size: 21px; line-height: 1.45; color: #c6c6c6; }
+  .arrow { position: absolute; top: 544px; height: 2px; background: #6f6f6f; transform-origin: 0 50%; }
+  .arrow::after { content: ""; position: absolute; right: -2px; top: -6px; border: 7px solid transparent; border-left: 10px solid #6f6f6f; border-right: 0; }
+  .note { position: absolute; left: 160px; top: 760px; font-size: 24px; color: #a8a8a8; }
+  .rail { position: absolute; left: 270px; top: 520px; width: 1380px; height: 2px; background: #393939; }
+  .fill { position: absolute; left: 270px; top: 520px; height: 2px; background: #3ddbd9; }
+  .node { position: absolute; top: 507px; width: 28px; height: 28px; margin-left: -14px; border-radius: 50%; background: #161616; border: 2px solid #6f6f6f; box-sizing: border-box; }
+  .node.lit { border-color: #3ddbd9; background: #0b3a39; }
+  .token { position: absolute; top: 511px; width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: #3ddbd9; box-shadow: 0 0 0 6px rgba(61,219,217,.18), 0 0 24px rgba(61,219,217,.5); }
+  .step { position: absolute; top: 566px; width: 210px; margin-left: -105px; text-align: center; }
+  .step b { display: block; font-size: 24px; font-weight: 600; margin-bottom: 10px; color: #8d8d8d; }
+  .step.lit b { color: #f4f4f4; }
+  .step span { display: block; font-size: 18px; line-height: 1.4; color: #8d8d8d; }
+  .cell { position: absolute; width: 470px; height: 200px; background: #262626; padding: 30px; box-sizing: border-box; }
+  .cell i { display: block; width: 32px; height: 4px; background: #3ddbd9; margin-bottom: 22px; }
+  .cell b { display: block; font-size: 27px; font-weight: 600; margin-bottom: 12px; }
+  .cell span { display: block; font-size: 20px; line-height: 1.4; color: #c6c6c6; }
+  .head { position: absolute; top: 380px; font: 400 20px "IBM Plex Mono", monospace; letter-spacing: .04em; }
+  .row { position: absolute; left: 300px; width: 1320px; height: 104px; box-shadow: inset 0 -1px 0 #393939; }
+  .row .them { position: absolute; left: 0; top: 34px; font-size: 30px; color: #8d8d8d; }
+  .row .us { position: absolute; left: 700px; top: 34px; font-size: 30px; color: #f4f4f4; }
+  .row .us::before { content: ""; position: absolute; left: -44px; top: 9px; width: 16px; height: 8px; border-left: 3px solid #3ddbd9; border-bottom: 3px solid #3ddbd9; transform: rotate(-45deg); }
+</style></head><body>
+  <div class="card" id="c0">
+    <div class="eyebrow">HOW IT'S BUILT · 1/4</div>
+    <div class="title">Four layers, one language of types</div>
+    ${[
+      ["Dartea", "Our Elm compiler: widgets and agent programs are typed Elm"],
+      ["teagent", "Typed agent programs; every effect goes through the core"],
+      ["TeaIDE core", "Local: files, git, LSP, worktrees, the journal"],
+      ["The UI", "IBM Carbon, drawn from widgets that are data"],
+    ]
+      .map(([name, text], index) => `<div class="box in${index === 2 ? " core" : ""}" style="left:${195 + index * 400}px"><b>${name}</b><span>${text}</span></div>`)
+      .join("")}
+    ${[0, 1, 2].map((index) => `<div class="arrow" style="left:${195 + index * 400 + 336}px;width:58px"></div>`).join("")}
+    <div class="note in">The model writes programs; the types decide what they may touch.</div>
+  </div>
+  <div class="card" id="c1">
+    <div class="eyebrow">HOW A WIDGET IS BORN · 2/4</div>
+    <div class="title">From one sentence to a checked widget</div>
+    <div class="rail"></div><div class="fill"></div>
+    ${[
+      ["Sentence", "“Query Lab widget — …”"],
+      ["Route", "a widget, not a code change"],
+      ["Model writes Elm", "against typed integration answers"],
+      ["Dartea checks", "types, or back to the model"],
+      ["Live trial", "on the project's real data"],
+      ["Design check", "geometry, contrast, a11y"],
+      ["Keep", "you decide"],
+    ]
+      .map(([name, text], index) => `<div class="node" style="left:${270 + index * 230}px"></div><div class="step" style="left:${270 + index * 230}px"><b>${name}</b><span>${text}</span></div>`)
+      .join("")}
+    <div class="token"></div>
+  </div>
+  <div class="card" id="c2">
+    <div class="eyebrow">WHY IT'S SAFE · 3/4</div>
+    <div class="title">Control is built in, not bolted on</div>
+    ${[
+      ["Permissions in the types", "An agent program can only do what its type allows."],
+      ["Outbound actions ask first", "Posting, sending and deploying wait for your yes."],
+      ["Agents on their own branch", "Nothing lands in yours until you accept it."],
+      ["Trust before anything runs", "A repository's tools, models and toolchains included."],
+      ["Widgets are data, not HTML", "No scripts injected into the IDE."],
+      ["A local core, your model", "Your code stays on your machine."],
+    ]
+      .map(([name, text], index) => `<div class="cell in" style="left:${225 + (index % 3) * 500}px;top:${370 + Math.floor(index / 3) * 230}px"><i></i><b>${name}</b><span>${text}</span></div>`)
+      .join("")}
+  </div>
+  <div class="card" id="c3">
+    <div class="eyebrow">THE DIFFERENCE · 4/4</div>
+    <div class="title">Not another chat in an editor</div>
+    <div class="head in" style="left:300px;color:#8d8d8d">TYPICAL AI IDE</div>
+    <div class="head in" style="left:1000px;color:#3ddbd9">TEAIDE</div>
+    ${[
+      ["Writes into your files", "Works on its own branch"],
+      ["Rules in a prompt", "Permissions in types"],
+      ["A chat history", "A journal you can replay"],
+      ["A fixed UI", "Rebuilt by words"],
+    ]
+      .map(([them, us], index) => `<div class="row in" style="top:${430 + index * 104}px"><span class="them">${them}</span><span class="us">${us}</span></div>`)
+      .join("")}
+  </div>
+  <script>
+    const clamp = (x) => Math.max(0, Math.min(1, x));
+    const ease = (x) => 1 - Math.pow(1 - clamp(x), 3);
+    const reveal = (node, t) => { node.style.opacity = String(ease(t / 0.45)); node.style.transform = "translateY(" + (14 * (1 - ease(t / 0.45))) + "px)"; };
+    window.draw = (card, t) => {
+      document.querySelectorAll(".card").forEach((node, index) => (node.style.display = index === card ? "block" : "none"));
+      const root = document.getElementById("c" + card);
+      const heading = ease(t / 0.4);
+      root.querySelector(".title").style.opacity = String(heading);
+      root.querySelector(".eyebrow").style.opacity = String(heading);
+      if (card === 0) {
+        root.querySelectorAll(".box").forEach((node, index) => reveal(node, t - 0.35 - index * 0.38));
+        root.querySelectorAll(".arrow").forEach((node, index) => { const grow = ease((t - 0.6 - index * 0.38) / 0.3); node.style.transform = "scaleX(" + grow + ")"; node.style.opacity = String(grow); });
+        reveal(root.querySelector(".note"), t - 2.0);
+      }
+      if (card === 1) {
+        const steps = root.querySelectorAll(".step");
+        const travel = clamp((t - 0.5) / 2.8);
+        const position = travel * (steps.length - 1);
+        root.querySelector(".token").style.left = 270 + position * 230 + "px";
+        root.querySelector(".fill").style.width = position * 230 + "px";
+        root.querySelectorAll(".node").forEach((node, index) => node.classList.toggle("lit", position >= index - 0.02));
+        steps.forEach((node, index) => { node.classList.toggle("lit", position >= index - 0.02); node.style.opacity = String(0.55 + 0.45 * ease(t / 0.4)); });
+      }
+      if (card === 2) root.querySelectorAll(".cell").forEach((node, index) => reveal(node, t - 0.35 - index * 0.22));
+      if (card === 3) root.querySelectorAll(".in").forEach((node, index) => reveal(node, t - 0.3 - index * 0.3));
+    };
+  </script>
+</body></html>`;
