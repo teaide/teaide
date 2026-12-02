@@ -2,9 +2,14 @@
 
 type t
 
+(** A variable's value for a server the core starts. *)
+type value =
+  | Plain of string
+  | Hidden of string  (** A secret: the server gets it, and nothing the core reports of the server contains it. *)
+
 (** Where a server runs and how the core reaches it. *)
 type endpoint =
-  | Process of { command : string; args : string list; env : (string * string) list; cwd : string; path : string list }
+  | Process of { command : string; args : string list; env : (string * value) list; withheld : string list; cwd : string; path : string list }
   | Streamable of { url : string; bearer : string option }  (** Streamable HTTP. *)
   | Events of { url : string; bearer : string option }  (** The legacy HTTP with server-sent events. *)
 
@@ -27,8 +32,12 @@ type error =
   | No_endpoint  (** The event stream never said where to post. *)
   | Tool_failed of { text : string; error : Yojson.Safe.t }
       (** The tool reported an error: its text, and the [error] of its structured content, or [null]. *)
+  | Exited of { code : int; said : string }
+      (** The server's process ended: its exit code and the end of its stderr, secrets blanked. *)
 
 val connect : endpoint -> (t * tool list, [> `Client of error | `Http of Http.error ]) result Lwt.t
 val call : t -> string -> Yojson.Safe.t -> (Yojson.Safe.t, [> `Client of error | `Http of Http.error ]) result Lwt.t
 val close : t -> unit Lwt.t
+
+val ended : t -> error Lwt.t
 val json_of_error : error -> Yojson.Safe.t

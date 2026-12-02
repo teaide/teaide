@@ -872,7 +872,15 @@ update msg model =
                             ( { model | active = modBy count (model.active + by), walk = Walking }, [] )
 
         Ran tab ->
-            Maybe.withDefault ( model, [] ) (Maybe.map (\item -> run tab item model) (activeItem model))
+            case ( activeItem model, String.trim model.query ) of
+                ( Just item, _ ) ->
+                    run tab item model
+
+                ( Nothing, "" ) ->
+                    ( model, [] )
+
+                ( Nothing, words ) ->
+                    ( model, [ Call (ToolCall { call = "home:summon", integration = "agents", tool = "summon", arguments = Encode.object [ ( "text", Encode.string words ) ] }) ] )
 
         Chose index tab ->
             Maybe.withDefault ( model, [] ) (Maybe.map (\item -> run tab item { model | active = index }) (List.head (List.drop index (items model))))
@@ -1011,6 +1019,12 @@ answered key outcome model =
               }
             , []
             )
+
+        ( "summon", Ok _ ) ->
+            ( { model | query = "", active = 0, walk = Resting, problem = Nothing }, [ SetField "" ] )
+
+        ( "summon", Err _ ) ->
+            ( model, [] )
 
         ( "recent", Ok value ) ->
             ( { model

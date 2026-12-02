@@ -17,6 +17,7 @@ type Link
     | NeedsAuth String
     | Authorizing String
     | Broken Decode.Value
+    | Restarting { error : Decode.Value, tries : Int, retryIn : Float }
     | Disabled
 
 
@@ -69,7 +70,7 @@ type Making
     | Refused String
 
 
-{-| What became of the last switch, sign-in or secret asked for.
+{-| What became of the last switch or sign-in asked for.
 -}
 type Acting
     = Quiet
@@ -87,7 +88,6 @@ type Msg
     | Answered (Result String Decode.Value)
     | Switch String String
     | Connect String
-    | Remember String String
     | Acted String (Result String ())
 
 
@@ -144,9 +144,6 @@ update msg model =
         Connect name ->
             ( model, Live.attempt (Acted ("Sign in to " ++ name ++ " in the browser")) (Integration.connect name) )
 
-        Remember variable value ->
-            ( model, Live.attempt (Acted (variable ++ " is kept in the Keychain")) (Integration.remember variable value) )
-
         Acted done (Ok ()) ->
             ( { model | acting = Done done }, Cmd.none )
 
@@ -199,6 +196,12 @@ catalog value =
                             "failed" ->
                                 Decode.map Broken (Decode.field "error" Decode.value)
 
+                            "restarting" ->
+                                Decode.map3 (\error tries retryIn -> Restarting { error = error, tries = tries, retryIn = retryIn })
+                                    (Decode.field "error" Decode.value)
+                                    (Decode.field "tries" Decode.int)
+                                    (Decode.field "retry_in" Decode.float)
+
                             "off" ->
                                 Decode.succeed Disabled
 
@@ -246,13 +249,13 @@ view model =
         linkTag link =
             case link of
                 Starting ->
-                    Widget.tag Widget.Blue "connecting"
+                    Widget.tag Widget.Blue "starting"
 
                 Ready ->
                     Widget.tag Widget.Green "running"
 
                 NeedsSecrets _ ->
-                    Widget.tag Widget.WarmGray "needs secrets"
+                    Widget.tag Widget.WarmGray "needs a secret"
 
                 NeedsAuth _ ->
                     Widget.tag Widget.Magenta "needs sign-in"
@@ -263,23 +266,54 @@ view model =
                 Broken _ ->
                     Widget.tag Widget.Red "failed"
 
+                Restarting _ ->
+                    Widget.tag Widget.Red "restarting"
+
                 Disabled ->
                     Widget.tag Widget.Gray "off"
 
         problem error =
             let
                 text key =
-                    Result.withDefault "" (Decode.decodeValue (Decode.field key Decode.string) error)
-            in
-            text "in" ++ ": " ++ text "error" ++ " " ++ Encode.encode 0 error
+                    Decode.decodeValue (Decode.field key Decode.string) error
 
-        secrets variables =
-            List.map (\variable -> Widget.field variable (Remember variable)) variables
+                number key =
+                    Decode.decodeValue (Decode.field key Decode.int) error
+            in
+            case ( text "error", number "code", text "said" ) of
+                ( Ok "exited", Ok code, Ok "" ) ->
+                    "Its server exited with code " ++ String.fromInt code ++ " and said nothing."
+
+                ( Ok "exited", Ok code, Ok said ) ->
+                    "Its server exited with code " ++ String.fromInt code ++ ": " ++ said
+
+                ( Ok "missing_program", _, _ ) ->
+                    "Its program is not installed: " ++ Result.withDefault "" (text "program")
+
+                ( Ok "closed", _, _ ) ->
+                    "Its server closed the connection."
+
+                ( Ok "silent", _, _ ) ->
+                    "Its server did not answer within 30 seconds."
+
+                _ ->
+                    Result.withDefault "" (text "in") ++ ": " ++ Result.withDefault "" (text "error") ++ " " ++ Encode.encode 0 error
+
+        secrets integration variables =
+            List.map
+                (\variable ->
+                    Widget.secret
+                        { integration = integration.name
+                        , variable = variable
+                        , about = "Kept in the macOS Keychain and given only to " ++ integration.title ++ "'s server, which starts again live with it. TeaIDE never shows it again."
+                        }
+                )
+                variables
 
         linkRows integration =
             case integration.link of
                 NeedsSecrets variables ->
-                    Widget.muted "Type each secret and press Enter; it is kept in the macOS Keychain." :: secrets variables
+                    Widget.muted ("Live " ++ integration.title ++ " needs " ++ String.join ", " variables ++ ".") :: secrets integration variables
 
                 NeedsAuth url ->
                     [ Widget.line
@@ -297,7 +331,13 @@ view model =
                     ]
 
                 Broken error ->
-                    Widget.notification Widget.Error "Not connected" (problem error) :: secrets integration.needs
+                    Widget.notification Widget.Error "Not connected" (problem error) :: secrets integration integration.needs
+
+                Restarting restarting ->
+                    Widget.notification Widget.Error
+                        ("Starting again in " ++ String.fromInt (round restarting.retryIn) ++ " s")
+                        (problem restarting.error ++ " (try " ++ String.fromInt restarting.tries ++ ")")
+                        :: secrets integration integration.needs
 
                 Starting ->
                     []
@@ -308,10 +348,24 @@ view model =
                 Disabled ->
                     []
 
+        liveSetup integration =
+            case ( integration.mode, integration.needs, List.head (List.filter (\side -> side == "live") integration.modes) ) of
+                ( Real, _, _ ) ->
+                    []
+
+                ( _, [], _ ) ->
+                    []
+
+                ( _, _, Nothing ) ->
+                    []
+
+                ( _, needs, Just _ ) ->
+                    [ Widget.details ("Go live: " ++ String.join ", " needs) (Widget.column (secrets integration needs)) ]
+
         modeTag mode =
             case mode of
                 Demo ->
-                    Widget.tag Widget.Purple "demo"
+                    Widget.tag Widget.Purple "replay"
 
                 Real ->
                     Widget.tag Widget.Teal "live"
@@ -336,7 +390,7 @@ view model =
                     Widget.structuredList [ "Tool", "What it does", "" ]
                         (List.map
                             (\one ->
-                                [ Widget.column [ Widget.code one.name, accessTag one.access ]
+                                [ Widget.line [ Widget.text (String.join "_\u{200B}" (String.split "_" one.name)), accessTag one.access ]
                                 , Widget.text one.about
                                 , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
                                 ]
@@ -367,6 +421,7 @@ view model =
                             ]
                       ]
                     , linkRows integration
+                    , liveSetup integration
                     , if List.isEmpty integration.needs then
                         []
 

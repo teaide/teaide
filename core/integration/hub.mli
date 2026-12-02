@@ -28,6 +28,7 @@ and problem =
   | Not_opened of int  (** [open] exited with this code instead of opening the browser. *)
   | Unwritable of string  (** The integrations file could not be read or written. *)
   | Crashed of string  (** An exception, as OCaml prints it. *)
+  | Not_needed of { integration : string; variable : string }  (** A secret the integration does not declare it needs. *)
 
 (** Why a tool cannot be reached, with what was asked for. *)
 type missing = No_integration of string | Not_connected of string | No_tool of { integration : string; tool : string }
@@ -79,6 +80,8 @@ val host :
   (unit, [> `Hub of problem ]) result
 
 val choose : t -> integration:string -> [ `Demo | `Live | `Off ] -> (unit, error) result Lwt.t
+
+val keep_secret : t -> integration:string -> variable:string -> string -> (unit, error) result Lwt.t
 
 (** Reads [.teaide/integrations.json] again and restarts what changed; until the folder is trusted ([Trust]) only
     TeaIDE's own inert servers start. *)

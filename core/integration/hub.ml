@@ -21,6 +21,7 @@ and problem =
   | Not_opened of int
   | Unwritable of string
   | Crashed of string
+  | Not_needed of { integration : string; variable : string }
 
 (** What a connected integration offers. *)
 type service =
@@ -38,9 +39,11 @@ type link =
   | Authorizing of { login : Oauth.flow; server : string }  (** The browser was opened at the login. *)
   | Ready of { service : service; device : Device.t }
   | Failed of error
+  | Restarting of { error : error; tries : int; retry_in : float }
+      (** Its server ended; it starts again in [retry_in] s, the [tries]th time in a row. *)
 
-(** One integration: its configuration, its link, and the attempt that may still change the link. *)
-type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int }
+(** One integration: its configuration, its link, the attempt that may change it, and its restarts in a row. *)
+type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int; mutable tries : int }
 
 (** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
 type bound = {
@@ -108,7 +111,9 @@ let json_of_error (error : error) =
           | Not_listening -> [ ("error", `String "not_listening") ]
           | Not_opened code -> [ ("error", `String "not_opened"); ("code", `Int code) ]
           | Unwritable reason -> [ ("error", `String "unwritable"); ("reason", `String reason) ]
-          | Crashed reason -> [ ("error", `String "crashed"); ("reason", `String reason) ]))
+          | Crashed reason -> [ ("error", `String "crashed"); ("reason", `String reason) ]
+          | Not_needed { integration; variable } ->
+              [ ("error", `String "not_needed"); ("integration", `String integration); ("variable", `String variable) ]))
 
 let problem ~integration ~tool (error : error) : Protocol.problem =
   match error with
@@ -212,16 +217,16 @@ let admitted ~project (configs : Config.t list) =
           | Demo _ | Live _ | Off -> { config with use = Off })
         configs
 
+let environment ~project name =
+  Option.fold
+    ~none:(match name with "WORKSPACE_DIR" -> Some project | _ -> None)
+    ~some:Option.some
+    (Option.bind (Sys.getenv_opt name) (function "" -> None | value -> Some value))
+
 let configured t =
   match Yojson.Safe.from_file t.file with
   | exception (Sys_error _ | Yojson.Json_error _) -> Lwt.return []
   | json ->
-      let environment name =
-        Option.fold
-          ~none:(match name with "WORKSPACE_DIR" -> Some t.project | _ -> None)
-          ~some:Option.some
-          (Option.bind (Sys.getenv_opt name) (function "" -> None | value -> Some value))
-      in
       let unset =
         List.sort_uniq compare
           (List.concat_map
@@ -232,18 +237,44 @@ let configured t =
                | Live (Ok (Http { credential = Unset name; _ } | Sse { credential = Unset name; _ })) ->
                    [ name ]
                | Demo _ | Live _ | Off -> [])
-             (Result.value ~default:[] (Config.parse ~lookup:environment json)))
+             (Result.value ~default:[] (Config.parse ~lookup:(environment ~project:t.project) json)))
       in
       Lwt.map
         (fun found ->
           admitted ~project:t.project
           @@ Result.value ~default:[]
                (Config.parse
-               ~lookup:(fun name -> Option.fold ~none:(Option.join (List.assoc_opt name found)) ~some:Option.some (environment name))
+               ~lookup:(fun name -> Option.fold ~none:(Option.join (List.assoc_opt name found)) ~some:Option.some (environment ~project:t.project name))
                json))
         (Lwt_list.map_s
            (fun name -> Lwt.map (fun found -> (name, Result.value ~default:None found)) (Keychain.find ("secret:" ^ name)))
            unset)
+
+let resolved t (env : (string * Config.piece list) list) =
+  let named = List.sort_uniq compare (List.concat_map (fun (_, pieces) -> List.filter_map (function Config.Secret name -> Some name | Text _ -> None) pieces) env) in
+  Lwt.map
+    (fun found ->
+      let missing = List.filter_map (function name, Ok None -> Some name | _, (Ok (Some _) | Error _) -> None) found in
+      match (List.find_map (function _, Error (`Keychain error) -> Some error | _, Ok _ -> None) found, missing) with
+      | Some error, _ -> Error (`Keychain error)
+      | None, _ :: _ -> Error (`Missing missing)
+      | None, [] ->
+          let secret name = Option.bind (List.assoc_opt name found) (fun found -> Option.join (Result.to_option found)) in
+          Ok
+            (List.map
+               (fun (key, pieces) ->
+                 let text = String.concat "" (List.map (function Config.Text text -> text | Secret name -> Option.value ~default:"" (secret name)) pieces) in
+                 (key, match List.filter_map (function Config.Secret name -> Some name | Text _ -> None) pieces with [] -> Client.Plain text | _ :: _ -> Client.Hidden text))
+               env))
+    (Lwt_list.map_s
+       (fun name ->
+         Option.fold
+           ~none:(Lwt.map (fun found -> (name, found)) (Keychain.find ("secret:" ^ name)))
+           ~some:(fun value -> Lwt.return (name, Ok (Some value)))
+           (environment ~project:t.project name))
+       named)
+
+let withheld t = List.sort_uniq compare (List.concat_map (fun entry -> entry.config.live.needs) t.entries)
 
 let clipped text limit =
   if String.length text <= limit then text
@@ -329,11 +360,27 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
              | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
          tools)
 
-let connect t entry =
+let rec connect t entry =
   entry.attempt <- entry.attempt + 1;
   let attempt = entry.attempt and config = entry.config in
-  let settle link =
+  let restarting error =
+    entry.tries <- entry.tries + 1;
+    Restarting { error; tries = entry.tries; retry_in = Float.min 60. (2. ** float_of_int (entry.tries - 1)) }
+  in
+  let rec settle link =
     match (entry.attempt = attempt, link) with
+    | true, Restarting { retry_in; _ } ->
+        relinked t entry link;
+        Lwt.async (fun () -> Lwt.bind (Lwt_unix.sleep retry_in) (fun () -> if entry.attempt = attempt then connect t entry else Lwt.return_unit))
+    | true, Ready { service = Mcp { client; _ }; _ } ->
+        relinked t entry link;
+        let began = Unix.gettimeofday () in
+        Lwt.async (fun () ->
+            Lwt.map
+              (fun ended ->
+                if Unix.gettimeofday () -. began > 30. then entry.tries <- 0;
+                if entry.attempt = attempt then settle (restarting (`Client ended)))
+              (Client.ended client))
     | true, link -> relinked t entry link
     | false, Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
     | false, _ -> ()
@@ -401,7 +448,16 @@ let connect t entry =
   in
   let linked (transport : Config.transport) =
     match transport with
-    | Stdio { command; args; env } -> opened (Client.Process { command; args; env; cwd = t.project; path = t.path })
+    | Stdio { command; args; env } ->
+        Lwt.bind (resolved t env) (function
+          | Error (`Missing names) -> Lwt.return_ok (Needs_secrets names)
+          | Error (`Keychain _ as error) -> Lwt.return_error error
+          | Ok env ->
+              Lwt.map
+                (function
+                  | Error (`Client (Client.Closed | Client.Silent | Client.Exited _) as error) -> Ok (restarting error)
+                  | other -> other)
+                (opened (Client.Process { command; args; env; withheld = withheld t; cwd = t.project; path = t.path })))
     | Http { url; credential } -> remote (fun bearer -> Client.Streamable { url; bearer }) url credential
     | Sse { url; credential } -> remote (fun bearer -> Client.Events { url; bearer }) url credential
     | Openapi { spec; base; token } ->
@@ -424,7 +480,8 @@ let connect t entry =
 let restart t entry =
   (match entry.link with
   | Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
-  | Ready { service = Rest _ | Core _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> ());
+  | Ready { service = Rest _ | Core _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> ());
+  entry.tries <- 0;
   relinked t entry Starting;
   Lwt.async (fun () -> connect t entry)
 
@@ -483,7 +540,7 @@ let call t ~integration ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
   | Some { link = Needs_auth { login; _ } | Authorizing { login; _ }; _ } ->
       Lwt.return_error (`Hub (Needs_login { integration; url = Oauth.url login }))
   | Some { link = Needs_secrets variables; _ } -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
-  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Failed _; _ } -> Lwt.return_error (`Hub (Unavailable integration))
+  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Failed _ | Restarting _; _ } -> Lwt.return_error (`Hub (Unavailable integration))
 
 let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.Safe.t, error) result Lwt.t =
   match List.find_opt (fun entry -> entry.config.name = integration) t.entries with
@@ -492,14 +549,21 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
       let endpoint =
         match entry.config.use with
         | Demo (Ok (Stdio { command; args; env })) | Live (Ok (Stdio { command; args; env })) ->
-            Some (Client.Process { command; args; env = (variable, value) :: List.remove_assoc variable env; cwd = t.project; path = t.path })
-        | Demo (Ok (Http { url; _ })) | Live (Ok (Http { url; _ })) -> Some (Client.Streamable { url; bearer = Some value })
-        | Demo (Ok (Sse { url; _ })) | Live (Ok (Sse { url; _ })) -> Some (Client.Events { url; bearer = Some value })
+            Some
+              (Lwt_result.map
+                 (fun env -> Client.Process { command; args; env = (variable, Client.Hidden value) :: env; withheld = withheld t; cwd = t.project; path = t.path })
+                 (resolved t (List.remove_assoc variable env)))
+        | Demo (Ok (Http { url; _ })) | Live (Ok (Http { url; _ })) -> Some (Lwt.return_ok (Client.Streamable { url; bearer = Some value }))
+        | Demo (Ok (Sse { url; _ })) | Live (Ok (Sse { url; _ })) -> Some (Lwt.return_ok (Client.Events { url; bearer = Some value }))
         | Demo (Ok (Openapi _) | Error _) | Live (Ok (Openapi _) | Error _) | Off -> None
       in
       match endpoint with
       | None -> Lwt.return_error (`Hub (Unavailable integration))
-      | Some endpoint ->
+      | Some endpoint -> (
+          Lwt.bind endpoint @@ function
+          | Error (`Missing variables) -> Lwt.return_error (`Hub (Needs_secrets { integration; variables } : problem))
+          | Error (`Keychain _ as error) -> Lwt.return_error error
+          | Ok endpoint ->
           Lwt.bind (Client.connect endpoint) (function
             | Error error -> Lwt.return_error (error :> error)
             | Ok (client, _) ->
@@ -510,7 +574,7 @@ let call_as t ~integration ~secret:(variable, value) ~tool arguments : (Yojson.S
                         stirred t integration;
                         result)
                       (called client ~integration ~tool ~cause:"call_as" arguments))
-                  (fun () -> Client.close client)))
+                  (fun () -> Client.close client))))
 
 let start ~project ~path =
   Sys.set_signal Sys.sigpipe Sys.Signal_ignore;
@@ -536,7 +600,7 @@ let start ~project ~path =
   let configs =
     match Yojson.Safe.from_file file with
     | exception (Sys_error _ | Yojson.Json_error _) -> []
-    | json -> admitted ~project (Result.value ~default:[] (Config.parse ~lookup:(fun _ -> None) json))
+    | json -> admitted ~project (Result.value ~default:[] (Config.parse ~lookup:(environment ~project) json))
   in
   let t =
     {
@@ -544,13 +608,13 @@ let start ~project ~path =
       path;
       file;
       entries =
-        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0 }) configs;
+        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0 }) configs;
       control =
         Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
           (Device.hosted ~name:"Integration"
              ~source:
-               "module Integration exposing (Use(..), set, connect, remember)\n\n\
-                {-| The project's integrations: switching them between demo, live and off, signing in to them, and keeping their secrets in the Keychain.\n\
+               "module Integration exposing (Use(..), set, connect)\n\n\
+                {-| The project's integrations: switching them between demo, live and off, and signing in to them. Their secrets never pass through a program: the person types them into the shell's own field.\n\
                 -}\n\n\
                 import Agent exposing (Task)\n\n\n\
                 {-| Which server an integration runs: the demo double, the real one, or none.\n\
@@ -568,11 +632,8 @@ let start ~project ~path =
                \        }\n\n\n\
                 connect : String -> Task String ()\n\
                 connect name =\n\
-               \    Elm.Kernel.Agent.call \"integration.connect\" name\n\n\n\
-                remember : String -> String -> Task String ()\n\
-                remember variable value =\n\
-               \    Elm.Kernel.Agent.call \"integration.secret\" { name = variable, value = value }\n"
-             ~calls:[ ("integration.set", Value.Pure); ("integration.connect", Value.Pure); ("integration.secret", Value.Pure) ]);
+               \    Elm.Kernel.Agent.call \"integration.connect\" name\n"
+             ~calls:[ ("integration.set", Value.Pure); ("integration.connect", Value.Pure) ]);
       cache = Hashtbl.create 32;
       wanted = Hashtbl.create 32;
       generation = ref 0;
@@ -581,17 +642,8 @@ let start ~project ~path =
       listening;
     }
   in
-  Lwt.async (fun () ->
-      Lwt.map
-        (fun configs ->
-          List.iter
-            (fun entry ->
-              Option.iter
-                (fun (config : Config.t) -> entry.config <- config)
-                (List.find_opt (fun (config : Config.t) -> config.name = entry.config.name) configs);
-              Lwt.async (fun () -> connect t entry))
-            t.entries)
-        (configured t));
+  List.iter (fun entry -> Lwt.async (fun () -> connect t entry)) t.entries;
+  Lwt.async (fun () -> reload t);
   let rec refresh () =
     Lwt.bind (Lwt_unix.sleep 3.) (fun () ->
         Lwt.bind (Lwt_list.iter_p (fun (name, source) -> fetch t name source) (List.of_seq (Hashtbl.to_seq t.wanted))) refresh)
@@ -618,7 +670,7 @@ let callback t query =
         match entry.link with
         | Needs_auth { login; server } | Authorizing { login; server } ->
             Option.map (fun answer -> (entry, server, answer)) (Oauth.answered login query)
-        | Off | Starting | Needs_secrets _ | Ready _ | Failed _ -> None)
+        | Off | Starting | Needs_secrets _ | Ready _ | Failed _ | Restarting _ -> None)
       t.entries
   with
   | None -> Lwt.return (page "This sign-in belongs to no integration that is waiting for one.")
@@ -691,7 +743,9 @@ let read t names =
                  | Needs_auth { login; _ } -> tag "needs_auth" (url login)
                  | Authorizing { login; _ } -> tag "authorizing" (url login)
                  | Ready _ -> tag "ready" []
-                 | Failed error -> tag "failed" [ ("error", json_of_error error) ] );
+                 | Failed error -> tag "failed" [ ("error", json_of_error error) ]
+                 | Restarting { error; tries; retry_in } ->
+                     tag "restarting" [ ("error", json_of_error error); ("tries", `Int tries); ("retry_in", `Float retry_in) ] );
                ("module", `String (module_name entry.config.name));
                ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
                ("reach", `String entry.config.live.reach);
@@ -724,7 +778,7 @@ let read t names =
                                 (match operation.meth with Get | Head -> "reads" | Post | Put | Patch | Delete -> "changes"),
                                 [] ))
                             (Api.operations (Openapi.api api))
-                      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> [])) );
+                      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> [])) );
              ])
          t.entries)
   in
@@ -754,7 +808,7 @@ let tool t ~integration ~tool =
            (fun (found : Client.tool) ->
              { title = config.title; module_name = module_name config.name; call = function_name found.name; tool = found })
            (List.find_opt (fun (known : Client.tool) -> known.name = tool) tools))
-  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _; _ } ->
+  | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _; _ } ->
       Error (`Hub (Not_connected integration))
 
 let choose t ~integration choice =
@@ -768,6 +822,22 @@ let choose t ~integration choice =
           | () -> Lwt.map Result.ok (reload t)
           | exception Sys_error reason -> Lwt.return_error (`Hub (Unwritable reason)))
         (Config.chosen ~name:integration choice json)
+
+let keep_secret t ~integration ~variable value =
+  match (List.find_opt (fun entry -> entry.config.name = integration) t.entries, String.trim value) with
+  | None, _ -> Lwt.return_error (`Hub (Unknown_integration integration))
+  | Some _, "" -> Lwt.return_error (`Hub (Bad_argument variable))
+  | Some entry, value ->
+      Option.fold
+        ~none:(Lwt.return_error (`Hub (Not_needed { integration; variable })))
+        ~some:(fun need ->
+          Lwt_result.bind (Keychain.store ("secret:" ^ need) value) (fun () ->
+              match entry.config.use with
+              | Live _ ->
+                  restart t entry;
+                  Lwt.return_ok ()
+              | Demo _ | Off -> choose t ~integration `Live))
+        (List.find_opt (String.equal variable) entry.config.live.needs)
 
 let answer t ~name argument =
   let plain = snd (Value.plain argument) in
@@ -797,11 +867,6 @@ let answer t ~name argument =
                else Lwt.return (Unix.WEXITED 64))
         | Some _ -> Lwt.return_error (`Hub (Not_waiting integration)))
   | "integration.connect", _ -> done_ (Lwt.return_error (`Hub (Bad_argument name)))
-  | "integration.secret", _ ->
-      done_
-        (match (text "name", text "value") with
-        | Some variable, Some value -> Lwt_result.bind (Keychain.store ("secret:" ^ variable) value) (fun () -> Lwt.map Result.ok (reload t))
-        | _ -> Lwt.return_error (`Hub (Bad_argument name)))
   | _ when String.starts_with ~prefix:"api." name ->
       List.find_map
         (fun entry -> match entry.link with Ready { service = Rest api; _ } -> Openapi.answer api ~name argument | _ -> None)
@@ -824,7 +889,7 @@ let apis t =
       | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
           Result.to_option (Bridge.api ~module_name:(module_name entry.config.name) ~integration:entry.config.name tools)
       | Ready { service = Rest api; _ } -> Some (Openapi.api api)
-      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ -> None)
+      | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> None)
     t.entries
 
 let bound t ~name argument =
@@ -922,7 +987,7 @@ let host t ~name ~title ~category ~changed tools =
     (fun device ->
       t.entries <-
         List.filter (fun entry -> entry.config.name <> name) t.entries
-        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0 } ];
+        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0 } ];
       incr t.generation;
       Lwt_condition.broadcast t.signal ();
       let rec follow () = Lwt.bind (changed ()) (fun () -> stirred t name; follow ()) in
@@ -952,7 +1017,15 @@ let secrets t =
     match config.use with
     | Demo (Ok transport) | Live (Ok transport) -> (
         match transport with
-        | Stdio { env; _ } -> List.filter_map (fun (name, value) -> if named name then Some (`Value value) else None) env
+        | Stdio { env; _ } ->
+            List.concat_map
+              (fun (name, pieces) ->
+                List.filter_map
+                  (function
+                    | Config.Secret variable -> Some (`Secret variable)
+                    | Text value -> if named name then Some (`Value value) else None)
+                  pieces)
+              env
         | Http { credential = Bearer token; _ } | Sse { credential = Bearer token; _ } -> [ `Value token ]
         | Http { credential = Oauth _; url } | Sse { credential = Oauth _; url } -> [ `Account ("oauth:" ^ url) ]
         | Http { credential = Anonymous | Unset _; _ } | Sse { credential = Anonymous | Unset _; _ } -> []
@@ -976,7 +1049,14 @@ let secrets t =
                             [ "access_token"; "refresh_token"; "client_secret" ])
                 | Ok None | Error (`Keychain _) -> found)
               (Keychain.find account)
-          | `Value value -> Lwt.return (found @ [ value ]))
+          | `Value value -> Lwt.return (found @ [ value ])
+          | `Secret variable ->
+              Lwt.map
+                (fun known -> found @ Option.to_list known)
+                (Option.fold
+                   ~none:(Lwt.map (fun found -> Option.join (Result.to_option found)) (Keychain.find ("secret:" ^ variable)))
+                   ~some:Lwt.return_some
+                   (environment ~project:t.project variable)))
         []
         (List.concat_map given configs
         @ List.filter_map

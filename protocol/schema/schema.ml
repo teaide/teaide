@@ -417,6 +417,7 @@ let protocol =
               case "integration_unavailable" [ field "integration" String ];
               case "integration_needs_login" [ field "integration" String; field "url" String ];
               case "integration_needs_secrets" [ field "integration" String; field "variables" (List String) ];
+              case "secret_refused" [ field "integration" String; field "variable" String; field "report" String ];
               case "tool_failed" [ field "integration" String; field "tool" String; field "report" String ];
               case "model_not_configured" [ field "setup" (Variant "model_setup") ];
               case "model_failed" [ field "fault" (Variant "model_fault") ];
@@ -518,6 +519,7 @@ let protocol =
               case "ruling_written" [ field "pull" (Id "pull") ];
               case "ruling_recorded" [ field "item" (Variant "review_item"); field "standing" (Variant "review_standing") ];
               case "github_saved" [ field "login" String ];
+              case "secret_kept" [ field "integration" String; field "variable" String ];
             ];
         };
         {
@@ -1112,6 +1114,7 @@ let protocol =
         { kind = "person.invite"; fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int) ] };
         { kind = "invite.revoke"; fields = [ field "invite" String ] };
         { kind = "github.connect"; fields = [ field "token" String ] };
+        { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
         { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
         { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
         { kind = "push.subscribe"; fields = [ field "subscription" Json ] };

@@ -37,6 +37,7 @@ type provider =
     }
       (** Recorded replies; no tokens are spent. Each prompt it gets is kept in [received], one JSON line per turn, with
           [stepped], the model a step named that a live run would use. *)
+  | Absent  (** None is set up: a goal that takes no turn, such as a summon by name, still runs; every turn fails. *)
 
 (** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
 type t = { provider : provider; tape : string option }
@@ -150,6 +151,9 @@ let name t =
   | Command { command; args } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
+  | Absent -> "none"
+
+let absent = { provider = Absent; tape = None }
 
 let named t chosen =
   match t.provider with
@@ -163,6 +167,7 @@ let named t chosen =
       in
       { t with provider = Command { command; args } }
   | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
+  | Absent -> t
 
 let content ~project (message : Llm.message) =
   let pieces = Design.Shot.pieces message.text in
@@ -378,6 +383,7 @@ let turn t ~cue ?stable ~system history =
       | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
       | Ok (_, Never) -> fst (Lwt.task ())
       | Error fault -> Lwt.return_error fault)
+  | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
   | Command { command; args } ->
       let prompt =
         match history with

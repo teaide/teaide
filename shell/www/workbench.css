@@ -192,6 +192,25 @@
   :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
+/* The Integrations panel's tool table under 30rem of its own width (D61): a stacked list, each tool's name and chips on
+   a line, what it does under them, then Make widget; words wrap only between words, a long name is clipped at its start */
+:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table { container-type: inline-size; }
+:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td:first-child .cds--type-body-compact-01 { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-code-01-font-size, 0.75rem); }
+@container (max-width: 30rem) {
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list { display: block; inline-size: 100%; min-inline-size: 0; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-thead { display: none; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-tbody { display: block; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-row { display: flex; flex-direction: column; align-items: stretch; gap: var(--cds-spacing-02); padding-block: var(--cds-spacing-03); }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td { display: block; inline-size: auto; min-inline-size: 0; padding-block: 0; padding-inline: var(--cds-spacing-05); border: 0; overflow-wrap: normal; word-break: normal; hyphens: none; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td .cds--stack-horizontal { flex-wrap: wrap; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td .cds--stack-horizontal > * { min-inline-size: 0; max-inline-size: 100%; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .w-clip { display: inline-block; max-inline-size: calc(100cqi - 2 * var(--cds-spacing-05) - 1rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+}
+:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification { min-inline-size: 0; max-inline-size: 100%; }
+:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification :is(.cds--inline-notification__details, .cds--inline-notification__text-wrapper) { min-inline-size: 0; }
+.w-secret { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-inline-size: 0; }
+.w-secret .cds--text-input { inline-size: 100%; min-inline-size: 0; }
+
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
    more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
 cds-table-toolbar { block-size: auto; }

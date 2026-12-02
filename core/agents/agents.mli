@@ -5,6 +5,9 @@
 
 type t
 
+(** Where arrangement words land: the store, the person, and the layout a fresh shell shows. *)
+type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string }
+
 val create :
   Log.t ->
   session:Protocol.session_id ->
@@ -15,7 +18,7 @@ val create :
   sight:(Protocol.widget_id -> Widgets.Host.sighting option Lwt.t) ->
   outlines:(unit -> string list) ->
   person:string ->
-  arranged:(Layout.Store.t * Protocol.person_id) Lwt.t ->
+  arranged:arranging Lwt.t ->
   t
 
 (** The thread a question belongs to, and the turn that asks it. *)
@@ -27,6 +30,8 @@ type answered = { answer : string; sources : Protocol.citation list; tokens : in
 val answering : Integration.Hub.t -> apis:Api.t list -> asked:(string -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t
 
 val start : t -> context:Assist.Context.resolved list -> string -> (Protocol.goal_id, Protocol.problem) result
+
+val summon : t -> string -> (Protocol.goal_id, Protocol.problem) result option
 val ask :
   t ->
   thread:thread option ->

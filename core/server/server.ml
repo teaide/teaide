@@ -18,6 +18,7 @@ type commands = {
   team : team;
   standing : unit -> Trust.standing;
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;
+  secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
 }
 type push_key = { key : string; note : string option }
 
@@ -582,6 +583,13 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                 (Lwt.async (fun () ->
                      Lwt.bind (commands.team.github member ~token) (Result.fold ~ok:(fun login -> say (Info { info = Github_saved { login } })) ~error:problem));
                  Lwt.return_unit)
+          | Protocol.Integration_secret { integration; variable; value }, _, _ ->
+              Some
+                (match principal with
+                | Launch ->
+                    Lwt.bind (commands.secret ~integration ~variable value)
+                      (Result.fold ~ok:(fun () -> say (Info { info = Secret_kept { integration; variable } })) ~error:problem)
+                | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Input_submit _, _, _ ->
               Some
                 (commands.handle command ~reply:(fun reply ->

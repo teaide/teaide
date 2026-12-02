@@ -10,9 +10,12 @@ type credential =
 (** The secret an OpenAPI integration sends, and the variable teagent reads it from. *)
 type token = { variable : string; value : string }
 
+(** Text, or a secret the entry [needs], read only when its server starts. *)
+type piece = Text of string | Secret of string
+
 (** How the core reaches one integration. *)
 type transport =
-  | Stdio of { command : string; args : string list; env : (string * string) list }
+  | Stdio of { command : string; args : string list; env : (string * piece list) list }
   | Http of { url : string; credential : credential }  (** MCP over Streamable HTTP. *)
   | Sse of { url : string; credential : credential }  (** MCP over the legacy HTTP with server-sent events. *)
   | Openapi of { spec : string; base : string option; token : token option }  (** A URL or a file. *)

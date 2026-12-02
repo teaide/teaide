@@ -241,6 +241,7 @@ type Hooks msg
     = Hooks
         { press : String -> List Encode.Value -> msg
         , submit : String -> List Encode.Value -> String -> msg
+        , secret : { integration : String, variable : String } -> String -> msg
         , typed : String -> List Encode.Value -> String -> msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
@@ -394,6 +395,7 @@ type Widget msg
     | Table { columns : List String, rows : List (List (Widget msg)), density : Density }
     | Code String
     | Field { placeholder : String, onSubmit : String -> msg }
+    | Secret { variable : String, about : String, onKeep : String -> msg }
     | Tile (List (Widget msg))
     | ClickableTile { onPress : msg, body : List (Widget msg) }
     | Grid (List { span : Int, body : Widget msg })
@@ -1218,6 +1220,32 @@ view widget =
                     )
                 ]
                 []
+
+        Secret asked ->
+            Html.label [ class "cds--form-item w-secret" ]
+                [ Html.span [ class "cds--label" ] [ Html.text asked.variable ]
+                , Html.input
+                    [ class "cds--text-input cds--text-input--md"
+                    , attribute "type" "password"
+                    , attribute "autocomplete" "off"
+                    , attribute "spellcheck" "false"
+                    , attribute "data-secret" asked.variable
+                    , attribute "placeholder" "Paste it and press Enter"
+                    , Html.Events.on "keydown"
+                        (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "value" ] Decode.string)
+                            |> Decode.andThen
+                                (\( key, value ) ->
+                                    if key == "Enter" && String.trim value /= "" then
+                                        Decode.succeed (asked.onKeep value)
+
+                                    else
+                                        Decode.fail key
+                                )
+                        )
+                    ]
+                    []
+                , Html.span [ class "cds--form__helper-text" ] [ Html.text asked.about ]
+                ]
 
         Tile children ->
             Html.div [ class "cds--tile w-tile" ] [ Html.div [ class "cds--layer-two" ] [ stack Column children ] ]
@@ -2711,6 +2739,15 @@ decoded depth wiring path =
 
                     "Field" ->
                         at 1 (Decode.map (\placeholder -> Field { placeholder = placeholder, onSubmit = sent [ int 1, key "onSubmit" ] }) (text "placeholder"))
+
+                    "Secret" ->
+                        at 1
+                            (Decode.map3
+                                (\integration variable about -> Secret { variable = variable, about = about, onKeep = hooks.secret { integration = integration, variable = variable } })
+                                (text "integration")
+                                (text "variable")
+                                (text "about")
+                            )
 
                     "Tile" ->
                         Decode.map Tile (at 1 (children [ int 1 ]))

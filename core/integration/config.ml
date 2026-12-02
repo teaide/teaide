@@ -1,8 +1,9 @@
 type credential = Anonymous | Bearer of string | Unset of string | Oauth of Oauth.client
 type token = { variable : string; value : string }
+type piece = Text of string | Secret of string
 
 type transport =
-  | Stdio of { command : string; args : string list; env : (string * string) list }
+  | Stdio of { command : string; args : string list; env : (string * piece list) list }
   | Http of { url : string; credential : credential }
   | Sse of { url : string; credential : credential }
   | Openapi of { spec : string; base : string option; token : token option }
@@ -80,7 +81,7 @@ let parse ~lookup json =
       results (Ok [])
   in
   let unset names = Error (`Config (Unset_variables (List.sort_uniq compare names))) in
-  let transport needs json =
+  let transport side needs json =
     let credential () =
       match text "auth" json with
       | "" | "none" -> Ok Anonymous
@@ -123,15 +124,40 @@ let parse ~lookup json =
     | `Assoc _ -> (
         match text "transport" json with
         | "" | "stdio" -> (
-            let env =
+            let secrets = match side with `Live -> needs | `Demo -> [] in
+            let pieces value =
+              let n = String.length value in
+              let rec go i found =
+                match String.index_from_opt value i '$' with
+                | _ when i >= n -> Ok (List.rev found)
+                | None -> Ok (List.rev (Text (String.sub value i (n - i)) :: found))
+                | Some at -> (
+                    let found = if at > i then Text (String.sub value i (at - i)) :: found else found in
+                    match (at + 1 < n && value.[at + 1] = '{', String.index_from_opt value at '}') with
+                    | true, Some close ->
+                        let variable = String.sub value (at + 2) (close - at - 2) in
+                        Result.bind
+                          (if List.mem variable secrets then Ok (Secret variable)
+                           else Result.map (fun text -> Text text) (expanded ("${" ^ variable ^ "}")))
+                          (fun piece -> go (close + 1) (piece :: found))
+                    | (true | false), _ -> go (at + 1) (Text "$" :: found))
+              in
+              go 0 []
+            in
+            let given =
               match member "env" json with
               | `Assoc pairs ->
-                  List.map
-                    (fun (key, value) -> Result.map (fun value -> (key, value)) (expanded (match value with `String text -> text | _ -> "")))
-                    pairs
+                  List.map (fun (key, value) -> Result.map (fun value -> (key, value)) (pieces (match value with `String text -> text | _ -> ""))) pairs
               | _ -> []
             in
-            match (gathered (List.map expanded (text "command" json :: strings "args" json)), gathered env) with
+            let env =
+              Result.map
+                (fun given ->
+                  let named = List.concat_map (fun (_, pieces) -> List.filter_map (function Secret name -> Some name | Text _ -> None) pieces) given in
+                  given @ List.filter_map (fun need -> if List.mem need named || List.mem_assoc need given then None else Some (need, [ Secret need ])) secrets)
+                (gathered given)
+            in
+            match (gathered (List.map expanded (text "command" json :: strings "args" json)), env) with
             | Ok (command :: args), Ok env -> Ok (Stdio { command; args; env })
             | Ok [], _ -> Error (`Config No_transport)
             | Error missing, Ok _ | Ok _, Error missing -> unset missing
@@ -169,8 +195,8 @@ let parse ~lookup json =
       category = text "category" json;
       use =
         (match text "use" json with
-        | "demo" -> Demo (transport needs (member "demo" json))
-        | "live" -> Live (transport needs live)
+        | "demo" -> Demo (transport `Demo needs (member "demo" json))
+        | "live" -> Live (transport `Live needs live)
         | _ -> Off);
       sides =
         List.filter_map

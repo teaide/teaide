@@ -69,18 +69,23 @@ let tools (call : call) =
   let limited arguments ~default items = List.filteri (fun i _ -> i < Tool.number arguments "limit" ~default) items in
   let directory = lazy (Result.map (listed "members") (call "users.list" [ ("limit", "1000") ])) in
   let real user = match field "real_name" user with "" -> field "name" user | name -> name in
-  let named id =
-    Result.fold ~error:(fun _ -> id)
-      ~ok:(fun users -> Option.fold ~none:id ~some:real (List.find_opt (fun user -> field "id" user = id) users))
-      (Lazy.force directory)
+  let person id = Result.fold ~error:(fun _ -> None) ~ok:(fun users -> Option.map real (List.find_opt (fun user -> field "id" user = id) users)) (Lazy.force directory) in
+  let rooms = Hashtbl.create 16 in
+  let room id =
+    match Hashtbl.find_opt rooms id with
+    | Some known -> known
+    | None ->
+        let known = Result.fold ~error:(fun _ -> None) ~ok:(fun reply -> match field "name" (at "channel" reply) with "" -> None | name -> Some name) (call "conversations.info" [ ("channel", id) ]) in
+        Hashtbl.replace rooms id known;
+        known
   in
   let post json =
     let user = match field "user" json with "" -> field "bot_id" json | id -> id in
     [
       ("ts", `String (field "ts" json));
       ("user", `String user);
-      ("user_name", `String (match field "username" json with "" -> named user | name -> name));
-      ("text", `String (field "text" json));
+      ("user_name", `String (match field "username" json with "" -> Option.value ~default:user (person user) | name -> name));
+      ("text", `String (Slack_mention.rendered ~user:person ~room (Slack_mention.parse (field "text" json))));
       ( "reactions",
         `List
           (List.map
@@ -133,7 +138,15 @@ let tools (call : call) =
             ] );
       ]
   in
-  let channel arguments = Result.bind (Tool.given arguments "channel_id") (fun id -> Result.map (at "channel") (call "conversations.info" [ ("channel", id) ])) in
+  let channel arguments =
+    Result.bind (Tool.given arguments "channel_id") (fun id ->
+        Result.map
+          (fun reply ->
+            let found = at "channel" reply in
+            Hashtbl.replace rooms id (match field "name" found with "" -> None | name -> Some name);
+            found)
+          (call "conversations.info" [ ("channel", id) ]))
+  in
   let outgoing arguments k = Result.bind (Tool.given arguments "channel_id") (fun id -> Result.bind (Tool.given arguments "message") (fun text -> k id text)) in
   let broadcast arguments = Tool.flag arguments "reply_broadcast" ~set:[ ("reply_broadcast", "true") ] ~unset:[] in
   let search _ =
@@ -405,3 +418,65 @@ let tools (call : call) =
             (call "team.info" []));
     };
   ]
+
+let answers =
+  let reactions = Answer.(Many (Fields [ required "name" Text; required "count" Whole; required "users" (Many Text) ])) in
+  let post = Answer.[ required "ts" Text; required "user" Text; required "user_name" Text; required "text" Text; required "reactions" reactions ] in
+  let message =
+    Answer.(
+      Fields
+        (post
+        @ [ required "reply_count" Whole; optional "thread_ts" Text; optional "reply_users" (Many Text); optional "latest_reply" Text ]))
+  in
+  let room =
+    Answer.(
+      Fields
+        [
+          required "id" Text;
+          required "name" Text;
+          required "topic" Text;
+          required "purpose" Text;
+          required "is_private" Truth;
+          required "unread_count" Whole;
+        ])
+  in
+  let person =
+    Answer.(
+      Fields
+        [
+          required "id" Text;
+          required "name" Text;
+          required "real_name" Text;
+          required "tz" Text;
+          required "is_bot" Truth;
+          required "profile"
+            (Fields [ required "title" Text; required "email" Text; required "display_name" Text; required "status_text" Text ]);
+        ])
+  in
+  let found =
+    Answer.(
+      Fields
+        [
+          required "messages"
+            (Many
+               (Fields
+                  ((required "channel" (Fields [ required "id" Text; required "name" Text ]) :: post)
+                  @ [ optional "thread_ts" Text; required "permalink" Text ])));
+          required "total" Whole;
+        ])
+  in
+  Answer.
+    [
+      ("slack_search_channels", Fields [ required "channels" (Many room) ]);
+      ("slack_read_channel", Fields [ required "channel" room; required "messages" (Many message); required "has_more" Truth ]);
+      ("slack_read_thread", Fields [ required "channel" room; required "messages" (Many message) ]);
+      ("slack_search_public", found);
+      ("slack_search_public_and_private", found);
+      ("slack_search_users", Fields [ required "users" (Many person) ]);
+      ("slack_read_user_profile", Fields [ required "user" person ]);
+      ("slack_send_message", Fields [ required "ok" Truth; required "channel" Text; required "ts" Text; required "message" message ]);
+      ("slack_send_message_draft", Fields [ required "ok" Truth; required "draft_id" Text; required "channel" Text ]);
+      ("slack_schedule_message", Fields [ required "ok" Truth; required "scheduled_message_id" Text; required "channel" Text; required "post_at" Whole ]);
+      ("slack_add_reaction", Fields [ required "ok" Truth ]);
+      ("slack_read_workspace", Fields [ required "team" (Fields [ required "id" Text; required "name" Text; required "domain" Text ]) ]);
+    ]

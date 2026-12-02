@@ -22,26 +22,20 @@ let () =
             ~error:(fun reason ->
               prerr_endline reason;
               exit 2)
-            ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential ~answers:[] (Slack_web.tools (Slack_web.curl token)))
-            (Slack_web.token
-               (match Sys.getenv_opt "SLACK_BOT_TOKEN" with
-               | Some "" | None -> (
-                   match
-                     Unix.open_process_args_in "/usr/bin/security"
-                       [| "/usr/bin/security"; "find-generic-password"; "-s"; "TeaIDE"; "-a"; "secret:SLACK_BOT_TOKEN"; "-w" |]
-                   with
-                   | exception Unix.Unix_error _ -> None
-                   | channel ->
-                       let line = try Some (String.trim (input_line channel)) with End_of_file -> None in
-                       ignore (Unix.close_process_in channel);
-                       line)
-               | found -> found))
+            ~ok:(fun token -> Rpc.serve ~name:"slack" ~calls:Rpc.Sequential ~answers:Slack_web.answers (Slack_web.tools (Slack_web.curl token)))
+            (Slack_web.token (Sys.getenv_opt "SLACK_BOT_TOKEN"))
       | [ _; name ] when List.mem_assoc name servers ->
           if List.mem name [ "lsp"; "terminal"; "tests"; "debug"; "ocaml" ] then
             Result.iter Toolchain.apply (Toolchain.detect root);
           let calls, tools = List.assoc name servers in
-          let answers = [ ("workspace", Files.answers); ("git", Git.answers); ("terminal", Terminal.answers) ] in
-          Rpc.serve ~name ~calls ~answers:(Option.value ~default:[] (List.assoc_opt name answers)) (tools ())
+          let answers = [ ("workspace", Files.answers); ("git", Git.answers); ("terminal", Terminal.answers); ("slack", Slack_web.answers) ] in
+          let tools = tools () in
+          Rpc.serve ~name ~calls
+            ~answers:
+              (List.filter
+                 (fun (tool, _) -> List.exists (fun (known : Tool.t) -> known.name = tool) tools)
+                 (Option.value ~default:[] (List.assoc_opt name answers)))
+            tools
       | _ ->
           prerr_endline ("usage: teaide-mcp catalog|slack --live|" ^ String.concat "|" (List.map fst servers));
           exit 2)

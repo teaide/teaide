@@ -76,6 +76,7 @@ module Widget exposing
     , externalLink
     , feed
     , field
+    , secret
     , file
     , fileTree
     , findInFiles
@@ -547,6 +548,7 @@ type Widget msg
     | Table { columns : List String, rows : List (List (Widget msg)) }
     | Button { label : String, tone : Tone, onPress : msg }
     | Field { placeholder : String, onSubmit : String -> msg }
+    | Secret { integration : String, variable : String, about : String }
     | Tile (List (Widget msg))
     | ClickableTile { onPress : msg, body : List (Widget msg) }
     | Grid (List { span : Int, body : Widget msg })
@@ -1055,6 +1057,11 @@ tonedButton tone name message =
 field : String -> (String -> msg) -> Widget msg
 field placeholder toMsg =
     Field { placeholder = placeholder, onSubmit = toMsg }
+
+
+secret : { integration : String, variable : String, about : String } -> Widget msg
+secret asked =
+    Secret asked
 
 
 textArea : String -> (String -> msg) -> Widget msg

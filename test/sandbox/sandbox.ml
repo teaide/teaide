@@ -267,6 +267,11 @@ let () =
                     match Trust.grant ~project with
                     | Error (`Trust (Trust.Unwritable { path; report })) -> Lwt.return_error (Protocol.Trust_unsaved { path; report })
                     | Ok () -> Lwt.map Result.ok (Integration.Hub.reload hub));
+                secret =
+                  (fun ~integration ~variable value ->
+                    Lwt.map
+                      (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                      (Integration.Hub.keep_secret hub ~integration ~variable value));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

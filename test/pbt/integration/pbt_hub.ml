@@ -1,0 +1,190 @@
+open QCheck2
+
+(** How a server named in [.teaide/integrations.json] behaves when the hub starts it. *)
+type server =
+  | Works
+  | Exits of int  (** Prints to stderr and exits with this code before it answers. *)
+  | Missing_program
+  | Needs_secret  (** Live, and its secret is in neither the environment nor the Keychain. *)
+
+let mcp = Filename.concat (Sys.getcwd ()) "../../../integrations/teaide_mcp.exe"
+
+let () =
+  Unix.putenv "TEAIDE_KEYCHAIN" "memory";
+  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-hub-config-" "")
+
+let project entries =
+  let dir = Filename.temp_dir "teaide-pbt-hub-" "" in
+  Sys.mkdir (Filename.concat dir ".teaide") 0o755;
+  Yojson.Safe.to_file (List.fold_left Filename.concat dir [ ".teaide"; "integrations.json" ]) (`Assoc [ ("integrations", `List entries) ]);
+  Result.iter_error (fun _ -> failwith "trust") (Trust.grant ~project:dir);
+  dir
+
+let stdio ?(needs = []) ?(env = []) name ~use command args =
+  `Assoc
+    [
+      ("name", `String name);
+      ("title", `String name);
+      ("category", `String "Test");
+      ("use", `String use);
+      (use, `Assoc [ ("transport", `String "stdio"); ("command", `String command); ("args", `List (List.map (fun arg -> `String arg) args)); ("env", `Assoc env) ]);
+      ("needs", `List (List.map (fun need -> `String need) needs));
+    ]
+
+let entry index server =
+  let name = Printf.sprintf "server%d" index in
+  match server with
+  | Works -> stdio name ~use:"demo" mcp [ "workspace" ]
+  | Exits code -> stdio name ~use:"demo" "/bin/sh" [ "-c"; Printf.sprintf "echo no answer from %s >&2; exit %d" name code ]
+  | Missing_program -> stdio name ~use:"demo" "teaide-no-such-program" []
+  | Needs_secret -> stdio name ~use:"live" ~needs:[ Printf.sprintf "TEAIDE_PBT_UNSET_%d" index ] mcp [ "workspace" ]
+
+let links hub =
+  match Integration.Hub.read hub [ "integrations" ] with
+  | [ (_, `List entries) ] ->
+      List.map
+        (fun entry ->
+          let open Yojson.Safe.Util in
+          (to_string (member "name" entry), member "link" entry))
+        entries
+  | _ -> []
+
+let modules hub = List.sort compare (List.filter_map (function Device.Hosted hosted -> Some hosted.name | _ -> None) (Integration.Hub.devices hub))
+
+let settled hub ~until =
+  let rec wait deadline =
+    if until (links hub) || Unix.gettimeofday () > deadline then Lwt.return_unit
+    else Lwt.bind (Lwt.pick [ Integration.Hub.changed hub; Lwt_unix.sleep 0.2 ]) (fun () -> wait deadline)
+  in
+  Lwt_main.run (wait (Unix.gettimeofday () +. 20.))
+
+let tag link = Yojson.Safe.Util.(to_string (member "tag" link))
+
+let isolation =
+  Test.make ~name:"any subset of failing servers leaves exactly the other integrations' modules, and each failure says why" ~count:(Pbt.count 8)
+    ~print:(fun servers ->
+      String.concat ", "
+        (List.map (function Works -> "works" | Exits code -> Printf.sprintf "exits %d" code | Missing_program -> "missing program" | Needs_secret -> "needs a secret") servers))
+    Gen.(list_size (int_range 1 4) (oneof [ pure Works; map (fun code -> Exits code) (int_range 1 9); pure Missing_program; pure Needs_secret ]))
+    (fun servers ->
+      let hub = Integration.Hub.start ~project:(project (List.mapi entry servers)) ~path:[] in
+      let named = List.mapi (fun index server -> (Printf.sprintf "server%d" index, server)) servers in
+      let stands links =
+        List.for_all
+          (fun (name, server) ->
+            match (server, Option.map tag (List.assoc_opt name links)) with
+            | Works, Some "ready" | Exits _, Some "restarting" | Missing_program, Some "failed" | Needs_secret, Some "needs_secrets" -> true
+            | (Works | Exits _ | Missing_program | Needs_secret), _ -> false)
+          named
+      in
+      settled hub ~until:stands;
+      let found = links hub in
+      let expected = List.sort compare ("Integration" :: List.filter_map (function name, Works -> Some (Integration.Hub.module_name name) | _, (Exits _ | Missing_program | Needs_secret) -> None) named) in
+      let said name = Yojson.Safe.to_string (Option.value ~default:`Null (List.assoc_opt name found)) in
+      let contains needle text =
+        let n = String.length needle in
+        let rec at i = i + n <= String.length text && (String.sub text i n = needle || at (i + 1)) in
+        at 0
+      in
+      let why =
+        List.for_all
+          (fun (name, server) ->
+            match server with
+            | Works -> true
+            | Exits code -> contains (Printf.sprintf "\"code\":%d" code) (said name) && contains ("no answer from " ^ name) (said name)
+            | Missing_program -> contains "teaide-no-such-program" (said name)
+            | Needs_secret -> contains "TEAIDE_PBT_UNSET_" (said name))
+          named
+      in
+      (stands found && modules hub = expected && why)
+      || Test.fail_reportf "modules %s, expected %s; links %s" (String.concat " " (modules hub)) (String.concat " " expected)
+           (Yojson.Safe.to_string (`Assoc found)))
+
+let printable = Gen.(string_size ~gen:(oneof [ char_range 'a' 'z'; char_range 'A' 'Z'; char_range '0' '9'; oneof_list [ '-'; '_'; '.'; '+'; '/' ] ]) (int_range 8 40))
+
+let secrets_stay_with_their_server =
+  Test.make ~name:"each server gets its own secrets from the Keychain, over a stale or empty variable, and never another's" ~count:(Pbt.count 6)
+    ~print:Print.(pair string string)
+    (Gen.pair printable printable)
+    (fun (first, second) ->
+      let index = Random.bits () in
+      let mine = Printf.sprintf "TEAIDE_PBT_MINE_%d" index and theirs = Printf.sprintf "TEAIDE_PBT_THEIRS_%d" index in
+      Unix.putenv theirs "";
+      let seen file = Printf.sprintf "env > %s; exec %s workspace" file mcp in
+      let dir =
+        project
+          [
+            stdio "mine" ~use:"live" ~needs:[ mine ] ~env:[ ("TOKEN", `String ("${" ^ mine ^ "}")) ] "/bin/sh" [ "-c"; seen "mine.env" ];
+            stdio "theirs" ~use:"live" ~needs:[ theirs ] "/bin/sh" [ "-c"; seen "theirs.env" ];
+          ]
+      in
+      Lwt_main.run (Lwt.map ignore (Lwt.both (Integration.Keychain.store ("secret:" ^ mine) first) (Integration.Keychain.store ("secret:" ^ theirs) second)));
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      settled hub ~until:(fun links -> List.for_all (fun name -> Option.map tag (List.assoc_opt name links) = Some "ready") [ "mine"; "theirs" ]);
+      let lines file = match In_channel.with_open_bin (Filename.concat dir file) In_channel.input_all with text -> String.split_on_char '\n' text | exception Sys_error _ -> [] in
+      let has file binding = List.mem binding (lines file) in
+      let mentions file variable = List.exists (fun line -> String.starts_with ~prefix:(variable ^ "=") line) (lines file) in
+      let ours file = List.filter (fun line -> String.starts_with ~prefix:"TEAIDE_PBT" line || String.starts_with ~prefix:"TOKEN=" line) (lines file) in
+      (has "mine.env" ("TOKEN=" ^ first)
+      && (not (mentions "mine.env" mine))
+      && (not (mentions "mine.env" theirs))
+      && has "theirs.env" (theirs ^ "=" ^ second)
+      && not (mentions "theirs.env" mine))
+      || Test.fail_reportf "mine: %s\ntheirs: %s" (String.concat "|" (ours "mine.env")) (String.concat "|" (ours "theirs.env")))
+
+let restarted =
+  Test.make ~name:"a server that ends is started again with backoff; its status says why, its secret blanked" ~count:1 Gen.unit (fun () ->
+      let need = Printf.sprintf "TEAIDE_PBT_RESTART_%d" (Random.bits ()) and secret = "s3cret-value-for-the-restart" in
+      Lwt_main.run (Lwt.map ignore (Integration.Keychain.store ("secret:" ^ need) secret));
+      let dir =
+        project
+          [
+            stdio "flaky" ~use:"live" ~needs:[ need ] "/bin/sh"
+              [ "-c"; Printf.sprintf "if [ -f started ]; then exec %s workspace; else touch started; echo \"token $%s was refused\" >&2; exit 4; fi" mcp need ];
+            stdio "steady" ~use:"demo" mcp [ "workspace" ];
+          ]
+      in
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      let first = ref `Null in
+      settled hub ~until:(fun links ->
+          Option.iter (fun link -> if tag link = "restarting" then first := link) (List.assoc_opt "flaky" links);
+          !first <> `Null);
+      let report = Yojson.Safe.to_string !first in
+      let contains needle text =
+        let n = String.length needle in
+        let rec at i = i + n <= String.length text && (String.sub text i n = needle || at (i + 1)) in
+        at 0
+      in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "steady" links) = Some "ready");
+      let steady_while_down = List.mem "Steady" (modules hub) && not (List.mem "Flaky" (modules hub)) in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "flaky" links) = Some "ready");
+      (contains "\"code\":4" report && contains "[secret] was refused" report && (not (contains secret report)) && steady_while_down
+      && List.mem "Flaky" (modules hub))
+      || Test.fail_reportf "first %s; now %s" report (String.concat " " (modules hub)))
+
+let kept =
+  Test.make ~name:"a secret kept for an integration starts it live with it" ~count:1 Gen.unit (fun () ->
+      let need = Printf.sprintf "TEAIDE_PBT_KEPT_%d" (Random.bits ()) in
+      let dir = project [ stdio "kept" ~use:"live" ~needs:[ need ] "/bin/sh" [ "-c"; Printf.sprintf "env > kept.env; exec %s workspace" mcp ] ] in
+      let hub = Integration.Hub.start ~project:dir ~path:[] in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "kept" links) = Some "needs_secrets");
+      let refused = Lwt_main.run (Integration.Hub.keep_secret hub ~integration:"kept" ~variable:"OTHER" "x") in
+      let stored = Lwt_main.run (Integration.Hub.keep_secret hub ~integration:"kept" ~variable:need "kept-value-1234") in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "kept" links) = Some "ready");
+      let env = match In_channel.with_open_bin (Filename.concat dir "kept.env") In_channel.input_all with text -> String.split_on_char '\n' text | exception Sys_error _ -> [] in
+      (Result.is_error refused && Result.is_ok stored && List.mem (need ^ "=kept-value-1234") env && List.mem "Kept" (modules hub))
+      || Test.fail_reportf "stored %b, modules %s" (Result.is_ok stored) (String.concat " " (modules hub)))
+
+let slack_typed =
+  Test.make ~name:"the Slack demo's tools have typed answers in its module" ~count:1 Gen.unit (fun () ->
+      let hub = Integration.Hub.start ~project:(project [ stdio "slack" ~use:"demo" mcp [ "slack" ] ]) ~path:[] in
+      settled hub ~until:(fun links -> Option.map tag (List.assoc_opt "slack" links) = Some "ready");
+      List.for_all
+        (fun tool ->
+          match Integration.Hub.tool hub ~integration:"slack" ~tool with
+          | Ok reach -> Option.is_some reach.tool.answer
+          | Error _ -> false)
+        [ "slack_read_channel"; "slack_read_thread"; "slack_search_channels"; "slack_search_users"; "slack_send_message" ]
+      && List.exists (function Device.Hosted hosted -> hosted.name = "Slack" && String.length hosted.source > 0 | _ -> false) (Integration.Hub.devices hub))
+
+let () = Pbt.run [ isolation; secrets_stay_with_their_server; restarted; kept; slack_typed ]

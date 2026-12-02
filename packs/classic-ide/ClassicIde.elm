@@ -495,7 +495,7 @@ desktop context model =
                 ++ List.map (\hosted -> view ("widget:" ++ hosted.name) hosted.name Widget.DashboardIcon (WidgetNamed hosted.name)) model.widgets
 
         starting =
-            [ "start", "projects", "setup" ]
+            [ "start", "projects", "setup", "integrations" ]
 
         startLayouts docks =
             List.map (\( name, welcome ) -> { name = name, frame = { rail = [], foot = [], left = docks.left, right = docks.right, bottom = docks.bottom, center = Welcome welcome } })

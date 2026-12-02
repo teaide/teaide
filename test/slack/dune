@@ -1,4 +1,4 @@
-(copy_files# ../../integrations/{tool,slack_web}.ml)
+(copy_files# ../../integrations/{tool,answer,slack_mention,slack_web}.ml)
 
 (test
  (name pbt_slack)

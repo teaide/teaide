@@ -1,5 +1,7 @@
+type value = Plain of string | Hidden of string
+
 type endpoint =
-  | Process of { command : string; args : string list; env : (string * string) list; cwd : string; path : string list }
+  | Process of { command : string; args : string list; env : (string * value) list; withheld : string list; cwd : string; path : string list }
   | Streamable of { url : string; bearer : string option }
   | Events of { url : string; bearer : string option }
 
@@ -17,13 +19,14 @@ type error =
   | Server of { code : int; message : string }
   | No_endpoint
   | Tool_failed of { text : string; error : Yojson.Safe.t }
+  | Exited of { code : int; said : string }
 
 (** Answers awaited, by request id. *)
 type waiting = (int, Yojson.Safe.t Lwt.u) Hashtbl.t
 
 (** How requests reach the server. *)
 type channel =
-  | Pipe of { process : Lwt_process.process; waiting : waiting }
+  | Pipe of { process : Lwt_process.process_full; waiting : waiting; finished : error Lwt.t }
   | Post of { url : string; bearer : string option; session : string option ref; version : string ref }
   | Stream of { stream : Http.stream; post : string; bearer : string option; waiting : waiting }
 
@@ -47,6 +50,7 @@ let json_of_error error =
   | Server { code; message } -> tagged "server" [ ("code", `Int code); ("message", `String message) ]
   | No_endpoint -> tagged "no_endpoint" []
   | Tool_failed { text; error } -> tagged "tool_failed" [ ("text", `String text); ("detail", error) ]
+  | Exited { code; said } -> tagged "exited" [ ("code", `Int code); ("said", `String said) ]
 
 let field key = function `Assoc fields -> List.assoc_opt key fields | _ -> None
 let authorization bearer = Option.fold ~none:[] ~some:(fun token -> [ "Authorization: Bearer " ^ token ]) bearer
@@ -136,7 +140,7 @@ let request t meth params =
     | None, None -> Error (`Client Malformed)
   in
   match t.channel with
-  | Pipe { process; waiting } ->
+  | Pipe { process; waiting; _ } ->
       Lwt.map (Fun.flip Result.bind answered)
         (awaited waiting (fun () -> Lwt.map Result.ok (Lwt_io.write_line process#stdin message)))
   | Post { url; bearer; session; version } ->
@@ -212,7 +216,7 @@ let connect endpoint =
   let* channel =
     match endpoint with
     | Streamable { url; bearer } -> Lwt.return_ok (Post { url; bearer; session = ref None; version = ref "2025-06-18" })
-    | Process { command; args; env; cwd; path } -> (
+    | Process { command; args; env; withheld; cwd; path } -> (
         let found =
           if String.contains command '/' then Some command
           else
@@ -225,13 +229,19 @@ let connect endpoint =
         match found with
         | None -> Lwt.return_error (`Client (Missing_program command))
         | Some program ->
+            let given = List.map fst env in
             let environment =
-              Array.append (Unix.environment ()) (Array.of_list (List.map (fun (key, value) -> key ^ "=" ^ value) env))
+              Array.append
+                (Array.of_list
+                   (List.filter
+                      (fun binding ->
+                        let name = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
+                        not (List.mem name given || List.mem name withheld))
+                      (Array.to_list (Unix.environment ()))))
+                (Array.of_list (List.map (fun (key, (Plain value | Hidden value)) -> key ^ "=" ^ value) env))
             in
-            let process =
-              Lwt_process.open_process ~cwd ~env:environment ~stderr:`Dev_null (program, Array.of_list (command :: args))
-            in
-            let waiting = Hashtbl.create 8 in
+            let process = Lwt_process.open_process_full ~cwd ~env:environment (program, Array.of_list (command :: args)) in
+            let waiting = Hashtbl.create 8 and tail = ref "" in
             let rec read () =
               Lwt.bind (Lwt_io.read_line_opt process#stdout) (function
                 | None -> Lwt.return_unit
@@ -239,8 +249,46 @@ let connect endpoint =
                     dispatch waiting line;
                     read ())
             in
-            Lwt.async (fun () -> Lwt.finalize (fun () -> Lwt.catch read (fun _ -> Lwt.return_unit)) (fun () -> Lwt.return (ended waiting)));
-            Lwt.return_ok (Pipe { process; waiting }))
+            let rec heard () =
+              Lwt.bind (Lwt_io.read ~count:1024 process#stderr) (function
+                | "" -> Lwt.return_unit
+                | chunk ->
+                    let joined = !tail ^ chunk in
+                    tail := if String.length joined > 2048 then String.sub joined (String.length joined - 2048) 2048 else joined;
+                    heard ())
+            in
+            let hidden = List.filter_map (function _, Hidden value when String.length value >= 4 -> Some value | _, (Hidden _ | Plain _) -> None) env in
+            let blanked text =
+              List.fold_left
+                (fun text secret ->
+                  let n = String.length secret in
+                  let buffer = Buffer.create (String.length text) in
+                  let rec copy i =
+                    if i > String.length text - n then Buffer.add_string buffer (String.sub text i (String.length text - i))
+                    else if String.sub text i n = secret then begin
+                      Buffer.add_string buffer "[secret]";
+                      copy (i + n)
+                    end
+                    else begin
+                      Buffer.add_char buffer text.[i];
+                      copy (i + 1)
+                    end
+                  in
+                  copy 0;
+                  Buffer.contents buffer)
+                text hidden
+            in
+            let drained = Lwt.catch heard (fun _ -> Lwt.return_unit) in
+            let finished =
+              Lwt.bind (Lwt.finalize (fun () -> Lwt.catch read (fun _ -> Lwt.return_unit)) (fun () -> Lwt.return (ended waiting))) (fun () ->
+                  Lwt.bind (Lwt.choose [ drained; Lwt_unix.sleep 2. ]) (fun () ->
+                      Lwt.map
+                        (fun status ->
+                          let code = match status with Unix.WEXITED code -> code | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> 128 + abs signal in
+                          Exited { code; said = blanked (String.trim !tail) })
+                        (Lwt.catch (fun () -> process#status) (fun _ -> Lwt.return (Unix.WEXITED (-1))))))
+            in
+            Lwt.return_ok (Pipe { process; waiting; finished }))
     | Events { url; bearer } ->
         let waiting = Hashtbl.create 8 and pending = ref "" in
         let posted, found = Lwt.wait () in
@@ -318,7 +366,15 @@ let connect endpoint =
      listed None [])
     (function
       | Ok tools -> Lwt.return_ok (t, tools)
+      | Error (`Client (Closed | Silent)) as failed -> (
+          match channel with
+          | Pipe { finished; _ } ->
+              Lwt.bind (Lwt.choose [ Lwt.map (fun exited -> Error (`Client exited)) finished; Lwt.map (fun () -> failed) (Lwt_unix.sleep 3.) ]) (fun settled ->
+                  Lwt.map (fun () -> settled) (close t))
+          | Post _ | Stream _ -> Lwt.map (fun () -> failed) (close t))
       | Error _ as failed -> Lwt.map (fun () -> failed) (close t))
+
+let ended t = match t.channel with Pipe { finished; _ } -> finished | Post _ | Stream _ -> fst (Lwt.wait ())
 
 let call t tool arguments =
   let meta = `Assoc [ ("traceparent", `String (Telemetry.Context.traceparent (Telemetry.Context.current ()))) ] in

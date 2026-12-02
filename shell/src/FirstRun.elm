@@ -1,4 +1,4 @@
-module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, answered, blocked, checklist, draftOf, explain, explanation, fold, held, initializing, notice, onPhone, opened, opener, point, pointed, unpoint, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
+module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, Wait(..), answered, blocked, waiting, checklist, draftOf, explain, explanation, fold, held, initializing, notice, onPhone, opened, opener, point, pointed, unpoint, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
 
 {-| What comes before a project's first goal: its repository, the model its agents use, the goals its repository suggests.
 -}
@@ -38,6 +38,13 @@ type alias Suggestion =
 type Explaining
     = Folded
     | Unfolded String
+
+
+{-| What a goal waits for: the repository, or a model, which a summon by name does not need.
+-}
+type Wait
+    = ForRepository String
+    | ForModel String
 
 
 {-| A goal the person wrote that waits in the field: why, or that nothing is in the way any more.
@@ -197,12 +204,26 @@ pointed facts =
 
 blocked : Facts -> Maybe String
 blocked facts =
+    Maybe.map
+        (\wait ->
+            case wait of
+                ForRepository reason ->
+                    reason
+
+                ForModel reason ->
+                    reason
+        )
+        (waiting facts)
+
+
+waiting : Facts -> Maybe Wait
+waiting facts =
     case facts.repository of
         NoRepository ->
-            Just "the folder is a git repository"
+            Just (ForRepository "the folder is a git repository")
 
         Unborn _ ->
-            Just "the repository has its first commit"
+            Just (ForRepository "the repository has its first commit")
 
         _ ->
             Maybe.andThen
@@ -211,7 +232,7 @@ blocked facts =
                         ModelSetup.Set { key } ->
                             case key of
                                 ModelSetup.Missing variable ->
-                                    Just (variable ++ " is set")
+                                    Just (ForModel (variable ++ " is set"))
 
                                 ModelSetup.Present _ ->
                                     Nothing
@@ -220,10 +241,10 @@ blocked facts =
                                     Nothing
 
                         ModelSetup.Unset ->
-                            Just "a model is set up"
+                            Just (ForModel "a model is set up")
 
                         ModelSetup.Unreadable _ ->
-                            Just ".teaide/model.json names a model"
+                            Just (ForModel ".teaide/model.json names a model")
                 )
                 facts.model
 

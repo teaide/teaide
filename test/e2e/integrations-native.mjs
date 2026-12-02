@@ -43,11 +43,15 @@ for (const file of readdirSync(join(root, "demo/widgets")).filter((f) => f.endsW
   copyFileSync(join(root, "demo/widgets", file), join(project, "widgets", `${strip(file)}.elm`));
 
 // Live means the integration's live side, which here is the same demo server over stdio: the core treats it as a
-// real service, so its changing calls need the person's consent.
+// real service, so its changing calls need the person's consent. The demo server needs none of the live side's
+// secrets, and the hub starts a live server only with every secret it needs, so those entries need none here.
 const mcp = join(build, "integrations/teaide_mcp.exe");
 const catalog = JSON.parse(execFileSync(mcp, ["catalog"], { encoding: "utf8" }));
 for (const entry of catalog.integrations)
-  if (entry.use === "demo" && entry.demo?.command === "teaide-mcp") entry.live = { transport: "stdio", command: mcp, args: entry.demo.args };
+  if (entry.use === "demo" && entry.demo?.command === "teaide-mcp") {
+    entry.live = { transport: "stdio", command: mcp, args: entry.demo.args };
+    entry.needs = [];
+  }
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/integrations.json"), JSON.stringify(catalog, null, 2));
 writeFileSync(

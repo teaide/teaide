@@ -1672,6 +1672,7 @@ type Problem
     | IntegrationUnavailable { integration : String }
     | IntegrationNeedsLogin { integration : String, url : String }
     | IntegrationNeedsSecrets { integration : String, variables : List String }
+    | SecretRefused { integration : String, variable : String, report : String }
     | ToolFailed { integration : String, tool : String, report : String }
     | ModelNotConfigured { setup : ModelSetup }
     | ModelFailed { fault : ModelFault }
@@ -1871,6 +1872,13 @@ problemDecoder =
                             (\integration variables -> IntegrationNeedsSecrets { integration = integration, variables = variables })
                             (Decode.field "integration" Decode.string)
                             (Decode.field "variables" (Decode.list Decode.string))
+
+                    "secret_refused" ->
+                        Decode.map3
+                            (\integration variable report -> SecretRefused { integration = integration, variable = variable, report = report })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "variable" Decode.string)
+                            (Decode.field "report" Decode.string)
 
                     "tool_failed" ->
                         Decode.map3
@@ -2309,6 +2317,7 @@ type Info
     | RulingWritten { pull : PullId }
     | RulingRecorded { item : ReviewItem, standing : ReviewStanding }
     | GithubSaved { login : String }
+    | SecretKept { integration : String, variable : String }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -2360,6 +2369,12 @@ infoDecoder =
                         Decode.map
                             (\login -> GithubSaved { login = login })
                             (Decode.field "login" Decode.string)
+
+                    "secret_kept" ->
+                        Decode.map2
+                            (\integration variable -> SecretKept { integration = integration, variable = variable })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "variable" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -4082,6 +4097,7 @@ type Command
     | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int }
     | InviteRevoke { invite : String }
     | GithubConnect { token : String }
+    | IntegrationSecret { integration : String, variable : String, value : String }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
     | PushSubscribe { subscription : Decode.Value }
@@ -4888,6 +4904,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "github.connect" )
                 , ( "payload", Encode.object [ ( "token", Encode.string payload.token ) ] )
+                ]
+        IntegrationSecret payload ->
+            Encode.object
+                [ ( "kind", Encode.string "integration.secret" )
+                , ( "payload", Encode.object [ ( "integration", Encode.string payload.integration ), ( "variable", Encode.string payload.variable ), ( "value", Encode.string payload.value ) ] )
                 ]
         DevicePair payload ->
             Encode.object

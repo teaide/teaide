@@ -456,6 +456,17 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                        ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
                        ~error:(fun refused -> Error (problem refused))
                        (Agents.start agents ~context text)))));
+      tool "summon" "Shows, hides or moves a panel of TeaIDE by its name, as the start prompt does (show integrations, покажи интеграции); other words start nothing and answer not_a_summon."
+        Integration.Client.Changes
+        [ ("text", Text, "The words.") ]
+        [ "text" ]
+        (fun arguments ->
+          needed "text" arguments (fun text ->
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (failed "not_a_summon" []))
+                   ~some:(Result.fold ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused)))
+                   (Agents.summon agents text))));
       tool "ask" "Answers a question about the project from a read-only session, as the first turn of a new thread: it reads and searches, changes nothing and starts no goal."
         Integration.Client.Changes
         [ ("question", Text, "What to find out about the project."); context_argument ]

@@ -198,7 +198,8 @@ let () =
           in
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
-          Lwt.wakeup_later arranging (layouts, (Collab.Relay.owner collab).id);
+          Lwt.wakeup_later arranging
+            { Agents.layouts; person = (Collab.Relay.owner collab).id; first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents") };
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
@@ -374,6 +375,12 @@ let () =
                         | Ok () ->
                             ignore (adopted ());
                             Lwt.map Result.ok (Integration.Hub.reload hub));
+                    secret =
+                      (fun ~integration ~variable value ->
+                        Lwt.map
+                          (Result.map_error (fun error ->
+                               Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                          (Integration.Hub.keep_secret hub ~integration ~variable value));
                   })
                (fun started ->
                  let address = started.url ^ match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "" in

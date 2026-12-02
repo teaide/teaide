@@ -51,6 +51,9 @@ type following = {
   chosen : string option;
 }
 
+(** Where arrangement words land: the store, the person, and the layout a fresh shell shows. *)
+type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string }
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -63,7 +66,7 @@ type t = {
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
   outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
-  arranged : (Layout.Store.t * Protocol.person_id) Lwt.t;  (** The layout store and the person whose arrangement words change. *)
+  arranged : arranging Lwt.t;
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
   retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
 }
@@ -977,10 +980,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let arranged ~parent (task : Plan.Task.t) =
     let agent, _, _ = spawned ~parent task in
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
-    let* layouts, person = t.arranged in
+    let* { layouts; person; first } = t.arranged in
     let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
     let sheets = Layout.Store.sheets layouts viewer in
-    let shown = Option.value ~default:"Agents" (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
+    let shown = Option.value ~default:first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
     let named = Layout.Arranging.named sheets in
     let pack = [ "Agents"; "Diff"; "Code"; "Review"; "Screens"; "Chat only"; "Projects"; "Setup" ] in
     let events = Log.since t.log 0 in
@@ -1313,15 +1316,14 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
 
 let start t ~context text =
   let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+  let summons = summoned (Log.since t.log 0) ~within:None text in
   Result.map
     (fun model ->
       let goal = Protocol.Goal_id (fresh t "g") in
       append t (Goal_created { goal; text });
       (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
       let route =
-        Option.fold ~none:(Route.hinted settings.tuning.hints text)
-          ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
-          (summoned (Log.since t.log 0) ~within:None text)
+        Option.fold ~none:(Route.hinted settings.tuning.hints text) ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement }) summons
       in
       (match route with
       | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
@@ -1329,7 +1331,12 @@ let start t ~context text =
       | Unclear -> ());
       launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route);
       goal)
-    (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
+    (match (Model.read ~project:t.project, summons) with
+    | Ok model, _ -> Ok model
+    | Error _, Some _ -> Ok Model.absent
+    | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
+
+let summon t text = Option.map (fun _ -> start t ~context:[] text) (summoned (Log.since t.log 0) ~within:None text)
 
 let continue_goal t ~by goal ~budget =
   Result.bind
@@ -1687,13 +1694,13 @@ let unarrange t goal =
   match latest with
   | None -> Lwt.return_error (Protocol.Nothing_to_undo { goal })
   | Some (ops, before) -> (
-      let* layouts, person = t.arranged in
+      let* { layouts; person; first } = t.arranged in
       let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
       match Layout.Arrangement.sheets_of_json before with
       | Error _ -> Lwt.return_error (Protocol.Tool_failed { integration = "agents"; tool = "undo_arrangement"; report = "the arrangement before it does not read" })
       | Ok before ->
           let after = Layout.Store.sheets layouts viewer in
-          let touched = Layout.Arranging.changes before ~fallback:"Agents" ops in
+          let touched = Layout.Arranging.changes before ~fallback:first ops in
           let restored = Layout.Arrangement.restoring ~before ~after in
           List.iter
             (fun (layout, changes) ->

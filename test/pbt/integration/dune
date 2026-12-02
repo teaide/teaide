@@ -1,0 +1,4 @@
+(test
+ (name pbt_hub)
+ (deps ../../../integrations/teaide_mcp.exe)
+ (libraries pbt integration trust teagent.device lwt lwt.unix unix yojson qcheck-core))

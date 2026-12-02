@@ -566,6 +566,7 @@ type Msg
     | HomeTick
     | FirstRunTick
     | FocusComposer
+    | KeepSecret { integration : String, variable : String } String
 
 
 main : Program Decode.Value Model Msg
@@ -1634,6 +1635,9 @@ update msg model =
                     _ ->
                         ( Result.withDefault identity (Result.map (notice News) said) { model | following = Nothing, calls = model.calls + 1 }, rereading )
 
+            else if String.startsWith "held:" answered.call then
+                rearranged "" [ Arrange.Picked "IdeAgents/goal" "" ] { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, firstRun = FirstRun.sent model.firstRun }
+
             else if String.startsWith "compose:" answered.call then
                 ( notice News
                     (Result.withDefault "A goal was created."
@@ -1832,6 +1836,9 @@ update msg model =
                 in
                 ( notice Fault why restored, Cmd.none )
 
+            else if String.startsWith "held:" refused.call then
+                ( model, Cmd.none )
+
             else if String.startsWith "compose:" refused.call || String.startsWith "assist:" refused.call then
                 let
                     refusalText : Protocol.Problem -> String
@@ -1931,6 +1938,9 @@ update msg model =
         FromSocket (Garbled reason) ->
             ( notice Fault ("Could not read a frame from the core: " ++ reason) model, Cmd.none )
 
+        KeepSecret asked value ->
+            ( model, send (IntegrationSecret { integration = asked.integration, variable = asked.variable, value = value }) )
+
         Drafted text ->
             let
                 ( composer, commands ) =
@@ -1971,14 +1981,29 @@ update msg model =
                     ( notice Fault "Not sent yet: the core is still connecting. Your words stay in the field." model, Cmd.none )
 
                 _ ->
-                    case ( String.isEmpty text, Pin.asked text model.pins, ( FirstRun.blocked model.firstRun, model.composer.mode, model.composer.items ) ) of
+                    case ( String.isEmpty text, Pin.asked text model.pins, ( FirstRun.waiting model.firstRun, model.composer.mode, model.composer.items ) ) of
                         ( True, _, _ ) ->
                             ( model, Cmd.none )
 
                         ( False, Just ( pins, command ), _ ) ->
                             ( { model | draft = "", pins = pins }, send command )
 
-                        ( False, Nothing, ( Just reason, _, _ ) ) ->
+                        ( False, Nothing, ( Just (FirstRun.ForModel reason), GoalMode, items ) ) ->
+                            ( { model | firstRun = FirstRun.held reason model.firstRun, calls = model.calls + 1 }
+                            , send
+                                (ToolCall
+                                    { call = "held:" ++ String.fromInt model.calls
+                                    , integration = "agents"
+                                    , tool = "start_goal"
+                                    , arguments = Encode.object [ ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
+                                    }
+                                )
+                            )
+
+                        ( False, Nothing, ( Just (FirstRun.ForModel reason), AskMode, _ ) ) ->
+                            ( { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
+
+                        ( False, Nothing, ( Just (FirstRun.ForRepository reason), _, _ ) ) ->
                             ( { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
 
                         ( False, Nothing, ( Nothing, AskMode, items ) ) ->
@@ -6537,6 +6562,9 @@ problemText problem =
         Protocol.IntegrationNeedsSecrets p ->
             p.integration ++ " needs " ++ String.join ", " p.variables ++ ": set them in Integrations."
 
+        Protocol.SecretRefused p ->
+            p.variable ++ " was not kept for " ++ p.integration ++ ": " ++ p.report
+
         Protocol.ToolFailed p ->
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
@@ -6835,6 +6863,9 @@ infoText info =
 
         Protocol.GithubSaved p ->
             "Your GitHub is connected as " ++ p.login ++ "."
+
+        Protocol.SecretKept p ->
+            p.variable ++ " is kept in the Keychain; " ++ p.integration ++ " starts again with it."
 
         Protocol.FolderTrusted ->
             "This folder is trusted: its integrations, toolchain and model start now."
@@ -8645,6 +8676,7 @@ hooks density =
     Widget.Hooks
         { press = \widget path -> Interacted (Protocol.WidgetId widget) path Nothing
         , submit = \widget path text -> Interacted (Protocol.WidgetId widget) path (Just text)
+        , secret = \asked value -> KeepSecret asked value
         , typed = TypedInto
         , fold = Folded
         , embedded =
