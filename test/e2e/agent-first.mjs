@@ -4,7 +4,7 @@
 // definition in place, ⌘-click opens the code panel there, and Esc comes back to the diff. The code panel (⌘E, the
 // header's Code) and the bottom panel (⌘J, Panel) come and go; the canvas glides aside on the compositor, fades with
 // reduced motion, and sends the core one message per gesture. ⌘/ shows the keyboard map. All of it on the taxonomy
-// demo (TypeScript) and on a copy of sqlgg (OCaml, ocamllsp); g100 and g10 at 1440, 1024 and 390, with the measured
+// demo (TypeScript) and on an OCaml repository the test writes (ocamllsp); g100 and g10 at 1440, 1024 and 390, with the measured
 // geometry of test/e2e/geometry-probe.mjs. Budgets: the canvas drawn within 1 s of a warm load, a keystroke's frame
 // p95 under 16 ms.
 // Usage: node agent-first.mjs [build dir] [screenshots dir]
@@ -54,14 +54,39 @@ mkdirSync(join(taxonomy, ".teaide"));
 writeFileSync(join(taxonomy, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 writeFileSync(join(taxonomy, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
 
-// A copy of sqlgg, a plain OCaml repository with no widgets/, never the original; its goal adds a helper to
-// lib/prelude.ml that calls one defined above it
-const sqlgg = "/Users/gleb/Work/sqlgg";
-const ocaml = existsSync(join(sqlgg, "lib/prelude.ml")) ? mkdtempSync(join(tmpdir(), "teaide-agent-first-ocaml-")) : null;
-if (ocaml !== null) {
-  rmdirSync(ocaml);
-  execFileSync("git", ["clone", "-q", "--no-hardlinks", sqlgg, ocaml]);
-  writeFileSync(join(ocaml, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
+// A plain OCaml repository the test writes itself, with no widgets/ (never a working copy on this machine, D57): a dune
+// library whose prelude has unique_by with a labelled key; its goal adds a helper to lib/prelude.ml that calls it
+const ocaml = mkdtempSync(join(tmpdir(), "teaide-agent-first-ocaml-"));
+{
+  mkdirSync(join(ocaml, "lib"));
+  writeFileSync(join(ocaml, "dune-project"), "(lang dune 3.0)\n");
+  writeFileSync(join(ocaml, "lib/dune"), "(library\n (name prelude))\n");
+  writeFileSync(
+    join(ocaml, "lib/prelude.ml"),
+    [
+      "(* Small helpers the rest of the library shares. *)",
+      "",
+      "let unique_by ~key items =",
+      "  let seen = Hashtbl.create 16 in",
+      "  List.filter",
+      "    (fun item ->",
+      "      let k = key item in",
+      "      match Hashtbl.find_opt seen k with",
+      "      | Some () -> false",
+      "      | None ->",
+      "          Hashtbl.add seen k ();",
+      "          true)",
+      "    items",
+      "",
+      "let rec last = function [] -> None | [ item ] -> Some item | _ :: rest -> last rest",
+      "",
+    ].join("\n"),
+  );
+  writeFileSync(join(ocaml, "README.md"), "# prelude\n\nSmall OCaml helpers.\n");
+  git(ocaml, "init", "-q", "-b", "main");
+  git(ocaml, "add", "-A");
+  git(ocaml, "commit", "-qm", "Prelude");
+  writeFileSync(join(ocaml, ".git/info/exclude"), ".teaide/\n_build/\n", { flag: "a" });
   const last = readFileSync(join(ocaml, "lib/prelude.ml"), "utf8").trimEnd().split("\n").at(-1);
   const edit = [
     "module Main exposing (main)",
@@ -597,21 +622,19 @@ check("and that device stays on Agents with no offer after a reload", await sett
 await fresh.page.context().close();
 inheritedCore.kill("SIGTERM");
 
-// sqlgg: OCaml through ocamllsp
-if (ocaml !== null)
-  await journey({
-    name: "sqlgg",
-    project: ocaml,
-    env: {},
-    goal: "Give the prelude a helper for unique names",
-    hoverWord: "unique_by",
-    hoverText: "key",
-    peekWord: "unique_by",
-    definitionWord: "unique_by",
-    definitionPath: "lib/prelude.ml",
-    definitionLine: Number(git(ocaml, "grep", "-n", "let unique_by", "lib/prelude.ml").split(":")[1]),
-  });
-else check("sqlgg: a copy of /Users/gleb/Work/sqlgg", false, "it is not on this machine");
+// OCaml through ocamllsp
+await journey({
+  name: "ocaml",
+  project: ocaml,
+  env: {},
+  goal: "Give the prelude a helper for unique names",
+  hoverWord: "unique_by",
+  hoverText: "key",
+  peekWord: "unique_by",
+  definitionWord: "unique_by",
+  definitionPath: "lib/prelude.ml",
+  definitionLine: Number(git(ocaml, "grep", "-n", "let unique_by", "lib/prelude.ml").split(":")[1]),
+});
 
 check("no page errors", errors.length === 0, errors.slice(0, 3).join(" | "));
 await browser.close();
