@@ -1,0 +1,20 @@
+(test
+ (name pbt_maker)
+ (libraries
+  pbt
+  maker
+  widgets
+  servers
+  studio
+  design
+  model
+  protocol
+  skills
+  tuning
+  qcheck-core
+  lwt
+  lwt.unix
+  unix
+  yojson
+  teagent.session
+  teagent.driver))

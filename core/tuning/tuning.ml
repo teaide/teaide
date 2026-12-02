@@ -3,7 +3,7 @@ type guidance = Stock_guidance | Guidance_from of { file : string; text : string
 module Effort = struct
   type t = { attempts : int; fixes : int }
 
-  let make ~attempts ~fixes = match (attempts >= 1, fixes >= 0) with true, true -> Some { attempts; fixes } | _ -> None
+  let make ~attempts ~fixes = match (attempts >= 1, fixes >= 0, attempts + fixes <= 6) with true, true, true -> Some { attempts; fixes } | _ -> None
   let stock = { attempts = 3; fixes = 2 }
 end
 

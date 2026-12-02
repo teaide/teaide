@@ -1,4 +1,4 @@
 (library
  (name studio)
  (public_name teaide.studio)
- (libraries protocol log design integration model teagent.llm lwt lwt.unix unix yojson))
+ (libraries protocol log design integration model servers teagent.os teagent.tools lwt lwt.unix unix yojson))

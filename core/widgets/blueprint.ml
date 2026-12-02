@@ -72,10 +72,9 @@ let asked text =
            (String.index_opt target '.'))
   | _ -> None
 
-let written hub ~project ~taken order =
-  let folder = Filename.concat project "widgets" in
-  (match Sys.file_exists folder with true -> () | false -> ( try Sys.mkdir folder 0o755 with Sys_error _ -> ()));
-  let path name = Filename.concat folder (name ^ ".elm") in
+type names = { reserved : string list; present : string list }
+
+let written hub ~project ~layer ~names order =
   let elm_string text =
     let buffer = Buffer.create (String.length text + 2) in
     Buffer.add_char buffer '"';
@@ -106,60 +105,54 @@ let written hub ~project ~taken order =
       name;
     String.capitalize_ascii (String.trim (Buffer.contents buffer))
   in
-  let standing name = if List.mem name taken then `Taken else if Sys.file_exists (path name) then `Exists else `Free in
+  let standing name =
+    let text = Layer.Name.to_string name in
+    match (List.mem text names.reserved, List.mem text names.present) with
+    | true, _ -> `Taken
+    | false, true -> `Exists
+    | false, false -> `Free
+  in
   let named wanted fallback =
     match wanted with
     | Some wanted -> (
-        let identifier =
-          match List.of_seq (String.to_seq wanted) with
-          | 'A' .. 'Z' :: rest
-            when List.length rest < 64
-                 && List.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) rest ->
-              Some wanted
-          | _ -> None
-        in
-        match Option.map standing identifier with
+        match Option.map (fun name -> (name, standing name)) (Layer.Name.parsed wanted) with
         | None -> Error (`Blueprint (Name_invalid wanted))
-        | Some `Taken -> Error (`Blueprint (Name_reserved wanted))
-        | Some `Exists -> Error (`Blueprint (Exists (Protocol.Widget_id wanted)))
-        | Some `Free -> Ok wanted)
+        | Some (_, `Taken) -> Error (`Blueprint (Name_reserved wanted))
+        | Some (name, `Exists) -> Error (`Blueprint (Exists (Layer.Name.widget name)))
+        | Some (name, `Free) -> Ok name)
     | None ->
         let rec numbered n =
-          let name = if n = 1 then fallback else fallback ^ string_of_int n in
-          match standing name with `Free -> name | `Taken | `Exists -> numbered (n + 1)
+          let written = if n = 1 then fallback else fallback ^ string_of_int n in
+          Option.fold ~none:(Error (`Blueprint (Name_invalid written)))
+            ~some:(fun name -> match standing name with `Free -> Ok name | `Taken | `Exists -> numbered (n + 1))
+            (Layer.Name.parsed written)
         in
-        Ok (numbered 1)
+        numbered 1
   in
   let write name imports main =
     let source =
       String.concat "\n"
-        ([ Printf.sprintf "module %s exposing (main)" name; "" ]
+        ([ Printf.sprintf "module %s exposing (main)" (Layer.Name.to_string name); "" ]
         @ List.map (fun imported -> "import " ^ imported) imports
         @ [ ""; ""; "main ="; main; "" ])
     in
-    match
-      begin
-        if not (Sys.file_exists folder) then Sys.mkdir folder 0o755;
-        Out_channel.with_open_bin (path name ^ ".part") (fun channel -> output_string channel source);
-        Sys.rename (path name ^ ".part") (path name)
-      end
-    with
-    | () -> Ok (Protocol.Widget_id name)
-    | exception Sys_error _ -> Error (`Blueprint (Unwritable (Protocol.Widget_id name)))
+    Lwt.map
+      (Result.fold ~ok:(fun () -> Ok (Layer.Name.widget name)) ~error:(fun (`Layer _) -> Error (`Blueprint (Unwritable (Layer.Name.widget name)))))
+      (Layer.written layer name source)
   in
   match order with
   | Bus { name; source } ->
       Option.fold
-        ~none:(Error (`Blueprint (No_source source)))
+        ~none:(Lwt.return_error (`Blueprint (No_source source)))
         ~some:(fun source ->
-          Result.bind
-            (named name ("Bus" ^ String.capitalize_ascii source))
-            (fun name ->
-              write name [ "Auto" ] (Printf.sprintf "    Auto.bus %s %s" (elm_string (humanized source)) (elm_string source))))
+          Result.fold ~error:Lwt.return_error
+            ~ok:(fun name ->
+              write name [ "Auto" ] (Printf.sprintf "    Auto.bus %s %s" (elm_string (humanized source)) (elm_string source)))
+            (named name ("Bus" ^ String.capitalize_ascii source)))
         (List.find_opt (fun known -> known = source) (List.map fst (Rows.sources []) @ [ "integrations" ]))
   | Tool { name; integration; tool; arguments } ->
-      Result.bind (Integration.Hub.tool hub ~integration ~tool)
-        (fun (reach : Integration.Hub.reach) ->
+      Result.fold ~error:Lwt.return_error
+        ~ok:(fun (reach : Integration.Hub.reach) ->
           let fields = Integration.Form.of_schema reach.tool.schema in
           let given = Option.value ~default:[] (Yojson.Safe.Util.to_option Yojson.Safe.Util.to_assoc arguments) in
           let sources =
@@ -250,7 +243,8 @@ let written hub ~project ~taken order =
             | first :: rest -> String.concat "\n" ((("        [ " ^ first) :: List.map (fun line -> "        , " ^ line) rest) @ [ "        ]" ])
           in
           let called = reach.module_name ^ "." ^ reach.call in
-          Result.bind (named name plan.fallback) (fun name ->
+          Result.fold ~error:Lwt.return_error
+            ~ok:(fun name ->
               write name [ "Auto"; reach.module_name; "Widget" ]
                 (match plan.layout with
                 | Listen -> Printf.sprintf "    Auto.tool %s\n%s\n        %sFeed" (elm_string plan.title) block called
@@ -263,7 +257,9 @@ let written hub ~project ~taken order =
                             | Some (`String text) -> List.filter (fun item -> item <> "") (List.map String.trim (String.split_on_char ',' text))
                             | Some (`List items) -> List.map shown items
                             | Some _ | None -> List.filteri (fun index _ -> index < 5) (Lazy.force sources))))
-                      block called)))
+                      block called))
+            (named name plan.fallback))
+        (Integration.Hub.tool hub ~integration ~tool)
 
 let replied result =
   Result.fold

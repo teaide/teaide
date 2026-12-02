@@ -40,7 +40,7 @@ let tuning =
           caps = Option.get (Tuning.Caps.make ~rules ~skills);
           steps = { planner; part; maker; arranger; critic };
         })
-      (quad (pair guidance hints) (pair (int_range 1 9) (int_range 0 5)) (pair (int_range 0 65536) (int_range 0 65536)) (pair (quad model model model model) critic)))
+      (quad (pair guidance hints) (pair (int_range 1 4) (int_range 0 2)) (pair (int_range 0 65536) (int_range 0 65536)) (pair (quad model model model model) critic)))
 
 let sentence = Gen.(map (String.concat " ") (list_size (int_range 0 6) (oneof_list [ "please"; "a"; "for"; "me"; "quickly"; "the"; "сделай"; "нужен"; "make"; "widget"; "test"; "fix"; "layout"; "src/a.ml" ])))
 
@@ -62,12 +62,14 @@ let () =
           && Tuning.stock.steps.maker = Some "claude-sonnet-5-5"
           && Tuning.stock.steps.critic = Critic_named "claude-haiku-5-5"
           && (Tuning.overlaid Tuning.stock (`Assoc [ ("steps", `Assoc [ ("critic", `String "none") ]) ])).steps.critic = No_critic);
-      Test.make ~name:"tuning: the maker's effort takes at least one attempt and no negative fixes" ~count:(Pbt.count 300)
+      Test.make
+        ~name:"tuning: the maker's effort takes at least one attempt, no negative fixes, and fits teagent's eight programs a session"
+        ~count:(Pbt.count 300)
         Gen.(pair (int_range (-3) 9) (int_range (-3) 5))
         (fun (attempts, fixes) ->
           match Tuning.Effort.make ~attempts ~fixes with
-          | Some effort -> attempts >= 1 && fixes >= 0 && effort.attempts = attempts && effort.fixes = fixes
-          | None -> attempts < 1 || fixes < 0);
+          | Some effort -> attempts >= 1 && fixes >= 0 && attempts + fixes + 1 <= 7 && effort.attempts = attempts && effort.fixes = fixes
+          | None -> attempts < 1 || fixes < 0 || attempts + fixes > 6);
       Test.make ~name:"routing: with the planner only, every goal is the planner's to place" ~count:(Pbt.count 300) sentence (fun text ->
           Route.hinted Planner_only text = Unclear);
       Test.make ~name:"routing: widened by no words, the hints route as the stock ones" ~count:(Pbt.count 300) sentence (fun text ->

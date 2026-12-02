@@ -1,6 +1,8 @@
 (** Widgets written by a model from a person's words: the model writes Dartea, the core builds it, runs it once
     against the live integrations, shoots it at a dock's and a tab's size and critiques the shots; build errors, data
-    that did not fit and what the critique found go back to the model, and the best version is kept. *)
+    that did not fit and what the critique found go back to the model, and the best version is kept. The maker runs as
+    a teagent session whose OS is granted the one layer folder it writes into and nothing else: each module it writes
+    is a program of that session, and the session's Stop, tokens and journal are the maker's. *)
 
 (** A made widget run once against the live integrations: what it showed on its first data, as the maker judges it. *)
 module Trial : sig
@@ -23,17 +25,17 @@ end
     shoot the widget. *)
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string
 
-(** What making a widget came to: a widget that runs, with how its trial and its self-review went, or the
+(** What making a widget came to: a widget that runs in the layer, with how its trial and its self-review went, or the
     integration its data needs first. *)
-type made = Made of { widget : Protocol.widget_id; trial : Trial.t; checked : checked } | Needs of string
+type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
 
-(** How far making a widget got: the model asked for an attempt, its answer with the tokens it took, a module written
-    for the core to build, a build that broke and goes back to the model, a trial on live data, what the critic
-    dismissed and saw in a round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing what it found, and the round kept when
-    it was not the last. *)
+(** How far making a widget got: the model asked for an attempt and answered it, a module written for the core to
+    build, a build that broke and goes back to the model, a trial on live data, what the critic dismissed and saw in a
+    round (asked only when a must-fix or should-fix finding was measured), a round of the self-review, the model fixing
+    what it found, and the round kept when it was not the last. *)
 type progress =
   | Asked of { attempt : int }
-  | Answered of { attempt : int; input : int; output : int }
+  | Answered of { attempt : int }
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
   | Tried of { attempt : int; widget : Protocol.widget_id; trial : Trial.t }
@@ -46,28 +48,54 @@ type progress =
 (** What the model starts from: nothing, or a widget it changes in place, with its whole source. *)
 type basis = New_widget | Changing of { widget : Protocol.widget_id; source : string }
 
-(** What the maker checks a built widget with: what it shows once its sources answered, and the design studio that shoots
-    it at a dock's and a tab's size, critiques the shots and asks a critic apart from the author, for this caller, and
-    what resolves each time the person asks it to try what it waits on again. *)
+(** How a written widget fared in the host. *)
+type build = Runs | Breaks of Protocol.widget_failure
+
+(** What the host tells of one widget from the moment the maker is about to write it. *)
+type watch = {
+  built : unit -> build Lwt.t;  (** Resolves once the widget runs or breaks. *)
+  failure : unit -> Protocol.widget_failure option;  (** A failure of the widget the host told of since. *)
+}
+
+(** What the maker checks a built widget with: the host's word on it, what it shows once its sources answered, the
+    design studio that shoots it at a dock's and a tab's size and asks a critic apart from the author, and what
+    resolves each time the person asks it to try what it waits on again. *)
 type bench = {
+  watched : Protocol.widget_id -> watch;
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;
   outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
-  studio : Studio.t;
-  caller : Studio.caller;
+  shoot :
+    Design.Target.t -> label:string -> Design.Shot.Viewport.t list -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t;
+  criticise :
+    Model.t ->
+    subject:string ->
+    Design.Target.t ->
+    Design.Shot.Viewport.t ->
+    shots:Design.Shot.Id.t list ->
+    Design.Critique.finding list ->
+    (Studio.criticism, [ `Model of Protocol.model_fault | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
+  preferred :
+    Model.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
   again : unit -> unit Lwt.t;
 }
 
+(** Who follows a maker's session: its progress, teagent's events of the session, and what stops it (the goal, the
+    agent or the budget). *)
+type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t }
+
+(** How a maker's session ended: with what making came to, stopped from outside, or cut short, with why. *)
+type ended = Ended of (made, Protocol.problem) result | Stopped | Cut of string
+
 val made :
-  Log.t ->
   skills:Skills.Catalog.roots ->
-  folder:string ->
-  on:(progress -> unit Lwt.t) ->
+  layer:Widgets.Layer.t ->
+  session:session ->
   basis:basis ->
   bench:bench ->
   tuning:Tuning.t ->
   Model.t ->
   string ->
-  (made, Protocol.problem) result Lwt.t
+  ended Lwt.t
 
 (** One line on how the self-review went: "Checked: no must-fix findings", or what is left. *)
 val checked_line : checked -> string

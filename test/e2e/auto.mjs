@@ -102,7 +102,10 @@ const sprintIssues = { cloudId, jql: "sprint in openSprints() ORDER BY rank", fi
 const jira = await order("widget.create", { name: null, integration: "jira", tool: "searchJiraIssuesUsingJql", arguments: sprintIssues });
 const sprint = created(jira);
 check("widget.create from jira.searchJiraIssuesUsingJql answers created", sprint === "JiraSearchJiraIssuesUsingJql", JSON.stringify(jira));
-check("the core wrote the widget file from the Auto template", existsSync(join(project, "widgets", `${sprint}.elm`)) && /Auto\.tool/.test(readFileSync(join(project, "widgets", `${sprint}.elm`), "utf8")));
+// The sandbox's person keeps their TeaIDE in the project's .teaide; a made widget lands in its widgets, never in the project's own widgets/
+const layered = join(project, ".teaide", "widgets", `${sprint}.elm`);
+check("the core wrote the widget file from the Auto template into the person's layer", existsSync(layered) && /Auto\.tool/.test(readFileSync(layered, "utf8")));
+check("and not into the project's widgets/", !existsSync(join(project, "widgets", `${sprint}.elm`)));
 check("the Jira issues are drawn as a table", await drawn(sprint, "cds-table-row"));
 check("status-like and yes/no fields are drawn as tags (Jira's isLast)", await drawn(sprint, ".cds--tag"));
 await shoot(sprint);

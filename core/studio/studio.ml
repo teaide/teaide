@@ -32,10 +32,20 @@ let opened t caller (target : Design.Target.t) =
   and+ design = read "DESIGN.md" in
   (source, Option.fold ~none:Design.Scale.carbon ~some:Design.Scale.of_design_md design)
 
-let kept t caller ~(target : Protocol.design_target) ~label (viewport : Design.Shot.Viewport.t) png =
+let styles_path t id = Filename.remove_extension (Design.Shot.path ~project:t.project id) ^ ".styles.json"
+
+let kept t caller ~(target : Protocol.design_target) ~label (viewport : Design.Shot.Viewport.t) ~png ~styles =
+  let open Lwt_result.Syntax in
   let id = Design.Shot.id ~seq:(Log.last t.log + 1) viewport in
-  ignore (Sys.command (Filename.quote_command "mkdir" [ "-p"; Filename.dirname (Design.Shot.path ~project:t.project id) ]));
-  Out_channel.with_open_bin (Design.Shot.path ~project:t.project id) (fun channel -> output_string channel png);
+  let stored path content =
+    Result.fold ~error:Lwt.return_error
+      ~ok:(fun (os, file) -> Lwt.map (Result.map_error (fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> `Store report)) (Tools.write (Os.workspace os) file content))
+      (Result.bind
+         (Result.map_error (fun (`Root report) -> `Store report) (Servers.Root.granted (Filename.dirname path)))
+         (fun os -> Result.map (fun file -> (os, file)) (Result.map_error (fun (`Tools _) -> `Store ("not a shot file: " ^ path)) (Tools.Path.of_string (Filename.basename path)))))
+  in
+  let* () = stored (Design.Shot.path ~project:t.project id) png in
+  let+ () = Option.fold ~none:(Lwt.return_ok ()) ~some:(fun styles -> stored (styles_path t id) (Yojson.Safe.to_string styles)) styles in
   ignore
     (Log.append t.log ~session:t.session
        (Design_shot
@@ -54,18 +64,17 @@ let aimed : Design.Target.t -> Protocol.design_target = function
   | File path -> Shot_of_file { path }
   | Widget widget -> Shot_of_widget { widget }
 
-let styles_path t id = Filename.remove_extension (Design.Shot.path ~project:t.project id) ^ ".styles.json"
-
 let shoot t caller target ~label look viewports =
   let open Lwt_result.Syntax in
   let* source, scale = Lwt.map Result.ok (opened t caller target) in
   let* captures = Design.Browser.capture source viewports look in
-  Lwt.return_ok
-    ( scale,
-      List.map
+  let+ shots =
+    Lwt.map
+      (List.fold_left (fun shots shot -> Result.bind shots (fun shots -> Result.map (fun shot -> shots @ [ shot ]) shot)) (Ok []))
+      (Lwt_list.map_s
         (fun (capture : Design.Browser.capture) ->
-          let id = kept t caller ~target:(aimed target) ~label capture.viewport capture.png in
-          Yojson.Safe.to_file (styles_path t id) capture.styles;
+          Lwt.map (Result.map_error (fun (`Store report) -> `Browser (Design.Browser.Refused ("the shot was not kept: " ^ report)))) @@
+          Lwt_result.map (fun id ->
           let findings = Option.map (fun measured -> Design.Critique.judge scale (Design.Critique.measured measured)) capture.measured in
           Option.iter
             (fun findings ->
@@ -109,18 +118,21 @@ let shoot t caller target ~label look viewports =
                       })))
             findings;
           { id; viewport = capture.viewport; findings; blocked = capture.blocked })
-        captures )
+          (kept t caller ~target:(aimed target) ~label capture.viewport ~png:capture.png ~styles:(Some capture.styles)))
+        captures)
+  in
+  (scale, shots)
 
-type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list }
+type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list; usage : Servers.Turn.usage }
 
 let criticise t caller model ~subject target viewport ~shots findings =
   let open Lwt_result.Syntax in
   let items = Design.Critic.checklist findings in
   let* reply =
-    Model.turn model ~cue:(Critiquing { subject }) ~system:Design.Critic.system
-      [ { Llm.role = User; text = Design.Critic.asked ~subject items ^ "\n\n" ^ String.concat "\n" (List.map Design.Shot.marker shots) } ]
+    Servers.Turn.asked model ~cue:(Critiquing { subject }) ~system:Design.Critic.system
+      [ Servers.Turn.person (Design.Critic.asked ~subject items ^ "\n\n" ^ String.concat "\n" (List.map Design.Shot.marker shots)) ]
   in
-  let* answer = Lwt.return (Design.Critic.read reply.Llm.text) in
+  let* answer = Lwt.return (Design.Critic.read reply.text) in
   let* probed =
     match answer.claims with
     | [] -> Lwt.return_ok []
@@ -144,25 +156,24 @@ let criticise t caller model ~subject target viewport ~shots findings =
                 List.map (fun (claim : Design.Critic.claim) -> (claim, Design.Styles.at snapshot ~x:claim.x ~y:claim.y)) claims)
         | (Ok _ | Error _), [] -> List.map (fun claim -> (claim, None)) claims)
   in
-  Lwt.return_ok { standing = Design.Critic.confirmed items answer; seen = Design.Critic.verified ~measured:findings probed }
+  Lwt.return_ok { standing = Design.Critic.confirmed items answer; seen = Design.Critic.verified ~measured:findings probed; usage = reply.usage }
 
 let preferred model ~subject ~first ~second =
   let asked order shown later =
     Lwt.map
-      (function Ok (reply : Llm.reply) -> Design.Critic.preference reply.text | Error (`Model _) -> Design.Rounds.Neither)
-      (Model.turn model ~cue:(Critiquing { subject = subject ^ " " ^ order }) ~system:Design.Critic.comparing
+      (function
+        | Ok (reply : Servers.Turn.reply) -> (Design.Critic.preference reply.text, reply.usage)
+        | Error (`Model _) -> (Design.Rounds.Neither, Servers.Turn.none))
+      (Servers.Turn.asked model ~cue:(Critiquing { subject = subject ^ " " ^ order }) ~system:Design.Critic.comparing
          [
-           {
-             Llm.role = User;
-             text =
-               Design.Critic.compared ~subject ^ "\n\nThe first version:\n" ^ String.concat "\n" (List.map Design.Shot.marker shown) ^ "\n\nThe second version:\n"
-               ^ String.concat "\n" (List.map Design.Shot.marker later);
-           };
+           Servers.Turn.person
+             (Design.Critic.compared ~subject ^ "\n\nThe first version:\n" ^ String.concat "\n" (List.map Design.Shot.marker shown) ^ "\n\nThe second version:\n"
+             ^ String.concat "\n" (List.map Design.Shot.marker later));
          ])
   in
-  let* shown = asked "(A, B)" first second in
-  let+ swapped = asked "(B, A)" second first in
-  Design.Rounds.agreed ~shown ~swapped
+  let* shown, first_usage = asked "(A, B)" first second in
+  let+ swapped, second_usage = asked "(B, A)" second first in
+  (Design.Rounds.agreed ~shown ~swapped, Servers.Turn.plus first_usage second_usage)
 
 let serve t caller ~tool arguments =
   let failed code fields = `Assoc (("code", `String code) :: fields) in
@@ -359,33 +370,36 @@ let serve t caller ~tool arguments =
           | Ok [ Error _ ] | Ok [] | Ok (_ :: _ :: _) -> Lwt.return_error (failed "element_not_found" [ ("element", Option.fold ~none:`Null ~some:(fun element -> `String element) (text "element")) ])
           | Ok [ Ok (png, clip, numbered, marks, blocked) ] ->
               let label = Option.value ~default:"zoom" (text "label") in
-              let id = kept t caller ~target:(aimed target) ~label viewport png in
-              let boxes number =
-                Option.value ~default:`Null
-                  (List.find_map
-                     (fun mark -> if Yojson.Safe.Util.(member "number" mark) = `Int number then Some (Yojson.Safe.Util.member "boxes" mark) else None)
-                     (Yojson.Safe.Util.to_list marks))
-              in
-              let pixels value = `Int (int_of_float (Float.round (value *. clip.scale *. 2.))) in
-              let shown =
-                List.filter_map
-                  (fun (number, finding) ->
-                    match boxes number with `List (_ :: _) as boxes -> Some (`Assoc ((("id", `Int number) :: found finding) @ [ ("boxes", boxes) ])) | _ -> None)
-                  numbered
-              in
-              Lwt.return_ok
-                (`Assoc
-                  [
-                    ("target", `String (Design.Target.describe target));
-                    ("shot", `String (Design.Shot.Id.to_string id));
-                    ("see", `String (Design.Shot.marker id));
-                    ("clip", `Assoc [ ("x", `Float clip.x); ("y", `Float clip.y); ("width", `Float clip.width); ("height", `Float clip.height) ]);
-                    ("pixels", `Assoc [ ("width", pixels clip.width); ("height", pixels clip.height) ]);
-                    ("device_pixels_per_css_pixel", `Float (clip.scale *. 2.));
-                    ("findings", `List shown);
-                    ("elsewhere", `Int (List.length numbered - List.length shown));
-                    ("blocked", `List (List.map (fun url -> `String url) blocked));
-                  ])))
+              let* kept = kept t caller ~target:(aimed target) ~label viewport ~png ~styles:None in
+              match kept with
+              | Error (`Store report) -> Lwt.return_error (failed "shot_not_kept" [ ("report", `String report) ])
+              | Ok id -> (
+                  let boxes number =
+                    Option.value ~default:`Null
+                      (List.find_map
+                         (fun mark -> if Yojson.Safe.Util.(member "number" mark) = `Int number then Some (Yojson.Safe.Util.member "boxes" mark) else None)
+                         (Yojson.Safe.Util.to_list marks))
+                  in
+                  let pixels value = `Int (int_of_float (Float.round (value *. clip.scale *. 2.))) in
+                  let shown =
+                    List.filter_map
+                      (fun (number, finding) ->
+                        match boxes number with `List (_ :: _) as boxes -> Some (`Assoc ((("id", `Int number) :: found finding) @ [ ("boxes", boxes) ])) | _ -> None)
+                      numbered
+                  in
+                  Lwt.return_ok
+                    (`Assoc
+                      [
+                        ("target", `String (Design.Target.describe target));
+                        ("shot", `String (Design.Shot.Id.to_string id));
+                        ("see", `String (Design.Shot.marker id));
+                        ("clip", `Assoc [ ("x", `Float clip.x); ("y", `Float clip.y); ("width", `Float clip.width); ("height", `Float clip.height) ]);
+                        ("pixels", `Assoc [ ("width", pixels clip.width); ("height", pixels clip.height) ]);
+                        ("device_pixels_per_css_pixel", `Float (clip.scale *. 2.));
+                        ("findings", `List shown);
+                        ("elsewhere", `Int (List.length numbered - List.length shown));
+                        ("blocked", `List (List.map (fun url -> `String url) blocked));
+                      ]))))
   | "diff" -> (
       let shot key = Option.bind (text key) Design.Shot.Id.of_string in
       match (shot "before", shot "after") with
@@ -421,13 +435,15 @@ let serve t caller ~tool arguments =
                   in
                   let decoded key json = Result.to_option (Base64.decode (Option.value ~default:"" (to_string_option (member key json)))) in
                   let label = Option.value ~default:"diff" (text "label") in
-                  let marked = Option.bind viewport (fun viewport -> Option.map (kept t caller ~target:aim ~label viewport) (decoded "png" result)) in
-                  let crops =
-                    List.filter_map
-                      (fun crop ->
-                        Option.map
-                          (fun (viewport, png) -> (kept t caller ~target:aim ~label:(label ^ ": before | after") viewport png, crop))
-                          (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) (decoded "png" crop))))
+                  let shown ~label json =
+                    Option.fold ~none:Lwt.return_none
+                      ~some:(fun (viewport, png) -> Lwt.map Result.to_option (kept t caller ~target:aim ~label viewport ~png ~styles:None))
+                      (Option.bind viewport (fun viewport -> Option.map (fun png -> (viewport, png)) (decoded "png" json)))
+                  in
+                  let* marked = shown ~label result in
+                  let* crops =
+                    Lwt_list.filter_map_s
+                      (fun crop -> Lwt.map (Option.map (fun id -> (id, crop))) (shown ~label:(label ^ ": before | after") crop))
                       (Option.value ~default:[] (to_option to_list (member "crops" result)))
                   in
                   let snapshot id = match Yojson.Safe.from_file (styles_path t id) with exception (Sys_error _ | Yojson.Json_error _) -> None | json -> Some (Design.Styles.of_json json) in
@@ -520,7 +536,7 @@ let serve t caller ~tool arguments =
                     Option.fold ~none:(Lwt.return `Null)
                       ~some:(fun against ->
                         Lwt.map
-                          (fun preference ->
+                          (fun (preference, _) ->
                             `String (match preference with Design.Rounds.First -> "shot" | Second -> "against" | Neither -> "neither"))
                           (preferred model ~subject ~first:[ id ] ~second:[ against ]))
                       (shot "against")

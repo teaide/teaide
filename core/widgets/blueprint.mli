@@ -15,11 +15,16 @@ val tool : name:string option -> integration:string -> tool:string -> Yojson.Saf
 val bus : name:string option -> source:string -> order
 val asked : string -> order option
 
+(** The names a new widget may not take: those the core reserves, and those of widgets some folder already holds. *)
+type names = { reserved : string list; present : string list }
+
+(** Writes the widget into [layer]; [project] is only read, for the files a template lists. *)
 val written :
   Integration.Hub.t ->
   project:string ->
-  taken:string list ->
+  layer:Layer.t ->
+  names:names ->
   order ->
-  (Protocol.widget_id, [> `Blueprint of rejection | `Hub of Integration.Hub.missing ]) result
+  (Protocol.widget_id, [> `Blueprint of rejection | `Hub of Integration.Hub.missing ]) result Lwt.t
 
 val replied : (Protocol.widget_id, [< `Blueprint of rejection | `Hub of Integration.Hub.missing ]) result -> Protocol.reply

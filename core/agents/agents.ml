@@ -150,6 +150,19 @@ let waited_on_person t agent promise =
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let journal t (Protocol.Agent_id agent) = List.fold_left Filename.concat t.project [ ".teaide"; "log"; "agents"; agent ^ ".jsonl" ]
 
+let journaled t agent =
+  let path = journal t agent in
+  List.iter
+    (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
+    [ Filename.dirname (Filename.dirname path); Filename.dirname path ];
+  match Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o644 path with
+  | channel -> Some channel
+  | exception Sys_error _ -> None
+
+let logged_in channel event =
+  Out_channel.output_string channel (Yojson.Safe.to_string (Driver.event_to_json event) ^ "\n");
+  Out_channel.flush channel
+
 let recorded_of t agent =
   match In_channel.with_open_bin (journal t agent) In_channel.input_lines with
   | exception Sys_error _ -> []
@@ -291,11 +304,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     (match event.happened with Logged (Ended _) -> () | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> noticed t agent Heard);
     (match event.happened with
     | Logged logged ->
-        Option.iter
-          (fun channel ->
-            Out_channel.output_string channel (Yojson.Safe.to_string (Driver.event_to_json logged) ^ "\n");
-            Out_channel.flush channel)
-          !kept
+        Option.iter (fun channel -> logged_in channel logged) !kept
     | Began _ | Merged _ | Proposed _ | Asking _ -> ());
     let input = event.spent.input + event.spent.cached + event.spent.written - (!told.input + !told.cached + !told.written)
     and output = event.spent.output - !told.output in
@@ -506,14 +515,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     replay := (match recorded with [] -> Live | _ :: _ -> Replaying);
     told := Llm.unused;
     closed ();
-    (kept :=
-       let path = journal t agent in
-       List.iter
-         (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
-         [ Filename.dirname (Filename.dirname path); Filename.dirname path ];
-       match Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o644 path with
-       | channel -> Some channel
-       | exception Sys_error _ -> None);
+    kept := journaled t agent;
     let retried, retry = Lwt.wait () in
     Hashtbl.replace t.retries agent_key retry;
     let* ran =
@@ -790,25 +792,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       append t (Agent_step { agent; step = !steps; description });
       Lwt.return_unit
     in
-    let folder =
-      match (place : Protocol.workspace_place) with
-      | Personal -> Filename.concat t.person "widgets"
-      | Shared -> List.fold_left Filename.concat t.project [ ".teaide"; "workspace"; "widgets" ]
-    in
-    let before =
-      match Sys.readdir folder with
-      | exception Sys_error _ -> []
-      | names ->
-          List.filter_map
-            (fun name ->
-              match Filename.chop_suffix_opt ~suffix:".elm" name with
-              | None -> None
-              | Some widget -> (
-                  match In_channel.with_open_bin (Filename.concat folder name) In_channel.input_all with
-                  | text -> Some (widget, text)
-                  | exception Sys_error _ -> None))
-            (Array.to_list names)
-    in
+    let layer = match (place : Protocol.workspace_place) with Personal -> Widgets.Layer.personal ~config:t.person | Shared -> Widgets.Layer.shared ~project:t.project in
+    let before = Widgets.Layer.held layer in
     let (Protocol.Agent_id agent_key) = agent in
     let retried = Lwt_condition.create () in
     let rec armed () =
@@ -821,12 +806,38 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt_condition.broadcast retried ())
     in
     armed ();
+    let caller = Studio.Agent { agent; tree = t.project; staged = [] } in
     let bench : Maker.bench =
       {
+        watched =
+          (fun widget ->
+            let seen = Log.last t.log in
+            {
+              built =
+                (fun () ->
+                  let rec watch seen =
+                    Lwt.bind (Log.after t.log seen) (fun events ->
+                        Option.fold ~none:(watch (Log.last t.log)) ~some:Lwt.return
+                          (List.find_map
+                             (fun (event : Protocol.event) ->
+                               match event.body with
+                               | Widget_failed { widget = failed; failure } when failed = widget -> Some (Maker.Breaks failure)
+                               | Widget_live { widget = live; _ } when live = widget -> Some Maker.Runs
+                               | _ -> None)
+                             events))
+                  in
+                  watch seen);
+              failure =
+                (fun () ->
+                  List.find_map
+                    (fun (event : Protocol.event) -> match event.body with Widget_failed { widget = failed; failure } when failed = widget -> Some failure | _ -> None)
+                    (Log.since t.log seen));
+            });
         sight = t.sight;
         outlines = t.outlines;
-        studio = t.studio;
-        caller = Agent { agent; tree = t.project; staged = [] };
+        shoot = (fun target ~label viewports -> Lwt.map (Result.map snd) (Studio.shoot t.studio caller target ~label Measured viewports));
+        criticise = (fun critic ~subject target viewport ~shots findings -> Studio.criticise t.studio caller critic ~subject target viewport ~shots findings);
+        preferred = (fun critic ~subject ~first ~second -> Studio.preferred critic ~subject ~first ~second);
         again = (fun () -> Lwt_condition.wait retried);
       }
     in
@@ -837,11 +848,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | Asked { attempt } ->
               let+ () = step (Printf.sprintf "Writing it again, attempt %d" attempt) in
               noticed t agent (Began Awaiting_model)
-          | Answered { input; output; _ } ->
+          | Answered _ ->
               noticed t agent Heard;
-              spent := !spent + input + output;
-              append t (Budget_tick { agent; input_tokens = input; output_tokens = output });
-              if !spent >= settings.budget then ignore (stopped t.goals goal_key Budget_spent);
               Lwt.return_unit
           | Wrote { widget = Widget_id name; _ } ->
               let+ () = step ("Building " ^ name) in
@@ -867,18 +875,38 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
           | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name)
     in
-    let making =
-      Maker.made t.log ~skills:t.skills ~folder ~basis ~bench ~tuning:settings.tuning
-        ~on:(fun progress -> match Lwt.state cancelled with Lwt.Sleep -> progressed progress | Return _ | Fail _ -> Lwt.return_unit)
-        maker task.brief
+    let kept = journaled t agent and told = ref Llm.unused in
+    let journal (event : Session.event) =
+      (match event.happened with Logged logged -> Option.iter (fun channel -> logged_in channel logged) kept | Began _ | Merged _ | Proposed _ | Asking _ -> ());
+      let input = event.spent.input + event.spent.cached + event.spent.written - (!told.input + !told.cached + !told.written)
+      and output = event.spent.output - !told.output in
+      told := event.spent;
+      (match input + output with
+      | 0 -> ()
+      | _ ->
+          spent := !spent + input + output;
+          append t (Budget_tick { agent; input_tokens = input; output_tokens = output });
+          if !spent >= settings.budget then ignore (stopped t.goals goal_key Budget_spent));
+      Lwt.return_unit
     in
-    let* outcome = Lwt.pick [ Lwt.map (fun made -> `Made made) making; Lwt.map (fun cause -> `Stopped cause) (Lwt.no_cancel cancelled) ] in
+    let* outcome =
+      Lwt.finalize
+        (fun () ->
+          Maker.made ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore cancelled } ~basis ~bench ~tuning:settings.tuning
+            maker task.brief)
+        (fun () ->
+          Option.iter Out_channel.close kept;
+          Lwt.return_unit)
+    in
     let* () =
       match outcome with
-      | `Stopped cause ->
-          append t (Agent_stopped { agent; cause });
-          Lwt.pick [ Lwt.catch (fun () -> Lwt.map ignore making) (fun _ -> Lwt.return_unit); Lwt_unix.sleep 3. ]
-      | `Made (Error problem) ->
+      | Stopped ->
+          append t (Agent_stopped { agent; cause = (match Lwt.state cancelled with Lwt.Return cause -> cause | Sleep | Fail _ -> Person_stopped) });
+          Lwt.return_unit
+      | Cut report ->
+          append t (Agent_faulted { agent; fault = Run_broke { report } });
+          Lwt.return_unit
+      | Ended (Error problem) ->
           append t
             (Agent_failed
                {
@@ -889,10 +917,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
                    | Widget_unanswered { widget = Widget_id name; seconds } -> Printf.sprintf "%s did not start within %d s." name seconds
                    | Widget_build_failed { widget = Widget_id name; attempts; _ } -> Printf.sprintf "%s did not build after %d attempts." name attempts
+                   | Widget_unwritable { widget = Widget_id name } -> Printf.sprintf "%s could not be written into the widgets folder." name
                    | _ -> "The widget could not be made.");
                });
           Lwt.return_unit
-      | `Made (Ok (Needs integration)) ->
+      | Ended (Ok (Needs integration)) ->
           append t
             (Agent_finished
                {
@@ -902,7 +931,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    ^ ". Add one from Integrations, then ask for the widget again; nothing was written to the project.";
                });
           Lwt.return_unit
-      | `Made (Ok (Made { widget = Widget_id name as made; checked; trial })) -> (
+      | Ended (Ok (Made { widget = name; checked; trial })) -> (
+          let (Protocol.Widget_id shown as made) = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
               ((match trial with Fine | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
@@ -912,23 +942,29 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
             | Personal -> "your own TeaIDE"
             | Shared -> "this project's shared workspace (.teaide/workspace/widgets; commit it to share it)"
           in
-          let path = Filename.concat folder (name ^ ".elm") and previous = List.assoc_opt name before in
-          append t (Widget_made { goal; widget = made; path; previous });
+          let previous = List.assoc_opt name before in
+          append t (Widget_made { goal; widget = made; path = Widgets.Layer.file layer name; previous });
           match basis with
           | Changing _ ->
-              append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ", changed in place. " ^ report ^ " Rewind takes it back to how it was." });
+              append t (Agent_finished { agent; summary = shown ^ " is in " ^ where ^ ", changed in place. " ^ report ^ " Rewind takes it back to how it was." });
               Lwt.return_unit
           | New_widget -> (
-              let* choice = decided agent cancelled (name ^ " runs in " ^ where ^ ". " ^ report ^ " Keep it?") [ "Keep"; "Discard" ] in
+              let* choice = decided agent cancelled (shown ^ " runs in " ^ where ^ ". " ^ report ^ " Keep it?") [ "Keep"; "Discard" ] in
               match choice with
               | `Chose "Discard" ->
-                  (match previous with
-                  | Some text -> Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel text)
-                  | None -> ( try Sys.remove path with Sys_error _ -> ()));
-                  append t (Agent_finished { agent; summary = "Discarded " ^ name ^ "; nothing of it is left." });
-                  Lwt.return_unit
+                  let+ restored = Widgets.Layer.restored layer name previous in
+                  append t
+                    (Agent_finished
+                       {
+                         agent;
+                         summary =
+                           Result.fold
+                             ~ok:(fun () -> "Discarded " ^ shown ^ "; nothing of it is left.")
+                             ~error:(fun (`Layer report) -> "Discarding " ^ shown ^ " failed: " ^ report)
+                             restored;
+                       })
               | `Chose _ ->
-                  append t (Agent_finished { agent; summary = name ^ " is in " ^ where ^ ". " ^ report ^ " Open it from Widgets." });
+                  append t (Agent_finished { agent; summary = shown ^ " is in " ^ where ^ ". " ^ report ^ " Open it from Widgets." });
                   Lwt.return_unit
               | `Stopped cause ->
                   append t (Agent_stopped { agent; cause });

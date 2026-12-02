@@ -1,0 +1,13 @@
+(test
+ (name reach)
+ (deps
+  (glob_files ../../core/maker/*.ml)
+  (glob_files ../../core/maker/*.mli)
+  (glob_files ../../core/studio/*.ml)
+  (glob_files ../../core/studio/*.mli)
+  ../../core/widgets/blueprint.ml
+  ../../core/widgets/blueprint.mli
+  ../../core/widgets/layer.ml
+  ../../core/widgets/layer.mli)
+ (action
+  (run %{test} ../../core/maker ../../core/studio ../../core/widgets/blueprint.ml ../../core/widgets/layer.ml)))

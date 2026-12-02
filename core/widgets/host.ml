@@ -145,7 +145,7 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
                 [
                   "module Teaide exposing (activeFileFeed, createWidget, openFile)";
                   "";
-                  "{-| TeaIDE itself. createWidget writes widgets/Name.elm over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
+                  "{-| TeaIDE itself. createWidget writes Name.elm into the person's own widgets over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
                   "-}";
                   "";
                   "import Agent exposing (Task)";
@@ -250,8 +250,18 @@ let taken t =
   Integration.Hub.reserved
   @ List.filter_map (function Device.Hosted hosted -> Some hosted.name | Device.Api api -> Some (Api.name api) | _ -> None) (devices t)
 
-let made t order = Blueprint.written t.hub ~project:t.project ~taken:(taken t) order
-let make t order ~reply = reply (Blueprint.replied (made t order))
+let made t order =
+  let present =
+    List.concat_map
+      (fun folder ->
+        match Sys.readdir folder with
+        | exception Sys_error _ -> []
+        | names -> List.filter_map (Filename.chop_suffix_opt ~suffix:".elm") (Array.to_list names))
+      t.folders
+  in
+  Blueprint.written t.hub ~project:t.project ~layer:(Layer.personal ~config:t.workspace.config) ~names:{ reserved = taken t; present } order
+
+let make t order ~reply = Lwt.bind (made t order) (fun made -> reply (Blueprint.replied made))
 let rows t =
   let last = Log.last t.log in
   if fst !(t.rows) <> last then t.rows := (last, Rows.sources (Log.since t.log 0));
@@ -315,17 +325,16 @@ let ran bus program task =
                (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
            else if name = "teaide.create_widget" then
              let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
-             Lwt.return
-               Yojson.Safe.Util.(
-                 Option.fold ~none:(Error (Value.V_string "malformed"))
+             Yojson.Safe.Util.(
+                 Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
                    ~some:(fun order ->
-                     Result.fold
+                     Lwt.map (Result.fold
                        ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
                        ~error:(fun error ->
                          Error
                            (Value.V_string
                               (Protocol.inbound_to_json (Replied (Blueprint.replied (Error error)))
-                              |> member "reply" |> member "payload" |> member "problem" |> member "tag" |> to_string)))
+                              |> member "reply" |> member "payload" |> member "problem" |> member "tag" |> to_string))))
                        (made bus.host order))
                    (Option.bind (to_string_option (member "integration" json)) (fun integration ->
                         Option.map

@@ -22,6 +22,9 @@
   teagent.wire
   teagent.handler
   teagent.device
+  teagent.os
+  teagent.tools
+  servers
   consent))
 
 (rule

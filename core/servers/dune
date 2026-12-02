@@ -1,0 +1,4 @@
+(library
+ (name servers)
+ (public_name teaide.servers)
+ (libraries protocol model lwt teagent.llm teagent.os))
