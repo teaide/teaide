@@ -71,8 +71,3 @@ val made :
 
 (** One line on how the self-review went: "Checked: no must-fix findings", or what is left. *)
 val checked_line : checked -> string
-
-val ask :
-  Log.t -> project:string -> skills:Skills.Catalog.roots -> bench:bench -> reply:(Protocol.reply -> unit Lwt.t) -> string -> unit Lwt.t
-
-val wish : string -> string option

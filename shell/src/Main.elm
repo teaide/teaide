@@ -6818,15 +6818,6 @@ infoText info =
         Protocol.OpenedExternally p ->
             "Opened in the external editor: " ++ p.path
 
-        Protocol.WidgetRequested p ->
-            "The model is writing a widget: " ++ p.model
-
-        Protocol.WidgetRetrying p ->
-            "The widget " ++ widgetIdToString p.widget ++ " did not build, the model is fixing it (attempt " ++ String.fromInt p.attempt ++ ")."
-
-        Protocol.WidgetReady p ->
-            "The widget " ++ widgetIdToString p.widget ++ " is ready (attempt " ++ String.fromInt p.attempt ++ ")."
-
         Protocol.GoalStarted _ ->
             "A goal was created."
 
@@ -8486,7 +8477,7 @@ gallery model cards =
             [ Html.node "clabs-empty-state"
                 [ attribute "title" "No widgets yet"
                 , attribute "subtitle"
-                    ("Put an .elm file into widgets/ or type “widget: …” in the command bar, and the model writes one. "
+                    ("Put an .elm file into widgets/, or ask for one in the composer (“widget: …” or “make a … widget”) and the model writes it into your own TeaIDE. "
                         ++ (case model.workspace of
                                 Builtin ->
                                     "Screens appear in the side navigation."

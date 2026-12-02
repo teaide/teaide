@@ -1545,16 +1545,15 @@ let send t ~by ~context ~to_ ~mixed text =
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
-          let hinted =
-            Option.fold ~none:(Route.hinted (configured t goal).tuning.hints said)
-              ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
-              (summoned events ~within:(Some goal) said)
-          in
           let follow () = followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
-          match (hinted, routed, mixed) with
-          | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
-          | Workspace _, (Some _ | None), Offer_new | Project, Some (Workspace _), Offer_new -> Ok (Elsewhere { goal })
-          | (Workspace _ | Project), _, Keep_here | Project, (Some Project | None), Offer_new | Unclear, _, _ -> follow ()))
+          match (summoned events ~within:(Some goal) said, routed) with
+          | Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
+          | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context said)
+          | None, _ -> (
+              match (Route.hinted (configured t goal).tuning.hints said, routed, mixed) with
+              | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
+              | Workspace _, (Some _ | None), Offer_new | Project, Some (Workspace _), Offer_new -> Ok (Elsewhere { goal })
+              | (Workspace _ | Project), _, Keep_here | Project, (Some Project | None), Offer_new | Unclear, _, _ -> follow ())))
 
 let hand_off t ~context agent ~model text =
   let events = Log.since t.log 0 in

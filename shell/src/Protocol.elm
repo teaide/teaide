@@ -2303,9 +2303,6 @@ type Info
     = EditStaged { diff : DiffId, path : String }
     | FolderTrusted
     | OpenedExternally { path : String }
-    | WidgetRequested { model : String }
-    | WidgetRetrying { widget : WidgetId, attempt : Int }
-    | WidgetReady { widget : WidgetId, attempt : Int }
     | GoalStarted { goal : GoalId }
     | WidgetCreated { widget : WidgetId }
     | PushSent { device : DeviceId }
@@ -2332,23 +2329,6 @@ infoDecoder =
                         Decode.map
                             (\path -> OpenedExternally { path = path })
                             (Decode.field "path" Decode.string)
-
-                    "widget_requested" ->
-                        Decode.map
-                            (\model -> WidgetRequested { model = model })
-                            (Decode.field "model" Decode.string)
-
-                    "widget_retrying" ->
-                        Decode.map2
-                            (\widget attempt -> WidgetRetrying { widget = widget, attempt = attempt })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "attempt" Decode.int)
-
-                    "widget_ready" ->
-                        Decode.map2
-                            (\widget attempt -> WidgetReady { widget = widget, attempt = attempt })
-                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
-                            (Decode.field "attempt" Decode.int)
 
                     "goal_started" ->
                         Decode.map

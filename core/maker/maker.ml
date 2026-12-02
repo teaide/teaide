@@ -485,30 +485,3 @@ let checked_line = function
       match must with
       | [] -> Printf.sprintf "Checked: no must-fix findings; %d to fix: %s" (List.length findings) (named findings)
       | must -> Printf.sprintf "Checked: %d must-fix %s left: %s" (List.length must) (match must with [ _ ] -> "finding" | _ -> "findings") (named must))
-
-let ask log ~project ~skills ~bench ~reply wish =
-  let info info = reply (Protocol.Info { info }) in
-  match Model.read ~project with
-  | Error (`Model setup) -> reply (Protocol.Problem { problem = Model_not_configured { setup } })
-  | Ok model ->
-      let attempts = ref 1 in
-      Lwt.bind (info (Widget_requested { model = Model.name model })) (fun () ->
-          Lwt.bind
-            (made log ~skills ~folder:(Filename.concat project "widgets") ~basis:New_widget ~bench ~tuning:Tuning.stock
-               ~on:(function
-                 | Broke { attempt; widget; _ } -> info (Widget_retrying { widget; attempt = attempt + 1 })
-                 | Asked { attempt } ->
-                     attempts := attempt;
-                     Lwt.return_unit
-                 | Answered _ | Wrote _ | Tried _ | Reviewed _ | Criticising _ | Criticised _ | Fixing _ | Kept _ -> Lwt.return_unit)
-               model wish)
-            (function
-              | Ok (Made { widget; _ }) -> info (Widget_ready { widget; attempt = !attempts })
-              | Ok (Needs _) -> reply (Protocol.Problem { problem = Model_sent_no_module { attempts = 1 } })
-              | Error problem -> reply (Protocol.Problem { problem })))
-
-let wish text =
-  List.find_map
-    (fun prefix -> if String.starts_with ~prefix text then Some (String.trim (String.sub text (String.length prefix) (String.length text - String.length prefix))) else None)
-    [ "widget:"; "Widget:"; "widget "; "Widget " ]
-

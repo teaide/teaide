@@ -512,9 +512,6 @@ let protocol =
               case "edit_staged" [ field "diff" (Id "diff"); field "path" String ];
               case "folder_trusted" [];
               case "opened_externally" [ field "path" String ];
-              case "widget_requested" [ field "model" String ];
-              case "widget_retrying" [ field "widget" (Id "widget"); field "attempt" Int ];
-              case "widget_ready" [ field "widget" (Id "widget"); field "attempt" Int ];
               case "goal_started" [ field "goal" (Id "goal") ];
               case "widget_created" [ field "widget" (Id "widget") ];
               case "push_sent" [ field "device" (Id "device") ];

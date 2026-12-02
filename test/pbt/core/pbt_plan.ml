@@ -111,6 +111,13 @@ let () =
               ("сохрани раскладку как Отладка", "workspace arrangement");
               ("fix the bug in the terminal output parser", "project");
               ("make a widget that shows the terminal's last command", "workspace widget");
+              ("Build todomvc widget", "workspace widget");
+              ("Make me a widget with the game 2048", "workspace widget");
+              ("widget: a 2048 game", "workspace widget");
+              ("widget: a test runner for the dialect parser", "workspace widget");
+              ("Widget: todomvc", "workspace widget");
+              ("build the dialect parser", "project");
+              ("fix the build of the widget", "unclear");
             ]
           in
           List.for_all (fun (text, wanted) -> route text = wanted || Test.fail_reportf "%s routes %s, not %s" text (route text) wanted) cases);
@@ -158,14 +165,46 @@ let () =
           | true, "workspace arrangement" -> true
           | false, ("project" | "unclear") -> true
           | _, routed -> Test.fail_reportf "%s routes %s" text routed);
+      Test.make ~name:"every phrasing of an ask to make a widget routes to the widget maker in the person's layer, never to the planner" ~count
+        ~print:Fun.id
+        Gen.(
+          let name =
+            oneof
+              [
+                oneof_list [ "todomvc"; "2048"; "snake"; "tetris"; "clock"; "weather"; "pomodoro"; "sudoku"; "kanban"; "Minesweeper"; "chess"; "notes"; "змейка" ];
+                map (fun syllables -> String.concat "" syllables) (list_size (int_range 2 3) (oneof_list [ "ko"; "lu"; "mi"; "zo"; "ta"; "ri"; "ve"; "nu"; "sa" ]));
+              ]
+          and verb = oneof_list [ "make"; "build"; "create"; "write"; "generate"; "Make"; "Build"; "сделай"; "создай"; "напиши"; "нарисуй" ]
+          and polite = oneof_list [ ""; "please"; "can you"; "could you"; "I want you to"; "пожалуйста" ]
+          and whom = oneof_list [ ""; "me"; "for me"; "мне" ]
+          and article = oneof_list [ ""; "a"; "an"; "the"; "one"; "my"; "new" ]
+          and noun = oneof_list [ "widget"; "widgets"; "Widget"; "виджет"; "виджеты" ]
+          and cased = oneof_list [ Fun.id; String.capitalize_ascii; upper ] in
+          let words parts = List.filter (fun word -> word <> "") parts in
+          let asked =
+            oneof
+              [
+                map (fun ((polite, verb, whom, article), (name, noun)) -> words [ polite; verb; whom; article; name; noun ]) (pair (quad polite verb whom article) (pair name noun));
+                map (fun ((polite, verb, whom, article), (name, noun)) -> words [ polite; verb; whom; article; noun; name ]) (pair (quad polite verb whom article) (pair name noun));
+                map3
+                  (fun (polite, verb, whom, article) (name, noun) linked -> words [ polite; verb; whom; article; noun; linked; name ])
+                  (quad polite verb whom article) (pair name noun)
+                  (oneof_list [ "with the game"; "called"; "named"; "for"; "about"; "with"; "showing"; "с игрой" ]);
+                map3 (fun (article, name, noun) verb tail -> words [ article; name; noun ^ ","; verb; "it"; tail ]) (triple article name noun) verb (oneof_list [ ""; "please"; "now" ]);
+              ]
+          in
+          map2 (fun cased asked -> cased (String.concat " " asked)) cased asked)
+        (fun text -> route text = "workspace widget" || Test.fail_reportf "routed %s" (route text));
       Test.make ~name:"routing ignores letter case, Latin and Cyrillic" ~count ~print:Fun.id
         Gen.(oneof [ sentence ~with_:[ surfaces ]; sentence ~with_:[ codes ]; sentence ~with_:[ surfaces; codes ] ])
         (fun text -> route (upper text) = route text);
-      Test.make ~name:"a surface of the IDE and no code is the workspace; code and no surface is the project; both are unclear" ~count ~print:Fun.id
+      Test.make
+        ~name:"a surface of the IDE and no code is the workspace; code and no surface is the project; both are unclear; build next to a surface is the verb that makes it, not code"
+        ~count ~print:Fun.id
         Gen.(oneof [ sentence ~with_:[ surfaces ]; sentence ~with_:[ codes ]; sentence ~with_:[ surfaces; codes ] ])
         (fun text ->
           let named words = List.exists (fun word -> List.mem word (String.split_on_char ' ' text)) words in
-          match (named surfaces, named codes, route text) with
+          match (named surfaces, named (List.filter (fun code -> code <> "build" || not (named surfaces)) codes), route text) with
           | true, false, "workspace widget" | false, true, "project" | true, true, "unclear" -> true
           | _, _, routed -> Test.fail_reportf "routed %s" routed);
       Test.make ~name:"a fallback title is short, whole and balanced, and the brief's own words" ~count ~print:Fun.id briefs (fun brief ->

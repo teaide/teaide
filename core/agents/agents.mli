@@ -80,7 +80,7 @@ val continue_goal : t -> by:string -> Protocol.goal_id -> budget:int -> (unit, P
     without asking waits for the person's yes. *)
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
-  | Started of { goal : Protocol.goal_id }  (** Its words asked for another kind of work: a goal of its own began. *)
+  | Started of { goal : Protocol.goal_id }  (** Its words summon a panel: a goal of its own arranges it, as from the start prompt. *)
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
   | Elsewhere of { goal : Protocol.goal_id }  (** Its words ask for another kind of work than the session's: nothing began. *)

@@ -62,7 +62,6 @@ let hinted hints text =
               lowered))
     in
     let words = List.map (fun word -> if String.ends_with ~suffix:"." word then String.sub word 0 (String.length word - 1) else word) words in
-    let spaced = " " ^ String.concat " " words ^ " " in
     let letters word =
       let rec go at found =
         if at >= String.length word then Array.of_list (List.rev found)
@@ -92,7 +91,15 @@ let hinted hints text =
       (m >= Array.length stem && Array.for_all2 Uchar.equal stem (Array.sub b 0 (Array.length stem)))
       || (m >= 4 && distance.(n).(m) <= if m > 6 then 2 else 1)
     in
-    let named hints =
+    let fits word (hint, fit) =
+      match fit with
+      | Prefix -> String.starts_with ~prefix:hint word
+      | Whole -> word = hint || word = hint ^ "s"
+      | Exact -> word = hint
+      | Near -> near hint word
+    in
+    let named ?(among = words) hints =
+      let spaced = " " ^ String.concat " " among ^ " " in
       List.find_map
         (fun (hint, fit) ->
           match String.contains hint ' ' with
@@ -101,15 +108,7 @@ let hinted hints text =
               let n = String.length piece in
               let rec at i = i + n <= String.length spaced && (String.sub spaced i n = piece || at (i + 1)) in
               Option.map (fun () -> hint) (if at 0 then Some () else None)
-          | false ->
-              List.find_opt
-                (fun word ->
-                  match fit with
-                  | Prefix -> String.starts_with ~prefix:hint word
-                  | Whole -> word = hint || word = hint ^ "s"
-                  | Exact -> word = hint
-                  | Near -> near hint word)
-                words)
+          | false -> List.find_opt (fun word -> fits word (hint, fit)) among)
         hints
     in
     let pathlike =
@@ -121,8 +120,19 @@ let hinted hints text =
                [ ".ml"; ".mli"; ".ts"; ".tsx"; ".js"; ".py"; ".go"; ".rs"; ".md"; ".json"; ".elm"; ".sql"; ".opam" ])
         words
     in
-    let widget =
-      named ([ ("widget", Near); ("виджет", Near); ("panel", Prefix); ("панел", Prefix); ("tile", Whole); ("плитк", Prefix) ] @ List.map (fun word -> (word, Prefix)) workspace_words)
+    let surfaces = [ ("widget", Near); ("виджет", Near); ("panel", Prefix); ("панел", Prefix); ("tile", Whole); ("плитк", Prefix) ] @ List.map (fun word -> (word, Prefix)) workspace_words
+    and verbs =
+      [
+        ("make", Prefix); ("create", Prefix); ("build", Prefix); ("write", Prefix); ("generate", Prefix); ("сделай", Prefix); ("создай", Prefix);
+        ("напиши", Prefix); ("нарисуй", Prefix); ("сгенерируй", Prefix);
+      ]
+    in
+    let widget = named surfaces
+    and labelled =
+      Option.bind (String.index_opt lowered ':') (fun colon ->
+          match String.split_on_char ' ' (String.trim (String.sub lowered 0 colon)) with
+          | [ label ] -> List.find_opt (fits label) surfaces
+          | _ -> None)
     and layer =
       named
         [
@@ -146,12 +156,7 @@ let hinted hints text =
           ("tiling wm", Prefix); ("tiling", Prefix); ("left", Whole); ("right", Whole); ("проводник", Prefix); ("панель", Prefix); ("панели", Prefix);
           ("терминал", Prefix); ("слева", Whole); ("справа", Whole); ("влево", Whole); ("вправо", Whole); ("плитки", Prefix);
         ]
-    and making =
-      named
-        [
-          ("make", Prefix); ("create", Prefix); ("build", Prefix); ("write", Prefix); ("generate", Prefix); ("сделай", Prefix); ("создай", Prefix);
-          ("напиши", Prefix); ("нарисуй", Prefix); ("сгенерируй", Prefix);
-        ]
+    and making = named verbs
     and ide = named [ ("ide", Whole); ("teaide", Prefix); ("иде", Whole); ("workspace", Prefix); ("воркспейс", Prefix) ]
     and app =
       named
@@ -159,18 +164,6 @@ let hinted hints text =
           ("page", Whole); ("страниц", Prefix); ("app", Whole); ("приложен", Prefix); ("site", Whole); ("сайт", Prefix); ("component", Prefix);
           ("компонент", Prefix); ("landing", Prefix); ("лендинг", Prefix); ("frontend", Prefix); ("фронтенд", Prefix); ("react", Prefix); ("html", Whole); ("css", Whole);
         ]
-    and code =
-      Option.fold ~some:Option.some pathlike
-        ~none:
-          (named
-           ([
-             ("test", Prefix); ("тест", Prefix); ("cram", Whole); ("qcheck", Prefix); ("fix", Prefix); ("почин", Prefix); ("исправ", Prefix);
-             ("refactor", Prefix); ("рефактор", Prefix); ("bug", Prefix); ("баг", Prefix); ("migrat", Prefix); ("миграц", Prefix); ("compile", Prefix);
-             ("компил", Prefix); ("build", Prefix); ("сборк", Prefix); ("endpoint", Prefix); ("route", Prefix); ("роут", Prefix); ("function", Prefix);
-             ("функци", Prefix); ("module", Prefix); ("модул", Prefix); ("library", Prefix); ("библиотек", Prefix); ("opam", Whole); ("dune", Whole);
-             ("readme", Prefix); ("commit", Prefix); ("коммит", Prefix);
-           ]
-          @ List.map (fun word -> (word, Prefix)) project_words))
     in
     let place : Protocol.workspace_place =
       Option.fold ~none:Protocol.Personal
@@ -193,11 +186,28 @@ let hinted hints text =
       | None, None, Some _ -> Some Widget
       | None, None, None -> None
     in
-    match (surface, code, app, ide) with
-    | Some Arrangement, _, _, _ when Option.is_some laid_out -> Workspace { place; surface = Arrangement }
-    | Some surface, None, None, _ | Some surface, None, Some _, Some _ -> Workspace { place; surface }
-    | None, Some _, _, _ -> Project
-    | Some _, Some _, _, _ | Some _, None, Some _, None | None, None, _, _ -> Unclear
+    let code =
+      let among = match surface with Some _ -> List.filter (fun word -> not (List.exists (fits word) verbs)) words | None -> words in
+      Option.fold ~some:Option.some pathlike
+        ~none:
+          (named ~among
+             ([
+                ("test", Prefix); ("тест", Prefix); ("cram", Whole); ("qcheck", Prefix); ("fix", Prefix); ("почин", Prefix); ("исправ", Prefix);
+                ("refactor", Prefix); ("рефактор", Prefix); ("bug", Prefix); ("баг", Prefix); ("migrat", Prefix); ("миграц", Prefix); ("compile", Prefix);
+                ("компил", Prefix); ("build", Prefix); ("сборк", Prefix); ("endpoint", Prefix); ("route", Prefix); ("роут", Prefix); ("function", Prefix);
+                ("функци", Prefix); ("module", Prefix); ("модул", Prefix); ("library", Prefix); ("библиотек", Prefix); ("opam", Whole); ("dune", Whole);
+                ("readme", Prefix); ("commit", Prefix); ("коммит", Prefix);
+              ]
+             @ List.map (fun word -> (word, Prefix)) project_words))
+    in
+    Option.fold labelled
+      ~some:(fun _ -> Workspace { place; surface = Widget })
+      ~none:
+        (match (surface, code, app, ide) with
+        | Some Arrangement, _, _, _ when Option.is_some laid_out -> Workspace { place; surface = Arrangement }
+        | Some surface, None, None, _ | Some surface, None, Some _, Some _ -> Workspace { place; surface }
+        | None, Some _, _, _ -> Project
+        | Some _, Some _, _, _ | Some _, None, Some _, None | None, None, _, _ -> Unclear)
   in
   match hints with
   | Planner_only -> Unclear

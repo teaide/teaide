@@ -88,7 +88,7 @@ let () =
       Problem { problem = Widget_build_failed { widget = Widget_id "Board"; attempts = 3; failure = Compile_failed { report = "TYPE MISMATCH" } } };
       Problem { problem = Model_not_configured { setup = Key_missing { variable = "ANTHROPIC_API_KEY" } } };
       Problem { problem = Router_not_connected };
-      Info { info = Widget_ready { widget = Widget_id "Board"; attempt = 2 } };
+      Info { info = Widget_created { widget = Widget_id "Board" } };
       Tool_refused { call = "c1"; problem = Integration_unavailable { integration = "jira" } };
     ];
   expect "a payload of the wrong shape is a typed mismatch"

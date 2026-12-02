@@ -261,20 +261,12 @@ let () =
                 (fun ~text ~reply ->
                   match Widgets.Blueprint.asked text with
                   | Some order -> Widgets.Host.make host order ~reply
-                  | None -> (
-                      match Maker.wish text with
-                      | Some wish ->
-                          Lwt.async (fun () ->
-                              Maker.ask log ~project:root_dir ~skills
-                                ~bench:{ sight = Widgets.Host.sighted host ~patience:15.; outlines = (fun () -> Widgets.Host.outlines host); studio; caller = Person; again = (fun () -> fst (Lwt.wait ())) }
-                                ~reply wish);
-                          Lwt.return_unit
-                      | None ->
-                          reply
-                            (Result.fold
-                               ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
-                               ~error:(fun problem -> Protocol.Problem { problem })
-                               (Agents.start agents ~context:[] text))));
+                  | None ->
+                      reply
+                        (Result.fold
+                           ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
+                           ~error:(fun problem -> Protocol.Problem { problem })
+                           (Agents.start agents ~context:[] text)));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));

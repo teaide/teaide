@@ -1,0 +1,159 @@
+// Asks for a widget on a plain repository with no widgets/ folder, on the replay provider (no tokens): "widget: …"
+// (D58) and "Build todomvc widget" (D62) each take one step: the hints route them to the widget maker with no planner
+// turn, the widget lands in the person's own TeaIDE, the repository stays untouched, nothing asks for consent, and it
+// takes under 2 minutes. A summon word typed in that widget chat's composer ("show widgets") summons the panel as it
+// does from the start prompt, and never reaches the chat's maker.
+// Usage: node widget-asks.mjs [build dir].
+import { execFileSync } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start } from "./harness.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
+};
+
+const project = mkdtempSync(join(tmpdir(), "teaide-widget-asks-"));
+const repo = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8" }).trim();
+repo("init", "-q", "-b", "main");
+repo("config", "user.name", "Tester");
+repo("config", "user.email", "tester@example.com");
+writeFileSync(join(project, "README.md"), "# A plain project\n");
+writeFileSync(join(project, "main.py"), "print('hello')\n");
+repo("add", "-A");
+repo("commit", "-qm", "Start");
+mkdirSync(join(project, ".teaide"));
+writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
+const widget = (name, title) => [
+  "```elm",
+  `module ${name} exposing (main)`,
+  "",
+  "import Live",
+  "import Widget",
+  "",
+  "",
+  "main : Live.Program () () (Widget.Widget ())",
+  "main =",
+  "    Live.program",
+  "        { init = ( (), Cmd.none )",
+  "        , update = \\_ model -> ( model, Cmd.none )",
+  `        , view = \\_ -> Widget.emptyState Widget.NoData "${title}" "Press a key to start." []`,
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+  "```",
+];
+writeFileSync(
+  join(project, ".teaide/replay.json"),
+  JSON.stringify({
+    widgets: [
+      { widget: "2048", turns: [{ reply: widget("Game2048", "No game yet") }] },
+      { widget: "todomvc", turns: [{ reply: widget("Todomvc", "No todos yet") }] },
+    ],
+  }),
+);
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: ".teaide/replay.json" }));
+const config = process.env.TEAIDE_CONFIG;
+const events = () =>
+  existsSync(join(project, ".teaide/log/events.jsonl"))
+    ? readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
+    : [];
+const logged = (kind) => events().filter((event) => event.kind === kind);
+const cues = () =>
+  existsSync(join(project, ".teaide/replay/received.jsonl"))
+    ? readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line).cue)
+    : [];
+const until = async (probe, timeout = 30000) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await Promise.resolve(probe()).catch(() => null);
+    if (value || Date.now() > deadline) return value;
+    await new Promise((later) => setTimeout(later, 200));
+  }
+};
+
+const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
+  stdio: ["ignore", "pipe", "inherit"],
+});
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+const url = new URL(await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length)))));
+const socket = new WebSocket(`ws://${url.host}/ws?token=${url.searchParams.get("token")}`, { headers: { origin: url.origin } });
+const problems = [];
+const answers = new Map();
+socket.onmessage = (message) => {
+  const reply = JSON.parse(String(message.data)).reply ?? {};
+  if (reply.kind === "problem") problems.push(reply.payload);
+  if (reply.kind === "tool.answered" || reply.kind === "tool.refused") answers.set(reply.payload.call, reply);
+};
+await new Promise((opened, refused) => ((socket.onopen = opened), (socket.onerror = refused)));
+const send = (kind, payload) => socket.send(JSON.stringify({ kind, payload }));
+const agentsOf = (goal) => logged("agent.spawned").filter((event) => event.payload.goal === goal).map((event) => event.payload.agent);
+const submitted = async (words) => {
+  const before = logged("goal.created").length;
+  send("input.submit", { text: words });
+  return until(() => logged("goal.created")[before]?.payload.goal, 15000);
+};
+
+// One widget ask, from words to a kept widget: what it was routed to, the cues the model got, and how long it took.
+const asked = async (words, name) => {
+  const began = Date.now();
+  const cuesBefore = cues().length;
+  const goal = await submitted(words);
+  check(`“${words}” starts a goal`, !!goal, JSON.stringify(problems));
+  const routed = logged("goal.routed").find((event) => event.payload.goal === goal)?.payload;
+  check(`“${words}” is routed by the hints to a widget in the person's layer`, routed?.target?.tag === "workspace" && routed?.target?.surface?.tag === "widget" && routed?.target?.place?.tag === "personal" && routed?.by?.tag === "hints", JSON.stringify(routed));
+  const agents = await until(() => (agentsOf(goal).length > 0 ? agentsOf(goal) : null), 10000);
+  check(`“${words}” takes one step: one agent, the maker`, agents?.length === 1, JSON.stringify(agents));
+  const keep = await until(() => logged("decision.asked").find((event) => agents?.includes(event.payload.agent)), 90000);
+  check(`the maker asks to keep ${name}`, /Keep it\?/.test(keep?.payload.question ?? ""), JSON.stringify({ keep, problems }));
+  if (keep) send("decision.answer", { decision: keep.payload.decision, choice: "Keep" });
+  check(`${name}'s goal ends`, !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === goal), 15000)));
+  const made = logged("widget.made").find((event) => event.payload.goal === goal)?.payload;
+  check(`${name} lands in the person's own TeaIDE`, !!made && !made.path.startsWith(project) && made.path.endsWith(join("widgets", `${name}.elm`)) && existsSync(join(config, "widgets", `${name}.elm`)), JSON.stringify(made));
+  const asking = cues().slice(cuesBefore);
+  check(`no planner turn for “${words}”, only the maker's`, asking.length > 0 && asking.every((cue) => cue.startsWith("widget: ")), JSON.stringify(asking));
+  check(`“${words}” finishes in under 2 minutes`, Date.now() - began < 120000, `${Date.now() - began} ms`);
+  return goal;
+};
+
+const game = await asked("widget: a 2048 game", "Game2048");
+const todos = await asked("Build todomvc widget", "Todomvc");
+
+check("the repository has no widgets/ folder", !existsSync(join(project, "widgets")));
+check("the repository is untouched", repo("status", "--porcelain") === "", repo("status", "--porcelain"));
+check("the repository has no new commit or branch", repo("rev-list", "--count", "--all") === "1" && repo("branch", "--list").split("\n").length === 1, repo("branch", "--list"));
+check("nothing asked for consent", logged("consent.asked").length === 0, JSON.stringify(logged("consent.asked")));
+
+// D62 (a): a summon word typed in a widget chat's composer summons the panel and never reaches the chat's maker
+const cuesBefore = cues().length;
+const goalsBefore = logged("goal.created").length;
+send("tool.call", { call: "summon-1", integration: "agents", tool: "send", arguments: { goal: todos, text: "show widgets" } });
+const answered = await until(() => answers.get("summon-1"), 10000);
+const started = answered?.payload?.result?.started?.goal;
+check("“show widgets” in the widget chat starts nothing in that chat", answered?.kind === "tool.answered" && !!started && started !== todos, JSON.stringify(answered));
+const arranged = await until(() => logged("goal.arranged").find((event) => event.payload.goal === started), 10000);
+check("it summons the Widgets panel at once, as from the start prompt", arranged?.payload.ops?.[0]?.tag === "place" && arranged.payload.ops[0].view === "widgets", JSON.stringify(arranged?.payload));
+check("by the hints, with no model turn", logged("goal.routed").find((event) => event.payload.goal === started)?.payload?.target?.surface?.tag === "arrangement" && cues().length === cuesBefore, JSON.stringify(cues().slice(cuesBefore)));
+check("the chat's maker gets no new turn and no new agent", agentsOf(todos).length === 1 && !logged("goal.followed").some((event) => event.payload.goal === todos), JSON.stringify(agentsOf(todos)));
+check("one goal for the summon", logged("goal.created").length === goalsBefore + 1);
+
+// The same words from the start prompt
+const fromStart = await submitted("show widgets");
+const startArranged = await until(() => logged("goal.arranged").find((event) => event.payload.goal === fromStart), 10000);
+check("“show widgets” from the start prompt summons the same panel", startArranged?.payload.ops?.[0]?.view === arranged?.payload.ops?.[0]?.view, JSON.stringify(startArranged?.payload));
+check("the first widget's chat was never touched by the summon", agentsOf(game).length === 1);
+
+socket.close();
+const failed = results.filter((result) => !result.ok);
+console.log(`${results.length - failed.length}/${results.length} checks passed`);
+process.exit(failed.length === 0 ? 0 : 1);
