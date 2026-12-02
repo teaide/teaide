@@ -90,6 +90,8 @@ The workspace program (`docs/os.md` §2): the Classic IDE pack's desktop module 
 
 Native integrations (every product's widgets on the taxonomy demo world, and a denied consent card for a live write on each): `cd test/e2e && node integrations-native.mjs [build] [shots] [--only jira,slack,…]`. Blocks are named after the product (`jira`, `linear`, `slack`, `sentry`, `notion`, `confluence`, `vercel`, `datadog`, `pagerduty`, `grafana`, `stripe`, `postgres`, `kubernetes`, `docker`, `aws`, `launchdarkly`, `posthog`, `gitlab`, `google`, `zoom-discord`, `cross`); all of them take about half an hour. Run it on a quiet machine and never `dune build` during a run: it replaces the binaries the run uses. Each demo/live switch rebuilds every widget; `use()` waits until the `Modes` helper shows the integration's link ready in the new mode, and `quietLive()` denies the cards that AWS and Postgres widgets raise as they start on a live integration.
 
+A server the core starts gets the core's environment without any integration's declared `needs`, then its own variables. The secrets it `needs` are resolved when it starts, from the core's environment or else the Keychain (`secret:<NAME>`), and are never kept in the parsed configuration. A server that exits, closes or stays silent shows `restarting` with its exit code and the end of its stderr (secrets blanked). It starts again after 1, 2, 4… s, at most 60, and only its own module is missing meanwhile. `TEAIDE_KEYCHAIN=memory` keeps secrets in the core's process (tests only). Property tests: `dune build @test/pbt/integration/runtest --force` (`pbt_hub`). The Integrations surface end to end, on replay, from the start prompt, a chat and the start screen, with a secret through its field and the panel's geometry at dock widths 180 to 480 px: `cd test/e2e && node integrations-reach.mjs [build] [shots]`.
+
 The demo servers live in `integrations/demo_<product>.ml` (Slack, Google, Zoom and Discord in `demo_comms.ml`; Jira's JQL and Confluence's CQL in `jql.ml`). To try one by hand, pipe JSON-RPC lines into `TEAIDE_DEMO_WORLD=taxonomy _build/default/integrations/teaide_mcp.exe <server>`.
 
 The shell's accessibility (axe-core and IBM Equal Access, the engines of `design.critique`, over the Agents canvas with the chats rail, the Diff canvas, the code panel with the Explorer and an editor, the bottom panel, the palette, the Live tiles and Tiling WM presets and the phone, in g100; a serious or critical violation fails unless the allow-list at the top of the suite names it with its reason, and every tab, button, field, link, tree item and option must have a name in the browser's tree; needs the taxonomy submodule; `A11Y_DUMP=1` prints every violation): `node test/e2e/a11y.mjs`.
@@ -265,10 +267,12 @@ Live Slack is `teaide-mcp slack --live` (`integrations/slack_web.ml`): the demo 
      token_rotation_enabled: false
    ```
 2. **Install to Workspace**, then copy the **Bot User OAuth Token** (`xoxb-…`) from **OAuth & Permissions**.
-3. In the Integrations widget switch Slack to Live and paste the token as `SLACK_BOT_TOKEN`; it is kept in the Keychain.
+3. Say "show integrations" (or "покажи интеграции") in any composer, open Slack's **Go live: SLACK_BOT_TOKEN** and paste the token into its field. The shell sends it straight to the core (`integration.secret`). It goes to the Keychain (service `TeaIDE`, account `secret:SLACK_BOT_TOKEN`), and Slack starts again live. The hub hands the token only to Slack's server, in its environment.
 4. In every channel TeaIDE should read, run `/invite @TeaIDE`.
 
-Tests: `test/slack` (recorded Web API replies mapped to the demo shapes, and the error mapping; no network).
+Every Slack tool declares its answer (`Slack_web.answers`, the `outputSchema` of the demo and the live server alike), so the Slack module has typed answers for the maker. The live server shows mentions by name (`integrations/slack_mention.ml`): people from one `users.list`, channels cached as they are read. An unknown id stays readable as `@U…` or `#C…`.
+
+Tests: `test/slack` (recorded Web API replies mapped to the demo shapes, the error mapping, mentions and the typed answers; no network).
 
 ## GitHub
 - `demo/widgets/80-GitHubWorkspace.elm` is all of GitHub for the project's repository (the first github.com remote); `81-PullRequestReview.elm` and `82-ActionsRuns.elm` are single screens of it, `85-PullRequestTriage.elm` joins a pull request with Sentry and the tests. All screens live in `core/widgets/lib/GitHubKit.elm`; a new standalone screen is a widget that calls `GitHubKit.program { start = GitHubKit.IssueList, scope = GitHubKit.Alone "Issues", calls = … }` and maps the tool names it needs.
