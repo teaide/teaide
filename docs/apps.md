@@ -1,6 +1,6 @@
 # Software for TeaIDE
 
-Design, 2026-12-04. Nothing in this document is built yet. It builds on `docs/os.md` (TeaIDE as an operating system), `docs/kernel.md` (teagent as its kernel) and `docs/self.md` (TeaIDE knows itself).
+Design, 2026-12-04. Steps 1 and 2 of the order (below) are built; the rest is design. It builds on `docs/os.md` (TeaIDE as an operating system), `docs/kernel.md` (teagent as its kernel) and `docs/self.md` (TeaIDE knows itself).
 
 The maintainer's words: TeaIDE should be like a real operating system, one that people write software for and ask their own LLMs to write software for. Anything can run in it, because almost everything in it is interpreted:
 - a canvas drawn with GLSL shaders;
@@ -39,6 +39,44 @@ TeaIDE publishes:
 - **`llms.txt` and an app skill.** One page an LLM reads before it writes an app: the API, the manifest, five complete examples (a panel, a canvas, a server, a filesystem, a game) and the rules (no plain calls, everything through handles). This works the same for Claude, ChatGPT, Cursor or any other model.
 - **An MCP server for building apps.** It offers `app.new`, `app.check`, `app.run` and `app.shot`, so an outside agent can create an app, type-check it in teagent, run it against fixtures and look at a screenshot of it. The widget maker (K1) is the built-in version of the same loop.
 - **`teaide new app <name>`.** It creates a folder with the manifest, an example and a replay test. Edits load live (hot reload, last good, safe mode: `docs/os.md` §2.5).
+
+## The manifest, `teaide new app` and `llms.txt` (step 1, built 2026-12-04)
+
+**`app.json`.** An app is a folder with an `app.json`; a folder without one is a plain widget, and its manifest is still derived from its imports as before. `core/apps/app.ml` parses it at the boundary into `Apps.App.t` (strict: an unknown field, a repeated name or a misshaped value is refused with the field named) and prints it back the same:
+
+```json
+{ "name": "star-field", "title": "Star field", "version": "0.1.0", "author": "gleb",
+  "kinds": [ "canvas" ],
+  "rights": { "modules": { "listen": "reads", "jira": "acts" }, "calls": [ "teaide.open_file" ],
+              "files": "none", "commands": "none", "network": "none" },
+  "entries": [ "StarField" ] }
+```
+
+`kinds` and `entries` are never empty (`'a * 'a list`), `rights.files` is none/reads/acts, `rights.commands` none/run, `rights.network` none or `{ "hosts": [...] }`. The rights become the ceiling's grants (`Module {name; access}`, `Call`, `Files`, `Commands`).
+
+**The ceiling.** `Widgets.Manifest.within` meets what the imports need (each imported integration module, plus `listen`) with what app.json grants: a call passes only when both let it. An imported module that app.json grants nothing of fails the load as `right_missing`, and the widget's card says "It imports jira, which app.json does not grant: add "jira": "reads" (or "acts") in rights.modules." A misshaped app.json fails as `app_unreadable` with the parser's sentence.
+
+**Consent.** The first scan of an app offers its rights as one consent card (`consent_call.app_rights`: app, title, version, author, whether TeaIDE knows the author, and the rights as lines), with Deny and Allow and no Always. It does not wait for the answer: an author TeaIDE knows (`teaide` or the owner's handle) runs with the rights at once, an unknown author's app runs narrowed until the person allows (modules read only, no changing single calls, no commands, files read only; there is no network for any widget yet). Deny keeps it narrowed. A changed app.json (other rights, another author) asks again. The card is drawn in the queue, on the phone and in the agents' tiles.
+
+**Last good.** When a saved change of an app does not build, the running program stays, a `widget.kept` event records why, and the card shows the last good version under a warning that names the failure. A plain widget still breaks as before.
+
+**`teaide new app <name> [--kind view|canvas|server|filesystem|game] [--in <folder>]`.** It writes `<folder>/<name>/` (the person's `widgets` folder in TeaIDE's config by default): `app.json` with the owner as author, `<Name>.elm` made from the example of that kind (`examples/apps/`) and `tests/replay.json`. The core picks it up on its next scan and loads it live. The same comes as the palette's "new_app" form (the core-hosted `apps` integration, which agents can call too) and as words with no model: "new app called star-field", "make a new canvas app star field", "новое приложение star-field" (`core/self/new_app.ml`, read before the widget maker's words in the composer).
+
+**`llms.txt` and the skill.** `Widgets.Llms.page` is generated from the sources the core loads: the outlines of `Widget`, `Live`, `Canvas`, `Bus` and `Scheme` as the host builds them, app.json, the rules, replay tests, the scheme protocol and the five examples whole, as compiled into the core from `examples/apps/`. The core serves it at `/llms.txt`; `docs/dune` promotes it to `docs/llms.txt`. The skill is `docs/skills/teaide-app/SKILL.md`.
+
+**Replay tests.** `tests/replay.json` is `{ entry, steps }`: shows, hides, press, key, submit, pointer and feed, run in teagent with no integration (`core/widgets/replay.ml`); after each step the view is checked as the display channel checks it.
+
+**The five examples** (`examples/apps/`): `panel` (agents at work from the Bus, with a filter), `canvas` (a plasma shader that follows the pointer), `server` (a read-only `recipes:` scheme), `filesystem` (a `scratch:` folder in memory: list, read, write, remove), `game` (catch the star on an 8 by 8 grid, arrows or swipes).
+
+Tests: `test/pbt/apps/test_examples.ml` (every example parses, loads within its own rights, passes its replay and appears whole in llms.txt; `teaide new app` of every kind gives an app whose replay passes); `test/pbt/apps/pbt_apps.ml` (app.json prints and parses back equal; the ceiling never lets through a call that app.json does not grant or the imports do not need, a withheld app no changing call, and a module granted nothing fails the load; words for a new app in English and Russian); `test/pbt/node` (`teaide new app` prints and parses back); `test/e2e/new-app.mjs` (a canvas app made by `teaide new app` loads live, draws, and its one consent card lists its rights).
+
+What is left of step 1:
+- **Servers are not routed (R-T166).** `Scheme.Server` is the protocol, and the server and filesystem examples answer it, but only from their own view: the host does not route `recipes:` or `scratch:` to an app's Elm server, because teagent host servers run OCaml handlers and cannot yet hold an interpreted program's `answer` and its model between requests.
+- **Filesystems are not mounted (R-T168).** No namespace takes a mount from an app's manifest, so an agent's file tools do not see `scratch:` as a folder, and no write to it goes through review.
+- **Network.** `rights.network` is parsed, shown on the card and kept, but no widget has a fetch device, so every app has no network whatever it declares.
+- **Installing.** The card comes on an app's first run; there is no install step, catalog or signature yet, and "known author" is only `teaide` and the owner.
+- **Words** reach the composer's path only; a voice or roster summon does not make apps yet, and the self map does not yet list an app's entries apart from its widgets.
+- The app-building MCP server (`app.new`, `app.check`, `app.run`, `app.shot`) is step 4.
 
 ## Canvas and GLSL
 
@@ -80,6 +118,8 @@ An app can serve a folder: S3, a Notion workspace, a database's tables, a game's
 - Writes go through review like any other change (`docs/os.md` §2.6).
 - "IDE AirDrop" (`docs/collaboration.md`, "Sharing anything") is a drop onto another person's mounted folder.
 
+Today an app can only answer the `Scheme` protocol from its own view (`examples/apps/filesystem`, in memory); routing a scheme to it and mounting it are what is left of step 1, above.
+
 ## Games and gamification
 
 TeaIDE's journal already records everything that happens to the work: goals, turns, reviews, approvals, rollbacks, budgets. A game is an app that reads it through the bus.
@@ -96,7 +136,7 @@ TeaIDE's journal already records everything that happens to the work: goals, tur
 
 ## Order
 
-1. **The app manifest and `teaide new app`.** The manifest is enforced as a ceiling (needs R-T141). `llms.txt` and the app skill, with five examples.
+1. **The app manifest and `teaide new app`.** The manifest is enforced as a ceiling (needs R-T141). `llms.txt` and the app skill, with five examples (built 2026-12-04; what is left is listed above).
 2. **The canvas primitive.** Canvas 2D and WebGL with GLSL, drawn by the shell; the showcase is the Classic IDE's Agents' work view (built 2026-12-04).
 3. **Filesystem servers.** One example (an S3-compatible bucket or a SQLite database as a folder), mountable by an agent.
 4. **The app-building MCP server**, so outside LLMs write, check, run and look at apps.
