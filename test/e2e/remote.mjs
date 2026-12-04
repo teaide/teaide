@@ -176,7 +176,9 @@ if (transport === "sshd") {
   const refused = cli(["remote", "teaide-remote", ...ssh, "--json"]);
   check("an unknown host key is the typed host_key_unknown (exit 11), nothing is installed", refused.status === 11 && refused.json?.error?.code === "host_key_unknown" && !existsSync(join(remoteHome, "current")), `${refused.status} ${refused.out}`);
 }
-const connected = cli(["remote", `teaide-remote:${project}`, ...ssh, "--accept-new", "--env", "TEAIDE_DEMO_WORLD=taxonomy", "--json"]);
+// The remote core is a test core too: it trusts its folder and keeps its config and secrets in the scratch folder, as harness.mjs does locally
+const remoteEnv = [`TEAIDE_CONFIG=${join(remoteHome, "config")}`, "TEAIDE_TRUST=yes", "TEAIDE_KEYCHAIN=off", "TEAIDE_VAPID_STORE=file", "TEAIDE_TEAM_STORE=file"].flatMap((assignment) => ["--env", assignment]);
+const connected = cli(["remote", `teaide-remote:${project}`, ...ssh, "--accept-new", "--env", "TEAIDE_DEMO_WORLD=taxonomy", ...remoteEnv, "--json"]);
 check("teaide remote installs TeaIDE there, starts its daemon and opens the project", connected.status === 0 && /^http:\/\/127\.0\.0\.1:\d+\/\?token=/.test(connected.json?.project?.url ?? ""), `${connected.status} ${connected.out} ${connected.err}`);
 const manifest = existsSync(join(remoteHome, "current/MANIFEST")) ? readFileSync(join(remoteHome, "current/MANIFEST"), "utf8") : "";
 check("the remote holds the build with a checksum for every file", /  bin\/teaide\n/.test(manifest) && /  bin\/teaide-mcp\n/.test(manifest) && /  www\/index\.html\n/.test(manifest));

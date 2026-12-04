@@ -25,7 +25,18 @@
         {
           "reply": [
             "One part is enough: count the exported handlers.",
-            "- Count the exported route handlers under app/api and report the number"
+            "",
+            "```json",
+            "{",
+            "  \"target\": \"project\",",
+            "  \"tasks\": [",
+            "    {",
+            "      \"title\": \"Route handlers\",",
+            "      \"brief\": \"Count the exported route handlers under app/api and report the number\"",
+            "    }",
+            "  ]",
+            "}",
+            "```"
           ],
           "input": 1100,
           "output": 40
