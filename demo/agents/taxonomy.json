@@ -1215,7 +1215,7 @@
             "        , view =",
             "            \\rows ->",
             "                Widget.panel \"2048\"",
-            "                    [ Widget.table [ \"\", \"\", \"\", \"\" ] (List.map (List.map (\\n -> if n == 0 then Widget.muted \"·\" else Widget.label (String.fromInt n))) rows)",
+            "                    [ Widget.keys [ ( \"ArrowLeft\", Slid Left ), ( \"ArrowRight\", Slid Right ), ( \"ArrowUp\", Slid Up ), ( \"ArrowDown\", Slid Down ) ] (Widget.table [ \"\", \"\", \"\", \"\" ] (List.map (List.map (\\n -> if n == 0 then Widget.muted \"·\" else Widget.label (String.fromInt n))) rows))",
             "                    , Widget.line",
             "                        [ Widget.button \"Left\" (Slid Left)",
             "                        , Widget.button \"Up\" (Slid Up)",
