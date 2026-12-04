@@ -41,25 +41,13 @@ module Turn : sig
   val person : string -> said
   val model : string -> said
 
-  (** The tokens one or more turns took. *)
-  type usage
-
-  val none : usage
-  val plus : usage -> usage -> usage
-
-  (** What the model answered, and what the turn took. *)
-  type reply = { text : string; usage : usage }
-
   val asked :
     Meter.t ->
     cue:Model.cue ->
     ?stable:string ->
     system:string ->
     said list ->
-    (reply, [> `Model of Protocol.model_fault | `Killed of string ]) result Lwt.t
-
-  (** A reply as a teagent session takes it from its author, its tokens counted on the session. *)
-  val authored : reply -> Llm.reply
+    (string, [> `Model of Protocol.model_fault | `Killed of string ]) result Lwt.t
 end
 
 (** A folder a teagent OS is granted at: teagent grants only a folder that exists, so the host makes it first. *)

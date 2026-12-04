@@ -125,16 +125,16 @@ let shoot t caller target ~label look viewports =
   in
   (scale, shots)
 
-type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list; usage : Servers.Turn.usage }
+type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list }
 
 let criticise t caller model ~subject target viewport ~shots findings =
   let open Lwt_result.Syntax in
   let items = Design.Critic.checklist findings in
-  let* reply =
+  let* text =
     Servers.Turn.asked model ~cue:(Critiquing { subject }) ~system:Design.Critic.system
       [ Servers.Turn.person (Design.Critic.asked ~subject items ^ "\n\n" ^ String.concat "\n" (List.map Design.Shot.marker shots)) ]
   in
-  let* answer = Lwt.return (Design.Critic.read reply.text) in
+  let* answer = Lwt.return (Design.Critic.read text) in
   let* probed =
     match answer.claims with
     | [] -> Lwt.return_ok []
@@ -158,14 +158,14 @@ let criticise t caller model ~subject target viewport ~shots findings =
                 List.map (fun (claim : Design.Critic.claim) -> (claim, Design.Styles.at snapshot ~x:claim.x ~y:claim.y)) claims)
         | (Ok _ | Error _), [] -> List.map (fun claim -> (claim, None)) claims)
   in
-  Lwt.return_ok { standing = Design.Critic.confirmed items answer; seen = Design.Critic.verified ~measured:findings probed; usage = reply.usage }
+  Lwt.return_ok { standing = Design.Critic.confirmed items answer; seen = Design.Critic.verified ~measured:findings probed }
 
 let preferred model ~subject ~first ~second =
   let asked order shown later =
     Lwt.map
       (function
-        | Ok (reply : Servers.Turn.reply) -> (Design.Critic.preference reply.text, reply.usage)
-        | Error (`Model _ | `Killed _) -> (Design.Rounds.Neither, Servers.Turn.none))
+        | Ok text -> Design.Critic.preference text
+        | Error (`Model _ | `Killed _) -> Design.Rounds.Neither)
       (Servers.Turn.asked model ~cue:(Critiquing { subject = subject ^ " " ^ order }) ~system:Design.Critic.comparing
          [
            Servers.Turn.person
@@ -173,9 +173,9 @@ let preferred model ~subject ~first ~second =
              ^ String.concat "\n" (List.map Design.Shot.marker later));
          ])
   in
-  let* shown, first_usage = asked "(A, B)" first second in
-  let+ swapped, second_usage = asked "(B, A)" second first in
-  (Design.Rounds.agreed ~shown ~swapped, Servers.Turn.plus first_usage second_usage)
+  let* shown = asked "(A, B)" first second in
+  let+ swapped = asked "(B, A)" second first in
+  Design.Rounds.agreed ~shown ~swapped
 
 let serve t caller ~tool arguments =
   let failed code fields = `Assoc (("code", `String code) :: fields) in
@@ -546,7 +546,7 @@ let serve t caller ~tool arguments =
                     Option.fold ~none:(Lwt.return `Null)
                       ~some:(fun against ->
                         Lwt.map
-                          (fun (preference, _) ->
+                          (fun preference ->
                             `String (match preference with Design.Rounds.First -> "shot" | Second -> "against" | Neither -> "neither"))
                           (preferred model ~subject ~first:[ id ] ~second:[ against ]))
                       (shot "against")

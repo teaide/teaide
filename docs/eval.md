@@ -201,7 +201,7 @@ is trusted, then the person's own `agents.json` over it); a variant file is that
 |---|---|---|
 | `planner` | An absolute path to a Markdown file that replaces the planner's guidance (where a goal belongs, how to size the plan); its reply format stays. A variant names a file beside it. | the stock guidance |
 | `hints` | The routing words: `"stock"`, `"planner_only"` (none: the planner places every goal) or `{ "workspace": [...], "project": [...] }`, the stock words and these (each the start of a word). | `"stock"` |
-| `maker_attempts`, `maker_fixes` | The widget maker's attempts at a widget that builds and runs (at least 1), and its rounds of fixing what the self-review found; 6 together at most, as each write is one program of the maker's teagent session, which allows 8. | 3, 2 |
+| `maker_attempts`, `maker_fixes` | The widget maker's attempts at a widget that builds and runs (at least 1), and its rounds of fixing what the self-review found. Each write is one program of the maker's teagent session, which the maker writes itself (R-T170), so there is no cap. | 3, 2 |
 | `rules_cap`, `skills_cap` | The most bytes of the project's rules and of the skills inlined into a session's prompt (and the maker's). | 16384, 24576 |
 | `steps` | `{ "planner", "part", "maker", "arranger" }`: the model each kind of step runs on, when named. | the goal's model |
 

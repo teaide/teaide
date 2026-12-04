@@ -63,13 +63,13 @@ let () =
           && Tuning.stock.steps.critic = Critic_named "claude-haiku-5-5"
           && (Tuning.overlaid Tuning.stock (`Assoc [ ("steps", `Assoc [ ("critic", `String "none") ]) ])).steps.critic = No_critic);
       Test.make
-        ~name:"tuning: the maker's effort takes at least one attempt, no negative fixes, and fits teagent's eight programs a session"
+        ~name:"tuning: the maker's effort takes at least one attempt and no negative fixes, with no cap on programs"
         ~count:(Pbt.count 300)
         Gen.(pair (int_range (-3) 9) (int_range (-3) 5))
         (fun (attempts, fixes) ->
           match Tuning.Effort.make ~attempts ~fixes with
-          | Some effort -> attempts >= 1 && fixes >= 0 && attempts + fixes + 1 <= 7 && effort.attempts = attempts && effort.fixes = fixes
-          | None -> attempts < 1 || fixes < 0 || attempts + fixes > 6);
+          | Some effort -> attempts >= 1 && fixes >= 0 && effort.attempts = attempts && effort.fixes = fixes
+          | None -> attempts < 1 || fixes < 0);
       Test.make ~name:"routing: with the planner only, every goal is the planner's to place" ~count:(Pbt.count 300) sentence (fun text ->
           Route.hinted Planner_only text = Unclear);
       Test.make ~name:"routing: widened by no words, the hints route as the stock ones" ~count:(Pbt.count 300) sentence (fun text ->

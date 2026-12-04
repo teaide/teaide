@@ -31,8 +31,8 @@ val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]
 val png : t -> string -> string option
 
 (** What a critic apart from the author made of shots of one target: the measured findings that stand, the defects
-    it saw that no measurement names, each checked at its point and kept as [Verify], and the tokens its turn took. *)
-type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list; usage : Servers.Turn.usage }
+    it saw that no measurement names, each checked at its point and kept as [Verify]. *)
+type criticism = { standing : Design.Critique.finding list; seen : Design.Critique.finding list }
 
 val criticise :
   t ->
@@ -45,7 +45,6 @@ val criticise :
   Design.Critique.finding list ->
   (criticism, [> `Model of Protocol.model_fault | `Killed of string | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t
 
-(** Which of two versions the critic prefers, asked in both orders: the one it picks both times, else [Neither]; with
-    the tokens both turns took. *)
+(** Which of two versions the critic prefers, asked in both orders: the one it picks both times, else [Neither]. *)
 val preferred :
-  Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t
+  Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> Design.Rounds.preference Lwt.t

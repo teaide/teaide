@@ -92,7 +92,7 @@ type bench = {
     Design.Critique.finding list ->
     (Studio.criticism, [ `Model of Protocol.model_fault | `Killed of string | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
   preferred :
-    Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
+    Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> Design.Rounds.preference Lwt.t;
   again : unit -> unit Lwt.t;
 }
 
@@ -124,8 +124,6 @@ type version = { round : int; source : string; findings : Design.Critique.findin
 let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   let live work = match Lwt.state session.cancelled with Sleep -> work () | Return () | Fail _ -> Lwt.fail Lwt.Canceled in
   let on progress = live (fun () -> session.on progress) in
-  let spent = ref Servers.Turn.none in
-  let spend usage = spent := Servers.Turn.plus !spent usage in
   let rec ( let** ) : 'a 'b. 'a step Lwt.t -> ('a -> 'b step Lwt.t) -> 'b step Lwt.t =
    fun step continued ->
     Lwt.bind step (function
@@ -280,9 +278,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     Lwt.bind (anew (fun () -> Servers.Turn.asked model ~cue:(Widget { wish }) ~stable ~system history)) (function
       | Error (`Model fault) -> Lwt.return_error fault
       | Error (`Killed _) -> Lwt.fail Lwt.Canceled
-      | Ok (reply : Servers.Turn.reply) ->
-          spend reply.usage;
-          Lwt.map (fun () -> Ok reply.text) (on (Answered { attempt = number })))
+      | Ok text -> Lwt.map (fun () -> Ok text) (on (Answered { attempt = number })))
   in
   let tried widget (watch : watch) =
     Lwt.map
@@ -312,16 +308,14 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         | (earliest, _) :: (_ :: _ as later), Some critic ->
             let latest, _ = List.nth later (List.length later - 1) in
             Lwt.map
-              (fun (preference, usage) ->
-                spend usage;
-                Some (earliest.round, latest.round, preference))
+              (fun preference -> Some (earliest.round, latest.round, preference))
               (anew (fun () ->
                    Lwt.pick
                      [
                        bench.preferred critic
                          ~subject:(Printf.sprintf "the widget %s, round %d against round %d" shown earliest.round latest.round)
                          ~first:earliest.shots ~second:latest.shots;
-                       Lwt.map (fun () -> (Design.Rounds.Neither, Servers.Turn.none)) (Lwt_unix.sleep critic_patience);
+                       Lwt.map (fun () -> Design.Rounds.Neither) (Lwt_unix.sleep critic_patience);
                      ]))
         | ([ _ ] | []), _ | _, None -> Lwt.return_none
       in
@@ -386,7 +380,6 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                       ])
             | Some _, Some _, [], _ | Some _, Some _, _, None -> Lwt.return_error (`Critic "nothing to show")
           in
-          Result.iter (fun (criticism : Studio.criticism) -> spend criticism.usage) criticised;
           let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised in
           let* () =
             Result.fold ~error:(fun _ -> Lwt.return_unit)
@@ -521,12 +514,8 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
       Buffer.add_char buffer '"';
       Buffer.contents buffer
     in
-    let file = Widgets.Layer.Name.to_string name ^ ".elm" in
     String.concat "\n"
       [
-        "Writing " ^ file;
-        "";
-        "```elm";
         "module Main exposing (main)";
         "";
         "import Agent exposing (..)";
@@ -534,8 +523,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         "";
         "main : Task IoErr ()";
         "main =";
-        "    write " ^ literal file ^ " " ^ literal source;
-        "```";
+        "    write " ^ literal (Widgets.Layer.Name.to_string name ^ ".elm") ^ " " ^ literal source;
       ]
   in
   let summary : (made, Protocol.problem) result -> string = function
@@ -548,23 +536,27 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     ~ok:(fun os ->
       let workspace = Os.workspace os in
       let course = ref Unbegun and wrote = ref (Refused "no program of the session wrote it") in
-      let ask ~system:_ _ =
-        let* step = match !course with Unbegun -> begun () | Awaiting next -> next !wrote | Done result -> Lwt.return (Finished result) in
-        let usage = !spent in
-        spent := Servers.Turn.none;
+      let author (previous : Driver.previous) =
+        let* step =
+          match (!course, previous) with
+          | Unbegun, _ -> begun ()
+          | Awaiting next, Rejected report -> next (Refused report)
+          | Awaiting next, (Begun | Returned _) -> next !wrote
+          | Done result, _ -> Lwt.return (Finished result)
+        in
         live @@ fun () ->
         match step with
         | Finished result ->
             course := Done result;
-            Lwt.return_ok (Servers.Turn.authored { text = summary result; usage })
+            Lwt.return (Driver.Answer (summary result))
         | Writing { name; source; next } ->
             course := Awaiting next;
             wrote := Refused "the program did not write it";
-            Lwt.return_ok (Servers.Turn.authored { text = program name source; usage })
+            Lwt.return (Driver.Program (program name source))
       in
       let world =
         {
-          Driver.ask;
+          Driver.ask = (fun ~system:_ _ -> Lwt.return_error `Silent);
           approve = (fun _ -> Lwt.return Driver.Apply);
           person = (fun _ -> Lwt.return Device.Declines);
           handler = Handler.staged workspace Disabled;
@@ -582,7 +574,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
       in
       Lwt.catch
         (fun () ->
-          let+ report = Session.solve world ~on:session.journal ~cancelled:session.cancelled ("Write the widget the person asked for: " ^ wish) in
+          let+ report = Session.solve ~author world ~on:session.journal ~cancelled:session.cancelled ("Write the widget the person asked for: " ^ wish) in
           match (Lwt.state session.cancelled, report.ending, !course) with
           | (Return () | Fail _), _, _ | Sleep, Error Cancelled, _ -> Stopped
           | Sleep, _, Done result -> Ended result

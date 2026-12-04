@@ -102,19 +102,10 @@ module Turn = struct
   let person text = Said { Llm.role = User; text }
   let model text = Said { Llm.role = Assistant; text }
 
-  type usage = Usage of Llm.usage [@@unboxed]
-
-  let none = Usage Llm.unused
-  let plus (Usage one) (Usage other) = Usage (Llm.added one other)
-
-  type reply = { text : string; usage : usage }
-
   let asked meter ~cue ?stable ~system history =
     Lwt.map
-      (Result.map (fun (reply : Llm.reply) -> { text = reply.text; usage = Usage reply.usage }))
+      (Result.map (fun (reply : Llm.reply) -> reply.text))
       (Meter.turn meter ~cue ?stable ~system (List.map (fun (Said message) -> message) history))
-
-  let authored { text; usage = Usage usage } = { Llm.text; usage }
 end
 
 module Root = struct

@@ -144,9 +144,8 @@ let observed plan =
                   {
                     Studio.standing = List.map (fun severity -> { Design.Critique.check = Gaps; severity; summary = "a gap"; places = [] }) severities;
                     seen = [];
-                    usage = Servers.Turn.none;
                   }));
-      preferred = (fun _ ~subject:_ ~first:_ ~second:_ -> answered (Design.Rounds.Neither, Servers.Turn.none));
+      preferred = (fun _ ~subject:_ ~first:_ ~second:_ -> answered Design.Rounds.Neither);
       again = (fun () -> fst (Lwt.wait ()));
     }
   in
@@ -254,11 +253,11 @@ let plans =
     (fun ((answers, builds, sights, shots), (critics, (attempts, fixes), start, stop)) ->
       { answers; builds; sights; shots; critics; attempts; fixes; start; stop })
     (pair
-       (quad (list_size (int_range 0 8) answer) (list_size (int_range 0 6) build) (list_size (int_range 0 4) (oneof_list [ Sighted; Unsighted ]))
+       (quad (list_size (int_range 0 12) answer) (list_size (int_range 0 6) build) (list_size (int_range 0 4) (oneof_list [ Sighted; Unsighted ]))
           (list_size (int_range 0 4) (oneof [ pure No_browser; map (fun found -> Shot found) severities ])))
        (quad
           (list_size (int_range 0 4) (oneof [ pure Critic_fails; map (fun found -> Critic_finds found) severities ]))
-          (pair (int_range 1 3) (int_range 0 2))
+          (pair (int_range 1 6) (int_range 0 4))
           (oneof_list [ Fresh; Changing_todo ])
           stop))
 

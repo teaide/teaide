@@ -8,7 +8,7 @@ type guidance =
   | Guidance_from of { file : string; text : string }  (** An absolute path to a Markdown file, and its text. *)
 
 (** How hard the widget maker tries: its attempts at a widget that builds and runs, at least one, and its rounds of
-    fixing what its self-review found; six together at most, as each is a program of the maker's teagent session. *)
+    fixing what its self-review found. *)
 module Effort : sig
   type t = private { attempts : int; fixes : int }
 
