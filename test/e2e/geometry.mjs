@@ -245,7 +245,7 @@ if (mode === "classic-ide") {
       await page.waitForTimeout(400);
       await measure("left dock", view, `.wb-view[data-view="${view}"]`);
     }
-    for (const view of ["problems", "project-problems", "test-runs", "output", "timeline", "threads", "workspace"]) {
+    for (const view of ["problems", "project-problems", "test-runs", "output", "timeline", "work", "threads", "workspace"]) {
       if (!(await page.locator(`.wb-tab-strip cds-tab[data-view="${view}"]`).count())) continue;
       await page.locator(`.wb-tab-strip cds-tab[data-view="${view}"]`).first().evaluate((tab) => tab.click());
       await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"][data-placed="here"]`), view, 10000);

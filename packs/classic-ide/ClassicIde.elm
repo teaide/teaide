@@ -1,6 +1,6 @@
 module ClassicIde exposing (Model, Msg, Seat(..), main, seat, starter)
 
-{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (in a project the two agent-first modes first: Agents, the default, a canvas of the agents' conversation that is the start prompt alone until the first goal, and Diff, a canvas of the change waiting for review; the code panel and the bottom panel come in by key or button; then the three start surfaces, Chat only, Projects and Setup, and Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
+{-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (in a project the two agent-first modes first: Agents, the default, a canvas of the agents' conversation that is the start prompt alone until the first goal, and Diff, a canvas of the change waiting for review; the code panel and the bottom panel come in by key or button; then the three start surfaces, Chat only, Projects and Setup, and Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets, IdeWork), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -536,6 +536,7 @@ desktop context model =
             , view "test-runs" "Tests" Widget.TestIcon (widgetOr [ "TestRunner", "TestExplorer" ] (hinted "No tests run yet" "The latest run shows here once the project has a test widget for its runner."))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] (hinted "No output" "The dev server's or the build's output shows here."))
             , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
+            , view "work" "Agents' work" Widget.ChartIcon (WidgetNamed "IdeWork")
             , view "agent" "Agents" Widget.BotIcon (WidgetNamed "IdeAgents")
             , view "evidence" "Agent" Widget.BotIcon (System Evidence)
             , view "board" "Agents board" Widget.ChartIcon (Opens AgentsBoard)
@@ -581,7 +582,7 @@ desktop context model =
             { grid = Just (Split Widget.Down ( 3, sidebar shown ) ( 2, Stack [] "outline" [] ) []), size = 272, shown = Shown }
 
         bottom =
-            { grid = Just (Stack [ "problems", "project-problems" ] "terminal" [ "test-runs", "output", "timeline", "threads", "workspace" ]), size = 216, shown = Shown }
+            { grid = Just (Stack [ "problems", "project-problems" ] "terminal" [ "test-runs", "output", "timeline", "work", "threads", "workspace" ]), size = 216, shown = Shown }
 
         branchName =
             case model.branch of
