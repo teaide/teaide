@@ -308,6 +308,9 @@ view model =
                         ( Bus.NotResponding _, _ ) ->
                             "Not responding"
 
+                keyOf person =
+                    String.join "-" (String.words (String.toLower person.name))
+
                 hue agent =
                     Maybe.withDefault Widget.Cyan
                         (List.head
@@ -318,7 +321,7 @@ view model =
                         )
 
                 face lit agent =
-                    { name = agent.title, being = Widget.Agent, color = hue agent, state = Just (stateIcon agent.state), detail = word agent, lit = lit }
+                    { name = agent.title, being = Widget.Agent (hue agent), state = Just (stateIcon agent.state), detail = word agent, lit = lit }
 
                 spotlit =
                     List.head (List.concatMap (\agent -> List.map (\decision -> ( agent, decision )) (waitingFor agent)) mine)
@@ -386,11 +389,10 @@ view model =
 
                 stage =
                     Widget.faces
-                        (List.indexedMap
-                            (\at person ->
+                        (List.map
+                            (\person ->
                                 { name = person.name
-                                , being = Widget.Person
-                                , color = Maybe.withDefault Widget.Magenta (List.head (List.drop (modBy 3 at) [ Widget.Magenta, Widget.Red, Widget.WarmGray ]))
+                                , being = Widget.Person (Widget.warmth (List.map keyOf model.people) (keyOf person))
                                 , state = Nothing
                                 , detail = person.role
                                 , lit = Widget.Unpicked

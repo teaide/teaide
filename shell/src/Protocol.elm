@@ -124,6 +124,13 @@ shotIdToString : ShotId -> String
 shotIdToString (ShotId value) =
     value
 
+type InterjectionId
+    = InterjectionId String
+
+interjectionIdToString : InterjectionId -> String
+interjectionIdToString (InterjectionId value) =
+    value
+
 type alias Hunk =
     { file : String, before : String, after : String }
 
@@ -134,6 +141,16 @@ hunkDecoder =
         (Decode.field "file" Decode.string)
         (Decode.field "before" Decode.string)
         (Decode.field "after" Decode.string)
+
+type alias Steerer =
+    { person : String, name : String }
+
+steererDecoder : Decode.Decoder Steerer
+steererDecoder =
+    Decode.map2
+        (\person name ->  { person = person, name = name })
+        (Decode.field "person" Decode.string)
+        (Decode.field "name" Decode.string)
 
 type alias ContextItem =
     { source : ContextSource, fit : Fit, bytes : Int }
@@ -166,7 +183,7 @@ citationDecoder =
     Decode.map2
         (\path line ->  { path = path, line = line })
         (Decode.field "path" Decode.string)
-        (Decode.field "line" (Decode.nullable Decode.int))
+        (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
 
 type alias DesignFinding =
     { check : DesignCheck, severity : DesignSeverity, summary : String, places : List String }
@@ -316,9 +333,9 @@ layoutSheetDecoder =
         |> Decode.map2 (|>) (Decode.field "picks" (Decode.list stackPickDecoder))
         |> Decode.map2 (|>) (Decode.field "marks" (Decode.list reviewMarksDecoder))
         |> Decode.map2 (|>) (Decode.field "placed" (Decode.list viewPlaceDecoder))
-        |> Decode.map2 (|>) (Decode.field "maximized" (Decode.nullable framePaneDecoder))
-        |> Decode.map2 (|>) (Decode.field "tiled" (Decode.nullable tileTilingDecoder))
-        |> Decode.map2 (|>) (Decode.field "start" (Decode.nullable startScreenDecoder))
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "maximized" (Decode.nullable framePaneDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "tiled" (Decode.nullable tileTilingDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "start" (Decode.nullable startScreenDecoder), Decode.succeed Nothing ])
     )
 
 type alias TabDocuments =
@@ -436,7 +453,7 @@ pullNoteDecoder =
     Decode.map5
         (\path line author text state ->  { path = path, line = line, author = author, text = text, state = state })
         (Decode.field "path" Decode.string)
-        (Decode.field "line" (Decode.nullable Decode.int))
+        (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         (Decode.field "author" Decode.string)
         (Decode.field "text" Decode.string)
         (Decode.field "state" noteStateDecoder)
@@ -461,9 +478,9 @@ pullSnapshotDecoder =
         |> Decode.map2 (|>) (Decode.field "body" Decode.string)
         |> Decode.map2 (|>) (Decode.field "labels" (Decode.list Decode.string))
         |> Decode.map2 (|>) (Decode.field "attribution" attributionDecoder)
-        |> Decode.map2 (|>) (Decode.field "asked_by" (Decode.nullable Decode.string))
-        |> Decode.map2 (|>) (Decode.field "task" (Decode.nullable Decode.string))
-        |> Decode.map2 (|>) (Decode.field "task_link" (Decode.nullable Decode.string))
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "asked_by" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "task" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "task_link" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.field "checks" (Decode.list pullCheckDecoder))
         |> Decode.map2 (|>) (Decode.field "issues" (Decode.list linkedIssueDecoder))
         |> Decode.map2 (|>) (Decode.field "commits" (Decode.list pullCommitDecoder))
@@ -1409,6 +1426,50 @@ workspaceSurfaceDecoder =
                         Decode.fail ("unknown workspace_surface " ++ tag)
             )
 
+type InterjectionSource
+    = Spoken
+    | FromComment { comment : CommentId }
+
+interjectionSourceDecoder : Decode.Decoder InterjectionSource
+interjectionSourceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "said" ->
+                        Decode.succeed Spoken
+
+                    "comment" ->
+                        Decode.map
+                            (\comment -> FromComment { comment = comment })
+                            (Decode.field "comment" (Decode.map CommentId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown interjection_source " ++ tag)
+            )
+
+type LetInBy
+    = ByWheel { holder : Steerer }
+    | ByPolicy
+
+letInByDecoder : Decode.Decoder LetInBy
+letInByDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "wheel" ->
+                        Decode.map
+                            (\holder -> ByWheel { holder = holder })
+                            (Decode.field "holder" steererDecoder)
+
+                    "policy" ->
+                        Decode.succeed ByPolicy
+
+                    _ ->
+                        Decode.fail ("unknown let_in_by " ++ tag)
+            )
+
 type FollowTarget
     = ToGoal
     | ToAgent { agent : AgentId }
@@ -1432,7 +1493,7 @@ followTargetDecoder =
                         Decode.map2
                             (\from model -> HandedOff { from = from, model = model })
                             (Decode.field "from" (Decode.map AgentId Decode.string))
-                            (Decode.field "model" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     _ ->
                         Decode.fail ("unknown follow_target " ++ tag)
@@ -1453,7 +1514,7 @@ sessionSettingDecoder =
                     "model" ->
                         Decode.map
                             (\model -> UsesModel { model = model })
-                            (Decode.field "model" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "budget" ->
                         Decode.map
@@ -1568,19 +1629,19 @@ arrangementOpDecoder =
                             (\view dock layout -> PlaceView { view = view, dock = dock, layout = layout })
                             (Decode.field "view" Decode.string)
                             (Decode.field "dock" dockSideDecoder)
-                            (Decode.field "layout" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "show" ->
                         Decode.map2
                             (\dock layout -> ShowDock { dock = dock, layout = layout })
                             (Decode.field "dock" dockSideDecoder)
-                            (Decode.field "layout" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "hide" ->
                         Decode.map2
                             (\dock layout -> HideDock { dock = dock, layout = layout })
                             (Decode.field "dock" dockSideDecoder)
-                            (Decode.field "layout" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "layout" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "switch" ->
                         Decode.map
@@ -1591,7 +1652,7 @@ arrangementOpDecoder =
                         Decode.map2
                             (\name from -> SaveLayout { name = name, from = from })
                             (Decode.field "name" Decode.string)
-                            (Decode.field "from" (Decode.nullable Decode.string))
+                            (Decode.oneOf [ Decode.field "from" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     "delete" ->
                         Decode.map
@@ -1733,6 +1794,10 @@ type Problem
     | NothingToUndo { goal : GoalId }
     | SettingRefused { goal : GoalId, report : String }
     | AgentNotFound { agent : AgentId }
+    | NotAtWheel { goal : GoalId, holder : Maybe Steerer }
+    | InterjectionNotFound { interjection : InterjectionId }
+    | InterjectionSettled { interjection : InterjectionId }
+    | CommentNotFound { comment : CommentId }
     | ConversationNotFound { conversation : ConversationId }
     | ConversationGone { conversation : ConversationId }
     | TurnNotFound { conversation : ConversationId, turn : String }
@@ -2146,6 +2211,27 @@ problemDecoder =
                         Decode.map
                             (\agent -> AgentNotFound { agent = agent })
                             (Decode.field "agent" (Decode.map AgentId Decode.string))
+
+                    "not_at_wheel" ->
+                        Decode.map2
+                            (\goal holder -> NotAtWheel { goal = goal, holder = holder })
+                            (Decode.field "goal" (Decode.map GoalId Decode.string))
+                            (Decode.oneOf [ Decode.field "holder" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+
+                    "interjection_not_found" ->
+                        Decode.map
+                            (\interjection -> InterjectionNotFound { interjection = interjection })
+                            (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+
+                    "interjection_settled" ->
+                        Decode.map
+                            (\interjection -> InterjectionSettled { interjection = interjection })
+                            (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+
+                    "comment_not_found" ->
+                        Decode.map
+                            (\comment -> CommentNotFound { comment = comment })
+                            (Decode.field "comment" (Decode.map CommentId Decode.string))
 
                     "conversation_not_found" ->
                         Decode.map
@@ -2588,6 +2674,7 @@ type QuestionFault
     | AskUnanswered
     | AskHoleOpen { question : String }
     | AskStopped { cause : StopCause }
+    | AskCrashed { reason : String }
 
 questionFaultDecoder : Decode.Decoder QuestionFault
 questionFaultDecoder =
@@ -2620,6 +2707,11 @@ questionFaultDecoder =
                         Decode.map
                             (\cause -> AskStopped { cause = cause })
                             (Decode.field "cause" stopCauseDecoder)
+
+                    "crashed" ->
+                        Decode.map
+                            (\reason -> AskCrashed { reason = reason })
+                            (Decode.field "reason" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown question_fault " ++ tag)
@@ -4067,7 +4159,12 @@ type Body
     | MemberDeparted { person : String, by : String }
     | GithubConnected { person : String, login : String }
     | DesignShot { shot : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String }
-    | GoalFollowed { goal : GoalId, turn : Int, text : String, target : FollowTarget }
+    | GoalFollowed { goal : GoalId, turn : Int, text : String, target : FollowTarget, by : Maybe Steerer }
+    | WheelTaken { goal : GoalId, by : Steerer }
+    | WheelHanded { goal : GoalId, by : Steerer, holder : Steerer }
+    | WheelInterjected { goal : GoalId, interjection : InterjectionId, agent : Maybe AgentId, by : Steerer, text : String, source : InterjectionSource }
+    | WheelLetIn { interjection : InterjectionId, by : LetInBy }
+    | WheelReached { interjection : InterjectionId, agent : AgentId }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
@@ -4188,9 +4285,9 @@ bodyDecoder kind =
                 (\agent goal parent task title -> AgentSpawned { agent = agent, goal = goal, parent = parent, task = task, title = title })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
-                (Decode.field "parent" (Decode.nullable (Decode.map AgentId Decode.string)))
+                (Decode.oneOf [ Decode.field "parent" (Decode.nullable (Decode.map AgentId Decode.string)), Decode.succeed Nothing ])
                 (Decode.field "task" Decode.string)
-                (Decode.field "title" (Decode.nullable Decode.string))
+                (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "agent.step" ->
             Decode.map3
                 (\agent step description -> AgentStep { agent = agent, step = step, description = description })
@@ -4289,7 +4386,7 @@ bodyDecoder kind =
             Decode.map5
                 (\comment thread target author text -> CommentAdded { comment = comment, thread = thread, target = target, author = author, text = text })
                 (Decode.field "comment" (Decode.map CommentId Decode.string))
-                (Decode.field "thread" (Decode.nullable (Decode.map CommentId Decode.string)))
+                (Decode.oneOf [ Decode.field "thread" (Decode.nullable (Decode.map CommentId Decode.string)), Decode.succeed Nothing ])
                 (Decode.field "target" targetDecoder)
                 (Decode.field "author" (Decode.map PersonId Decode.string))
                 (Decode.field "text" Decode.string)
@@ -4378,7 +4475,7 @@ bodyDecoder kind =
                 (Decode.field "schedule" (Decode.map ScheduleId Decode.string))
                 (Decode.field "text" Decode.string)
                 (Decode.field "every_minutes" Decode.int)
-                (Decode.field "runs" (Decode.nullable Decode.int))
+                (Decode.oneOf [ Decode.field "runs" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         "schedule.paused" ->
             Decode.map
                 (\schedule -> SchedulePaused { schedule = schedule })
@@ -4412,8 +4509,8 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "text" Decode.string)
                 (Decode.field "items" (Decode.list contextItemDecoder))
-                (Decode.field "conversation" (Decode.nullable (Decode.map ConversationId Decode.string)))
-                (Decode.field "turn" (Decode.nullable Decode.string))
+                (Decode.oneOf [ Decode.field "conversation" (Decode.nullable (Decode.map ConversationId Decode.string)), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "turn" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "question.step" ->
             Decode.map3
                 (\question step description -> QuestionStep { question = question, step = step, description = description })
@@ -4605,18 +4702,49 @@ bodyDecoder kind =
             Decode.map6
                 (\shot agent target width height label -> DesignShot { shot = shot, agent = agent, target = target, width = width, height = height, label = label })
                 (Decode.field "shot" (Decode.map ShotId Decode.string))
-                (Decode.field "agent" (Decode.nullable (Decode.map AgentId Decode.string)))
+                (Decode.oneOf [ Decode.field "agent" (Decode.nullable (Decode.map AgentId Decode.string)), Decode.succeed Nothing ])
                 (Decode.field "target" designTargetDecoder)
                 (Decode.field "width" Decode.int)
                 (Decode.field "height" Decode.int)
                 (Decode.field "label" Decode.string)
         "goal.followed" ->
-            Decode.map4
-                (\goal turn text target -> GoalFollowed { goal = goal, turn = turn, text = text, target = target })
+            Decode.map5
+                (\goal turn text target by -> GoalFollowed { goal = goal, turn = turn, text = text, target = target, by = by })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "turn" Decode.int)
                 (Decode.field "text" Decode.string)
                 (Decode.field "target" followTargetDecoder)
+                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+        "wheel.taken" ->
+            Decode.map2
+                (\goal by -> WheelTaken { goal = goal, by = by })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "by" steererDecoder)
+        "wheel.handed" ->
+            Decode.map3
+                (\goal by holder -> WheelHanded { goal = goal, by = by, holder = holder })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "by" steererDecoder)
+                (Decode.field "holder" steererDecoder)
+        "wheel.interjected" ->
+            Decode.map6
+                (\goal interjection agent by text source -> WheelInterjected { goal = goal, interjection = interjection, agent = agent, by = by, text = text, source = source })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                (Decode.oneOf [ Decode.field "agent" (Decode.nullable (Decode.map AgentId Decode.string)), Decode.succeed Nothing ])
+                (Decode.field "by" steererDecoder)
+                (Decode.field "text" Decode.string)
+                (Decode.field "source" interjectionSourceDecoder)
+        "wheel.let_in" ->
+            Decode.map2
+                (\interjection by -> WheelLetIn { interjection = interjection, by = by })
+                (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                (Decode.field "by" letInByDecoder)
+        "wheel.reached" ->
+            Decode.map2
+                (\interjection agent -> WheelReached { interjection = interjection, agent = agent })
+                (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
         "goal.rewound" ->
             Decode.map2
                 (\goal turn -> GoalRewound { goal = goal, turn = turn })
@@ -4649,7 +4777,7 @@ bodyDecoder kind =
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "path" Decode.string)
-                (Decode.field "previous" (Decode.nullable Decode.string))
+                (Decode.oneOf [ Decode.field "previous" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "goal.arranged" ->
             Decode.map4
                 (\goal ops said before -> GoalArranged { goal = goal, ops = ops, said = said, before = before })
@@ -4733,9 +4861,9 @@ replyDecoder kind =
             Decode.map4
                 (\path line column changes -> EditorOpen { path = path, line = line, column = column, changes = changes })
                 (Decode.field "path" Decode.string)
-                (Decode.field "line" (Decode.nullable Decode.int))
-                (Decode.field "column" (Decode.nullable Decode.int))
-                (Decode.field "changes" (Decode.nullable baselineDecoder))
+                (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "column" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "changes" (Decode.nullable baselineDecoder), Decode.succeed Nothing ])
         "invite.minted" ->
             Decode.map6
                 (\person name link invite role expires -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires })
@@ -4753,7 +4881,7 @@ replyDecoder kind =
                 (Decode.field "role" teamRoleDecoder)
                 (Decode.field "seat" seatDecoder)
                 (Decode.field "rights" (Decode.list Decode.string))
-                (Decode.field "github" (Decode.nullable Decode.string))
+                (Decode.oneOf [ Decode.field "github" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "pairing.minted" ->
             Decode.map6
                 (\pairing code link qr lifetime reach -> PairingMinted { pairing = pairing, code = code, link = link, qr = qr, lifetime = lifetime, reach = reach })
@@ -4794,7 +4922,7 @@ replyDecoder kind =
             Decode.map2
                 (\sheets documents -> ArrangementLoaded { sheets = sheets, documents = documents })
                 (Decode.field "sheets" (Decode.list layoutSheetDecoder))
-                (Decode.field "documents" (Decode.nullable tabDocumentsDecoder))
+                (Decode.oneOf [ Decode.field "documents" (Decode.nullable tabDocumentsDecoder), Decode.succeed Nothing ])
         "layout.saved" ->
             Decode.map3
                 (\pack name path -> LayoutSaved { pack = pack, name = name, path = path })

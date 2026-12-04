@@ -55,7 +55,7 @@ let step model (action, number) =
       let next = 1 + List.fold_left (fun top (number, _, _) -> max top number) 0 model.turns in
       let text = Printf.sprintf "follow-up %d" next in
       let turns = match model.turns with (n, said, _) :: rest -> (next, text, None) :: (n, said, Some ending) :: rest | [] -> [] in
-      told (Goal_followed { goal; turn = next; text; target = To_goal }) { model with phase = `Live; turns; waiting = [] }
+      told (Goal_followed { goal; turn = next; text; target = To_goal; by = None }) { model with phase = `Live; turns; waiting = [] }
   | 7, `Over _ -> (
       match model.turns with
       | (latest, _, _) :: (n, said, Some ending) :: rest ->

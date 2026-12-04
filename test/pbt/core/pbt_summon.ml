@@ -107,10 +107,10 @@ let () =
             | Start_prompt -> Result.map (fun goal -> `Arranged goal) (Agents.start agents ~context:[] words)
             | Chat { to_agent; mixed; _ } -> (
                 let to_ = match to_agent with `Chat -> Agents.Goal chat | `Its_agent -> Agents.Agent agent in
-                match Agents.send agents ~by:"Tester" ~context:[] ~to_ ~mixed words with
+                match Agents.send agents ~by:"Tester" ~author:None ~context:[] ~to_ ~mixed words with
                 | Ok (Started { goal }) -> Ok (`Arranged goal)
                 | Ok (Followed { goal; _ }) -> Ok (`Followed goal)
-                | Ok (Changed _ | Asked _ | Elsewhere _) as other -> Ok (`Other other)
+                | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _) as other -> Ok (`Other other)
                 | Error problem -> Error problem)
           in
           match (Option.bind summoned (fun (summoned : Layout.Summoning.summoned) -> match summoned.ops with [ Place_view { view; _ } ] -> Some view | _ -> None), composer, reached) with

@@ -39,7 +39,7 @@ Anything the kernel can name can be shared:
 
 - **The live session.** Presence, cursors, co-editing, comments, follow mode, shared threads and phones. All of this is built; see the table above.
 - **Agents as participants.** An agent has an avatar and a colour, and its cursor shows in the file it is editing. People can follow an agent the same way they follow a person.
-- **A shared wheel.** Everyone watches a running agent think. Anyone with the steer right can interject in the middle of a turn. Interjections queue under their authors' names, and the wheel can be handed from person to person. This needs channels (R-T165).
+- **A shared wheel.** Everyone watches a running agent think. Anyone with the steer right can interject in the middle of a turn. Interjections queue under their authors' names, and the wheel can be handed from person to person. Built on channels (R-T165): `core/sessions/wheel.ml` folds it from the journal, and words let in reach the running session through its `steer` channel (DESIGN.md §13, The session).
 - **The review room.** People go through a diff together and see approvals as they happen. A comment on a line becomes an instruction to the agent. The approver's signature produces the evidence card for that change: who asked, which agent wrote it, who approved it, and how to roll it back.
 - **Fork.** Anyone forks an agent's run into a branch of their own, and the two attempts show side by side. This needs a forkable session (R-T13).
 - **Rewind.** Anyone who joins late can replay the session from the journal, starting at any point ("while you were away").
@@ -85,7 +85,7 @@ The design is in `network.md` §11.5.
 
 1. **Agents as participants** and **the review room.** They build on today's presence and queue and need no new kernel work.
 2. **AirDrop on the local network** for files, widgets and layouts. This comes after `vendor/teagent` moves to handles (R-T163) and once the fs server exists (K5).
-3. **The shared wheel**, after R-T165.
+3. **The shared wheel**, after R-T165 (built 2026-12-04).
 4. **The relay.** This is the largest piece and opens everything to people on other networks.
 5. **Fork, rewind and voice.**
 

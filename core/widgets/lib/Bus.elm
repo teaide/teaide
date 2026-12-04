@@ -29,6 +29,10 @@ module Bus exposing
     , Writer
     , Hunk
     , Comment
+    , Wheel
+    , Interjection
+    , Entry(..)
+    , wheel
     , agents
     , people
     , evidence
@@ -238,8 +242,30 @@ type alias Hunk =
     { file : String, before : String, after : String }
 
 
+{-| A comment on a file of the change: its id, where, its author's id and name, what they said and when.
+-}
 type alias Comment =
-    { path : String, quote : String, author : String, text : String, at : Float }
+    { id : String, path : String, quote : String, person : String, author : String, text : String, at : Float }
+
+
+{-| A running goal's shared wheel: who holds it (the asker until someone takes it), and the words people said to its agents while they work, in the order said.
+-}
+type alias Wheel =
+    { goal : String, holder : Maybe Person, interjections : List Interjection }
+
+
+{-| Words someone said to a running goal: who said them, when, the comment they came from if one did, the agent they were meant for, and how far they got.
+-}
+type alias Interjection =
+    { id : String, by : Person, text : String, at : Float, comment : Maybe String, agent : Maybe String, entry : Entry }
+
+
+{-| How far an interjection got: waiting in the queue for the person at the wheel, let in, or written to this agent's channel.
+-}
+type Entry
+    = Held
+    | Entered
+    | Reached String
 
 
 on : Source a -> (a -> msg) -> Sub msg
@@ -664,7 +690,62 @@ evidence =
                         (Decode.field "commit" (Decode.nullable Decode.string))
                     )
                     (Decode.field "hunks" (Decode.list (Decode.map3 Hunk (Decode.field "file" Decode.string) (Decode.field "before" Decode.string) (Decode.field "after" Decode.string))))
-                    (Decode.field "comments" (Decode.list (Decode.map5 Comment (Decode.field "path" Decode.string) (Decode.field "quote" Decode.string) (Decode.field "author" Decode.string) (Decode.field "text" Decode.string) (Decode.field "at" Decode.float))))
+                    (Decode.field "comments"
+                        (Decode.list
+                            (Decode.map7 Comment
+                                (Decode.field "comment" Decode.string)
+                                (Decode.field "path" Decode.string)
+                                (Decode.field "quote" Decode.string)
+                                (Decode.field "person" Decode.string)
+                                (Decode.field "author" Decode.string)
+                                (Decode.field "text" Decode.string)
+                                (Decode.field "at" Decode.float)
+                            )
+                        )
+                    )
+                )
+            )
+        )
+        []
+
+
+wheel : Source (List Wheel)
+wheel =
+    let
+        person =
+            Decode.map2 Person (Decode.field "person" Decode.string) (Decode.field "name" Decode.string)
+    in
+    Source "wheel"
+        (Decode.list
+            (Decode.map3 Wheel
+                (Decode.field "goal" Decode.string)
+                (Decode.field "holder" (Decode.nullable person))
+                (Decode.field "interjections"
+                    (Decode.list
+                        (Decode.map7 Interjection
+                            (Decode.field "interjection" Decode.string)
+                            (Decode.field "by" person)
+                            (Decode.field "text" Decode.string)
+                            (Decode.field "at" Decode.float)
+                            (Decode.field "comment" (Decode.nullable Decode.string))
+                            (Decode.field "agent" (Decode.nullable Decode.string))
+                            (Decode.map2
+                                (\standing reached ->
+                                    case ( standing, reached ) of
+                                        ( "reached", Just agent ) ->
+                                            Reached agent
+
+                                        ( "waiting", _ ) ->
+                                            Held
+
+                                        _ ->
+                                            Entered
+                                )
+                                (Decode.field "standing" Decode.string)
+                                (Decode.field "reached" (Decode.nullable Decode.string))
+                            )
+                        )
+                    )
                 )
             )
         )

@@ -22,6 +22,7 @@ module Board exposing
     , Shown(..)
     , Shot
     , Silence(..)
+    , Wheel
     , agentsOf
     , apply
     , titleOf
@@ -36,7 +37,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -171,6 +172,12 @@ type alias Shot =
     { id : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String, critique : Maybe { scale : String, findings : List DesignFinding } }
 
 
+{-| A running goal's shared wheel as far as the shell draws its rulings: who holds it, the interjections waiting for them in order, and the comments that already became instructions.
+-}
+type alias Wheel =
+    { holder : Maybe Protocol.Steerer, waiting : List String, instructed : List String }
+
+
 type alias Board =
     { last : Int
     , goals : List Goal
@@ -190,12 +197,13 @@ type alias Board =
     , packs : Dict String String
     , shots : List Shot
     , pins : List GoalId
+    , wheels : Dict String Wheel
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty }
 
 
 apply : Event -> Board -> Board
@@ -210,6 +218,9 @@ apply event board =
 settle : Body -> Board -> Board
 settle body board =
     let
+        wheel goal change =
+            { board | wheels = Dict.insert (goalIdToString goal) (change (Maybe.withDefault { holder = Nothing, waiting = [], instructed = [] } (Dict.get (goalIdToString goal) board.wheels))) board.wheels }
+
         agent id change =
             { board | agents = Dict.update (agentIdToString id) (Maybe.map change) board.agents }
 
@@ -561,7 +572,34 @@ settle body board =
                 _ ->
                     reviewed
 
-        GoalAsked _ ->
+        GoalAsked asked ->
+            wheel asked.goal (\found -> { found | holder = Just { person = asked.by, name = asked.name } })
+
+        WheelTaken taken ->
+            wheel taken.goal (\found -> { found | holder = Just taken.by })
+
+        WheelHanded handed ->
+            wheel handed.goal (\found -> { found | holder = Just handed.holder })
+
+        WheelInterjected said ->
+            wheel said.goal
+                (\found ->
+                    { found
+                        | waiting = found.waiting ++ [ interjectionIdToString said.interjection ]
+                        , instructed =
+                            case said.source of
+                                FromComment from ->
+                                    found.instructed ++ [ commentIdToString from.comment ]
+
+                                Spoken ->
+                                    found.instructed
+                    }
+                )
+
+        WheelLetIn entered ->
+            { board | wheels = Dict.map (\_ found -> { found | waiting = List.filter ((/=) (interjectionIdToString entered.interjection)) found.waiting }) board.wheels }
+
+        WheelReached _ ->
             board
 
         DesignShot shot ->

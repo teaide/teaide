@@ -61,6 +61,7 @@ module Widget exposing
     , controlledToggle
     , copy
     , since
+    , ago
     , dashboard
     , date
     , details
@@ -171,11 +172,14 @@ module Widget exposing
     , Post(..)
     , Side(..)
     , Being(..)
+    , Warm(..)
+    , warmth
     , Face
     , faces
     , spotlight
     , byline
     , evidence
+    , wheel
     , conversation
     , labelTag
     , markdown
@@ -463,14 +467,24 @@ type alias Entry =
 {-| Who a face stands for: a person, drawn as a circle in a warm colour, or an agent, drawn as a square in a cool one.
 -}
 type Being
-    = Person
-    | Agent
+    = Person Warm
+    | Agent Color
 
 
-{-| A participant's face: their name, who they are, their colour, their state as a badge, a line of what they do, and whether what happens now is about them.
+{-| A person's colour, from Carbon's warm hues only, so a person never looks like an agent; `warmth` gives each person theirs.
+-}
+type Warm
+    = Orange
+    | Rose
+    | Coral
+    | Gold
+    | Clay
+
+
+{-| A participant's face: their name, who they are with their colour, their state as a badge, a line of what they do, and whether what happens now is about them.
 -}
 type alias Face =
-    { name : String, being : Being, color : Color, state : Maybe Icon, detail : String, lit : Pick }
+    { name : String, being : Being, state : Maybe Icon, detail : String, lit : Pick }
 
 
 {-| One timeline event and where it stands.
@@ -550,6 +564,10 @@ type Ruling
     | Retry String
     | Rewind String
     | HandOff String
+    | TakeWheel String
+    | HandWheel String String String
+    | LetIn String
+    | Instruct String
     | Tune String
     | Pin String
     | NewGoal
@@ -645,6 +663,8 @@ type Widget msg
     | Copy { label : String, text : String }
       -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
     | Since { text : String, since : Float }
+      -- What happened and how long ago, coarsely, as a chat says it: "Asked 31 min ago" (seconds of the core's clock).
+    | Ago { text : String, at : Float }
       -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
     | Markdown String
       -- A unified diff with review threads under their lines; a line number reports "LEFT:n" or "RIGHT:n".
@@ -697,6 +717,8 @@ type Widget msg
     | Byline { face : Face, text : String }
       -- What the journal proves about a change: a title, where it stands as a tag, rows of a label and what it holds, then the decisions, pinned to the foot of a narrow pane.
     | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
+      -- The shared wheel of a running goal: a title and what it steers, who has it, what can be done with it, then the words waiting for its holder, in order, each with who said them and how long ago.
+    | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
 
@@ -1056,6 +1078,13 @@ copy name value =
 since : String -> Float -> Widget msg
 since text moment =
     Since { text = text, since = moment }
+
+
+{-| What happened and how long ago, such as "Asked 31 min ago"; the time is the core's clock in seconds, and the shell keeps it current.
+-}
+ago : String -> Float -> Widget msg
+ago text moment =
+    Ago { text = text, at = moment }
 
 
 pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
@@ -1704,6 +1733,45 @@ faces shown =
     Faces shown
 
 
+{-| The warm colour of the person with this key (their id) among everyone in the room. Each key prefers a hue of its own; the first key, in key order, that prefers a hue keeps it, and the others who prefer it take the next hue nobody holds. So a room of at most five never shares a colour, and who came first, or where anyone stands in a list, changes nothing.
+-}
+warmth : List String -> String -> Warm
+warmth room key =
+    let
+        hues =
+            [ Orange, Rose, Coral, Gold, Clay ]
+
+        count =
+            List.length hues
+
+        preferred person =
+            modBy count (String.foldl (\char sum -> modBy 1000003 (sum * 31 + Char.toCode char)) 7 person)
+
+        everyone =
+            List.sort (List.foldr (\person kept -> if List.member person kept then kept else person :: kept) [] (key :: room))
+
+        first person =
+            List.head (List.filter (\other -> preferred other == preferred person) everyone) == Just person
+
+        free taken start =
+            Maybe.withDefault start (List.head (List.filter (\at -> not (List.member at taken)) (List.map (\step -> modBy count (start + step)) (List.range 0 (count - 1)))))
+
+        placed =
+            List.foldl
+                (\person taken ->
+                    if List.any (\( known, _ ) -> known == person) taken then
+                        taken
+
+                    else
+                        taken ++ [ ( person, free (List.map Tuple.second taken) (preferred person) ) ]
+                )
+                (List.map (\person -> ( person, preferred person )) (List.filter first everyone))
+                everyone
+    in
+    Maybe.withDefault Orange
+        (List.head (List.drop (Maybe.withDefault (preferred key) (List.head (List.filterMap (\( person, at ) -> if person == key then Just at else Nothing) placed))) hues))
+
+
 spotlight : { face : Face, label : String, words : String, body : List (Widget msg) } -> Widget msg
 spotlight spec =
     Spotlight spec
@@ -1717,3 +1785,8 @@ byline face words =
 evidence : { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) } -> Widget msg
 evidence spec =
     EvidenceCard spec
+
+
+wheel : { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } } -> Widget msg
+wheel spec =
+    SharedWheel spec

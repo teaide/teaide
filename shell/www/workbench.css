@@ -254,7 +254,18 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
    their contrast. The state is a badge on the lower right, cut out by a ring of the surface. */
 .w-face-mark { position: relative; display: inline-grid; flex: none; place-items: center; --w-face-size: var(--cds-spacing-09); --w-face-ring: var(--cds-background); }
 .w-face-mark-sm { --w-face-size: var(--cds-spacing-06); }
-.w-face-mark > cds-user-avatar { display: block; --cds-text-inverse: var(--cds-text-on-color); }
+/* People's warm hues (Widget.Warm), from Carbon's palette: 40s on the dark theme, 70s on g10, each under dark or white
+   text as the theme's inverse text is, as the agents' tag colours are. */
+:root { --w-warm-orange: #ff832b; --w-warm-rose: #ff7eb6; --w-warm-coral: #ff8389; --w-warm-gold: #f1c21b; --w-warm-clay: #ada8a8; }
+:root[data-theme=g10] { --w-warm-orange: #8a3800; --w-warm-rose: #9f1853; --w-warm-coral: #a2191f; --w-warm-gold: #684e00; --w-warm-clay: #726e6e; }
+.w-face-mark[data-being="person"] { border-radius: 50%; }
+.w-face-circle { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); border-radius: 50%; background: var(--w-face-hue, var(--w-warm-orange)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
+.w-face-mark-sm > .w-face-circle { font-size: var(--cds-label-01-font-size, 0.75rem); }
+.w-face-mark[data-hue="orange"] { --w-face-hue: var(--w-warm-orange); }
+.w-face-mark[data-hue="rose"] { --w-face-hue: var(--w-warm-rose); }
+.w-face-mark[data-hue="coral"] { --w-face-hue: var(--w-warm-coral); }
+.w-face-mark[data-hue="gold"] { --w-face-hue: var(--w-warm-gold); }
+.w-face-mark[data-hue="clay"] { --w-face-hue: var(--w-warm-clay); }
 .w-face-square { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); background: var(--w-face-hue, var(--cds-tag-color-cyan)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .w-face-mark-sm > .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
 .w-face-mark[data-hue="cyan"] { --w-face-hue: var(--cds-tag-color-cyan); }
@@ -268,8 +279,8 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* A row of faces: people, a hairline, then agents; each name and what it does under its face, on the face's left edge
    (the row's first face on the column's edge), one line each. Where the row has no room for names they wait in each
-   face's title and the faces stand closer. */
-.w-faces { container: faces / inline-size; display: flex; align-items: flex-start; gap: var(--cds-spacing-06); overflow-x: auto; padding-block: var(--cds-spacing-03); scrollbar-width: none; }
+   face's title, the faces stand closer, and a row too long for its place wraps rather than runs off. */
+.w-faces { container: faces / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--cds-spacing-03) clamp(var(--cds-spacing-03), 2.5cqi, var(--cds-spacing-06)); padding-block: var(--cds-spacing-03); }
 .w-face { display: grid; flex: 0 1 9rem; justify-items: start; gap: var(--cds-spacing-02); min-inline-size: var(--cds-spacing-10); text-align: start; }
 .w-face-lit > .w-face-mark { outline: 2px solid var(--w-face-hue, var(--cds-border-interactive)); outline-offset: var(--cds-spacing-01); }
 .w-face-name { max-inline-size: 100%; margin-block-start: var(--cds-spacing-02); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -277,7 +288,6 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-face-lit > .w-face-detail { color: var(--cds-text-primary); }
 .w-faces-gap { flex: none; align-self: center; inline-size: 1px; block-size: var(--cds-spacing-09); background: var(--cds-border-subtle-00); }
 @container faces (max-width: 36rem) {
-  .w-faces { gap: var(--cds-spacing-03); }
   .w-face { flex: none; min-inline-size: 0; }
   .w-face-name, .w-face-detail { display: none; }
 }
@@ -296,6 +306,25 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* A face and a few words on one line. */
 .w-byline { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; }
+.w-ago { margin: 0; color: var(--cds-text-secondary); }
+/* The shared wheel (Widget.wheel): a head, who has it with what can be done, then the words waiting for its holder. */
+.w-wheel { container: wheel / inline-size; display: grid; background: var(--cds-layer-01); }
+.w-wheel-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02) var(--cds-spacing-03); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); box-sizing: border-box; border-block-end: 1px solid var(--cds-border-subtle-01); }
+.w-wheel-title { margin: 0; }
+.w-wheel-about { flex: 1 1 auto; min-inline-size: 0; color: var(--cds-text-secondary); text-align: end; overflow-wrap: anywhere; }
+.w-wheel-holder { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-02); }
+.w-wheel-steers { flex: 1 1 10rem; min-inline-size: 0; margin: 0; overflow-wrap: anywhere; }
+.w-wheel-actions { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); }
+.w-wheel-actions:not(:has(*)) { display: none; }
+.w-wheel-queue { display: grid; margin: 0; padding: 0; list-style: none; }
+.w-wheel-item { display: grid; grid-template-columns: auto auto minmax(0, 1fr); gap: var(--cds-spacing-02) var(--cds-spacing-03); align-items: start; padding: var(--cds-spacing-04) var(--cds-spacing-05); border-block-start: 1px solid var(--cds-border-subtle-01); }
+.w-wheel-item > .w-wheel-actions { grid-column: 3; }
+.w-wheel-place { padding-block-start: var(--cds-spacing-01); color: var(--cds-text-secondary); }
+.w-wheel-said { display: grid; gap: var(--cds-spacing-01); min-inline-size: 0; }
+.w-wheel-said > p { margin: 0; }
+.w-wheel-who { color: var(--cds-text-secondary); overflow-wrap: anywhere; }
+.w-wheel-who > strong { color: var(--cds-text-primary); font-weight: 600; }
+.w-wheel-text { overflow-wrap: anywhere; }
 .w-byline-text { min-inline-size: 0; overflow-wrap: anywhere; }
 
 /* The evidence card: Carbon's structured list anatomy, square, on the layer: a 48 px head (its glyph, the title, the

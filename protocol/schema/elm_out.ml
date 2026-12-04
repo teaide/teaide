@@ -49,6 +49,11 @@ let custom name (messages : Schema.message list) extra =
           messages
        @ extra))
 
+let field_decoder (field : Schema.field) =
+  match field.ty with
+  | Option _ -> Printf.sprintf "(Decode.oneOf [ Decode.field %S %s, Decode.succeed Nothing ])" field.name (decoder field.ty)
+  | String | Int | Float | List _ | Id _ | Record _ | Variant _ | Json -> Printf.sprintf "(Decode.field %S %s)" field.name (decoder field.ty)
+
 let mapped indent build (fields : Schema.field list) =
   let count = List.length fields in
   let names = List.map (fun (field : Schema.field) -> Names.elm_field field.name) fields in
@@ -58,7 +63,7 @@ let mapped indent build (fields : Schema.field list) =
       (String.concat "\n"
          (List.map
             (fun (field : Schema.field) ->
-              Printf.sprintf "%s    |> Decode.map2 (|>) (Decode.field %S %s)" indent field.name (decoder field.ty))
+              Printf.sprintf "%s    |> Decode.map2 (|>) %s" indent (field_decoder field))
             fields))
       indent
   else
@@ -69,7 +74,7 @@ let mapped indent build (fields : Schema.field list) =
       (String.concat "\n"
          (List.map
             (fun (field : Schema.field) ->
-              Printf.sprintf "%s    (Decode.field %S %s)" indent field.name (decoder field.ty))
+              Printf.sprintf "%s    %s" indent (field_decoder field))
             fields))
 
 let kind_decoder name result (messages : Schema.message list) fallback =

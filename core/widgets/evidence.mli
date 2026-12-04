@@ -20,8 +20,8 @@ type standing =
   | Returned  (** Someone asked for changes. *)
   | Landed of string  (** Merged as this commit, which [git revert] takes back. *)
 
-(** A comment a person left on a file the change touches. *)
-type comment = { path : string; quote : string; author : string; said : string; at : float }
+(** A comment a person left on a file the change touches: its id, where, the person's id and name, and what they said. *)
+type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float }
 
 type t = private {
   change : string;

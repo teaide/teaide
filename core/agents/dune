@@ -37,4 +37,5 @@
   teagent.tools
   teagent.api
   teagent.llm
-  teagent.value))
+  teagent.value
+  teagent.kernel))

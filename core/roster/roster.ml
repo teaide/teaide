@@ -148,8 +148,26 @@ let host log ~session ~project ~skills agents converse ~owner hub =
        tool, arguments} or {kind: goal, goal}." )
   in
   let by = match (owner : Chat.Author.t) with Person { name; _ } -> name | Assistant { model } -> model in
+  let caller arguments =
+    Result.to_option (Protocol.steerer_of_json (Yojson.Safe.Util.member "caller" arguments))
+  in
+  let steering arguments act =
+    Option.fold
+      ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "caller") ]))
+      ~some:(fun by -> Lwt.return (Result.map_error problem (act by)))
+      (caller arguments)
+  in
   let told : Agents.sent -> Yojson.Safe.t = function
     | Followed { goal = Goal_id goal; turn } -> `Assoc [ ("followed", `Assoc [ ("goal", `String goal); ("turn", `Int turn) ]) ]
+    | Interjected { goal = Goal_id goal; interjection = Interjection_id interjection; entry } ->
+        `Assoc
+          [
+            ( "interjected",
+              `Assoc
+                (("goal", `String goal)
+                :: ("interjection", `String interjection)
+                :: (match entry with Went_in -> [] | Queued place -> [ ("queued", `Int place) ])) );
+          ]
     | Started { goal = Goal_id goal } -> `Assoc [ ("started", `Assoc [ ("goal", `String goal) ]) ]
     | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
     | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
@@ -737,8 +755,31 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                   Lwt.return
                     (Option.fold
                        ~none:(Error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
-                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~context ~to_ ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new) words))
+                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~author:(caller arguments) ~context ~to_ ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new) words))
                        to_))));
+      tool "take_wheel" "Takes the wheel of a running goal: the caller's words then go straight to its agents, and others' wait for the caller to let them in."
+        Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              steering arguments (fun by -> Result.map (fun () -> `Assoc [ ("goal", `String goal) ]) (Agents.take_wheel agents (Goal_id goal) ~by))));
+      tool "hand_wheel" "Hands the wheel of a running goal, which the caller holds, to another person."
+        Integration.Client.Changes
+        [ goal_id; ("person", Text, "The person's id."); ("name", Text, "The person's name.") ]
+        [ "goal"; "person"; "name" ]
+        (fun arguments ->
+          needed "goal" arguments (fun goal ->
+              needed "person" arguments (fun person ->
+                  needed "name" arguments (fun name ->
+                      steering arguments (fun by ->
+                          Result.map (fun () -> `Assoc [ ("goal", `String goal); ("holder", `String person) ]) (Agents.hand_wheel agents (Goal_id goal) ~by { person; name }))))));
+      tool "let_in" "Lets a waiting interjection in to the running agent; only the person at the wheel lets words in."
+        Integration.Client.Changes [ ("interjection", Text, "An interjection id, such as i42.") ] [ "interjection" ] (fun arguments ->
+          needed "interjection" arguments (fun interjection ->
+              steering arguments (fun by ->
+                  Result.map (fun () -> `Assoc [ ("interjection", `String interjection) ]) (Agents.let_in agents ~by (Interjection_id interjection)))));
+      tool "instruct" "Turns a comment on a change's line into an instruction to the agent that wrote the change: into the wheel's queue while its goal runs, else a follow-up."
+        Integration.Client.Changes [ ("comment", Text, "A comment id.") ] [ "comment" ] (fun arguments ->
+          needed "comment" arguments (fun comment ->
+              Lwt.return (Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.instruct agents (Comment_id comment)))));
       tool "hand_off" "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
         Integration.Client.Changes
         [ ("agent", Text, "The agent whose work goes on, such as a3."); ("text", Text, "What the new agent should do next."); ("model", Text, "The model the new agent runs on.") ]

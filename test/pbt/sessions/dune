@@ -1,3 +1,3 @@
 (tests
- (names pbt_sessions)
+ (names pbt_sessions pbt_wheel)
  (libraries pbt protocol sessions watch tuning yojson qcheck-core))

@@ -576,9 +576,13 @@ agents, the **Room** once a second person is present (the collaboration session'
 waits for review. Both are pack widgets (`IdeAgents`, `IdeRoom`), each the other's view in the right dock, and both
 can be asked for by name ("show the stage", "open the review room", "открой комнату ревью").
 
-- **Faces** (`Widget.faces`, one row): people first as circles (Carbon's `cds-user-avatar`, 48 px, warm: magenta, red,
-  warm gray), a hairline, then the goal's agents as squares in a cool `$tag-color-*` (cyan, teal, blue, purple), their
-  initials in `$text-inverse`; the state is a badge on the lower right. Under each face its name (`heading-compact-01`)
+- **Faces** (`Widget.faces`, one row): people first as circles (48 px, one initial), a hairline, then the goal's agents
+  as squares in a cool `$tag-color-*` (cyan, teal, blue, purple), their initials in `$text-inverse`; the state is a
+  badge on the lower right. A person's colour is one of five warm hues of Carbon's palette (`Widget.Warm`: orange, rose,
+  coral, gold, clay; the 40s on the dark theme, the 70s on g10) and follows who they are, not where they stand:
+  `Widget.warmth` hashes their id to a hue and gives the next free one to whoever would share it, so up to five people
+  never share a colour and listing them in another order changes none (a property test in
+  `test/pbt/layers/pbt_seat.ml`). Under each face its name (`heading-compact-01`)
   and what it does (`label-01`, the role for a person). The face the moment belongs to is ringed in its colour. Where
   the row has under 36 rem the names wait in each face's title. The agents' rows in the conversation lead with the same
   squares.
@@ -586,11 +590,13 @@ can be asked for by name ("show the stage", "open the review room", "откро�
   · the words · the agents) and the latest open, then **the moment** (`Widget.spotlight`): the waiting question with
   its answers, a consent, a change to review or a conflict, else the live line of the running agent, its words light
   `heading-04` (`heading-03` under 30 rem) on `$layer-01`; then the composer, addressed by its placeholder to the chat.
-- **Room.** The goal title in light `heading-05`, the room bar (the faces with each person's role and what they are
-  doing, the agent that wrote the change ringed), who steers, the change as a unified patch with people's comments on
-  their lines, and the **evidence card** (`Widget.evidence`): a 48 px head with the standing as a tag, then rows of
+- **Room.** The goal title in light `heading-05`, the room bar (the faces of everyone in the change: the people present
+  and those who took part, who asked, commented, approved or steer, each with their role and what they are doing or
+  did, only what they did when they are away; then the agents, the one that wrote the change ringed), **the wheel**, the change
+  as a unified patch with people's comments on their lines, and the **evidence card** (`Widget.evidence`): a 48 px head with the standing as a tag, then rows of
   what the journal proves (`core/widgets/evidence.ml`):
-  - Asked by: the goal's asker (`goal.asked`) and when; only "Asked" and when if the journal has no asker.
+  - Asked by: the goal's asker (`goal.asked`) and "Asked 31 min ago" (`Widget.ago`, the shell's `x-since` in its "ago"
+    kind, as every other "when" in the shell); only "Asked" and when if the journal has no asker.
   - Written by: the agent and the model its goal ran on when it was spawned.
   - Approved by: each person whose latest ruling on the change approves; ", not the author" only when the asker is
     known and is someone else (a property test in `test/pbt/rows/pbt_evidence.ml`).
@@ -598,12 +604,21 @@ can be asked for by name ("show the stage", "open the review room", "откро�
   - No Checks row: agents' test runs are not journaled per change yet, and the card never invents one.
   - Open the record and **Approve and sign** (`Widget.Sign`, the person's own ruling through the review queue's
     accept), touching, secondary then primary.
-- **Widths.** From 64 rem the change takes the left and who steers and the card a 24 rem right column, the card held
-  in view while the patch scrolls. Under 42 rem it is one column, the patch wraps its lines, and the card's decision
-  pair stays pinned to the canvas's foot until the card has passed; under 20 rem a card row puts its label above its
-  value.
-- **The wheel** shows only who steers: the goal's asker, since follow-ups do not journal who sent them. Handing the
-  wheel over waits for typed channels (R-T165, `docs/collaboration.md`).
+- **Widths.** From 64 rem the change takes the left and the wheel and the card a 24 rem right column, the card held in
+  view while the patch scrolls, and the change's column runs down to the composer, so no empty band opens under a
+  short change. A line of code wraps inside its own box at every width, never cut. Under 42 rem it is one column and the
+  card's decision pair stays pinned to the canvas's foot until the card has passed; under 20 rem a card row puts its
+  label above its value.
+- **The wheel** (`Widget.wheel`, folded from the journal by `core/sessions/wheel.ml`): who steers the goal's agents,
+  the asker until someone with the steer right **takes the wheel** or the holder **hands it over** to someone present,
+  then the words waiting for the holder in order, each with its author's face, name and how long ago, and **Let it in**
+  for the holder. The holder's words, and everyone's while nobody holds it, go straight in; anyone else's wait. A comment
+  on a line of the change has **Make it an instruction**, which puts its words into the same queue as its author's,
+  meant for the agent that wrote the change; the comment then says "Became an instruction to <agent> · 1st in the
+  queue", "let in", or "it reached <agent>". Words let in reach the running agent mid-turn through its session's
+  `steer` channel (teagent ABI 6), else its next session; every step is journaled (`wheel.*`). This is the only way in
+  to a running goal: a follow-up sent to one becomes an interjection. A property test in
+  `test/pbt/sessions/pbt_wheel.ml` replays the queue through taking and handing over.
 
 ### Moving people to it
 

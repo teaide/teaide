@@ -2,7 +2,7 @@ type person = { handle : string; name : string }
 type approval = Not_the_author of person | Approved_by of person
 type writer = { agent : string; title : string; model : string option }
 type standing = Draft | Signed | Returned | Landed of string
-type comment = { path : string; quote : string; author : string; said : string; at : float }
+type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float }
 
 type t = {
   change : string;
@@ -33,7 +33,7 @@ type folded = {
   agents : (string * (string * writer)) list;
   staged : staged list;
   names : (string * string) list;
-  notes : comment list;  (** Every comment on a file, its author still a person's id. *)
+  notes : comment list;  (** Every comment on a file, its author's name still their id. *)
 }
 
 let of_events events =
@@ -69,8 +69,8 @@ let of_events events =
     | Diff_merged { diff = Diff_id key; commit; _ } -> change key (fun s -> { s with settled = Landed commit })
     | Person_invited { person = Person_id id; name; _ } -> { folded with names = (id, name) :: folded.names }
     | Member_signed_in { person; name; _ } -> { folded with names = (person, name) :: folded.names }
-    | Comment_added { target = In_file { path; quote; _ }; author = Person_id author; text; _ } ->
-        { folded with notes = folded.notes @ [ { path; quote; author; said = text; at = event.ts } ] }
+    | Comment_added { comment; target = In_file { path; quote; _ }; author = Person_id author; text; _ } ->
+        { folded with notes = folded.notes @ [ { id = comment; path; quote; person = author; author; said = text; at = event.ts } ] }
     | _ -> folded
   in
   let folded = List.fold_left settle { goals = []; agents = []; staged = []; names = []; notes = [] } events in
@@ -122,6 +122,17 @@ let to_json t =
       ( "comments",
         `List
           (List.map
-             (fun (c : comment) -> `Assoc [ ("path", `String c.path); ("quote", `String c.quote); ("author", `String c.author); ("text", `String c.said); ("at", `Float c.at) ])
+             (fun (c : comment) ->
+               let (Protocol.Comment_id id) = c.id in
+               `Assoc
+                 [
+                   ("comment", `String id);
+                   ("path", `String c.path);
+                   ("quote", `String c.quote);
+                   ("person", `String c.person);
+                   ("author", `String c.author);
+                   ("text", `String c.said);
+                   ("at", `Float c.at);
+                 ])
              t.comments) );
     ]

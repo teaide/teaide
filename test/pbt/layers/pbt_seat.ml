@@ -1,6 +1,7 @@
 (* The session screen's seat (packs/classic-ide/ClassicIde.elm, interpreted by teagent): the Stage while one person works
    with the agents, the Room once a second person is present or a change reaches review, as a pure function of who is
-   present and what waits; and the review room and the Stage compile against the core's library. *)
+   present and what waits; people's warm colours (Widget.warmth); and the review room and the Stage compile against the
+   core's library. *)
 open QCheck2
 
 let folder = Filename.dirname Sys.argv.(1)
@@ -122,6 +123,51 @@ seated told =
             | Error _ -> failwith "Seated.seated stopped")
       | _ -> failwith "Seated.seated is not a function")
 
+let hued =
+  let harness =
+    {elm|module Hued exposing (hued)
+
+import Widget
+
+
+hued : String -> String
+hued told =
+    case String.split "|" told of
+        [ room, key ] ->
+            case Widget.warmth (String.split "," room) key of
+                Widget.Orange ->
+                    "orange"
+
+                Widget.Rose ->
+                    "rose"
+
+                Widget.Coral ->
+                    "coral"
+
+                Widget.Gold ->
+                    "gold"
+
+                Widget.Clay ->
+                    "clay"
+
+        _ ->
+            "?"
+|elm}
+  in
+  let entry = { Value.module_name = "Hued"; name = "hued" } in
+  match Lang.compile_modules Lang.Calls.pure (libraries @ [ ("Hued", harness) ]) ~entries:[ entry ] with
+  | Error report -> failwith report
+  | Ok modules -> (
+      let program = Interp.load ~budget:(Each 5_000_000) modules in
+      match Interp.lookup program entry with
+      | Ok (V_closure closure) -> (
+          fun room key ->
+            match Result.map Wire.json (Interp.apply program closure (Value.V_string (String.concat "," room ^ "|" ^ key))) with
+            | Ok (`String hue) -> hue
+            | Ok other -> failwith ("Hued.hued answered " ^ Yojson.Safe.to_string other)
+            | Error _ -> failwith "Hued.hued stopped")
+      | _ -> failwith "Hued.hued is not a function")
+
 let compiled name =
   let entry = { Value.module_name = name; name = "main" } in
   Result.map (fun _ -> ()) (Lang.compile_modules Lang.Calls.pure (libraries @ [ (name, read name) ]) ~entries:[ entry ])
@@ -144,6 +190,15 @@ let () =
           seated (told case) = match (others, review) with false, false -> "stage" | _ -> "room");
       Test.make ~name:"the seat reads who is present, not how many clients they opened" ~count:(Pbt.count 100) ~print case (fun ((persons, kinds) as case) ->
           seated (told case) = seated (told (persons @ persons, kinds)));
+      Test.make ~name:"a person's colour follows who they are, not where they stand or who is listed twice, and up to five people never share one"
+        ~count:(Pbt.count 200)
+        ~print:Print.(pair (list string) (list int))
+        Gen.(pair (list_size (int_range 1 5) (string_size ~gen:(char_range 'a' 'z') (int_range 1 8))) (list_size (int_range 0 5) (int_range 0 4)))
+        (fun (named, doubled) ->
+          let room = List.sort_uniq String.compare named in
+          let shuffled = List.rev room @ List.filter_map (fun at -> List.nth_opt room (at mod List.length room)) doubled in
+          let hues = List.map (hued room) room in
+          hues = List.map (hued shuffled) room && List.length (List.sort_uniq String.compare hues) = List.length room);
       Test.make ~name:"the review room and the Stage compile against the core's library" ~count:1 ~print:(fun _ -> "IdeRoom, IdeAgents") Gen.unit (fun () ->
           match (compiled "IdeRoom", compiled "IdeAgents") with
           | Ok (), Ok () -> true

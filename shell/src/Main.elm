@@ -138,6 +138,8 @@ type alias Rulings =
     , next : Next
     , tuning : Tuning
     , pins : List Protocol.GoalId
+    , wheels : Dict String Board.Wheel
+    , me : Maybe { person : String, role : Protocol.TeamRole }
     }
 
 
@@ -576,7 +578,7 @@ main =
             let
                 reads =
                     { arranged = model.arranged
-                    , rulings = rulings model.board (nextOf model) model.tuning
+                    , rulings = rulings model.board (nextOf model) model.tuning model.me
                     , offer = model.offer
                     , panels =
                         case String.words (String.toLower model.draft) of
@@ -1046,7 +1048,7 @@ main =
                   , composing =
                         composing
                             { arranged = Arrange.empty
-                            , rulings = rulings Board.empty FreshGoal Untuned
+                            , rulings = rulings Board.empty FreshGoal Untuned Nothing
                             , offer = Nothing
                             , panels = []
                             , diagnoses = Code.diagnoses Code.empty
@@ -1624,6 +1626,8 @@ update msg model =
                                 [ Decode.at [ "changed", "goal" ] Decode.string |> Decode.map (\goal -> goal ++ " runs with the new setting from its next turn.")
                                 , Decode.at [ "asked", "goal" ] Decode.string |> Decode.map (\goal -> goal ++ " waits for your yes in its conversation.")
                                 , Decode.field "undone" (Decode.succeed "The newest change of the settings is taken back.")
+                                , Decode.at [ "interjected", "queued" ] Decode.int |> Decode.map (\place -> "Your words are number " ++ String.fromInt place ++ " in the wheel's queue: the person at the wheel lets them in.")
+                                , Decode.field "interjected" (Decode.succeed "Your words go to the agent while it works.")
                                 ]
                             )
                             answered.result
@@ -1813,6 +1817,19 @@ update msg model =
 
                                                         "agent_not_found" ->
                                                             Decode.map (\agent -> "No agent of this goal is called " ++ agent ++ ".") (Decode.field "agent" Decode.string)
+
+                                                        "not_at_wheel" ->
+                                                            Decode.map (\holder -> holder ++ " has the wheel: only they hand it over or let words in.")
+                                                                (Decode.oneOf [ Decode.at [ "holder", "name" ] Decode.string, Decode.succeed "Someone else" ])
+
+                                                        "interjection_settled" ->
+                                                            Decode.succeed "Those words already went in."
+
+                                                        "interjection_not_found" ->
+                                                            Decode.succeed "Those words are not in this goal's queue."
+
+                                                        "comment_not_found" ->
+                                                            Decode.succeed "That comment is not on a change an agent wrote."
 
                                                         "model_not_configured" ->
                                                             Decode.succeed "No model is set up yet: Set up a model, then send it again."
@@ -2863,6 +2880,18 @@ update msg model =
                     , send (sessionCall "hand_off" model.calls [ ( "agent", Encode.string agent ) ])
                     )
 
+                Widget.TakeWheel goal ->
+                    ( { model | calls = model.calls + 1 }, send (sessionCall "take_wheel" model.calls [ ( "goal", Encode.string goal ) ]) )
+
+                Widget.HandWheel goal person name ->
+                    ( { model | calls = model.calls + 1 }, send (sessionCall "hand_wheel" model.calls [ ( "goal", Encode.string goal ), ( "person", Encode.string person ), ( "name", Encode.string name ) ]) )
+
+                Widget.LetIn interjection ->
+                    ( { model | calls = model.calls + 1 }, send (sessionCall "let_in" model.calls [ ( "interjection", Encode.string interjection ) ]) )
+
+                Widget.Instruct comment ->
+                    ( { model | calls = model.calls + 1 }, send (sessionCall "instruct" model.calls [ ( "comment", Encode.string comment ) ]) )
+
                 Widget.Tune goal ->
                     case model.tuning of
                         Tuning open ->
@@ -2913,7 +2942,7 @@ update msg model =
                 Widget.Continue goal ->
                     ( Maybe.withDefault model
                         (Maybe.map (\spent -> { model | overlay = Raising { goal = spent.goal, spent = spent.spent, budget = spent.budget, raise = HalfAgain } })
-                            (spentGoal (rulings model.board (nextOf model) model.tuning) goal)
+                            (spentGoal (rulings model.board (nextOf model) model.tuning model.me) goal)
                         )
                     , Cmd.none
                     )
@@ -4089,9 +4118,9 @@ rearranged layout changes model =
     Tuple.mapSecond Cmd.batch (applied layout own (applied "" shared ( model, [] )))
 
 
-rulings : Board -> Next -> Tuning -> Rulings
-rulings board next tuning =
-    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents, next = next, tuning = tuning, pins = board.pins }
+rulings : Board -> Next -> Tuning -> Maybe { a | person : String, role : Protocol.TeamRole } -> Rulings
+rulings board next tuning me =
+    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents, next = next, tuning = tuning, pins = board.pins, wheels = board.wheels, me = Maybe.map (\found -> { person = found.person, role = found.role }) me }
 
 
 runningGoal : Board -> String -> Maybe Halt
@@ -4901,6 +4930,24 @@ canvasReview model =
 ruling : Rulings -> Widget.Ruling -> Html Msg
 ruling pending decision =
     let
+        steering =
+            Maybe.andThen
+                (\me ->
+                    case me.role of
+                        Protocol.RoleBuilder ->
+                            Just me.person
+
+                        Protocol.RoleApprover ->
+                            Just me.person
+
+                        Protocol.RoleMember ->
+                            Nothing
+
+                        Protocol.RoleGuest ->
+                            Nothing
+                )
+                pending.me
+
         pressed kind label =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
 
@@ -5051,6 +5098,53 @@ ruling pending decision =
                             Html.text ""
 
                 [] ->
+                    Html.text ""
+
+        Widget.TakeWheel goal ->
+            case ( steering, Maybe.andThen .holder (Dict.get goal pending.wheels) ) of
+                ( Just me, Just holder ) ->
+                    if holder.person == me then
+                        Html.text ""
+
+                    else
+                        pressed "tertiary" "Take the wheel"
+
+                ( Just _, Nothing ) ->
+                    pressed "tertiary" "Take the wheel"
+
+                ( Nothing, _ ) ->
+                    Html.text ""
+
+        Widget.HandWheel goal person name ->
+            case ( steering, Maybe.andThen .holder (Dict.get goal pending.wheels) ) of
+                ( Just me, Just holder ) ->
+                    if holder.person == me && person /= me then
+                        pressed "ghost" ("Hand over to " ++ name)
+
+                    else
+                        Html.text ""
+
+                _ ->
+                    Html.text ""
+
+        Widget.LetIn interjection ->
+            case ( steering, List.filter (\found -> List.member interjection found.waiting) (Dict.values pending.wheels) ) of
+                ( Just me, [ { holder } ] ) ->
+                    if Maybe.map .person holder == Just me then
+                        pressed "ghost" "Let it in"
+
+                    else
+                        Html.text ""
+
+                _ ->
+                    Html.text ""
+
+        Widget.Instruct comment ->
+            case ( steering, List.filter (\found -> List.member comment found.instructed) (Dict.values pending.wheels) ) of
+                ( Just _, [] ) ->
+                    pressed "ghost" "Make it an instruction"
+
+                _ ->
                     Html.text ""
 
         Widget.HandOff agent ->
@@ -5339,7 +5433,7 @@ packView model name toasting =
                                                         ( key
                                                         , { title = Review.title model.board (String.dropLeft 7 key)
                                                           , icon = "compare"
-                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning) } layout.name model.arranged model.board (String.dropLeft 7 key)
+                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning model.me) } layout.name model.arranged model.board (String.dropLeft 7 key)
                                                           }
                                                         )
 
@@ -5544,8 +5638,8 @@ packView model name toasting =
                                             Diffing.view
                                                 { section = \value -> Rearranged "" [ Arrange.Picked "diff/section" value ]
                                                 , pick = \key -> Rearranged "" [ Arrange.Picked "review" key, Arrange.Picked "diff/section" "review" ]
-                                                , ruled = ruling (rulings model.board (nextOf model) model.tuning)
-                                                , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning) } layout.name model.arranged model.board key
+                                                , ruled = ruling (rulings model.board (nextOf model) model.tuning model.me)
+                                                , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning model.me) } layout.name model.arranged model.board key
                                                 , bring = Incoming.view { bring = BroughtIn, leave = \branch -> Rearranged "" [ Arrange.Marked "bring/left" branch Arrange.Viewed ], arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.incoming
                                                 , changes = \_ -> Changes.view { send = FromChanges, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.changes
                                                 , board = model.board
@@ -6693,6 +6787,18 @@ problemText problem =
 
         Protocol.AgentNotFound p ->
             "There is no agent " ++ Protocol.agentIdToString p.agent ++ " in this goal."
+
+        Protocol.NotAtWheel p ->
+            Maybe.withDefault "Nobody has the wheel of this goal: take it first." (Maybe.map (\holder -> holder.name ++ " has the wheel: only they hand it over or let words in.") p.holder)
+
+        Protocol.InterjectionNotFound _ ->
+            "That interjection is not in this goal's queue."
+
+        Protocol.InterjectionSettled _ ->
+            "Those words already went in."
+
+        Protocol.CommentNotFound _ ->
+            "That comment is not on a change an agent wrote."
 
         Protocol.PairingCodeUnknown ->
             Phone.problemText problem

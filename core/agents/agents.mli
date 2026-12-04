@@ -82,10 +82,15 @@ end
 
 val continue_goal : t -> by:string -> Protocol.goal_id -> budget:int -> (unit, Protocol.problem) result
 
+(** Where words said to a running goal went: straight in, or into the wheel's queue at this place, from 1. *)
+type entry = Went_in | Queued of int
+
 (** What a message to a session did: a follow-up turn began, a setting changed, or a setting that widens what runs
     without asking waits for the person's yes. *)
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
+  | Interjected of { goal : Protocol.goal_id; interjection : Protocol.interjection_id; entry : entry }
+      (** The goal runs, so the words went to its wheel (docs/collaboration.md, a shared wheel). *)
   | Started of { goal : Protocol.goal_id }  (** Its words summon a panel: a goal of its own arranges it, as from the start prompt. *)
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
@@ -97,7 +102,21 @@ type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
 (** What a message that asks for another kind of work than its session's does: offer a new chat first, or stay. *)
 type mixed = Offer_new | Keep_here
 
-val send : t -> by:string -> context:Assist.Context.resolved list -> to_:addressee -> mixed:mixed -> string -> (sent, Protocol.problem) result
+val send :
+  t ->
+  by:string ->
+  author:Protocol.steerer option ->
+  context:Assist.Context.resolved list ->
+  to_:addressee ->
+  mixed:mixed ->
+  string ->
+  (sent, Protocol.problem) result
+
+val take_wheel : t -> Protocol.goal_id -> by:Protocol.steerer -> (unit, Protocol.problem) result
+
+val hand_wheel : t -> Protocol.goal_id -> by:Protocol.steerer -> Protocol.steerer -> (unit, Protocol.problem) result
+val let_in : t -> by:Protocol.steerer -> Protocol.interjection_id -> (unit, Protocol.problem) result
+val instruct : t -> Protocol.comment_id -> (sent, Protocol.problem) result
 val hand_off : t -> context:Assist.Context.resolved list -> Protocol.agent_id -> model:string option -> string -> (sent, Protocol.problem) result
 val rewind : t -> Protocol.goal_id -> (int, Protocol.problem) result Lwt.t
 val set : t -> by:string -> Protocol.goal_id -> Protocol.session_setting -> (sent, Protocol.problem) result

@@ -352,6 +352,10 @@ type Ruling
     | Retry String
     | Rewind String
     | HandOff String
+    | TakeWheel String
+    | HandWheel String String String
+    | LetIn String
+    | Instruct String
     | Tune String
     | Pin String
     | NewGoal
@@ -381,17 +385,27 @@ type Pick
     | Unpicked
 
 
-{-| Who a face stands for: a person (a circle) or an agent (a square).
+{-| Who a face stands for: a person (a circle in a warm hue) or an agent (a square in a cool one).
 -}
 type Being
-    = Person
-    | Agent
+    = Person Warm
+    | Agent Color
 
 
-{-| A participant's face: name, who they are, colour, state as a badge, what they do, and whether the moment is theirs.
+{-| A person's warm hue.
+-}
+type Warm
+    = Orange
+    | Rose
+    | Coral
+    | Gold
+    | Clay
+
+
+{-| A participant's face: name, who they are with their colour, state as a badge, what they do, and whether the moment is theirs.
 -}
 type alias Face =
-    { name : String, being : Being, color : Color, state : Maybe Icon, detail : String, lit : Pick }
+    { name : String, being : Being, state : Maybe Icon, detail : String, lit : Pick }
 
 
 type Widget msg
@@ -474,6 +488,7 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
     | Since { text : String, since : Float }
+    | Ago { text : String, at : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
@@ -482,6 +497,7 @@ type Widget msg
     | Faces (List Face)
     | Spotlight { face : Face, label : String, words : String, body : List (Widget msg) }
     | Byline { face : Face, text : String }
+    | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
     | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
     | Rail { label : String, body : Widget msg }
@@ -942,47 +958,46 @@ view widget =
             let
                 badge =
                     Maybe.withDefault [] (Maybe.map (\shape -> [ Html.span [ class "w-face-badge" ] [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ] ]) face.state)
+
+                initials single =
+                    case String.words face.name of
+                        [ only ] ->
+                            String.toUpper (String.left single only)
+
+                        first :: rest ->
+                            String.toUpper (String.left 1 first ++ String.left 1 (Maybe.withDefault "" (List.head (List.reverse rest))))
+
+                        [] ->
+                            ""
             in
             case face.being of
-                Person ->
-                    Html.span [ class ("w-face-mark w-face-mark-" ++ size), attribute "data-being" "person", attribute "data-hue" (colorName face.color) ]
-                        (Html.node "cds-user-avatar"
-                            [ attribute "name" face.name
-                            , attribute "size" size
-                            , attribute "aria-hidden" "true"
-                            , attribute "background-color"
-                                (case face.color of
-                                    Red ->
-                                        "order-10-magenta"
+                Person warm ->
+                    Html.span
+                        [ class ("w-face-mark w-face-mark-" ++ size)
+                        , attribute "data-being" "person"
+                        , attribute "data-hue"
+                            (case warm of
+                                Orange ->
+                                    "orange"
 
-                                    WarmGray ->
-                                        "order-8-gray"
+                                Rose ->
+                                    "rose"
 
-                                    _ ->
-                                        "order-4-magenta"
-                                )
-                            ]
-                            []
-                            :: badge
-                        )
+                                Coral ->
+                                    "coral"
 
-                Agent ->
-                    Html.span [ class ("w-face-mark w-face-mark-" ++ size), attribute "data-being" "agent", attribute "data-hue" (colorName face.color) ]
-                        (Html.span [ class "w-face-square", attribute "aria-hidden" "true" ]
-                            [ Html.text
-                                (case String.words face.name of
-                                    [ only ] ->
-                                        String.toUpper (String.left 2 only)
+                                Gold ->
+                                    "gold"
 
-                                    first :: rest ->
-                                        String.toUpper (String.left 1 first ++ String.left 1 (Maybe.withDefault "" (List.head (List.reverse rest))))
+                                Clay ->
+                                    "clay"
+                            )
+                        ]
+                        (Html.span [ class "w-face-circle", attribute "aria-hidden" "true" ] [ Html.text (initials 1) ] :: badge)
 
-                                    [] ->
-                                        ""
-                                )
-                            ]
-                            :: badge
-                        )
+                Agent color ->
+                    Html.span [ class ("w-face-mark w-face-mark-" ++ size), attribute "data-being" "agent", attribute "data-hue" (colorName color) ]
+                        (Html.span [ class "w-face-square", attribute "aria-hidden" "true" ] [ Html.text (initials 2) ] :: badge)
 
         stepName step =
             case step of
@@ -2017,6 +2032,9 @@ view widget =
                 , Html.span [ class "w-since-time" ] [ Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat since.since) ] [] ]
                 ]
 
+        Ago ago ->
+            Html.p [ class "w-ago cds--type-helper-text-01" ] [ Html.text (ago.text ++ " "), Html.node "x-since" [ attribute "start" (String.fromFloat ago.at), attribute "kind" "ago" ] [] ]
+
         Markdown markdown ->
             Markdown.view
                 (\name ->
@@ -2089,7 +2107,7 @@ view widget =
                     (Maybe.map
                         (\face ->
                             [ Html.span [ class "w-row-face", attribute "data-hue" (colorName face.color) ]
-                                [ faceMark "md" { name = face.name, being = Agent, color = face.color, state = row.icon, detail = "", lit = Unpicked } ]
+                                [ faceMark "md" { name = face.name, being = Agent face.color, state = row.icon, detail = "", lit = Unpicked } ]
                             ]
                         )
                         row.face
@@ -2134,7 +2152,16 @@ view widget =
                         ]
 
                 ( humans, agents ) =
-                    List.partition (\face -> face.being == Person) shown
+                    List.partition
+                        (\face ->
+                            case face.being of
+                                Person _ ->
+                                    True
+
+                                Agent _ ->
+                                    False
+                        )
+                        shown
             in
             Html.div [ class "w-faces", attribute "role" "list", attribute "aria-label" "Who is here" ]
                 (List.map drawn humans
@@ -2160,6 +2187,43 @@ view widget =
 
         Byline line ->
             Html.span [ class "w-byline" ] [ faceMark "sm" line.face, Html.span [ class "w-byline-text cds--type-body-compact-01" ] [ Html.text line.text ] ]
+
+        SharedWheel shared ->
+            Html.node "section"
+                [ class "w-wheel", attribute "aria-label" shared.title ]
+                [ Html.div [ class "w-wheel-head" ]
+                    [ icon "send" [ class "w-wheel-icon" ]
+                    , Html.h3 [ class "w-wheel-title cds--type-heading-compact-01" ] [ Html.text shared.title ]
+                    , Html.span [ class "w-wheel-about cds--type-label-01" ] [ Html.text shared.about ]
+                    ]
+                , Html.div [ class "w-wheel-holder" ]
+                    (Maybe.withDefault (Html.text "") (Maybe.map (faceMark "sm") shared.holder)
+                        :: Html.p [ class "w-wheel-steers cds--type-body-compact-01" ] [ Html.text shared.steers ]
+                        :: (case shared.actions of
+                                [] ->
+                                    []
+
+                                actions ->
+                                    [ Html.div [ class "w-wheel-actions" ] (List.map view actions) ]
+                           )
+                    )
+                , Html.ol [ class "w-wheel-queue", attribute "aria-label" "Waiting for the wheel" ]
+                    (List.indexedMap
+                        (\at waiting ->
+                            Html.li [ class "w-wheel-item" ]
+                                [ Html.span [ class "w-wheel-place cds--type-label-01" ] [ Html.text (String.fromInt (at + 1)) ]
+                                , faceMark "sm" waiting.face
+                                , Html.div [ class "w-wheel-said" ]
+                                    [ Html.p [ class "w-wheel-who cds--type-label-01" ]
+                                        [ Html.strong [] [ Html.text waiting.who ], Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat waiting.at), attribute "kind" "ago" ] [] ]
+                                    , Html.p [ class "w-wheel-text cds--type-body-compact-01" ] [ Html.text waiting.text ]
+                                    ]
+                                , Html.div [ class "w-wheel-actions" ] (List.map view waiting.actions)
+                                ]
+                        )
+                        shared.queue
+                    )
+                ]
 
         EvidenceCard card ->
             Html.node "section"
@@ -2765,10 +2829,21 @@ decoded depth wiring path =
             nullary [ ( "Complete", Complete ), ( "Current", Current ), ( "Incomplete", Incomplete ), ( "Invalid", Invalid ) ]
 
         faceOf =
-            Decode.map6 (\name being color state detail lit -> { name = name, being = being, color = color, state = state, detail = detail, lit = lit })
+            Decode.map5 (\name being state detail lit -> { name = name, being = being, state = state, detail = detail, lit = lit })
                 (text "name")
-                (Decode.field "being" (nullary [ ( "Person", Person ), ( "Agent", Agent ) ]))
-                (Decode.field "color" colorOf)
+                (Decode.field "being"
+                    (at 0 Decode.string
+                        |> Decode.andThen
+                            (\tag ->
+                                case tag of
+                                    "Person" ->
+                                        Decode.map Person (at 1 (nullary [ ( "Orange", Orange ), ( "Rose", Rose ), ( "Coral", Coral ), ( "Gold", Gold ), ( "Clay", Clay ) ]))
+
+                                    _ ->
+                                        Decode.map Agent (at 1 colorOf)
+                            )
+                    )
+                )
                 (Decode.field "state" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
                 (text "detail")
                 (Decode.field "lit" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
@@ -3310,6 +3385,9 @@ decoded depth wiring path =
                     "Since" ->
                         at 1 (Decode.map2 (\label moment -> Since { text = label, since = moment }) (text "text") (Decode.field "since" Decode.float))
 
+                    "Ago" ->
+                        at 1 (Decode.map2 (\label moment -> Ago { text = label, at = moment }) (text "text") (Decode.field "at" Decode.float))
+
                     "Markdown" ->
                         Decode.map (\source -> Markdown { source = source, embeds = List.map (\name -> ( name, hooks.embedded wiring scoped name )) (Markdown.widgets source) }) (at 1 Decode.string)
 
@@ -3505,6 +3583,29 @@ decoded depth wiring path =
                     "Byline" ->
                         at 1 (Decode.map2 (\face words -> Byline { face = face, text = words }) (Decode.field "face" faceOf) (text "text"))
 
+                    "SharedWheel" ->
+                        at 1
+                            (Decode.map6
+                                (\title about holder steers actions queue -> SharedWheel { title = title, about = about, holder = holder, steers = steers, actions = actions, queue = queue })
+                                (text "title")
+                                (text "about")
+                                (Decode.field "holder" (Decode.oneOf [ Decode.map Just (at 1 faceOf), Decode.succeed Nothing ]))
+                                (text "steers")
+                                (Decode.field "actions" (children [ int 1, key "actions" ]))
+                                (Decode.field "queue"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map5 (\face who moment words actions -> { face = face, who = who, at = moment, text = words, actions = actions })
+                                                (Decode.field "face" faceOf)
+                                                (text "who")
+                                                (Decode.field "at" Decode.float)
+                                                (text "text")
+                                                (Decode.field "actions" (children [ int 1, key "queue", int index, key "actions" ]))
+                                        )
+                                    )
+                                )
+                            )
+
                     "EvidenceCard" ->
                         at 1
                             (Decode.map4 (\title standing rows actions -> EvidenceCard { title = title, standing = standing, rows = rows, actions = actions })
@@ -3580,6 +3681,18 @@ decoded depth wiring path =
 
                                             "HandOff" ->
                                                 Decode.map HandOff (at 1 Decode.string)
+
+                                            "TakeWheel" ->
+                                                Decode.map TakeWheel (at 1 Decode.string)
+
+                                            "HandWheel" ->
+                                                Decode.map3 HandWheel (at 1 Decode.string) (at 2 Decode.string) (at 3 Decode.string)
+
+                                            "LetIn" ->
+                                                Decode.map LetIn (at 1 Decode.string)
+
+                                            "Instruct" ->
+                                                Decode.map Instruct (at 1 Decode.string)
 
                                             "Tune" ->
                                                 Decode.map Tune (at 1 Decode.string)

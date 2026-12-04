@@ -128,7 +128,7 @@ let fold events =
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
         { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; touched = event.ts } ] }
-    | Goal_followed { goal = Goal_id id; turn; text; target } ->
+    | Goal_followed { goal = Goal_id id; turn; text; target; _ } ->
         let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; why = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
     | Goal_rewound { goal = Goal_id id; turn } ->
@@ -287,7 +287,7 @@ let fold events =
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
-    | Design_shot _ | Design_critiqued _ | Log_repaired _ ->
+    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ ->
         folded
   in
   List.fold_left settle
@@ -498,6 +498,35 @@ let sources events =
                ])
            folded.trails) );
     ("evidence", `List (List.map Evidence.to_json (Evidence.of_events events)));
+    ( "wheel",
+      `List
+        (List.map
+           (fun (g : goal) ->
+             let wheel = Sessions.Wheel.of_events (Goal_id g.id) events in
+             `Assoc
+               [
+                 ("goal", `String g.id);
+                 ("holder", Option.fold ~none:`Null ~some:Protocol.steerer_to_json (Sessions.Wheel.holder wheel));
+                 ( "interjections",
+                   `List
+                     (List.map
+                        (fun (said : Sessions.Wheel.interjection) ->
+                          let (Protocol.Interjection_id id) = said.id in
+                          `Assoc
+                            [
+                              ("interjection", `String id);
+                              ("by", Protocol.steerer_to_json said.by);
+                              ("text", `String said.text);
+                              ("at", `Float said.at);
+                              ("comment", match said.source with Spoken -> `Null | From_comment { comment = Comment_id comment } -> `String comment);
+                              ("agent", Option.fold ~none:`Null ~some:(fun (Protocol.Agent_id agent) -> `String agent) said.agent);
+                              ( "standing",
+                                `String (match said.standing with Waiting -> "waiting" | Let_in _ -> "let-in" | Reached _ -> "reached") );
+                              ("reached", match said.standing with Reached (Agent_id agent) -> `String agent | Waiting | Let_in _ -> `Null);
+                            ])
+                        (Sessions.Wheel.said wheel)) );
+               ])
+           folded.goals) );
     ("pulls", `List (List.map Inbox.Queue.row (Inbox.Queue.items (Inbox.Queue.of_events events))));
     ( "sessions",
       let pinned session = List.mem session folded.pinned in

@@ -206,6 +206,9 @@ view actions talk shown =
                 AskStopped _ ->
                     "It was stopped."
 
+                AskCrashed crashed ->
+                    "It broke while it worked: " ++ crashed.reason
+
         footerButton kind label msg extra =
             Html.node "cds-modal-footer-button" (attribute "kind" kind :: Html.Events.onClick msg :: extra) [ Html.text label ]
 

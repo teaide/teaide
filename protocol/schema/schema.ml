@@ -53,10 +53,11 @@ let protocol =
     { tag; constructor; carries = (match fields with [] -> Bare | first :: rest -> Fields (first, rest)) }
   in
   {
-    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot" ];
+    ids = [ "session"; "goal"; "agent"; "diff"; "decision"; "widget"; "person"; "comment"; "consent"; "schedule"; "question"; "conversation"; "device"; "proposal"; "pull"; "access"; "shot"; "interjection" ];
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
+        { name = "steerer"; fields = [ field "person" String; field "name" String ] };
         {
           name = "context_item";
           fields = [ field "source" (Variant "context_source"); field "fit" (Variant "fit"); field "bytes" Int ];
@@ -343,6 +344,14 @@ let protocol =
         { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
         { name = "workspace_surface"; cases = [ case "widget" []; case "layer" []; case "arrangement" [] ] };
         {
+          name = "interjection_source";
+          cases = [ named "said" "spoken" []; named "comment" "from_comment" [ field "comment" (Id "comment") ] ];
+        };
+        {
+          name = "let_in_by";
+          cases = [ named "wheel" "by_wheel" [ field "holder" (Record "steerer") ]; named "policy" "by_policy" [] ];
+        };
+        {
           name = "follow_target";
           cases =
             [
@@ -473,6 +482,10 @@ let protocol =
               case "nothing_to_undo" [ field "goal" (Id "goal") ];
               case "setting_refused" [ field "goal" (Id "goal"); field "report" String ];
               case "agent_not_found" [ field "agent" (Id "agent") ];
+              case "not_at_wheel" [ field "goal" (Id "goal"); field "holder" (Option (Record "steerer")) ];
+              case "interjection_not_found" [ field "interjection" (Id "interjection") ];
+              case "interjection_settled" [ field "interjection" (Id "interjection") ];
+              case "comment_not_found" [ field "comment" (Id "comment") ];
               case "conversation_not_found" [ field "conversation" (Id "conversation") ];
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
@@ -576,6 +589,7 @@ let protocol =
               named "reply_missing" "ask_unanswered" [];
               named "hole_open" "ask_hole_open" [ field "question" String ];
               named "stopped" "ask_stopped" [ field "cause" (Variant "stop_cause") ];
+              named "crashed" "ask_crashed" [ field "reason" String ];
             ];
         };
         {
@@ -1036,8 +1050,25 @@ let protocol =
         };
         {
           kind = "goal.followed";
-          fields = [ field "goal" (Id "goal"); field "turn" Int; field "text" String; field "target" (Variant "follow_target") ];
+          fields =
+            [ field "goal" (Id "goal"); field "turn" Int; field "text" String; field "target" (Variant "follow_target"); field "by" (Option (Record "steerer")) ];
         };
+        { kind = "wheel.taken"; fields = [ field "goal" (Id "goal"); field "by" (Record "steerer") ] };
+        { kind = "wheel.handed"; fields = [ field "goal" (Id "goal"); field "by" (Record "steerer"); field "holder" (Record "steerer") ] };
+        {
+          kind = "wheel.interjected";
+          fields =
+            [
+              field "goal" (Id "goal");
+              field "interjection" (Id "interjection");
+              field "agent" (Option (Id "agent"));
+              field "by" (Record "steerer");
+              field "text" String;
+              field "source" (Variant "interjection_source");
+            ];
+        };
+        { kind = "wheel.let_in"; fields = [ field "interjection" (Id "interjection"); field "by" (Variant "let_in_by") ] };
+        { kind = "wheel.reached"; fields = [ field "interjection" (Id "interjection"); field "agent" (Id "agent") ] };
         { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
         { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };

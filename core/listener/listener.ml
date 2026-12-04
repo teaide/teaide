@@ -590,6 +590,18 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                     Lwt.bind (commands.secret ~integration ~variable value)
                       (Result.fold ~ok:(fun () -> say (Info { info = Secret_kept { integration; variable } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
+          | Protocol.Tool_call ({ integration = "agents"; arguments = `Assoc fields; _ } as call), _, _ ->
+              Some
+                (commands.handle ~reply:say
+                   (Tool_call
+                      {
+                        call with
+                        arguments =
+                          `Assoc
+                            (( "caller",
+                               Protocol.steerer_to_json { person = Team.Handle.to_string member.profile.handle; name = member.profile.name } )
+                            :: List.remove_assoc "caller" fields);
+                      }))
           | Protocol.Input_submit _, _, _ ->
               Some
                 (commands.handle command ~reply:(fun reply ->

@@ -26,6 +26,7 @@
   teagent.os
   teagent.tools
   servers
+  sessions
   consent))
 
 (rule

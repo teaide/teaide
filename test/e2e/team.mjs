@@ -63,9 +63,12 @@ const seeded = [
   ["goal.created", { goal: "g90", text: "Add a /health route" }],
   ["goal.asked", { goal: "g90", by: "sam-okafor", name: "Sam Okafor" }],
   ["agent.spawned", { agent: "a90", goal: "g90", parent: null, task: "Route /health in the router" }],
-  ["diff.staged", { diff: "d90", author: { tag: "agent", value: "a90" }, claim: "Add the /health route", hunks: [{ file: "src/http/router.ml", before: router, after: router.replace("index ]", "index; Dream.get \"/health\" health ]") }] }],
+  ["diff.staged", { diff: "d90", author: { tag: "agent", value: "a90" }, claim: "Add the /health route", hunks: [{ file: "src/http/router.ml", before: router, after: router.replace("index ]", "index; Dream.get \"/health\" health ]") + "(* /health answers 200 with the build's commit and uptime, so the load balancer can tell a fresh deploy from a stuck one and drain it *)\n" }] }],
+  ["person.invited", { person: "p_mira", name: "Mira Sato", colour: "", role: { tag: "guest" } }],
+  ["comment.added", { comment: "c90", thread: null, target: { tag: "file", path: "src/http/router.ml", room: "", anchor: "", head: "", quote: "Dream.get \"/health\" health" }, author: "p_mira", text: "Answer 503 while the database is down, not 200." }],
 ];
-writeFileSync(join(project, ".teaide/log/events.jsonl"), seeded.map(([kind, payload], at) => JSON.stringify({ seq: at + 1, ts: 1.5, session: "s_seed", kind, payload })).join("\n") + "\n");
+const seededAt = Date.now() / 1000 - 31 * 60;
+writeFileSync(join(project, ".teaide/log/events.jsonl"), seeded.map(([kind, payload], at) => JSON.stringify({ seq: at + 1, ts: seededAt + at, session: "s_seed", kind, payload })).join("\n") + "\n");
 
 const secret = "fixture-client-secret-" + Math.random().toString(16).slice(2);
 const scim = "fixture-scim-" + Math.random().toString(16).slice(2);
@@ -301,7 +304,10 @@ await closeQueue(maya);
 // The review room (docs/design/DESIGN.md §13, The session): with three people present the Agents canvas is the Room.
 // Its evidence card names the asker and calls each approver "not the author" only because the journal says Sam asked;
 // it holds from a phone's width (the workbench arrangement, as a narrow pane gets it) to a desktop's, nothing runs off
-// sideways, and the geometry probe finds no text cut or broken. Asking for the room or the Stage by name places it.
+// sideways, and the geometry probe finds no text cut or broken. Mira, who only commented on a line, is in the face row,
+// each person in a warm colour of their own; the long line of the diff wraps; and her comment becomes an instruction to
+// the agent in one click, first in the wheel's queue for Sam, who asked and holds the wheel. Asking for the room or the
+// Stage by name places it.
 for (const [width, height] of [[390, 844], [1440, 900]]) {
   const seat = await browser.newContext({ viewport: { width, height } });
   const page = await seat.newPage();
@@ -327,6 +333,25 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     });
     return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, canvas: canvas.scrollWidth - canvas.clientWidth, past: past.slice(0, 3).map((node) => node.className || node.tagName) };
   });
+  const faces = await page.evaluate(() => [...document.querySelectorAll("#canvas .w-faces .w-face")].map((face) => face.title).join(" / "));
+  check(`the Room at ${width}: Mira, who only commented, is in the face row with what she did`, /Mira Sato · (commented|waiting to steer)$/m.test(faces.replaceAll(" / ", "\n")), faces);
+  const hues = await page.evaluate(() => [...document.querySelectorAll('#canvas .w-faces .w-face-mark[data-being="person"]')].map((mark) => mark.dataset.hue));
+  check(`the Room at ${width}: every person in the face row has a warm colour of their own`, hues.length >= 3 && new Set(hues).size === hues.length, JSON.stringify(hues));
+  check(`the Room at ${width}: the card says when it was asked as time ago`, /Asked\s+3\d min ago/.test(told), told);
+  const clipped = await page.evaluate(() =>
+    [...document.querySelectorAll("#canvas .w-patch-code")]
+      .filter((code) => code.scrollWidth > code.clientWidth + 1 || code.getBoundingClientRect().right > code.closest(".w-patch").getBoundingClientRect().right + 0.5)
+      .map((code) => code.innerText.slice(0, 40)),
+  );
+  check(`the Room at ${width}: no line of code is cut, the long one wraps inside its box`, clipped.length === 0, JSON.stringify(clipped));
+  if (width < 600) await page.locator("#canvas cds-button, #canvas button").filter({ hasText: "Make it an instruction" }).first().click().catch(() => null);
+  const instructed = await until(async () => kinds("wheel.interjected").find((said) => said.goal === "g90" && said.source.tag === "comment" && said.source.comment === "c90"), 15000);
+  const queued = await until(() => page.evaluate(() => /Became an instruction to Route \/health in the router · 1st in the queue/.test(document.querySelector("#canvas")?.innerText ?? "") && /Answer 503/.test(document.querySelector("#canvas .w-wheel-queue")?.innerText ?? "")), 15000);
+  check(
+    `the Room at ${width}: Mira's comment becomes an instruction in one click, 1st in the wheel's queue for Sam to let in, journaled as hers`,
+    !!instructed && instructed.by.name === "Mira Sato" && !!queued && kinds("wheel.let_in").length === 0,
+    JSON.stringify({ instructed, wheel: await page.evaluate(() => document.querySelector("#canvas .w-wheel")?.innerText ?? "no wheel") }),
+  );
   check(`the Room at ${width}: nothing runs off sideways`, sideways.page <= 0 && sideways.canvas <= 0 && sideways.past.length === 0, JSON.stringify(sideways));
   const found = await page.evaluate(probe, { pane: "#canvas", inset: 16, top: 8 });
   const faults = [...found.words, ...found.clipped, ...found.sideways];

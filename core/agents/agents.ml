@@ -56,6 +56,9 @@ type following = {
 (** Where arrangement words land: the store, the person, and the layout a fresh shell shows. *)
 type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string }
 
+(** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
+type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -72,6 +75,7 @@ type t = {
   arranged : arranging Lwt.t;
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
   retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
+  steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -128,7 +132,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outline
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -154,6 +158,42 @@ let waited_on_person t agent promise =
       Lwt.return_unit)
 
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
+let steer_end side = { Kernel.End.channel = Hosted { name = "steer"; protocol = "String" }; side }
+
+let delivered t goal =
+  let events = Log.since t.log 0 in
+  let live =
+    List.sort
+      (fun (first, _) (second, _) -> String.compare first second)
+      (Hashtbl.fold (fun key (steer : steer) found -> match steer.goal = goal with true -> (key, steer) :: found | false -> found) t.steers [])
+  in
+  let words (said : Sessions.Wheel.interjection) =
+    match said.source with
+    | Spoken -> said.by.name ^ " says: " ^ said.text
+    | From_comment { comment } ->
+        Option.fold ~none:(said.by.name ^ " commented: " ^ said.text)
+          ~some:(fun (path, quote) ->
+            Printf.sprintf "%s commented on %s%s: %s" said.by.name path (match quote with "" -> "" | quote -> " at \"" ^ quote ^ "\"") said.text)
+          (List.find_map
+             (fun (event : Protocol.event) ->
+               match event.body with Comment_added { comment = id; target = In_file { path; quote; _ }; _ } when id = comment -> Some (path, quote) | _ -> None)
+             events)
+  in
+  List.iter
+    (fun (said : Sessions.Wheel.interjection) ->
+      match said.standing with
+      | Let_in _ ->
+          let first = List.nth_opt live 0 in
+          Option.iter
+            (fun (key, (steer : steer)) ->
+              Kernel.Channels.sent steer.channels (steer_end First) (Value.V_string (words said));
+              incr steer.unread;
+              append t (Wheel_reached { interjection = said.id; agent = Agent_id key }))
+            (Option.fold ~none:first
+               ~some:(fun (Protocol.Agent_id key) -> Option.fold ~none:first ~some:(fun steer -> Some (key, steer)) (List.assoc_opt key live))
+               said.agent)
+      | Waiting | Reached _ -> ())
+    (Sessions.Wheel.admitted (Sessions.Wheel.of_events goal events))
 let journal t (Protocol.Agent_id agent) = List.fold_left Filename.concat t.project [ ".teaide"; "log"; "agents"; agent ^ ".jsonl" ]
 
 let journaled t agent =
@@ -269,8 +309,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     [ ("teaide.goal", `String goal_key); ("teaide.agent", `String agent_key); ("teaide.task", `String task) ]
   @@ fun _ ->
   let apis = usable t run.settings in
-  let os = Os.only calls (Os.granted (Worktree.directory tree) ~net:[] ~apis) in
+  let granted = Os.only calls (Os.granted (Worktree.directory tree) ~net:[] ~apis) in
+  let os = Result.value ~default:granted (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] granted) in
   let workspace = Os.workspace os in
+  let steer = { goal = run.goal; channels = Kernel.Channels.make (); unread = ref 0 } in
   let fault = ref None and step = ref None and span = ref None and staged = ref None in
   let model =
     stepped run.model
@@ -417,6 +459,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                     | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
                   in
                   Handler.Performed (result, state))
+          | Receive at when at = steer_end Second ->
+              Lwt.map
+                (fun performed ->
+                  steer.unread := max 0 (!(steer.unread) - 1);
+                  performed)
+                (inner.perform tool sources state)
           | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
             (fun () ->
               noticed t agent Heard;
@@ -430,7 +478,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
         (fun ~system history ->
           woken ();
           noticed t agent (Began Awaiting_model);
-          Lwt.bind (Servers.Meter.turn meter ~cue ~system:(system_with system) history) (fun replied ->
+          let steered =
+            match !(steer.unread) with
+            | 0 -> system_with system
+            | waiting ->
+                Printf.sprintf
+                  "%s\n\nPeople steering you sent %d message%s while you work; %s on `steer`. Begin your next program by taking each with `receive steer`, then follow them over your plan where they differ."
+                  (system_with system) waiting (match waiting with 1 -> "" | _ -> "s") (match waiting with 1 -> "it waits" | _ -> "they wait")
+          in
+          Lwt.bind (Servers.Meter.turn meter ~cue ~system:steered history) (fun replied ->
               noticed t agent Heard;
               match replied with
               | Ok reply -> Lwt.return_ok reply
@@ -479,7 +535,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
                  (Decision_asked { decision; agent; question; options = answers })))
-          (bound own (Handler.staged workspace Contained));
+          (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained)));
       commit =
         (fun changes ->
           let open Lwt_result.Syntax in
@@ -555,9 +611,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
         Hashtbl.remove t.retries agent_key;
         Lwt.return ran
   in
+  Hashtbl.replace t.steers agent_key steer;
+  delivered t run.goal;
   Lwt.finalize
     (fun () -> attempt recorded)
     (fun () ->
+      Hashtbl.remove t.steers agent_key;
       leave ();
       closed ();
       Lwt.return_unit)
@@ -1414,8 +1473,11 @@ let retry_agent t (Protocol.Agent_id key as agent) =
       Lwt.wakeup_later retry ();
       Ok ()
 
+type entry = Went_in | Queued of int
+
 type sent =
   | Followed of { goal : Protocol.goal_id; turn : int }
+  | Interjected of { goal : Protocol.goal_id; interjection : Protocol.interjection_id; entry : entry }
   | Started of { goal : Protocol.goal_id }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
@@ -1483,11 +1545,30 @@ let undo_setting t ~by goal =
       append t (Session_undone { goal; by });
       Ok setting
 
-let followed t ~context goal ~target ~chosen said =
+let steered t ~author goal ~agent source said =
+  let interjection = Protocol.Interjection_id (fresh t "i") in
+  List.iter (append t) (Sessions.Wheel.interjected (Sessions.Wheel.of_events goal (Log.since t.log 0)) interjection ~by:author ~agent source said);
+  delivered t goal;
+  let waiting = Sessions.Wheel.waiting (Sessions.Wheel.of_events goal (Log.since t.log 0)) in
+  Interjected
+    {
+      goal;
+      interjection;
+      entry =
+        Option.fold ~none:Went_in
+          ~some:(fun place -> Queued (place + 1))
+          (List.find_index (fun (waits : Sessions.Wheel.interjection) -> waits.id = interjection) waiting);
+    }
+
+let followed t ~context ~author goal ~target ~chosen said =
   let (Protocol.Goal_id key) = goal in
   let events = Log.since t.log 0 in
   match (Sessions.Standing.followable (Sessions.Standing.of_events goal events), Hashtbl.mem t.goals key) with
-  | _, true | Error (Still_running | Opening_only), _ -> Error (Protocol.Goal_still_running { goal })
+  | _, true | Error (Still_running | Opening_only), _ ->
+      Option.fold ~none:(Error (Protocol.Goal_still_running { goal }))
+        ~some:(fun author ->
+          Ok (steered t ~author goal ~agent:(match target with Protocol.To_goal -> None | To_agent { agent } | Handed_off { from = agent; _ } -> Some agent) Spoken said))
+        author
   | Error Unknown, _ -> Error (Goal_not_found { goal })
   | Ok followable, false ->
       Result.map
@@ -1565,12 +1646,12 @@ let followed t ~context goal ~target ~chosen said =
           let brief = match course with Making { basis = New_widget; _ } -> opening ^ "\n\n" ^ said | Making _ | Layering | Arranging | Coding _ -> said in
           let parent = match addressed with Some agent -> Some agent | None -> Option.map (fun (first : known) -> first.agent) (List.nth_opt spawned 0) in
           let title = Option.fold ~none:(Plan.Task.title_of said) ~some:(fun (known : known) -> known.title) continued in
-          append t (Goal_followed { goal; turn = followable.next; text = said; target });
+          append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author });
           launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said = brief; course; before; parent; title; chosen });
           Followed { goal; turn = followable.next })
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
 
-let send t ~by ~context ~to_ ~mixed text =
+let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in
   let goal = match to_ with Goal goal -> Ok goal | Agent agent -> goal_of events agent in
   Result.bind goal (fun goal ->
@@ -1627,13 +1708,13 @@ let send t ~by ~context ~to_ ~mixed text =
                 id = lowered || String.starts_with ~prefix:lowered (slug known.title))
               (List.rev (spawned_of events goal))
           with
-          | Some known -> followed t ~context goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
+          | Some known -> followed t ~context ~author goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
           | None -> Error (Agent_not_found { agent = Agent_id name }))
       | Follow said -> (
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
-          let follow () = followed t ~context goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
+          let follow () = followed t ~context ~author goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
           match (summoned events ~within:(Some goal) said, routed) with
           | Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
           | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context said)
@@ -1657,7 +1738,55 @@ let hand_off t ~context agent ~model text =
   in
   match (setup, model) with
   | Some fault, None -> Error (Protocol.Model_failed { fault })
-  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
+  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context ~author:None goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
+
+let refused goal : Sessions.Wheel.refusal -> Protocol.problem = function
+  | Not_at_wheel holder -> Not_at_wheel { goal; holder }
+  | Unknown interjection -> Interjection_not_found { interjection }
+  | Settled interjection -> Interjection_settled { interjection }
+
+let take_wheel t goal ~by =
+  let events = Log.since t.log 0 in
+  Option.fold ~none:(Error (Protocol.Goal_not_found { goal }))
+    ~some:(fun _ -> Ok (append t (Sessions.Wheel.taken (Sessions.Wheel.of_events goal events) by)))
+    (Sessions.Standing.of_events goal events)
+
+let hand_wheel t goal ~by holder =
+  Result.map (append t) (Result.map_error (refused goal) (Sessions.Wheel.handed (Sessions.Wheel.of_events goal (Log.since t.log 0)) ~by holder))
+
+let let_in t ~by interjection =
+  let events = Log.since t.log 0 in
+  Option.fold ~none:(Error (Protocol.Interjection_not_found { interjection }))
+    ~some:(fun goal ->
+      Result.map
+        (fun body ->
+          append t body;
+          delivered t goal)
+        (Result.map_error (refused goal) (Sessions.Wheel.let_in (Sessions.Wheel.of_events goal events) ~by interjection)))
+    (List.find_map
+       (fun (event : Protocol.event) -> match event.body with Wheel_interjected said when said.interjection = interjection -> Some said.goal | _ -> None)
+       events)
+
+let instruct t comment =
+  let events = Log.since t.log 0 in
+  Option.fold ~none:(Error (Protocol.Comment_not_found { comment }))
+    ~some:(fun ((change : Widgets.Evidence.t), (said : Widgets.Evidence.comment)) ->
+      let goal = Protocol.Goal_id change.goal and agent = Protocol.Agent_id change.writer.agent in
+      let author = { Protocol.person = said.person; name = said.author } in
+      match
+        ( Sessions.Standing.followable (Sessions.Standing.of_events goal events),
+          List.find_opt
+            (fun (known : Sessions.Wheel.interjection) -> known.source = From_comment { comment })
+            (Sessions.Wheel.said (Sessions.Wheel.of_events goal events)) )
+      with
+      | _, Some known -> Error (Protocol.Interjection_settled { interjection = known.id })
+      | Ok _, None -> followed t ~context:[] ~author:(Some author) goal ~target:(To_agent { agent }) ~chosen:None said.said
+      | Error (Still_running | Opening_only), None -> Ok (steered t ~author goal ~agent:(Some agent) (From_comment { comment }) said.said)
+      | Error Unknown, None -> Error (Goal_not_found { goal }))
+    (List.find_map
+       (fun (change : Widgets.Evidence.t) ->
+         Option.map (fun said -> (change, said)) (List.find_opt (fun (said : Widgets.Evidence.comment) -> said.id = comment) change.comments))
+       (List.rev (Widgets.Evidence.of_events events)))
 
 let rewind t goal =
   let (Protocol.Goal_id key) = goal in
@@ -1900,7 +2029,7 @@ let ask t ~thread ~recalled ~context text =
                     { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime | Exhausted _) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
               | Llm_failed problem ->
                   Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
-              | Crashed report -> Ask_unreachable { fault = Request_failed { report } }
+              | Crashed reason -> Ask_crashed { reason }
               | Never_compiled report -> Ask_never_compiled { report }
               | Too_many_programs -> Ask_exhausted
               | Unanswered | Discarded -> Ask_unanswered
