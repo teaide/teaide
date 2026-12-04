@@ -2016,6 +2016,17 @@ update msg model =
                 cleared =
                     { model | draft = "", composer = Composer.setMode model.composer.mode Composer.empty, calls = model.calls + 1, firstRun = FirstRun.sent model.firstRun }
 
+                held reason next =
+                    case ( model.form, startOn model ) of
+                        ( Protocol.PhoneForm, _ ) ->
+                            next
+
+                        ( _, Just _ ) ->
+                            next
+
+                        ( _, Nothing ) ->
+                            notice News ("Not sent yet: your words stay in the field until " ++ reason ++ "; then send them.") next
+
                 begun ( next, command ) =
                     let
                         ( seen, noting ) =
@@ -2049,7 +2060,7 @@ update msg model =
                             ( { model | draft = "", pins = pins }, send command )
 
                         ( False, Nothing, ( Just (FirstRun.ForModel reason), GoalMode, items ) ) ->
-                            ( { model | firstRun = FirstRun.held reason model.firstRun, calls = model.calls + 1 }
+                            ( held reason { model | firstRun = FirstRun.held reason model.firstRun, calls = model.calls + 1 }
                             , send
                                 (ToolCall
                                     { call = "held:" ++ String.fromInt model.calls
@@ -2061,10 +2072,10 @@ update msg model =
                             )
 
                         ( False, Nothing, ( Just (FirstRun.ForModel reason), AskMode, _ ) ) ->
-                            ( { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
+                            ( held reason { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
 
                         ( False, Nothing, ( Just (FirstRun.ForRepository reason), _, _ ) ) ->
-                            ( { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
+                            ( held reason { model | firstRun = FirstRun.held reason model.firstRun }, Cmd.none )
 
                         ( False, Nothing, ( Nothing, AskMode, items ) ) ->
                             ( { cleared | overlay = Conversing (Conversation.Starting text), thread = Nothing }

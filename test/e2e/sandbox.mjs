@@ -1,10 +1,12 @@
 import { chromium } from "playwright-core";
 import { createInterface } from "node:readline";
+import { execFileSync } from "node:child_process";
 import { start, stop } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { mkdtempSync, readFileSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const build = resolve(process.argv[2] ?? "../../_build/default");
 const shots = process.argv[3];
@@ -88,6 +90,13 @@ import Widget exposing (Widget)
 main =
     Widget.live Bus.budget (\\budget -> Widget.text budget.tokens)
 `);
+// A goal is held until the folder is a repository with a commit and a model is set (FirstRun.waiting); the sandbox's
+// own scripted agents answer it, the replay model only lets the shell send it.
+execFileSync("git", ["init", "-q"], { cwd: project });
+execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "add", "-A"], { cwd: project });
+execFileSync("git", ["-c", "user.name=Test", "-c", "user.email=test@example.com", "commit", "-qm", "start"], { cwd: project });
+mkdirSync(join(project, ".teaide"), { recursive: true });
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: fileURLToPath(new URL("../../demo/agents/taxonomy.json", import.meta.url)) }));
 const child = start(join(build, "test/sandbox/sandbox.exe"), [project, join(build, "shell/www")], {
   stdio: ["ignore", "pipe", "inherit"],
 });
@@ -209,22 +218,27 @@ await page.waitForFunction(() => !document.querySelector('#code-tabs cds-tab[val
 const written = readFileSync(join(project, "src/http/router.ml"), "utf8");
 check("⌘S writes exactly what was typed through the workspace", written.endsWith("(* fixed in Code *)\n") && written.startsWith("let routes"), JSON.stringify(written));
 
+// A diff that adds a file opens the portal on "No such file" (its text is the diff's, not on disk), and Esc closes the
+// portal, not back to the queue: the queue opens again at its first item and steps past the ones tried.
 await openQueue();
 let peeked = "";
-for (let i = 0; i < 30 && peeked === ""; i++) {
+for (let i = 0, at = 0; i < 30 && peeked === ""; i++) {
   if ((await kind()) === "diff") {
     await page.evaluate(() => document.activeElement?.blur());
     await page.keyboard.press(" ");
-
-    const opened = await page.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.textContent.length > 0, null, { timeout: 3000 }).then(() => true, () => false);
+    const opened = await page.waitForFunction(() => document.querySelector("#portal x-editor .cm-content")?.textContent.length > 0, null, { timeout: 5000 }).then(() => true, () => false);
     if (opened) peeked = await page.evaluate(() => document.querySelector("#portal cds-modal-heading")?.innerText ?? "");
     else {
       await page.keyboard.press("Escape");
       await openQueue();
+      await page.waitForSelector("#queue");
+      await page.evaluate(() => document.activeElement?.blur());
+      for (let step = 0; step < at; step++) await page.keyboard.press("j");
     }
   }
   if (peeked === "") {
     await page.keyboard.press("j");
+    at += 1;
     await page.waitForTimeout(800);
   }
 }
@@ -234,7 +248,7 @@ if (shots) await page.screenshot({ path: join(shots, "sandbox-portal.png") });
 await page.evaluate(() => document.activeElement?.blur());
 await page.keyboard.press("e");
 await page.waitForTimeout(200);
-check("E switches the portal to editing", (await page.getAttribute("#portal .cm-content", "contenteditable")) === "true");
+check("E switches the portal to editing", (await page.getAttribute("#portal .cm-content", "contenteditable", { timeout: 5000 }).catch(() => "missing")) === "true");
 await page.keyboard.press("Meta+ArrowDown");
 await page.keyboard.type("(* fixed by hand *)\n");
 await page.keyboard.press("Meta+s");
