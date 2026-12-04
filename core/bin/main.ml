@@ -240,6 +240,7 @@ let () =
           in
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
+          let store = Store.Service.create log ~session ~config ~changed:(fun () -> Widgets.Host.poke host) in
           Lwt.wakeup_later arranging
             {
               Agents.layouts;
@@ -247,7 +248,7 @@ let () =
               first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents");
               seen =
                 (fun () ->
-                  Seen.read seen ~host ~hub ~machines ~sheets:(Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }));
+                  Seen.read seen ~host ~hub ~machines ~store ~sheets:(Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }));
             };
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
@@ -282,6 +283,9 @@ let () =
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the apps integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Widgets.Scaffold.host hub ~within:(Filename.concat config "widgets") ~author:(Team.Handle.to_string (Team.Door.owner door).profile.handle));
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the store integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Store.Service.host store hub);
           let onboarding =
             match Onboarding.Host.start log ~session ~config ~owner hub with
             | Ok onboarding -> Some onboarding
@@ -339,6 +343,16 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit =
                 (fun ~by ~text ~reply ->
+                  Lwt.bind (Store.Service.listed store) (fun listed ->
+                  let opened view said = reply (Protocol.Info { info = Store_opened { view; said } }) in
+                  match Option.map (fun asked -> (asked, Store.Asked.view asked)) (Store.Asked.read ~listed text) with
+                  | Some ((Open_store | Search _ | Show _), view) -> opened view "The IDE Store is open."
+                  | Some (Install name, view) ->
+                      Lwt.bind (Store.Service.install store name) (function
+                        | Ok said -> opened view said
+                        | Error report -> reply (Protocol.Problem { problem = Store_failed { report } }))
+                  | Some (Update_all, view) -> Lwt.bind (Store.Service.update_all store) (opened view)
+                  | None ->
                   match (Self.New_app.read text, Widgets.Blueprint.asked text, Evidence.Asked.read ~now:(Unix.gettimeofday ()) text) with
                   | None, None, Some period -> reply (exported (Ok (Evidence.Pack.Period period)))
                   | Some { name; starter }, _, _ ->
@@ -358,7 +372,7 @@ let () =
                         (Result.fold
                            ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
                            ~error:(fun problem -> Protocol.Problem { problem })
-                           (Agents.start agents ~context:[] ~by:(Some by) text)));
+                           (Agents.start agents ~context:[] ~by:(Some by) text))));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));

@@ -35,6 +35,7 @@
   consent
   self
   apps
+  store
   staging))
 
 (rule

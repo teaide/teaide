@@ -24,6 +24,7 @@ type kind =
   | Terminal  (** A terminal session of the [terminal] integration, by its id. *)
   | Thread  (** An Ask thread, by its conversation's id. *)
   | Budget  (** A goal's budget, by the goal's id; [today] is the day's spend. *)
+  | Store_app  (** An app a store lists, by its name, written [store]; it opens its page in the IDE Store. *)
 
 type t = private { kind : kind; id : string }
 

@@ -73,6 +73,12 @@ type reach = Here | Reached of string | Known of string option
 (** A machine TeaIDE can name, by its alias. *)
 type machine = { alias : string; reach : reach }
 
+(** Whether the person has an app a store lists: not, or this version, with the newer one the store has. *)
+type holding = Listed | Installed of { version : string; newer : string option }
+
+(** An app a store lists (docs/store.md): its name, title, the line it is listed with, and whether the person has it. *)
+type store_app = { name : string; title : string; summary : string; holding : holding }
+
 (** What the core sees now besides the journal. *)
 type seen = {
   views : view list;
@@ -85,6 +91,7 @@ type seen = {
   present : presence list;
   machines : machine list;  (** This one first, then the ones connected, then the ones the person's ssh knows. *)
   terminals : terminal list;
+  store_apps : store_app list;
   focus : Ref.t option;  (** What the person has in focus: an object a view presents, or the active file. *)
   arranged : arranged;
   today : float;  (** When the person's day began, as a Unix time. *)

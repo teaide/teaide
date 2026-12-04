@@ -1,8 +1,8 @@
-type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine | Terminal | Thread | Budget
+type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine | Terminal | Thread | Budget | Store_app
 type t = { kind : kind; id : string }
 type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
 
-let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine; Terminal; Thread; Budget ]
+let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine; Terminal; Thread; Budget; Store_app ]
 
 let word = function
   | View -> "view"
@@ -24,6 +24,7 @@ let word = function
   | Terminal -> "terminal"
   | Thread -> "thread"
   | Budget -> "budget"
+  | Store_app -> "store"
 
 let kind_of_word named = List.find_opt (fun kind -> word kind = named) kinds
 let make kind id = match id with "" -> None | _ -> Some { kind; id }

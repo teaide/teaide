@@ -61,7 +61,7 @@ let focused_file t path =
 
 let focused_ref t uri = t.focus := Option.bind uri (fun uri -> Result.to_option (Self.Ref.of_uri uri))
 
-let read t ~host ~hub ~machines ~sheets =
+let read t ~host ~hub ~machines ~store ~sheets =
   let now = Unix.gettimeofday () in
   let shown = Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name) in
   let files =
@@ -161,6 +161,26 @@ let read t ~host ~hub ~machines ~sheets =
              | false -> Some { Self.Catalogue.alias = place.alias; reach = Known place.host })
            (Machines.Registry.known machines));
     terminals = !(t.terminals);
+    store_apps =
+      List.map
+        (fun (entry : Store.Index.entry) ->
+          let latest = (Store.Index.latest entry).version in
+          {
+            Self.Catalogue.name = Apps.App.Name.to_string entry.name;
+            title = entry.title;
+            summary = entry.summary;
+            holding =
+              Option.fold ~none:Self.Catalogue.Listed
+                ~some:(fun (installed : Store.Installed.t) ->
+                  let ordered (version : Apps.App.Version.t) = (version.major, version.minor, version.patch) in
+                  Installed
+                    {
+                      version = Apps.App.Version.to_string installed.app.version;
+                      newer = (match compare (ordered latest) (ordered installed.app.version) > 0 with true -> Some (Apps.App.Version.to_string latest) | false -> None);
+                    })
+                (Store.Installed.find ~config:t.config entry.name);
+          })
+        (Store.Service.cached store);
     focus = !(t.focus);
     arranged =
       {

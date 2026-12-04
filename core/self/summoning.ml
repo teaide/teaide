@@ -33,6 +33,7 @@ let kind_words : (string list * Ref.kind list) list =
     ([ "machine"; "machines"; "host"; "hosts"; "server"; "машина"; "машину"; "машине"; "машины"; "сервер"; "компьютер" ], [ Machine ]);
     ([ "terminal"; "terminals"; "терминал"; "терминала"; "терминалы"; "терминале"; "терминалом" ], [ Terminal ]);
     ([ "budget"; "budgets"; "spend"; "бюджет"; "бюджета"; "бюджеты"; "расход" ], [ Budget ]);
+    ([ "store"; "стор"; "сторе"; "магазин"; "магазине" ], [ Store_app ]);
   ]
 
 let kind_named word = List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words
@@ -242,6 +243,7 @@ let noun : Ref.kind -> string = function
   | Terminal -> "terminal"
   | Thread -> "thread"
   | Budget -> "budget"
+  | Store_app -> "app in the store"
 
 let read map ~within text =
   let reach, words = shared (said_words text) in

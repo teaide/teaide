@@ -27,6 +27,8 @@ type machine = { alias : string; reach : reach }
 
 (** An entry before its names are settled: the names it owns and those derived, which yield to another's own. *)
 type draft = { ref : Ref.t; title : string; own : string list; derived : string list; about : string; place : place; state : state; messages : string list }
+type holding = Listed | Installed of { version : string; newer : string option }
+type store_app = { name : string; title : string; summary : string; holding : holding }
 
 type seen = {
   views : view list;
@@ -39,6 +41,7 @@ type seen = {
   present : presence list;
   machines : machine list;
   terminals : terminal list;
+  store_apps : store_app list;
   focus : Ref.t option;
   arranged : arranged;
   today : float;
@@ -69,6 +72,7 @@ let unseen =
     present = [];
     machines = [];
     terminals = [];
+    store_apps = [];
     focus = None;
     arranged = { layout = None; placed = [] };
     today = 0.;
@@ -518,10 +522,39 @@ let of_live events (seen : seen) =
                 ~state:Closed (Conversation { goal })))
         latest
   in
+  let store_apps =
+    List.filter_map
+      (fun (app : store_app) ->
+        Option.map
+          (fun (draft : draft) ->
+            {
+              draft with
+              messages =
+                (match app.holding with
+                | Listed -> [ "install" ]
+                | Installed { newer = None; _ } -> [ "open"; "remove" ]
+                | Installed { newer = Some _; _ } -> [ "open"; "update"; "remove" ]);
+            })
+          (drafted Store_app app.name ~title:app.title ~own:[]
+             ~derived:[ app.name; app.title; app.name ^ " app"; app.title ^ " app"; "the " ^ app.name ^ " app in the store" ]
+             ~about:
+               (joined
+                  [
+                    app.summary;
+                    "in the IDE Store";
+                    (match app.holding with
+                    | Listed -> "not installed"
+                    | Installed { version; newer = None } -> "installed, " ^ version
+                    | Installed { version; newer = Some newer } -> "installed, " ^ version ^ ", " ^ newer ^ " available");
+                  ])
+             ~state:(match app.holding with Listed -> Closed | Installed { version; _ } -> Open ("installed, " ^ version))
+             Document))
+      seen.store_apps
+  in
   let pointing = [ "this"; "that"; "here"; "it"; "это"; "то"; "его"; "её"; "ее"; "сюда"; "эту"; "этот" ] @ seen.custom.pointing in
   let drafts =
     views @ widgets @ layouts @ packs @ layers @ sessions @ agents @ persons @ List.filter_map Fun.id diffs @ List.filter_map Fun.id evidence @ comments @ files
-    @ integrations @ settings @ commands @ machines @ terminals @ threads @ budgets
+    @ integrations @ settings @ commands @ machines @ terminals @ threads @ budgets @ store_apps
     |> List.filter (fun (draft : draft) -> not (List.mem draft.ref seen.custom.hidden))
     |> List.fold_left (fun kept (draft : draft) -> match List.exists (fun (other : draft) -> other.ref = draft.ref) kept with true -> kept | false -> draft :: kept) []
     |> List.rev

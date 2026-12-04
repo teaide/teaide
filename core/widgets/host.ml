@@ -864,8 +864,13 @@ let run (t : t) =
       | Some standing -> standing
       | None ->
           let rights = Apps.App.lines app.rights in
+          let installed =
+            Option.bind (Store.Installed.find ~config:t.workspace.config app.name) (fun (installed : Store.Installed.t) ->
+                match installed.app = app with true -> Some installed | false -> None)
+          in
           let known =
             List.mem app.author ("teaide" :: List.map (fun (member : member) -> member.handle) (Option.to_list (List.nth_opt (t.workspace.members ()) 0)))
+            || match installed with Some { verdict = Verified _; _ } -> true | Some _ | None -> false
           in
           let held = if known then Manifest.Granted else Withheld in
           let asked =
@@ -879,8 +884,9 @@ let run (t : t) =
               (Lazy.force events)
           in
           let standing =
-            match asked with
-            | None ->
+            match (installed, asked) with
+            | Some { grant = Consented agreed; _ }, _ when agreed = rights -> Manifest.Granted
+            | _, None ->
                 Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
                   (App_rights
                      {
@@ -892,7 +898,7 @@ let run (t : t) =
                        rights;
                      });
                 held
-            | Some consent ->
+            | _, Some consent ->
                 Option.value ~default:held
                   (List.find_map
                      (fun (event : Protocol.event) ->
@@ -908,7 +914,7 @@ let run (t : t) =
     let found =
       List.fold_left
         (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
-        (List.concat_map (fun folder -> files folder Project) t.folders)
+        (List.concat_map (fun folder -> files folder Project) (t.folders @ Store.Installed.folders ~config:t.workspace.config))
         (List.filter
            (fun (name, _, origin) ->
              match origin with
@@ -1064,9 +1070,11 @@ let run (t : t) =
                                 match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
                                 | Error report -> mounted (Stopped ("its server does not build: " ^ report))
                                 | Ok compiled -> (
+                                    let storage = Store.Storage.of_app ~config:t.workspace.config app.name in
                                     let job =
                                       Servers.Core.child t.core ~name:("app " ^ Apps.App.Name.to_string app.name ^ ", serving " ^ scheme ^ ":") ~journal:Job.Journal.unkept
-                                        (Os.only [] (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]))
+                                        (let os = Os.only [] (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]) in
+                                         Result.value ~default:os (Store.Storage.bound storage os))
                                         Job.Quota.unlimited
                                     in
                                     let stopped why =
@@ -1077,9 +1085,37 @@ let run (t : t) =
                                     | Error error -> stopped ("its server does not start: " ^ failure_code (failure error))
                                     | Ok served when Server.Program.scheme served <> scheme ->
                                         stopped (Printf.sprintf "its server answers %s:, and app.json says %s:" (Server.Program.scheme served) scheme)
-                                    | Ok served ->
-                                        mounted (Answering (Server.Program.answered served));
-                                        Hashtbl.replace t.serving scheme job)))
+                                    | Ok served -> (
+                                        let answer = Server.Program.answered served in
+                                        Hashtbl.replace t.serving scheme job;
+                                        match List.exists (function Apps.App.Kind.Filesystem -> true | View | Canvas | Server | Agent | Layer | Game -> false) (fst app.kinds :: snd app.kinds) with
+                                        | false -> mounted (Answering answer)
+                                        | true ->
+                                            let quota = Store.Storage.Quota.of_settings ~config:t.workspace.config app.name in
+                                            let kept path = Store.Storage.Path.of_string (scheme ^ "/" ^ path) in
+                                            let persisted (request : Scheme.request) =
+                                              match request with
+                                              | Write { path; text } -> (
+                                                  match Option.map (fun place -> Store.Storage.written storage quota place text) (kept path) with
+                                                  | Some (Error (`Storage problem)) -> Lwt.return (Scheme.Refused (Store.Storage.explained problem))
+                                                  | Some (Ok ()) | None -> answer request)
+                                              | Remove path ->
+                                                  Lwt.map
+                                                    (fun (response : Scheme.response) ->
+                                                      (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
+                                                      response)
+                                                    (answer request)
+                                              | List _ | Read _ | Search _ | Stat _ -> answer request
+                                            in
+                                            Lwt.async (fun () ->
+                                                Lwt.map
+                                                  (fun () -> match Hashtbl.find_opt t.serving scheme with Some running when running == job -> mounted (Answering persisted) | Some _ | None -> ())
+                                                  (Lwt_list.iter_s
+                                                     (fun (place, text) ->
+                                                       match String.split_on_char '/' (Store.Storage.Path.to_string place) with
+                                                       | first :: (_ :: _ as rest) when first = scheme -> Lwt.map ignore (answer (Write { path = String.concat "/" rest; text }))
+                                                       | _ -> Lwt.return_unit)
+                                                     (Store.Storage.files storage)))))))
                         | (Entry _ | Alone _ | Unreadable _), _, _ -> ());
                         let built =
                           match (built, known, making) with

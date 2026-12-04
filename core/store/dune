@@ -19,4 +19,6 @@
   teagent.tools
   teagent.kernel
   teagent.scheme
-  log))
+  log
+  consent
+  teagent.device))

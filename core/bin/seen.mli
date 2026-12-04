@@ -12,4 +12,4 @@ val presence : t -> Collab.Room.presence list -> unit
 val focused_file : t -> string option -> unit
 val focused_ref : t -> string option -> unit
 val watch : t -> Integration.Hub.t -> unit Lwt.t
-val read : t -> host:Widgets.Host.t -> hub:Integration.Hub.t -> machines:Machines.Registry.t -> sheets:Layout.Arrangement.sheets -> Self.Catalogue.seen
+val read : t -> host:Widgets.Host.t -> hub:Integration.Hub.t -> machines:Machines.Registry.t -> store:Store.Service.t -> sheets:Layout.Arrangement.sheets -> Self.Catalogue.seen
