@@ -318,12 +318,15 @@ let read map ~within text =
       | _ :: rest -> named rest
       | [] -> None
     in
-    let using = List.exists (fun word -> List.mem word [ "use"; "используй"; "использовать"; "возьми" ]) lowered in
-    let asking = List.exists (fun word -> List.mem word [ "toolchain"; "toolchain?"; "тулчейн"; "тулчейн?" ]) lowered in
-    match (using, Option.bind (named (List.combine lowered raw)) (function "" -> None | name -> Some name), asking) with
-    | true, Some name, _ -> Some (Toolchain (Use_switch name))
-    | _, _, true -> Some (Toolchain Which_toolchain)
-    | _, _, false -> None
+    let said words = List.find_opt (fun word -> List.mem word words) lowered in
+    match
+      ( said [ "use"; "используй"; "использовать"; "возьми" ],
+        Option.bind (named (List.combine lowered raw)) (function "" -> None | name -> Some name),
+        said [ "toolchain"; "toolchain?"; "тулчейн"; "тулчейн?" ] )
+    with
+    | Some _, Some name, _ -> Some (Toolchain (Use_switch name))
+    | _, _, Some _ -> Some (Toolchain Which_toolchain)
+    | _, _, None -> None
   in
   match (Option.fold ~none:(toolchain ()) ~some:Option.some (defining ()), connecting (), looked (), words) with
   | Some reading, _, _, _ | None, Some reading, _, _ | None, None, Some reading, _ -> Some reading

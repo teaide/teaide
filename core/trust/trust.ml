@@ -166,11 +166,11 @@ let grant ~project =
   in
   let temporary = Printf.sprintf "%s.%d.tmp" file (Unix.getpid ()) in
   let rec made dir =
-    match Sys.file_exists dir with
-    | true -> ()
-    | false ->
+    match Unix.mkdir dir 0o700 with
+    | () | (exception Unix.Unix_error (Unix.EEXIST, _, _)) -> ()
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
         made (Filename.dirname dir);
-        (try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+        made dir
   in
   try
     made (Filename.dirname file);
