@@ -1,7 +1,7 @@
 (library
  (name design)
  (public_name teaide.design)
- (libraries yojson lwt lwt.unix unix base64))
+ (libraries yojson lwt lwt.unix unix base64 str))
 
 (rule
  (target scripts.ml)

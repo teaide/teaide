@@ -41,4 +41,8 @@ val measured : Yojson.Safe.t -> measured
 val judge : Scale.t -> measured -> finding list
 val checks : check list
 val check_name : check -> string
+
+(** A finding as the person reads it: its check and summary, with each CSS selector said as the part it points at
+    ("the heading", "a button", "a block"). The selectors stay in [places] and the journal. *)
+val plain : finding -> string
 val severity_name : severity -> string

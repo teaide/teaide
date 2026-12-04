@@ -512,4 +512,21 @@ let () =
                (fun name -> Design.Search.Domain.of_string ~stack:None name)
                [ "style"; "palette"; "typography"; "ux"; "chart"; "product" ]
             @ List.filter_map (fun stack -> Design.Search.Domain.of_string ~stack:(Some stack) "stack") Design.Search.Domain.stacks));
+      Test.make ~name:"a finding said to the person carries no CSS selector, and keeps its other words" ~count:(Pbt.count 300)
+        ~print:Print.(pair string string)
+        Gen.(
+          pair
+            (map (String.concat " > ")
+               (list_size (int_range 1 4)
+                  (map2 (fun tag classes -> tag ^ String.concat "" (List.map (fun name -> "." ^ name) classes))
+                     (oneof_list [ "div"; "span"; "h2"; "button"; "td"; "section"; "" ])
+                     (list_size (int_range 1 3) (oneof_list [ "cds--css-grid-column"; "cds--stack-vertical"; "cds--type-heading-compact-01"; "wb-row"; "x_y" ])))))
+            (oneof_list [ "the widest, 107px, comes after"; "such as \"Add\", cut by"; "the closest is 4px from the left edge of" ]))
+        (fun (selector, words) ->
+          let said = Design.Critique.plain { check = Gaps; severity = Should_fix; summary = words ^ " " ^ selector ^ "; #fff on #000"; places = [ selector ] } in
+          let tokens = String.split_on_char ' ' said in
+          (not (List.exists (fun token -> String.contains token '>' || List.exists (fun name -> String.length token > 0 && (String.ends_with ~suffix:name token || String.starts_with ~prefix:"div." token)) [ "column"; "vertical"; "compact-01"; "wb-row"; "x_y" ]) tokens)
+          || Test.fail_reportf "a selector is left: %s" said)
+          && (String.starts_with ~prefix:("gaps: " ^ words ^ " ") said || Test.fail_reportf "the words are lost: %s" said)
+          && (List.mem "#000" tokens && List.mem "#fff" tokens || Test.fail_reportf "a colour was taken for a selector: %s" said));
     ]

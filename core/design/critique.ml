@@ -555,3 +555,40 @@ let judge (scale : Scale.t) measured =
       ]
   in
   List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made ]
+
+let plain (finding : finding) =
+  let named selector =
+    let last = Option.value ~default:"" (List.nth_opt (List.rev (List.filter (fun part -> part <> "" && part <> ">") (String.split_on_char ' ' selector))) 0) in
+    let cut = Option.value ~default:(String.length last) (List.find_map (fun at -> match String.contains ".#[:" last.[at] with true -> Some at | false -> None) (List.init (String.length last) Fun.id)) in
+    let contains word =
+      let size = String.length word in
+      List.exists (fun at -> String.sub last at size = word) (List.init (max 0 (String.length last - size + 1)) Fun.id)
+    in
+    match (String.sub last 0 cut, List.find_opt contains [ "heading"; "button"; "table"; "tab"; "field"; "list" ]) with
+    | ("h1" | "h2" | "h3" | "h4" | "h5" | "h6"), _ | _, Some "heading" -> "the heading"
+    | "button", _ | _, Some "button" -> "a button"
+    | ("table" | "th" | "td" | "tr"), _ | _, Some "table" -> "the table"
+    | ("input" | "textarea" | "select"), _ | _, Some "field" -> "a field"
+    | ("img" | "svg"), _ -> "an image"
+    | "label", _ -> "a label"
+    | ("ul" | "ol" | "li"), _ | _, Some "list" -> "the list"
+    | _, Some "tab" -> "a tab"
+    | _, (Some _ | None) -> "a block"
+  in
+  let selector token =
+    token = ">"
+    || (not (Str.string_match (Str.regexp {|^#[0-9a-fA-F]+[,;:.)]?$|}) token 0))
+       && Str.string_match (Str.regexp {|^\([a-z][a-z0-9-]*\)?\([.#][A-Za-z_-][A-Za-z0-9_-]*\|\[[^ ]*\]\|:[a-z-]+\)+[,;:.)]?$|}) token 0
+  in
+  let closed kept = function
+    | [] -> kept
+    | last :: _ as run ->
+        let mark = match String.length last with 0 -> "" | size -> (match String.contains ",;:.)" last.[size - 1] with true -> String.make 1 last.[size - 1] | false -> "") in
+        (named (String.concat " " (List.rev run)) ^ mark) :: kept
+  in
+  let rec said kept run = function
+    | [] -> List.rev (closed kept run)
+    | token :: rest when selector token -> said kept (token :: run) rest
+    | token :: rest -> said (token :: closed kept run) [] rest
+  in
+  check_name finding.check ^ ": " ^ String.concat " " (said [] [] (String.split_on_char ' ' finding.summary))

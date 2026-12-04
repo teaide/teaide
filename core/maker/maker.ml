@@ -496,9 +496,19 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
           let* () = on (Reviewed { round = number; widget; tally }) in
           let version = ({ round = number; source; findings; shots = List.map (fun (shot : Studio.shot) -> shot.id) shots }, tally) in
           let first, rest = Option.fold ~none:(version, []) ~some:(fun (first, rest) -> (first, rest @ [ version ])) versions in
-          match (tally.must_fix + tally.should_fix, number < fixes) with
-          | 0, _ | _, false -> finished ~on_disk:source first rest
-          | _, true -> (
+          let standing (findings : Design.Critique.finding list) =
+            List.sort_uniq compare (List.filter_map (fun (finding : Design.Critique.finding) -> match weighty finding with true -> Some (finding.check, finding.places) | false -> None) findings)
+          in
+          let moved =
+            Option.fold ~none:`Moved
+              ~some:(fun (first, rest) ->
+                let (previous : version), _ = List.fold_left (fun _ version -> version) first rest in
+                match standing previous.findings = standing findings with true -> `Unmoved | false -> `Moved)
+              versions
+          in
+          match (tally.must_fix + tally.should_fix, number < fixes, moved) with
+          | 0, _, _ | _, false, _ | _, _, `Unmoved -> finished ~on_disk:source first rest
+          | _, true, `Moved -> (
               let note = fix_note (List.filter (fun (finding : Design.Critique.finding) -> weighty finding || finding.severity = Verify) findings) shots in
               let history = history @ [ Servers.Turn.person note ] in
               let* () = on (Fixing { round = number + 1; widget }) in
@@ -715,7 +725,7 @@ let checked_line = function
   | Unchecked why -> "Not checked: " ^ why
   | Left findings -> (
       let must = List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix) findings in
-      let named findings = String.concat "; " (List.map (fun (finding : Design.Critique.finding) -> Design.Critique.check_name finding.check ^ ": " ^ finding.summary) findings) in
+      let named findings = String.concat "; " (List.map Design.Critique.plain findings) in
       match must with
       | [] -> Printf.sprintf "Checked: no must-fix findings; %d to fix: %s" (List.length findings) (named findings)
       | must -> Printf.sprintf "Checked: %d must-fix %s left: %s" (List.length must) (match must with [ _ ] -> "finding" | _ -> "findings") (named must))

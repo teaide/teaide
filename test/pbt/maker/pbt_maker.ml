@@ -451,4 +451,31 @@ let () =
               match Live.started (Interp.load ~budget:(Each 5_000_000) modules) main with
               | Ok _ -> true
               | Error _ -> Test.fail_report "the brief's widget does not start"));
+      Test.make ~name:"maker: fix rounds stop after one round that leaves the same findings standing, and the Keep line names no selector" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let observed =
+            observed
+              {
+                answers = List.init 5 (fun index -> Module { name = "Todo"; body = "main = " ^ string_of_int index });
+                builds = [];
+                sights = [];
+                shots = List.init 4 (fun _ -> Shot [ Should_fix ]);
+                critics = List.init 4 (fun _ -> Critic_finds [ Should_fix ]);
+                attempts = 1;
+                fixes = 3;
+                start = Fresh;
+                folder = Absent;
+                stop = Not_stopped;
+              }
+          in
+          let fixing = List.filter (function Progress (Maker.Fixing _) -> true | _ -> false) observed.told in
+          (List.length fixing = 1 || Test.fail_reportf "%d fix rounds for findings that never moved" (List.length fixing))
+          &&
+          match observed.ended with
+          | Ended (Ok (Made { checked; _ })) ->
+              let line = Maker.checked_line (match checked with Left findings -> Left (List.map (fun (finding : Design.Critique.finding) -> { finding with summary = finding.summary ^ ", after div.cds--stack > span.cds--type-heading-01" }) findings) | other -> other) in
+              (not (String.contains line '>')) && not (String.contains line '.' && List.exists (fun token -> String.starts_with ~prefix:"span." token || String.starts_with ~prefix:"div." token) (String.split_on_char ' ' line))
+              || Test.fail_reportf "the line shows a selector: %s" line
+          | _ -> Test.fail_report "no widget was made");
     ]
