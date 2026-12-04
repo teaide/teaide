@@ -402,6 +402,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
               (".svg", "image/svg+xml");
               (".png", "image/png");
               (".webmanifest", "application/manifest+json");
+              (".txt", "text/plain; charset=utf-8");
             ]
         in
         match (List.find_opt (fun part -> part = ".." || part = ".") parts, kind) with
