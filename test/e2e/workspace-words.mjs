@@ -204,10 +204,10 @@ check("a press puts its words in the field, nothing is sent", await settled(() =
 await page.locator("#canvas .wb-composer-field").fill("");
 await page.keyboard.press("Escape");
 await until(async () => {
-  await page.locator("#layout-menu").click();
-  return page.locator('#layout-menu [data-layout="Code"]').isVisible();
-}, 10000);
-await page.locator('#layout-menu [data-layout="Code"]').click();
+  if (!(await page.locator('#layout-menu [data-layout="Code"]').isVisible())) await page.locator("#layout-menu").click();
+  await page.locator('#layout-menu [data-layout="Code"]').click({ timeout: 2000 });
+  return page.evaluate(() => document.querySelector(".wb")?.dataset.layout === "Code");
+}, 30000);
 check("the person switches to the Code layout", await settled(() => document.querySelector(".wb")?.dataset.layout === "Code" && !!document.querySelector(".wb-composer-field"), null, 60000));
 const leftShows = (view) => page.evaluate((view) => [...document.querySelectorAll('.wb-pane[data-pane="left"] .wb-pane-header[data-view-drag]')].some((header) => header.dataset.viewDrag === view && header.checkVisibility()), view);
 await page.locator('.wb-rail-item[data-view="search"]').click();
