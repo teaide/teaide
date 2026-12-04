@@ -1,0 +1,151 @@
+module Object exposing (Object(..), parse)
+
+{-| A thing of TeaIDE by its ref URI (`teaide:<kind>/<percent-encoded id>`, docs/self.md): what the shell opens itself, or a kind only the core opens.
+-}
+
+
+type Object
+    = FileObject String
+    | DiffObject String
+    | ThreadObject String
+    | PersonObject String
+    | CommandObject String
+    | ViewObject String
+    | WidgetObject String
+    | CoreObject String
+
+
+parse : String -> Maybe Object
+parse uri =
+    if String.startsWith "teaide:" uri then
+        case String.indexes "/" uri of
+            slash :: _ ->
+                Maybe.andThen
+                    (\id ->
+                        if String.isEmpty id then
+                            Nothing
+
+                        else
+                            Just
+                                (case String.slice 7 slash uri of
+                                    "file" ->
+                                        FileObject id
+
+                                    "diff" ->
+                                        DiffObject id
+
+                                    "thread" ->
+                                        ThreadObject id
+
+                                    "person" ->
+                                        PersonObject id
+
+                                    "command" ->
+                                        CommandObject id
+
+                                    "view" ->
+                                        ViewObject id
+
+                                    "widget" ->
+                                        WidgetObject id
+
+                                    _ ->
+                                        CoreObject uri
+                                )
+                    )
+                    (decoded (String.dropLeft (slash + 1) uri))
+
+            [] ->
+                Nothing
+
+    else
+        Nothing
+
+
+decoded : String -> Maybe String
+decoded encoded =
+    let
+        hex c =
+            let
+                code =
+                    Char.toCode c
+            in
+            if code >= 48 && code <= 57 then
+                Just (code - 48)
+
+            else if code >= 65 && code <= 70 then
+                Just (code - 55)
+
+            else if code >= 97 && code <= 102 then
+                Just (code - 87)
+
+            else
+                Nothing
+
+        utf8 code =
+            if code < 128 then
+                [ code ]
+
+            else if code < 2048 then
+                [ 192 + code // 64, 128 + modBy 64 code ]
+
+            else if code < 65536 then
+                [ 224 + code // 4096, 128 + modBy 64 (code // 64), 128 + modBy 64 code ]
+
+            else
+                [ 240 + code // 262144, 128 + modBy 64 (code // 4096), 128 + modBy 64 (code // 64), 128 + modBy 64 code ]
+
+        bytes chars =
+            case chars of
+                [] ->
+                    Just []
+
+                '%' :: high :: low :: rest ->
+                    Maybe.map3 (\h l more -> (h * 16 + l) :: more) (hex high) (hex low) (bytes rest)
+
+                '%' :: _ ->
+                    Nothing
+
+                c :: rest ->
+                    Maybe.map (\more -> utf8 (Char.toCode c) ++ more) (bytes rest)
+
+        continued count code rest =
+            case ( count, rest ) of
+                ( 0, _ ) ->
+                    Just ( code, rest )
+
+                ( _, byte :: more ) ->
+                    if byte >= 128 && byte < 192 then
+                        continued (count - 1) (code * 64 + byte - 128) more
+
+                    else
+                        Nothing
+
+                ( _, [] ) ->
+                    Nothing
+
+        chars list =
+            case list of
+                [] ->
+                    Just []
+
+                byte :: rest ->
+                    Maybe.andThen
+                        (\( code, more ) -> Maybe.map (\after -> Char.fromCode code :: after) (chars more))
+                        (if byte < 128 then
+                            Just ( byte, rest )
+
+                         else if byte >= 194 && byte < 224 then
+                            continued 1 (byte - 192) rest
+
+                         else if byte >= 224 && byte < 240 then
+                            continued 2 (byte - 224) rest
+
+                         else if byte >= 240 && byte < 245 then
+                            continued 3 (byte - 240) rest
+
+                         else
+                            Nothing
+                        )
+    in
+    Maybe.map String.fromList (Maybe.andThen chars (bytes (String.toList encoded)))

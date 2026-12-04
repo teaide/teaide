@@ -34,6 +34,7 @@ import Mobile
 import Modal
 import Mosaic
 import Notices
+import Object exposing (Object(..))
 import Palette
 import Phone
 import Pin
@@ -1384,7 +1385,34 @@ update msg model =
 
                         _ ->
                             Nothing
+
+                opened ( next, commands ) =
+                    List.foldl (\object ( done, more ) -> Tuple.mapSecond (\each -> Cmd.batch [ more, each ]) (objectOpened object done))
+                        ( next, commands )
+                        (case ( event.body, event.seq > model.board.last ) of
+                            ( Protocol.GoalArranged arranged, True ) ->
+                                List.filterMap
+                                    (\op ->
+                                        case op of
+                                            Protocol.OpenObject open ->
+                                                Object.parse open.ref
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    (case Maybe.map .role model.me of
+                                        Just Protocol.RoleGuest ->
+                                            []
+
+                                        _ ->
+                                            arranged.ops
+                                    )
+
+                            _ ->
+                                []
+                        )
             in
+            opened <|
             ( { model
                 | board = board
                 , devices =
@@ -4774,6 +4802,39 @@ acted act model =
                         Widget.Lead ->
                             ( model, Cmd.none )
 
+                        Widget.Pointed uri ->
+                            ( model, send (RefFocused { ref = Just uri }) )
+
+                        Widget.Offered Widget.OpenIt uri ->
+                            case Object.parse uri of
+                                Just (CoreObject _) ->
+                                    ( { model | calls = model.calls + 1 }
+                                    , send (ToolCall { call = "summon:" ++ String.fromInt model.calls, integration = "agents", tool = "summon", arguments = Encode.object [ ( "text", Encode.string ("open " ++ uri) ) ] })
+                                    )
+
+                                Just object ->
+                                    objectOpened object model
+
+                                Nothing ->
+                                    ( model, Cmd.none )
+
+                        Widget.Offered _ uri ->
+                            ( { model
+                                | overlay =
+                                    case Object.parse uri of
+                                        Just (FileObject path) ->
+                                            Prompting { items = [ Composer.File path ], text = "" }
+
+                                        Just (ThreadObject thread) ->
+                                            Prompting { items = [ Composer.Thread { id = thread, title = thread } ], text = "" }
+
+                                        _ ->
+                                            Prompting { items = [], text = uri ++ " " }
+                                , focusing = Just { id = "selection-prompt", frames = 6 }
+                              }
+                            , Cmd.none
+                            )
+
                         Widget.Launching _ ->
                             ( model, Cmd.none )
 
@@ -4887,6 +4948,38 @@ jumped opening model =
             update opening { model | trail = List.take 20 (Maybe.withDefault [] (Maybe.map List.singleton spot) ++ model.trail) }
     in
     revealCode ( opened, commands )
+
+
+objectOpened : Object -> Model -> ( Model, Cmd Msg )
+objectOpened object model =
+    case object of
+        FileObject path ->
+            acted (Widget.OpenRef (Widget.FileRef path)) model
+
+        DiffObject diff ->
+            acted (Widget.OpenRef (Widget.ReviewRef diff)) model
+
+        ThreadObject thread ->
+            acted (Widget.OpenRef (Widget.ThreadRef thread)) model
+
+        ViewObject view ->
+            acted (Widget.ShowView view) model
+
+        WidgetObject name ->
+            acted (Widget.ShowView ("widget:" ++ name)) model
+
+        PersonObject person ->
+            ( model, browser (Encode.object [ ( "action", Encode.string "follow" ), ( "person", Encode.string person ) ]) )
+
+        CommandObject command ->
+            Maybe.withDefault ( model, Cmd.none )
+                (Maybe.andThen
+                    (\desktop -> Maybe.map (\found -> update found.run model) (List.head (List.filter (\each -> each.id == command) desktop.commands)))
+                    (Maybe.andThen (\name -> desktopOf name model) (packName model))
+                )
+
+        CoreObject _ ->
+            ( model, Cmd.none )
 
 
 summoning : List String
@@ -8791,6 +8884,8 @@ hooks density =
         , secret = \asked value -> KeepSecret asked value
         , typed = TypedInto
         , fold = Folded
+        , presented = \offer uri -> Acted (Widget.Offered offer uri)
+        , pointed = \uri -> Acted (Widget.Pointed uri)
         , embedded =
             \via site name ->
                 let

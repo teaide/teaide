@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Local, Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -246,6 +246,8 @@ type Hooks msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
         , density : Density
+        , presented : Offer -> String -> msg
+        , pointed : String -> msg
         }
 
 
@@ -317,6 +319,16 @@ type Act
     | Arranging Tiling.Op
     | Launching Launch
     | InOrder (List Act)
+    | Pointed String
+    | Offered Offer String
+
+
+{-| What the person does with an object a view presents (docs/self.md): open it, ask agents about it, or start a goal with it.
+-}
+type Offer
+    = OpenIt
+    | AskAbout
+    | StartWith
 
 
 {-| Something the shell can open as a document: a file, a line, a review, a widget, or one of the shell's places.
@@ -501,6 +513,7 @@ type Widget msg
     | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
     | Rail { label : String, body : Widget msg }
+    | Presenting { ref : String, body : Widget msg, offers : List (MenuItem msg), pointed : msg }
     | Spoken { text : String, at : Float }
     | Note { text : String, at : Float }
     | Turn { label : String, body : List (Widget msg) }
@@ -1721,6 +1734,21 @@ view widget =
                 [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "Options", attribute "size" "md" ]
                 [ glyph "overflow-menu--vertical"
                 , Html.node "cds-menu" [] (List.map menuEntry items)
+                ]
+
+        Presenting presented ->
+            Html.div
+                (class "w-presenting"
+                    :: attribute "data-ref" presented.ref
+                    :: attribute "tabindex" "0"
+                    :: [ Html.Events.stopPropagationOn "focusin" (Decode.succeed ( presented.pointed, True )) ]
+                )
+                [ view presented.body
+                , Html.node "cds-overflow-menu"
+                    [ class "w-presenting-menu", attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "Actions", attribute "size" "sm" ]
+                    [ glyph "overflow-menu--vertical"
+                    , Html.node "cds-menu" [] (List.map menuEntry presented.offers)
+                    ]
                 ]
 
         MenuButton button ->
@@ -3761,6 +3789,26 @@ decoded depth wiring path =
                         at 1
                             (Decode.map2 (\label body -> Rail { label = label, body = body })
                                 (text "label")
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
+
+                    "Presenting" ->
+                        at 1
+                            (Decode.map2
+                                (\ref body ->
+                                    Presenting
+                                        { ref = ref
+                                        , body = body
+                                        , offers =
+                                            [ Pressing { label = "Open", onPress = hooks.presented OpenIt ref }
+                                            , Pressing { label = "Ask about it", onPress = hooks.presented AskAbout ref }
+                                            , Pressing { label = "Start a goal with it", onPress = hooks.presented StartWith ref }
+                                            , Copying { label = "Copy its ref", text = ref }
+                                            ]
+                                        , pointed = hooks.pointed ref
+                                        }
+                                )
+                                (text "ref")
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                             )
 

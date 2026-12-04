@@ -153,6 +153,17 @@ document.addEventListener("click", (event) => {
   if (span) tell({ tag: "code-span", text: span.textContent });
 });
 
+// An object a view presents (Widget.presenting): the context menu is its own menu of Open, Ask about it and Start a
+// goal with it.
+document.addEventListener("contextmenu", (event) => {
+  const presented = event.target.closest?.("[data-ref]");
+  const menu = presented?.querySelector(":scope > .w-presenting-menu");
+  if (!menu) return;
+  event.preventDefault();
+  presented.focus({ preventScroll: true });
+  (menu.shadowRoot?.querySelector("button") ?? menu).click();
+});
+
 navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
 });
@@ -212,6 +223,8 @@ app.ports.browser.subscribe(async (order) => {
       tell({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "follow") {
+    window.dispatchEvent(new CustomEvent("teaide-follow", { detail: order.person }));
   } else if (order.action === "focus-surface") {
     globalThis.TeaideLayer?.focus(order.surface);
   } else if (order.action === "nudge") {

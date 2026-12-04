@@ -175,6 +175,11 @@ export const follow = (person) => {
   changed();
 };
 
+// Words that name a person ("follow Mira") follow them, and keep following if already.
+window.addEventListener("teaide-follow", (event) => {
+  if (session.following !== event.detail) follow(event.detail);
+});
+
 export const threadsWhere = (matches) => [...session.threads.values()].filter((thread) => matches(thread.target));
 
 export const personOf = (id) => session.people.get(id) ?? { person: id, name: id, colour: "gray", role: { tag: "guest" } };

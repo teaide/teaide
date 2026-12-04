@@ -1,3 +1,12 @@
-(tests
- (names pbt_self)
+(test
+ (name pbt_self)
+ (modules pbt_self)
  (libraries pbt protocol self route yojson qcheck-core))
+
+(test
+ (name pbt_object)
+ (modules pbt_object)
+ (deps ../../../shell/src/Object.elm)
+ (action
+  (run %{test} ../../../shell/src/Object.elm))
+ (libraries pbt self yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

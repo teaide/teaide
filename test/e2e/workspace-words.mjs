@@ -2,7 +2,8 @@
 // workspace goals of one fast turn that the core turns into typed arrangement operations, applied at once, journaled
 // as arrangement changes and undone with Undo; named layouts are made, listed, switched to by the palette and its key,
 // and deleted; a widget is placed in a dock; and the empty composer offers a few of these as quiet examples. All on the
-// replay model (demo/agents/arranging.json), no tokens.
+// replay model (demo/agents/arranging.json), no tokens. TeaIDE knows itself (docs/self.md): a panel, an agent, a
+// person's comment and "this" are reached by their names in the self map, with no model turn.
 // Usage: node workspace-words.mjs [build dir] [screenshots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -11,7 +12,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { start } from "./harness.mjs";
+import { start, stop } from "./harness.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -31,6 +32,7 @@ git("init", "-q", "-b", "main");
 git("config", "user.name", "Tester");
 git("config", "user.email", "tester@example.com");
 writeFileSync(join(project, "README.md"), "# Words\n");
+writeFileSync(join(project, "NOTES.md"), "# Notes\n");
 git("add", "-A");
 git("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
@@ -42,14 +44,21 @@ const still = (name, title) =>
   [`module ${name} exposing (main)`, "", "import Live", "import Widget", "", "", `main : Live.Program () () (Widget.Widget ())`, "main =", "    Live.program", "        { init = ( (), Cmd.none )", "        , update = \\_ model -> ( model, Cmd.none )", `        , view = \\_ -> Widget.column [ Widget.heading "${title}", Widget.muted "Nothing new" ]`, "        , subscriptions = \\_ -> Sub.none", "        }", ""].join("\n");
 writeFileSync(join(widgets, "SentryIssues.elm"), still("SentryIssues", "Sentry issues"));
 writeFileSync(join(widgets, "Snake.elm"), still("Snake", "Snake"));
+writeFileSync(
+  join(widgets, "NotesCard.elm"),
+  still("NotesCard", "Notes card").replace('view = \\_ -> Widget.column [ Widget.heading "Notes card", Widget.muted "Nothing new" ]', 'view = \\_ -> Widget.presenting (Widget.refTo "file" "NOTES.md") (Widget.column [ Widget.heading "Notes card", Widget.muted "The project\'s notes" ])'),
+);
 
 const events = () =>
   existsSync(join(project, ".teaide/log/events.jsonl"))
     ? readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line))
     : [];
 const logged = (kind) => events().filter((event) => event.kind === kind);
-const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"] });
-const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+const core = () => {
+  const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"] });
+  return new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found({ child, url: line.slice("TeaIDE: ".length) })));
+};
+let { child, url } = await core();
 process.on("uncaughtException", (error) => {
   console.error(error);
   process.exit(1);
@@ -186,7 +195,54 @@ await shoot("examples");
 await page.locator(".wb-composer-example", { hasText: "Show the terminal" }).click();
 check("a press puts its words in the field, nothing is sent", await settled(() => document.querySelector("#canvas .wb-composer-field")?.value === "Show the terminal", null, 5000));
 
-// 9. switch to Live tiles, in the new chat
+// 9. the self map: things are reached by their names, a kind's word or "this", with no model turn. A session with an
+// agent and a person's comment on the README join the journal before the core starts again.
+stop(child);
+await until(() => child.exitCode !== null || child.signalCode !== null, 10000);
+const seeds = [
+  ["goal.created", { goal: "g90", text: "Triage the newest errors" }],
+  ["agent.spawned", { agent: "a90", goal: "g90", parent: null, task: "Look at the newest Sentry issue", title: "Sentry issue" }],
+  ["goal.ended", { goal: "g90", ending: { tag: "stopped" } }],
+  ["person.invited", { person: "mira", name: "Mira", colour: "#e0a040", role: { tag: "guest" } }],
+  ["comment.added", { comment: "c90", thread: null, target: { tag: "file", path: "README.md", room: "README.md", anchor: "", head: "", quote: "# Words" }, author: "mira", text: "Say what it does first" }],
+];
+writeFileSync(join(project, ".teaide/log/events.jsonl"), seeds.map(([kind, payload], at) => JSON.stringify({ seq: last() + at + 1, ts: Date.now() / 1000, session: "s_seed", kind, payload })).join("\n") + "\n", { flag: "a" });
+({ child, url } = await core());
+await page.goto(url);
+check("the core starts again on the journal with a session, an agent and Mira's comment", await settled(() => !!document.querySelector("#canvas .wb-composer-field, #canvas .sp-field"), null, 60000));
+const unmodelled = (said) => !received().some((turn) => turn.cue?.includes(said));
+done = await say("open the review room");
+check("“open the review room” shows the room by its name, with no model turn", done?.payload.ops?.[0]?.view === "room" && unmodelled("open the review room"), JSON.stringify(done?.payload.ops));
+mark = last();
+done = await say("покажи агента Sentry issue");
+check("“покажи агента Sentry issue” opens that agent's chat by a kind's word and its title", JSON.stringify(done?.payload.ops?.map((op) => op.ref)) === JSON.stringify(["teaide:goal/g90", "teaide:agent/a90"]) && unmodelled("покажи агента Sentry issue"), JSON.stringify(done?.payload.ops));
+check("the session and its agent are picked in the layout", !!(await until(() => committed(mark).some((event) => event.payload.changes.some((change) => change.tag === "picked" && change.host === "IdeAgents/agent" && change.item === "a90")), 10000)));
+done = await say("show Mira's comment");
+check("“show Mira's comment” finds it by who wrote it and opens the file it is on", JSON.stringify(done?.payload.ops?.map((op) => op.ref)) === JSON.stringify(["teaide:file/README.md", "teaide:comment/c90"]) && unmodelled("show Mira's comment"), JSON.stringify(done?.payload.ops));
+check("the README opens in the editor", await settled(() => /README\.md$/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 15000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+mark = last();
+done = await say("put this on the left");
+check("“put this on the left” moves the last thing named that can move: the review room", done?.payload.ops?.[0]?.view === "room" && unmodelled("put this on the left"), JSON.stringify(done?.payload.ops));
+check("the room is placed in the left dock", !!(await until(() => committed(mark).some((event) => event.payload.changes.some((change) => change.tag === "placed" && change.view === "room" && change.place.stack === "left")), 10000)));
+await shoot("self");
+done = await say("show the notes card");
+check("“show the notes card” places the widget by the words of its module", done?.payload.ops?.[0]?.view === "widget:NotesCard", JSON.stringify(done?.payload.ops));
+const presented = page.locator('[data-ref="teaide:file/NOTES.md"]');
+check("the widget presents NOTES.md as an object, focusable", !!(await until(async () => (await presented.count()) > 0 && (await presented.first().getAttribute("tabindex")) === "0", 15000)));
+await presented.first().click({ button: "right" });
+check("its context menu opens on Open, Ask about it and Start a goal with it", await settled(() => document.querySelector(".w-presenting-menu")?.open === true && ["Open", "Ask about it", "Start a goal with it"].every((label) => [...document.querySelectorAll(".w-presenting-menu cds-menu-item")].some((item) => item.getAttribute("label") === label && item.checkVisibility())), null, 5000));
+await shoot("presented");
+await page.locator('.w-presenting-menu cds-menu-item[label="Ask about it"]').click();
+check("Ask about it opens the prompt with the file in its context", await settled(() => !!document.querySelector("#selection-prompt") && [...document.querySelectorAll("cds-dismissible-tag")].some((tag) => /NOTES\.md/.test(tag.getAttribute("text") ?? "")), null, 5000));
+await page.keyboard.press("Escape");
+await presented.first().focus();
+await page.waitForTimeout(500);
+done = await say("open this");
+check("“open this” opens what the person focused last", JSON.stringify(done?.payload.ops?.map((op) => op.ref)) === JSON.stringify(["teaide:file/NOTES.md"]) && unmodelled("open this"), JSON.stringify(done?.payload.ops));
+check("NOTES.md opens in the editor", await settled(() => /NOTES\.md$/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 15000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+
+// 10. switch to Live tiles, in a new chat
+await page.locator("#canvas .wb-composer-new").click().catch(() => {});
 await page.locator("#canvas .wb-composer-field").fill("");
 done = await say("switch to live tiles");
 check("“switch to Live tiles” switches the workspace", !!done && (await settled(() => /workspace=tiles/.test(location.href) || !!document.querySelector(".tiles, .wb-tiles, x-tiles, [data-workspace='tiles']"), null, 20000)), page.url());

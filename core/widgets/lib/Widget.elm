@@ -123,6 +123,9 @@ module Widget exposing
     , progress
     , radio
     , rail
+    , Ref
+    , refTo
+    , presenting
     , said
     , note
     , turn
@@ -691,6 +694,8 @@ type Widget msg
     | Setup
       -- A quiet list beside a canvas's column, at the canvas's left edge when both fit; on a narrow canvas it waits behind its label.
     | Rail { label : String, body : Widget msg }
+      -- Something of TeaIDE drawn as an object: the person can focus it (then "this" names it), and its menu offers Open, Ask about it and Start a goal with it.
+    | Presenting { ref : String, body : Widget msg }
       -- The person's own words in a chat, with how long ago they said them (seconds of the core's clock).
     | Spoken { text : String, at : Float }
       -- A quiet line of what a chat did besides the person's words, with how long ago.
@@ -1721,6 +1726,22 @@ chat spec =
 rail : String -> Widget msg -> Widget msg
 rail label body =
     Rail { label = label, body = body }
+
+
+{-| A thing of TeaIDE, by its kind's word (file, diff, thread, goal, agent, person, widget, view, layout, command, integration, setting, evidence) and its id: `teaide:<kind>/<id>`.
+-}
+type Ref
+    = Ref String
+
+
+refTo : String -> String -> Ref
+refTo kind id =
+    Ref ("teaide:" ++ kind ++ "/" ++ String.replace "?" "%3F" (String.replace "#" "%23" (String.replace " " "%20" (String.replace "%" "%25" id))))
+
+
+presenting : Ref -> Widget msg -> Widget msg
+presenting (Ref uri) body =
+    Presenting { ref = uri, body = body }
 
 
 paneBar : List (Widget msg) -> Widget msg
