@@ -5340,7 +5340,14 @@ ruling pending decision =
             case Dict.get decisionId pending.decisions of
                 Just found ->
                     if found.resolution == Board.Open && List.member choice found.options then
-                        pressed "tertiary" choice
+                        pressed
+                            (if List.head found.options == Just choice then
+                                "primary"
+
+                             else
+                                "tertiary"
+                            )
+                            choice
 
                     else
                         Html.text ""

@@ -276,14 +276,18 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 @keyframes w-row-running { to { rotate: 1turn; } }
 
 /* Faces (docs/design/DESIGN.md §13, The session): a person is Carbon's user avatar, a circle in a warm colour; an agent
-   is a square in a cool one, its initials in the inverse text colour on the tag colour of its hue, so both themes keep
-   their contrast. The state is a badge on the lower right, cut out by a ring of the surface. */
+   is a square in a cool one, its initials in the inverse text colour, so both themes keep their contrast. The state is
+   a badge on the lower right, cut out by a ring of the surface. */
 .w-face-mark { position: relative; display: inline-grid; flex: none; place-items: center; --w-face-size: var(--cds-spacing-09); --w-face-ring: var(--cds-background); }
 .w-face-mark-sm { --w-face-size: var(--cds-spacing-06); }
 /* People's warm hues (Widget.Warm), from Carbon's palette: 40s on the dark theme, 70s on g10, each under dark or white
    text as the theme's inverse text is, as the agents' tag colours are. */
 :root { --w-warm-orange: #ff832b; --w-warm-rose: #ff7eb6; --w-warm-coral: #ff8389; --w-warm-gold: #f1c21b; --w-warm-clay: #ada8a8; }
 :root[data-theme=g10] { --w-warm-orange: #8a3800; --w-warm-rose: #9f1853; --w-warm-coral: #a2191f; --w-warm-gold: #684e00; --w-warm-clay: #726e6e; }
+/* Agents' cool hues from Carbon's palette (cyan 30, teal 40, blue 50, purple 40; 60-70 on g10): saturated and apart
+   in lightness, so four agents tell apart at a glance, where the tag colours (20s) read as one pale wash. */
+:root { --w-cool-cyan: #82cfff; --w-cool-teal: #08bdba; --w-cool-blue: #4589ff; --w-cool-purple: #be95ff; --w-cool-gray: #a2a9b0; }
+:root[data-theme=g10] { --w-cool-cyan: #0072c3; --w-cool-teal: #005d5d; --w-cool-blue: #0043ce; --w-cool-purple: #6929c4; --w-cool-gray: #4d5358; }
 .w-face-mark[data-being="person"] { border-radius: 50%; }
 .w-face-circle { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); border-radius: 50%; background: var(--w-face-hue, var(--w-warm-orange)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .w-face-mark-sm > .w-face-circle { font-size: var(--cds-label-01-font-size, 0.75rem); }
@@ -292,23 +296,27 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-face-mark[data-hue="coral"] { --w-face-hue: var(--w-warm-coral); }
 .w-face-mark[data-hue="gold"] { --w-face-hue: var(--w-warm-gold); }
 .w-face-mark[data-hue="clay"] { --w-face-hue: var(--w-warm-clay); }
-.w-face-square { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); background: var(--w-face-hue, var(--cds-tag-color-cyan)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
+.w-face-square { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); background: var(--w-face-hue, var(--w-cool-cyan)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .w-face-mark-sm > .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
-.w-face-mark[data-hue="cyan"] { --w-face-hue: var(--cds-tag-color-cyan); }
-.w-face-mark[data-hue="teal"] { --w-face-hue: var(--cds-tag-color-teal); }
-.w-face-mark[data-hue="blue"] { --w-face-hue: var(--cds-tag-color-blue); }
-.w-face-mark[data-hue="purple"] { --w-face-hue: var(--cds-tag-color-purple); }
-.w-face-mark[data-hue="cool-gray"] { --w-face-hue: var(--cds-tag-color-cool-gray); }
+:is(.w-face-mark, .w-row-face)[data-hue="cyan"] { --w-face-hue: var(--w-cool-cyan); }
+:is(.w-face-mark, .w-row-face)[data-hue="teal"] { --w-face-hue: var(--w-cool-teal); }
+:is(.w-face-mark, .w-row-face)[data-hue="blue"] { --w-face-hue: var(--w-cool-blue); }
+:is(.w-face-mark, .w-row-face)[data-hue="purple"] { --w-face-hue: var(--w-cool-purple); }
+:is(.w-face-mark, .w-row-face)[data-hue="cool-gray"] { --w-face-hue: var(--w-cool-gray); }
 .w-face-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02)); inset-block-end: calc(-1 * var(--cds-spacing-02)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: var(--w-face-ring); line-height: 0; }
 .w-face-mark-sm > .w-face-badge { display: none; }
+.w-face-mark-md > .w-face-badge svg { inline-size: var(--cds-spacing-04); block-size: var(--cds-spacing-04); }
 @media (prefers-reduced-motion: no-preference) { .w-face-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
 
 /* A row of faces: people, a hairline, then agents; each name and what it does under its face, on the face's left edge
    (the row's first face on the column's edge), one line each. Where the row has no room for names they wait in each
    face's title, the faces stand closer, and a row too long for its place wraps rather than runs off. */
 .w-faces { container: faces / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--cds-spacing-03) clamp(var(--cds-spacing-03), 2.5cqi, var(--cds-spacing-06)); padding-block: var(--cds-spacing-03); }
-.w-face { display: grid; flex: 0 1 9rem; justify-items: start; gap: var(--cds-spacing-02); min-inline-size: var(--cds-spacing-10); text-align: start; }
-.w-face-lit > .w-face-mark { outline: 2px solid var(--w-face-hue, var(--cds-border-interactive)); outline-offset: var(--cds-spacing-01); }
+.w-face { display: grid; flex: 1 1 6rem; justify-items: start; gap: var(--cds-spacing-02); min-inline-size: var(--cds-spacing-10); max-inline-size: 10rem; text-align: start; }
+/* Every face in the row sits in a thin ring of its own, cut out of the surface; the face the moment belongs to is
+   ringed in its colour. */
+.w-faces :is(.w-face-circle, .w-face-square) { box-shadow: 0 0 0 var(--cds-spacing-01) var(--cds-background), 0 0 0 3px var(--cds-border-subtle-01); }
+.w-face-lit :is(.w-face-circle, .w-face-square) { box-shadow: 0 0 0 var(--cds-spacing-01) var(--cds-background), 0 0 0 var(--cds-spacing-02) var(--w-face-hue, var(--cds-border-interactive)); }
 .w-face-name { max-inline-size: 100%; margin-block-start: var(--cds-spacing-02); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-face-detail { max-inline-size: 100%; overflow: hidden; color: var(--cds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .w-face-lit > .w-face-detail { color: var(--cds-text-primary); }
@@ -324,10 +332,18 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-spotlight-label { display: flex; align-items: center; gap: var(--cds-spacing-03); margin: 0; color: var(--cds-text-secondary); }
 .w-spotlight-who { color: var(--cds-text-primary); font-weight: 600; }
 .w-spotlight-words { max-inline-size: 40ch; margin: 0; font-size: var(--cds-heading-04-font-size, 1.75rem); font-weight: 300; line-height: var(--cds-heading-04-line-height, 1.28572); letter-spacing: 0; overflow-wrap: anywhere; text-wrap: pretty; }
-.w-spotlight .cds--stack-horizontal { flex-wrap: wrap; }
+.w-spotlight .cds--stack-horizontal { flex-wrap: wrap; gap: var(--cds-spacing-03); }
+.w-spotlight cds-button.wb-ruling { min-inline-size: 10rem; }
+.w-spotlight cds-button.wb-ruling::part(button) { block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; align-items: center; }
+@media (prefers-reduced-motion: no-preference) {
+  .w-spotlight { transition: opacity 150ms cubic-bezier(0, 0, 0.38, 0.9), translate 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+  @starting-style { .w-spotlight { opacity: 0; translate: 0 var(--cds-spacing-02); } }
+}
 @container spotlight (max-width: 30rem) {
   .w-spotlight { padding: var(--cds-spacing-05); }
   .w-spotlight-words { font-size: var(--cds-heading-03-font-size, 1.25rem); line-height: var(--cds-heading-03-line-height, 1.4); }
+  .w-spotlight cds-button.wb-ruling { flex: 1 1 100%; }
+  .w-spotlight cds-button.wb-ruling::part(button) { max-inline-size: none; }
 }
 
 /* A face and a few words on one line. */
@@ -361,13 +377,17 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-evidence-title { flex: 1 1 auto; margin: 0; }
 .w-evidence-head > .cds--tag { margin: 0; }
 .w-evidence-rows { display: grid; margin: 0; }
-.w-evidence-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--cds-spacing-05); align-items: start; padding: var(--cds-spacing-04) var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.w-evidence-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--cds-spacing-05); align-items: start; padding: var(--cds-spacing-03) var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .w-evidence-label { margin: 0; padding-block-start: var(--cds-spacing-01); color: var(--cds-text-secondary); }
 .w-evidence-value { display: grid; gap: var(--cds-spacing-03); margin: 0; min-inline-size: 0; }
 .w-evidence-value > p { margin: 0; }
-.w-evidence-actions { display: flex; flex-wrap: wrap; }
+.w-evidence-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .w-evidence-actions:empty { display: none; }
-.w-evidence-actions > * { flex: 1 1 9rem; min-inline-size: 0; }
+.w-evidence-actions > * { min-inline-size: 0; }
+.w-evidence-actions > [data-ruling="Export evidence"] { grid-column: 1 / -1; order: -1; background: var(--cds-layer-01); }
+.w-evidence-actions > .w-act::part(button) { background: var(--cds-button-secondary); color: var(--cds-text-on-color); }
+.w-evidence-actions > .w-act:hover::part(button) { background: var(--cds-button-secondary-hover); }
+.w-evidence-actions > :is(.w-act, [data-ruling="Approve and sign"])::part(button) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: none; block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; padding-inline-end: var(--cds-spacing-05); align-items: center; }
 @container evidence (max-width: 20rem) {
   .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
   .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }

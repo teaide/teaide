@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane, the session screen's Stage (docs/design/DESIGN.md §13, The session): a goal as a session to go on with, under it the people present and the goal's agents as one row of faces, the moment that waits (an agent's question with its answers, a call for consent, or the live line of the agent at work with its thinking as it streams, folded once the turn is over) drawn large above the composer; its history, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
+{-| The Classic IDE's agent pane, the session screen's Stage (docs/design/DESIGN.md §13, The session): a goal as a session to go on with, under it the people present and the goal's agents as one row of faces, the moment that waits (an agent's question with its answers, a call for consent, or the live line of the agent at work with its thinking as it streams, folded once the turn is over) drawn large under the faces; then its history, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -737,6 +737,7 @@ view model =
                     ]
                 , stage
                 , standing
+                , moment
                 , Widget.column
                     (case List.reverse turns of
                         latest :: earlier ->
@@ -771,7 +772,6 @@ view model =
                         [] ->
                             []
                     )
-                , moment
                 ]
 
         rail current =

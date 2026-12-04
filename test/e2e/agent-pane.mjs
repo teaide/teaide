@@ -238,6 +238,25 @@ check("which asks first", await settled(() => !!document.querySelector("#halt-co
 await page.locator("#halt-confirm").click();
 check("and then stops the goal", !!(await until(() => logged("goal.ended").find((event) => event.payload.goal === crash && event.payload.ending.tag === "stopped"), 15000)));
 check("a stopped goal offers no Stop", await settled(() => !document.querySelector('.wb-view[data-view="agent"] .wb-ruling[data-ruling="Stop goal"]'), null, 5000));
+
+// The workbench holds at every width the session screens are drawn for: from a phone's 320 px to a desktop's, nothing
+// in the header or the agent pane, wherever it is open, runs past the window or scrolls sideways.
+for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
+  await page.setViewportSize({ width, height });
+  await page.waitForTimeout(400);
+  const runs = await page.evaluate(() => {
+    const header = document.querySelector(".wb-header");
+    const found = document.querySelector('.wb-view[data-view="agent"]');
+    const view = found && found.checkVisibility() && found.getBoundingClientRect().width > 0 ? found : null;
+    return {
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      header: [...(header?.children ?? [])].filter((node) => node.checkVisibility() && node.getBoundingClientRect().right > innerWidth + 0.5).map((node) => node.id || node.className),
+      pane: view ? view.scrollWidth - view.clientWidth : 0,
+      past: view ? [...view.querySelectorAll("*")].filter((node) => node.checkVisibility() && node.getBoundingClientRect().right > view.getBoundingClientRect().right + 0.5).slice(0, 3).map((node) => `${node.tagName.toLowerCase()}.${[...node.classList].join(".")}`) : [],
+    };
+  });
+  check(`at ${width} px nothing in the header or the agent pane runs past the window`, runs.page <= 0 && runs.header.length === 0 && runs.pane <= 1, JSON.stringify(runs));
+}
 check("no page errors", errors.length === 0, errors.join("\n"));
 
 await browser.close();

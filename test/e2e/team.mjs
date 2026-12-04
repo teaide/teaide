@@ -311,13 +311,13 @@ await closeQueue(maya);
 // sideways, and the geometry probe finds no text cut or broken. Mira, who only commented on a line, is in the face row,
 // each person in a warm colour of their own; the long line of the diff wraps; and her comment becomes an instruction to
 // the agent in one click, first in the wheel's queue for Sam, who asked and holds the wheel. Asking for the room or the
-// Stage by name places it.
-for (const [width, height] of [[390, 844], [1440, 900]]) {
+// Stage by name places it. It holds at every width the session screens are drawn for, 320 px to 1440.
+for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
   const seat = await browser.newContext({ viewport: { width, height } });
   const page = await seat.newPage();
   page.on("pageerror", (e) => errors.push(`room ${width}: ${e}`));
   const target = new URL(chrome.address(ownerUrl, { layout: "" }));
-  if (width < 600) target.searchParams.set("arrangement", "workbench");
+  if (width < 672) target.searchParams.set("arrangement", "workbench");
   await page.goto(target.toString());
   const card = '#canvas[data-view="room"] .w-evidence';
   const drew = !!(await until(() => page.evaluate((card) => /Sam Okafor/.test(document.querySelector(card)?.innerText ?? ""), card), 60000));
@@ -362,7 +362,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   const faults = [...found.words, ...found.clipped, ...found.sideways];
   check(`the Room at ${width}: no word breaks, nothing cut, no pane scrolled sideways (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
   await shot(page, `room-${width}`);
-  if (width > 600)
+  if (width === 1440)
     for (const [words, view, title] of [["open the review room", "room", "Review room"], ["покажи сцену", "agent", "Agents"]]) {
       await page.locator("#canvas .wb-composer-field").fill(words);
       await page.locator("#canvas .wb-composer-field").press("Enter");

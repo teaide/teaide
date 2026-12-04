@@ -324,9 +324,22 @@ view model =
                     )
                 )
 
+        steering person =
+            Maybe.withDefault Widget.Unpicked
+                (Maybe.map
+                    (\found ->
+                        if same person (known found.handle found.name) then
+                            Widget.Picked
+
+                        else
+                            Widget.Unpicked
+                    )
+                    holder
+                )
+
         roomBar =
             Widget.faces
-                (List.map (\person -> (\face -> { face | detail = doing person }) (personFace person)) everyone
+                (List.map (\person -> (\face -> { face | detail = doing person, lit = steering person }) (personFace person)) everyone
                     ++ List.map (\agent -> agentFace (if Just agent.id == Maybe.map (.writer >> .agent) change then Widget.Picked else Widget.Unpicked) agent) mine
                 )
 
@@ -669,11 +682,56 @@ view model =
                            )
                 , actions = [ Widget.act (Open (Review found.change)) "Open the record", Widget.ruling (Widget.ExportEvidence found.change), Widget.ruling (Widget.Sign found.change) ]
                 }
+        compact count =
+            if count >= 1000000 then
+                String.fromInt (count // 1000000) ++ "." ++ String.fromInt (modBy 10 (count // 100000)) ++ "M"
+
+            else if count >= 100000 then
+                String.fromInt (count // 1000) ++ "k"
+
+            else if count >= 1000 then
+                String.fromInt (count // 1000) ++ "." ++ String.fromInt (modBy 10 (count // 100)) ++ "k"
+
+            else
+                String.fromInt count
+
+        standing found =
+            Widget.status
+                (case ( found.ended, List.any (\agent -> agent.state == Bus.NeedsYou) mine ) of
+                    ( "", True ) ->
+                        Bus.NeedsYou
+
+                    ( "", False ) ->
+                        Bus.Running
+
+                    ( "done", _ ) ->
+                        Bus.Done
+
+                    ( "failed", _ ) ->
+                        Bus.Failed
+
+                    ( "no-toolchain", _ ) ->
+                        Bus.Failed
+
+                    _ ->
+                        Bus.Stopped
+                )
+                (String.join " · "
+                    (List.filter (not << String.isEmpty)
+                        [ found.branch
+                        , if found.budget > 0 then
+                            compact found.tokens ++ " of " ++ compact found.budget ++ " tokens"
+
+                          else
+                            ""
+                        ]
+                    )
+                )
     in
     Widget.column
-        ([ Widget.heading (Maybe.withDefault "Review room" (Maybe.map .text goal))
-         , roomBar
-         ]
+        ([ Widget.heading (Maybe.withDefault "Review room" (Maybe.map .text goal)) ]
+            ++ Maybe.withDefault [] (Maybe.map (\found -> [ standing found ]) goal)
+            ++ [ roomBar ]
             ++ Maybe.withDefault [] (Maybe.map (\found -> [ wheelPanel found ]) goal)
             ++ Maybe.withDefault [] (Maybe.map List.singleton spotlit)
             ++ Maybe.withDefault [ Widget.muted "Nothing waits for review. A change an agent stages for review shows here with its evidence." ]

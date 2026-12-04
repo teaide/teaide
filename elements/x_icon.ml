@@ -130,6 +130,7 @@ end = struct
       "chevron--right";
       "chevron--up";
       "task";
+      "security";
       "table";
       "error--outline";
       "dot-mark";

@@ -80,8 +80,11 @@
 /* A phone-width window: the header keeps the modes and the actions; the canvas column takes the page's 16 px gutter. */
 @media (max-width: 42rem) {
   .wb-header:has(.wb-modes) .wb-command-centre, .wb-header:has(.wb-modes) .wb-header-menu { display: none; }
-  .wb-modes { margin-inline: auto var(--cds-spacing-03); }
+  .wb-modes { margin-inline: auto 0; }
   .wb-modes .wb-keys { display: none; }
+  .wb-modes cds-content-switcher-item { --cds-layout-density-padding-inline-local: var(--cds-spacing-04); }
+  .wb-modes .wb-mode-name { padding-inline-end: 0; }
+  .wb-modes .wb-mode-name:has(+ .wb-mode-count) { padding-inline-end: var(--cds-spacing-02); }
   .wb-canvas-keys { display: none; }
   .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
 }
@@ -89,6 +92,9 @@
 /* Toasts sit at the bottom right of the canvas, as they sit at the editor area's in the other layouts. */
 .wb:not([data-canvas=""]) .wb-editors { anchor-name: none; }
 .wb:not([data-canvas=""]) .wb-canvas-slot { anchor-name: --wb-editors; }
+
+/* A ghost action on the canvas is quiet text, never link-blue (DESIGN.md §10). */
+.wb-canvas-surface cds-button[kind="ghost"] { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); }
 
 /* In the conversation a ghost action's label sits on the column's edge, its hover band hanging 16 px past it, as rows do. */
 .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="danger-ghost"], .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="ghost"] { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
@@ -153,11 +159,10 @@
 /* An agent is a participant: its row leads with its face, and its thread's guide, on its title's edge, takes the
    agent's colour, so who said what reads at a glance. Its steps are sentences and wrap whole. */
 .wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face) + .cds--stack-vertical { margin-inline-start: calc(var(--cds-spacing-08) + var(--cds-spacing-02) - 2px); border-inline-start-width: 2px; }
-.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="cyan"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-cyan); }
-.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="purple"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-purple); }
-.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="teal"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-teal); }
-.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="magenta"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-magenta); }
-.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="blue"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-blue); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="cyan"]) + .cds--stack-vertical { border-inline-start-color: var(--w-cool-cyan); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="purple"]) + .cds--stack-vertical { border-inline-start-color: var(--w-cool-purple); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="teal"]) + .cds--stack-vertical { border-inline-start-color: var(--w-cool-teal); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="blue"]) + .cds--stack-vertical { border-inline-start-color: var(--w-cool-blue); }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-row .w-row-title { white-space: normal; text-wrap: pretty; }
 /* The thread ends on its agent's actions, on the steps' icon edge, close under the last step: no band of nothing with a
    lone stop at its far end. */
@@ -223,10 +228,15 @@
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
-/* The goal is the title of the page: heading-04 where the column has room, heading-03 on a phone; on a narrow canvas
-   the budget takes a line of its own under the branch instead of crowding it. */
+/* The goal is the title of the page, light: heading-06 where the column has room, heading-04 on a phone, heading-03 on
+   the narrowest; its quiet actions sit level with its first line. On a narrow canvas the budget takes a line of its own
+   under the branch instead of crowding it. */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { font-weight: 300; letter-spacing: 0; }
+@container canvas (min-width: 23rem) {
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { font-size: var(--cds-heading-04-font-size, 1.75rem); line-height: var(--cds-heading-04-line-height, 1.28572); }
+}
 @container canvas (min-width: 48rem) {
-  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { font-size: var(--cds-heading-04-font-size, 1.75rem); font-weight: var(--cds-heading-04-font-weight, 400); line-height: var(--cds-heading-04-line-height, 1.28572); letter-spacing: 0; }
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { font-size: var(--cds-heading-06-font-size, 2.625rem); line-height: var(--cds-heading-06-line-height, 1.199); }
   .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { margin-block-start: var(--cds-spacing-03); }
 }
 @container canvas (max-width: 30rem) {
@@ -242,10 +252,13 @@
 .wb-canvas-surface[data-view="agent"] .w-said-head, .wb-canvas-surface[data-view="agent"] .w-said-text { margin: 0; }
 .wb-canvas-surface[data-view="agent"] .w-said-head { color: var(--cds-text-secondary); }
 .wb-canvas-surface[data-view="agent"] .w-said-who { color: var(--cds-text-primary); font-weight: 600; }
-.wb-canvas-surface[data-view="agent"] .w-said-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.wb-canvas-surface[data-view="agent"] .w-said-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 300; line-height: var(--cds-heading-03-line-height, 1.4); letter-spacing: 0; }
 .wb-canvas-surface[data-view="agent"] .w-turn { display: grid; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
 .wb-canvas-surface[data-view="agent"] .w-turn-label { margin: 0; color: var(--cds-text-secondary); }
 .wb-canvas-surface[data-view="agent"] .w-turn > .cds--stack-vertical:has(> .cds--stack-vertical > .w-row-picked) { margin-block-start: 0; }
+/* A turn's agents have a head: its label (`Agents · 4`) in the text colour on a 40 px line over the list's hairline. */
+.wb-canvas-surface[data-view="agent"] .w-turn > .w-turn-label:has(+ .cds--stack-vertical .w-row-face) { display: flex; align-items: center; block-size: var(--cds-spacing-08); margin-block-end: calc(-1 * var(--cds-spacing-03)); border-block-end: 1px solid var(--cds-border-subtle-00); color: var(--cds-text-primary); font-weight: 600; }
+.wb-canvas-surface[data-view="agent"] .w-turn > .w-turn-label + .cds--stack-vertical:has(.w-row-face) { border-block-start: 0; }
 .wb-canvas-surface[data-view="agent"] .w-note { margin: var(--cds-spacing-05) 0 0; color: var(--cds-text-helper); }
 /* The transcript's words sit on the column's edge, where the title and the composer sit; its rows' bands hang 16 px past
    it, as every row does (workbench.css, "The inset": a turn passes the flow on). */
@@ -338,18 +351,34 @@ cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size
 #canvas.wb-canvas-surface[data-view="room"] > .cds--stack-vertical { padding: var(--cds-spacing-07) var(--cds-spacing-05) 0; }
 #canvas.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { margin: 0; }
 .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { margin: 0; font-size: var(--cds-heading-05-font-size, 2rem); font-weight: 300; line-height: var(--cds-heading-05-line-height, 1.25); letter-spacing: 0; text-wrap: balance; }
+.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .cds--stack-horizontal { margin-block-start: calc(-1 * var(--cds-spacing-05)); }
 .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-faces { margin-block-start: calc(-1 * var(--cds-spacing-03)); padding-block-end: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-00); }
+/* Where the bar has room for them in one line, each face is a cell: the face, then its name over what it does, cells between hairlines. */
+@container canvas (min-width: 64rem) {
+  .wb-canvas-surface[data-view="room"] .w-faces { flex-wrap: nowrap; column-gap: 0; }
+  .wb-canvas-surface[data-view="room"] .w-faces-gap { display: none; }
+  .wb-canvas-surface[data-view="room"] .w-face { flex: 0 1 auto; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: var(--cds-spacing-04); row-gap: 0; min-inline-size: 0; max-inline-size: 18rem; padding-inline: var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-00); }
+  .wb-canvas-surface[data-view="room"] .w-face:first-child { padding-inline-start: 0; border-inline-start: 0; }
+  .wb-canvas-surface[data-view="room"] .w-face > .w-face-mark { grid-row: 1 / span 2; --w-face-size: var(--cds-spacing-08); }
+  .wb-canvas-surface[data-view="room"] .w-face > .w-face-mark > :is(.w-face-circle, .w-face-square) { font-size: var(--cds-body-compact-01-font-size, 0.875rem); }
+  .wb-canvas-surface[data-view="room"] .w-face-name { align-self: end; margin: 0; }
+  .wb-canvas-surface[data-view="room"] .w-face-detail { align-self: start; }
+}
+.wb-canvas-surface[data-view="room"] .w-patch-number { white-space: nowrap; overflow-wrap: normal; }
 .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { position: sticky; inset-block-end: 0; z-index: 2; align-self: end; border-block-start: 0; padding: var(--cds-spacing-07) 0 var(--cds-spacing-03); background: linear-gradient(to top, var(--cds-background) 70%, transparent); }
 .wb-canvas-surface[data-view="room"] .wb-composer-box { background: var(--cds-layer-01); box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01), 0 2px 6px var(--cds-shadow); }
 .wb-canvas-surface[data-view="room"] .wb-composer-box:has(.wb-composer-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus), 0 2px 6px var(--cds-shadow); }
 .wb-canvas-surface[data-view="room"] .w-patch { overflow-x: auto; border: 0; background: var(--cds-layer-01); }
-.wb-canvas-surface[data-view="room"] .w-patch-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+/* A wrapped line of code goes on past its sign, not under it. */
+.wb-canvas-surface[data-view="room"] .w-patch-code { white-space: pre-wrap; overflow-wrap: anywhere; padding-inline-start: var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="room"] .w-patch-sign { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
 .wb-canvas-surface[data-view="room"] .w-patch-table { font-family: var(--cds-code-02-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-code-02-font-size, 0.875rem); line-height: var(--cds-code-02-line-height, 1.42857); }
 .wb-canvas-surface[data-view="room"] .w-patch-line > td { padding-block: var(--cds-spacing-01); }
 .wb-canvas-surface[data-view="room"] .w-patch-hunk td { padding: var(--cds-spacing-03) var(--cds-spacing-05); }
 .wb-canvas-surface[data-view="room"] .w-patch-thread > td { padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-02); }
 @container canvas (min-width: 64rem) {
-  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical { grid-template: "head head" "faces faces" "change wheel" "change card" "change ." 1fr "composer composer" / minmax(0, 1fr) 24rem; column-gap: var(--cds-spacing-07); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical { grid-template: "head head" "meta meta" "faces faces" "change wheel" "change card" "change ." 1fr "composer composer" / minmax(0, 1fr) 24rem; column-gap: var(--cds-spacing-07); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .cds--stack-horizontal { grid-area: meta; }
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .cds--stack-vertical { align-self: stretch; display: flex; flex-direction: column; }
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .cds--stack-vertical > :last-child { flex: 1 0 auto; }
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { grid-area: head; }
@@ -365,6 +394,7 @@ cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { font-size: var(--cds-heading-04-font-size, 1.75rem); line-height: var(--cds-heading-04-line-height, 1.28572); }
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { position: static; }
   .wb-canvas-surface[data-view="room"] .w-patch-number { inline-size: var(--cds-spacing-06); padding-inline: var(--cds-spacing-02); }
+  .wb-canvas-surface[data-view="room"] .w-patch-table { font-size: var(--cds-code-01-font-size, 0.75rem); }
   .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-evidence { display: contents; }
   .wb-canvas-surface[data-view="room"] .w-evidence > :is(.w-evidence-head, .w-evidence-rows) { background: var(--cds-layer-01); }
   .wb-canvas-surface[data-view="room"] .w-evidence > .w-evidence-rows { margin-block-start: calc(-1 * var(--cds-spacing-06)); }

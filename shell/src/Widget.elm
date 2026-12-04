@@ -2358,7 +2358,7 @@ view widget =
             Html.node "section"
                 [ class "w-evidence", attribute "aria-label" card.title ]
                 [ Html.div [ class "w-evidence-head" ]
-                    [ icon "task" [ class "w-evidence-icon" ]
+                    [ icon "security" [ class "w-evidence-icon" ]
                     , Html.h3 [ class "w-evidence-title cds--type-heading-compact-01" ] [ Html.text card.title ]
                     , Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ colorName card.standing.color) ] [ Html.span [ class "cds--tag__label" ] [ Html.text card.standing.label ] ]
                     ]

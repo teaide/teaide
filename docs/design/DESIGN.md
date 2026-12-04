@@ -373,13 +373,15 @@ status bar: the header carries the modes, Code and Panel, and the routine messag
 
 One column, read top to bottom, every block on one left text edge and one right edge:
 
-- **The goal**: its words as `heading-04` where the canvas is 48 rem or wider, `heading-03` below (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
+- **The goal**: its words light (300) as `heading-06` where the canvas is 48 rem or wider, `heading-04` below, `heading-03` under 23 rem (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
   Done, Failed, Stopped) and a quiet stop at the right edge; under it the branch and the count of agents in
   `$text-secondary`, then the budget as a 4 px meter with its count (`42.2k of 400k tokens`, `code-01` figures) at the
   right; on a canvas under 30 rem the meter takes a line of its own under the branch.
-- **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows (`Widget.participant`): the agent's
-  face, a 32 px square in the agent's `$tag-color-*`, its initials in `$text-inverse` (people are circles), its state's glyph
-  a badge on the face's lower right, cut out by a 2 px ring of the row's own tint; then the agent's title, the status
+- **The agents**: one list per turn under a head, its label (`Agents · 4`, `$text-primary`, semibold) on a 40 px line
+  over a hairline, 48 px rows (`Widget.participant`) between hairlines (`$border-subtle-00`): the agent's
+  face, a 32 px square in the agent's cool hue (below), its initials in `$text-inverse` (people are circles), its state's glyph
+  a 12 px badge on the face's lower right, clear of the initials, cut out by a 2 px ring of the row's own tint;
+  then the agent's title, the status
   word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff (`+2 −1`) at the
   right edge. An agent's colour is its place in the goal, cycling cyan, teal, blue, purple (cool only, never a status colour:
   no red, yellow or green), so up to four agents of a goal never share one; a running agent's badge turns slowly.
@@ -580,21 +582,26 @@ waits for review. Both are pack widgets (`IdeAgents`, `IdeRoom`), each the other
 can be asked for by name ("show the stage", "open the review room", "открой комнату ревью").
 
 - **Faces** (`Widget.faces`, one row): people first as circles (48 px, one initial), a hairline, then the goal's agents
-  as squares in a cool `$tag-color-*` (cyan, teal, blue, purple), their initials in `$text-inverse`; the state is a
-  badge on the lower right. A person's colour is one of five warm hues of Carbon's palette (`Widget.Warm`: orange, rose,
+  as squares in a cool hue of Carbon's palette (cyan 30, teal 40, blue 50, purple 40 on the dark theme, 60–70 on g10, as
+  people's warm ones, never the pale `$tag-color-*`), their initials in `$text-inverse`; the state is a
+  badge on the lower right. Every face sits in a thin ring cut out of the surface (2 px of `$background`, 1 px of
+  `$border-subtle-01`). A person's colour is one of five warm hues of Carbon's palette (`Widget.Warm`: orange, rose,
   coral, gold, clay; the 40s on the dark theme, the 70s on g10) and follows who they are, not where they stand:
   `Widget.warmth` hashes their id to a hue and gives the next free one to whoever would share it, so up to five people
   never share a colour and listing them in another order changes none (a property test in
   `test/pbt/layers/pbt_seat.ml`). Under each face its name (`heading-compact-01`)
-  and what it does (`label-01`, the role for a person). The face the moment belongs to is ringed in its colour. Where
+  and what it does (`label-01`, the role for a person). The face the moment belongs to (who asks; in the Room, who holds
+  the wheel) is ringed in its colour, 4 px. Where
   the row has under 36 rem the names wait in each face's title. The agents' rows in the conversation lead with the same
   squares.
-- **Stage.** The goal title, the faces, the turns with the earlier ones collapsed into one accordion line each (Turn n
-  · the words · the agents) and the latest open, then **the moment** (`Widget.spotlight`): the waiting question with
-  its answers, a consent, a change to review or a conflict, else the live line of the running agent with its thinking
-  as it streams (folded to the last thought once the turn is over), its words light
-  `heading-04` (`heading-03` under 30 rem) on `$layer-01`; then the composer, addressed by its placeholder to the chat.
-- **Room.** The goal title in light `heading-05`, the room bar (the faces of everyone in the change: the people present
+- **Stage.** The goal title, the faces, then **the moment** (`Widget.spotlight`) right under them, in view on the first
+  screen at every width: the waiting question with its answers (the first one primary, the rest tertiary, 48 px), a
+  consent, a change to review or a conflict, else the live line of the running agent with its thinking as it streams
+  (folded to the last thought once the turn is over), its words light `heading-04` (`heading-03` under 30 rem) on
+  `$layer-01`, rising 4 px into place as it arrives; then the turns, the person's words light `heading-03`, the earlier
+  turns collapsed into one accordion line each (Turn n · the words · the agents) and the latest open; then the
+  composer, addressed by its placeholder to the chat.
+- **Room.** The goal title in light `heading-05`, under it the goal's status tag, branch and tokens, the room bar (the faces of everyone in the change: the people present
   and those who took part, who asked, commented, approved or steer, each with their role and what they are doing or
   did, only what they did when they are away; then the agents, the one that wrote the change ringed), **the wheel** (handed
   to any member with the steer right, here or not), the agent at the wheel in the spotlight with its live thinking, the change
@@ -607,11 +614,15 @@ can be asked for by name ("show the stage", "open the review room", "откро�
     known and is someone else (a property test in `test/pbt/rows/pbt_evidence.ml`).
   - Roll back: `git revert <commit>` once the change is merged, never before.
   - No Checks row: agents' test runs are not journaled per change yet, and the card never invents one.
-  - Open the record and **Approve and sign** (`Widget.Sign`, the person's own ruling through the review queue's
-    accept), touching, secondary then primary.
-- **Widths.** From 64 rem the change takes the left and the wheel and the card a 24 rem right column, the card held in
+  - Export evidence, a quiet ghost line; under it Open the record and **Approve and sign** (`Widget.Sign`, the
+    person's own ruling through the review queue's accept), touching, 48 px, secondary then primary.
+  Rows are dense: 8 px above and below, a 7 rem label column. The head's glyph is Carbon's `security` shield.
+- **Widths.** From 64 rem the room bar is one line of cells, each a 40 px face with its name over what it does, the
+  cells between hairlines; under it the faces wrap with their names under them. From 64 rem the change takes the left
+  and the wheel and the card a 24 rem right column, the card held in
   view while the patch scrolls, and the change's column runs down to the composer, so no empty band opens under a
-  short change. A line of code wraps inside its own box at every width, never cut. Under 42 rem it is one column and the
+  short change. A line of code wraps inside its own box at every width, never cut, and its line numbers never break
+  (`code-01` under 42 rem). Under 42 rem it is one column and the
   card's decision pair stays pinned to the canvas's foot until the card has passed; under 20 rem a card row puts its
   label above its value.
 - **The wheel** (`Widget.wheel`, folded from the journal by `core/sessions/wheel.ml`): who steers the goal's agents,

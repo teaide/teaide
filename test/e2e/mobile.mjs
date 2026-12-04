@@ -394,6 +394,10 @@ await pixel.locator("#pairing-code-input input").fill(second.replace("-", "").to
 await pixel.locator("#pairing-submit").tap();
 check("a typed code pairs a second device, case and dashes aside", !!(await until(() => pixel.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen === "#/inbox"))));
 check("the Pixel's inbox does not scroll sideways at 360 px", await pixel.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1)));
+await pixel.setViewportSize({ width: 320, height: 640 });
+await pixel.waitForTimeout(300);
+check("nor at 320 px, the narrowest phone", await pixel.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1)));
+await pixel.setViewportSize({ width: 360, height: 800 });
 if (shots)
   for (const theme of ["g100", "g10"]) {
     await pixel.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
