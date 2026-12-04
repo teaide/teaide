@@ -237,7 +237,7 @@ let () =
           | `Move, Some (Summoned { ops = [ Place_view { view = placed; dock = into; _ } ]; _ }) -> placed = view && into = wanted
           | _, found ->
               Test.fail_reportf "%s read as %s" said
-                (match found with None -> "nothing" | Some (Summoned { said; _ }) -> said | Some (Asked { question; _ }) -> question | Some (Connecting _) -> "connecting" | Some (Defining name) -> "defining " ^ name));
+                (match found with None -> "nothing" | Some (Summoned { said; _ }) -> said | Some (Asked { question; _ }) -> question | Some (Connecting _) -> "connecting" | Some (Defining name) -> "defining " ^ name | Some (Toolchain _) -> "toolchain"));
       Test.make ~name:"“hide it” and “put it on the left” name the panel named last, and nothing without one; a name two panels begin with asks; work is never a summoning"
         ~count:(Pbt.count 200)
         Gen.(
@@ -360,7 +360,9 @@ let () =
                 | Some (Asked { question; _ }) -> "asked " ^ question
                 | Some (Connecting { machine = Named named; path; _ }) -> "connecting to " ^ named ^ " at " ^ Option.value ~default:"-" path
                 | Some (Connecting { machine = Unnamed; _ }) -> "connecting to an unnamed machine"
-                | Some (Defining name) -> "defining " ^ name));
+                | Some (Defining name) -> "defining " ^ name
+                | Some (Toolchain Which_toolchain) -> "which toolchain"
+                | Some (Toolchain (Use_switch name)) -> "use switch " ^ name));
       Test.make ~name:"words ask where a name is defined with no model, in English and Russian, keeping its case" ~count:(Pbt.count 200)
         Gen.(
           pair

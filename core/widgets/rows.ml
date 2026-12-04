@@ -251,9 +251,10 @@ let fold events =
           | Integration_call { integration; tool; _ } -> integration ^ "." ^ tool
           | Teagent_question { question } -> question
           | App_rights { title; _ } -> "rights for " ^ title
+          | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch
         in
         { folded with waiting = folded.waiting @ [ { key; agent; title; kind = `Consent } ] }
-    | Consent_asked { asker = For_widget _ | For_review _; _ } -> folded
+    | Consent_asked { asker = For_widget _ | For_review _ | For_teaide; _ } -> folded
     | Consent_answered { consent = Consent_id key; _ } -> settled key
     | Merge_conflicted { diff = Diff_id key; files; _ } ->
         let agent = Option.value ~default:"" (List.assoc_opt key folded.authors) in

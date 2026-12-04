@@ -310,6 +310,7 @@ let protocol =
               { tag = "agent"; constructor = "for_agent"; carries = Value (Id "agent") };
               { tag = "widget"; constructor = "for_widget"; carries = Value (Id "widget") };
               { tag = "review"; constructor = "for_review"; carries = Value (Id "pull") };
+              { tag = "teaide"; constructor = "for_teaide"; carries = Bare };
             ];
         };
         {
@@ -327,6 +328,7 @@ let protocol =
                   field "standing" (Variant "author_standing");
                   field "rights" (List String);
                 ];
+              case "toolchain_switch" [ field "switch" String; field "ocaml" String; field "server" String ];
             ];
         };
         { name = "author_standing"; cases = [ named "known" "known_author" []; named "unknown" "unknown_author" [] ] };

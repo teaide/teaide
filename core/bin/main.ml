@@ -498,6 +498,9 @@ let () =
                  Lwt.async (fun () -> Converse.watch converse ~owner);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);
+                 (match standing () with
+                 | Trusted -> Lwt.async (fun () -> Switches.Offer.run log ~session ~project:root_dir hub toolchain)
+                 | Untrusted _ -> ());
                  started.stopped)))
   | Ok (New_app { name; starter; within }) -> (
       let config = Layers.Stack.config () in

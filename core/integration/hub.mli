@@ -100,6 +100,12 @@ val keep_secret : t -> integration:string -> variable:string -> string -> (unit,
 (** Reads [.teaide/integrations.json] again and restarts what changed; until the folder is trusted ([Trust]) only
     TeaIDE's own inert servers start. *)
 val reload : t -> unit Lwt.t
+
+(** Starts the named integrations again, those not off, so their servers read the project's toolchain anew. *)
+val restarted : t -> string list -> unit
+
+(** Sets what the core says on an integration's card, such as a language server it cannot find. *)
+val noted : t -> integration:string -> string list -> unit
 val changed : t -> unit Lwt.t
 val connected : t -> unit Lwt.t
 val secrets : t -> string list Lwt.t

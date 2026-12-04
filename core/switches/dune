@@ -1,0 +1,4 @@
+(library
+ (name switches)
+ (public_name teaide.switches)
+ (libraries protocol log consent integration trust toolchain re lwt lwt.unix unix yojson))

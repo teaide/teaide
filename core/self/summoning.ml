@@ -1,12 +1,14 @@
 type reach = Speaker | Everyone
 type summoned = { said : string; ops : Protocol.arrangement_op list; reach : reach }
 type machine = Unnamed | Named of string
+type toolchain = Which_toolchain | Use_switch of string
 
 type reading =
   | Summoned of summoned
   | Asked of { question : string; choices : (string * summoned) list }
   | Connecting of { machine : machine; path : string option; access : Protocol.machine_access }
   | Defining of string
+  | Toolchain of toolchain
 
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
@@ -308,7 +310,22 @@ let read map ~within text =
                   trimmed token)
                 (String.split_on_char ' ' (String.trim text)))))
   in
-  match (defining (), connecting (), looked (), words) with
+  let toolchain () =
+    let raw = List.filter (fun word -> word <> "") (String.split_on_char ' ' (String.trim text)) in
+    let lowered = List.map String.lowercase_ascii raw in
+    let rec named = function
+      | (("switch" | "свитч"), _) :: (_, name) :: _ -> Some (String.trim (String.map (function '"' | '\'' | '?' | '!' | ',' | ';' -> ' ' | c -> c) name))
+      | _ :: rest -> named rest
+      | [] -> None
+    in
+    let using = List.exists (fun word -> List.mem word [ "use"; "используй"; "использовать"; "возьми" ]) lowered in
+    let asking = List.exists (fun word -> List.mem word [ "toolchain"; "toolchain?"; "тулчейн"; "тулчейн?" ]) lowered in
+    match (using, Option.bind (named (List.combine lowered raw)) (function "" -> None | name -> Some name), asking) with
+    | true, Some name, _ -> Some (Toolchain (Use_switch name))
+    | _, _, true -> Some (Toolchain Which_toolchain)
+    | _, _, false -> None
+  in
+  match (Option.fold ~none:(toolchain ()) ~some:Option.some (defining ()), connecting (), looked (), words) with
   | Some reading, _, _, _ | None, Some reading, _, _ | None, None, Some reading, _ -> Some reading
   | None, None, None, ([] | [ _ ]) -> None
   | None, None, None, verb :: rest ->

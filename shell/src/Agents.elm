@@ -219,6 +219,9 @@ canvas goals agents diffs decisions consents conflicts order =
 
                                 AppRights app ->
                                     app.title ++ " asks for its rights"
+
+                                ToolchainSwitch toolchain ->
+                                    "Use opam switch " ++ toolchain.switch ++ "?"
                             )
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Allow once" (Consented consent.id Once)

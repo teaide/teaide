@@ -178,7 +178,7 @@ let () =
           let scope = function
             | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))
             | For_widget widget -> `Widget widget
-            | For_review _ -> `Every_time
+            | For_review _ | For_teaide -> `Every_time
           in
           let always =
             List.exists

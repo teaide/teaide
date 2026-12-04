@@ -73,12 +73,13 @@ let json events notices =
       | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
       | Consent { consent = Consent_id id; asker; call } ->
           ( target "consent" id,
-            (match asker with For_agent agent -> agent_json agent | For_widget _ | For_review _ -> `Null),
-            (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ -> `Null),
+            (match asker with For_agent agent -> agent_json agent | For_widget _ | For_review _ | For_teaide -> `Null),
+            (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ | For_teaide -> `Null),
             match call with
             | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
             | Teagent_question { question } -> `String question
-            | App_rights { title; _ } -> `String ("Rights for " ^ title) )
+            | App_rights { title; _ } -> `String ("Rights for " ^ title)
+            | Toolchain_switch { switch; _ } -> `String ("Use opam switch " ^ switch) )
       | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
       | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
       | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)

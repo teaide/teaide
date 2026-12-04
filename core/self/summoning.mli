@@ -18,15 +18,19 @@ type summoned = { said : string; ops : Protocol.arrangement_op list; reach : rea
 (** Which machine words that connect name: none, so the person is asked where, or one by its alias or as ssh is given it. *)
 type machine = Unnamed | Named of string
 
+(** Words about the project's toolchain: which it is ("which toolchain"), or an opam switch to use ("use switch test54"). *)
+type toolchain = Which_toolchain | Use_switch of string
+
 (** One thing done, one question between the things the words may mean, each answer with what it does, a machine
     to connect to over ssh ("подключи меня к work по ssh", "connect to build-box"), with the folder the words name and
     whether agents may write there, or a name whose definition to open ("where is parse_select defined", "найди
-    определение Index.built"), as code calls it. *)
+    определение Index.built"), as code calls it, or words about the project's toolchain. *)
 type reading =
   | Summoned of summoned
   | Asked of { question : string; choices : (string * summoned) list }
   | Connecting of { machine : machine; path : string option; access : Protocol.machine_access }
   | Defining of string
+  | Toolchain of toolchain
 
 (** Which things a phrase names: one, several (at least two), or none the words can tell. *)
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown

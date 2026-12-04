@@ -95,7 +95,7 @@ let markers = function
   | Clang -> [ "compile_commands.json"; "compile_flags.txt"; "CMakeLists.txt"; ".clangd" ]
   | Elm -> [ "elm.json" ]
 
-let command language =
+let command ~root language =
   let first, fallbacks, install, needs =
     match language with
     | Ocaml -> ({ program = "ocamllsp"; arguments = [] }, [], "opam install ocaml-lsp-server", None)
@@ -119,7 +119,10 @@ let command language =
           "npm install -g @elm-tooling/elm-language-server",
           Some ("elm", "npm install -g elm") )
   in
-  let directories = String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH")) in
+  let directories =
+    List.map (List.fold_left Filename.concat root) [ [ "node_modules"; ".bin" ]; [ ".venv"; "bin" ]; [ "venv"; "bin" ] ]
+    @ String.split_on_char ':' (Option.value ~default:"" (Sys.getenv_opt "PATH"))
+  in
   let located program =
     List.find_map
       (fun directory ->

@@ -299,7 +299,8 @@ let of_events (events : Protocol.event list) =
                                   ~some:(fun command -> integration ^ "." ^ tool ^ ": " ^ command)
                                   (match arguments with `Assoc fields -> Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None) | _ -> None)
                             | Teagent_question { question } -> question
-                            | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights);
+                            | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
+                            | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch);
                           reach;
                           steering = Option.fold ~none:Plain ~some:(fun (steering : Protocol.steering) -> Steered steering.by) steered;
                           answer =

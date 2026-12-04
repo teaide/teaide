@@ -327,6 +327,7 @@ type Action
     | PairPhones
     | Exporting Protocol.EvidenceScope
     | Running Msg
+    | Saying String
     | Safely Safety
 
 
@@ -1545,6 +1546,9 @@ update msg model =
                             Cmd.none
 
                         Protocol.AppRights _ ->
+                            Cmd.none
+
+                        Protocol.ToolchainSwitch _ ->
                             Cmd.none
 
                 Protocol.MountOnline _ ->
@@ -6431,6 +6435,9 @@ waitingForYou model widget =
 
                                             Protocol.AppRights app ->
                                                 app.title ++ " runs with its rights once you allow them."
+
+                                            Protocol.ToolchainSwitch toolchain ->
+                                                "TeaIDE uses opam switch " ++ toolchain.switch ++ " once you allow it."
                                         )
                                     ]
                                     []
@@ -6644,6 +6651,9 @@ performed action model =
         Exporting scope ->
             ( model, send (EvidenceExport { scope = scope }) )
 
+        Saying words ->
+            ( { model | overlay = Bare }, send (InputSubmit { text = words }) )
+
         ShowThreads ->
             ( { model
                 | panel =
@@ -6851,6 +6861,7 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
         , command "machine-connect" "Connect to a machine over SSH" "" (Running (ShowMachine Hosts.ConnectForm))
+        , command "toolchain" "Which toolchain does this project use?" "" (Saying "which toolchain")
         , command "phones" "Pair a phone or a tablet" "" PairPhones
         , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)
         , command "evidence-last-month" "Export evidence for last month" "" (Exporting Protocol.EvidenceLastMonth)
@@ -8301,6 +8312,9 @@ workbench model =
 
                                                                 Protocol.AppRights app ->
                                                                     "Allow " ++ app.title ++ " its rights?"
+
+                                                                Protocol.ToolchainSwitch toolchain ->
+                                                                    "Use opam switch " ++ toolchain.switch ++ " for this project?"
                                                             )
 
                                                     Board.Review _ ->

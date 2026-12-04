@@ -174,7 +174,7 @@ let () =
               || Test.fail_reportf "%S (audience %s) opened in %s, wanted %s" words told
                    (String.concat ", " (List.map (fun shell -> shell.person) opened))
                    (String.concat ", " (List.map (fun shell -> shell.person) wanted))
-          | Some (Asked _ | Connecting _ | Defining _) | None -> Test.fail_reportf "%S did not read as one thing to open" words);
+          | Some (Asked _ | Connecting _ | Defining _ | Toolchain _) | None -> Test.fail_reportf "%S did not read as one thing to open" words);
       Test.make ~name:"words that are not a ref URI are nothing to the shell" ~count:(Pbt.count 300) Pbt.utf8 (fun text ->
           assume (not (String.starts_with ~prefix:"teaide:" text));
           read text = Ok (`String "nothing"));

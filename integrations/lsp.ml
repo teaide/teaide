@@ -51,7 +51,7 @@ let lsp () =
     Mutex.protect (List.assoc language guards) @@ fun () ->
     let state = List.assoc language states in
     let launch () =
-      match Lsp_language.command language with
+      match Lsp_language.command ~root language with
       | Lsp_language.Absent { absence; _ } -> Error (`Language (Lsp_language.Unavailable { language; absence }))
       | Lsp_language.Found invocation -> (
           match Lsp_session.start ~root ~name:(Lsp_language.name language) ~options:(Lsp_language.options language) ~settings:(Lsp_language.settings language) invocation with
@@ -988,7 +988,7 @@ let lsp () =
                      `List
                        (List.map
                           (fun (language, state) ->
-                            let wanted = Lsp_language.command language in
+                            let wanted = Lsp_language.command ~root language in
                             let invocation =
                               match wanted with Lsp_language.Found invocation | Lsp_language.Absent { wanted = invocation; _ } -> invocation
                             in

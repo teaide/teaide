@@ -50,6 +50,7 @@ type alias Integration =
     , reach : String
     , docs : String
     , tools : List Tool
+    , notes : List String
     }
 
 
@@ -222,6 +223,7 @@ catalog value =
                 |> with "reach" Decode.string
                 |> with "docs" Decode.string
                 |> with "tools" (Decode.list tool)
+                |> with "notes" (Decode.oneOf [ Decode.list Decode.string, Decode.succeed [] ])
     in
     case Decode.decodeValue (Decode.list integration) value of
         Ok listed ->
@@ -421,6 +423,7 @@ view model =
                             ]
                       ]
                     , linkRows integration
+                    , List.map (\note -> Widget.notification Widget.Warning "Needs your attention" note) integration.notes
                     , liveSetup integration
                     , if List.isEmpty integration.needs then
                         []

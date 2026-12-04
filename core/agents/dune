@@ -4,6 +4,7 @@
  (libraries
   protocol
   toolchain
+  switches
   watch
   assist
   log

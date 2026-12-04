@@ -42,8 +42,9 @@ type link =
   | Restarting of { error : error; tries : int; retry_in : float }
       (** Its server ended; it starts again in [retry_in] s, the [tries]th time in a row. *)
 
-(** One integration: its configuration, its link, the attempt that may change it, and its restarts in a row. *)
-type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int; mutable tries : int }
+(** One integration: its configuration, its link, the attempt that may change it, its restarts in a row, and what the
+    core says on its card. *)
+type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int; mutable tries : int; mutable notes : string list }
 
 type absent = Connecting of string | Switched_off of string | Unlinked of { title : string; report : string }
 
@@ -487,6 +488,24 @@ let restart t entry =
   relinked t entry Starting;
   Lwt.async (fun () -> connect t entry)
 
+let restarted t names =
+  List.iter
+    (fun entry ->
+      match entry.link with
+      | Off -> ()
+      | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Ready _ | Failed _ | Restarting _ ->
+          if List.mem entry.config.name names then restart t entry)
+    t.entries
+
+let noted t ~integration notes =
+  List.iter
+    (fun entry ->
+      if String.equal entry.config.name integration && entry.notes <> notes then begin
+        entry.notes <- notes;
+        Lwt_condition.broadcast t.signal ()
+      end)
+    t.entries
+
 let reload t =
   Lwt.map
     (fun configs ->
@@ -610,7 +629,7 @@ let start ~project ~path =
       path;
       file;
       entries =
-        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0 }) configs;
+        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] }) configs;
       control =
         Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
           (Device.hosted ~name:"Integration"
@@ -760,6 +779,7 @@ let read t names =
                  | Restarting { error; tries; retry_in } ->
                      tag "restarting" [ ("error", json_of_error error); ("tries", `Int tries); ("retry_in", `Float retry_in) ] );
                ("module", `String (module_name entry.config.name));
+               ("notes", `List (List.map (fun note -> `String note) entry.notes));
                ("needs", `List (List.map (fun need -> `String need) entry.config.live.needs));
                ("reach", `String entry.config.live.reach);
                ("docs", `String entry.config.live.docs);
@@ -1031,7 +1051,7 @@ let host t ~name ~title ~category ~changed tools =
     (fun device ->
       t.entries <-
         List.filter (fun entry -> entry.config.name <> name) t.entries
-        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0 } ];
+        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0; notes = [] } ];
       incr t.generation;
       Lwt_condition.broadcast t.signal ();
       let rec follow () = Lwt.bind (changed ()) (fun () -> stirred t name; follow ()) in

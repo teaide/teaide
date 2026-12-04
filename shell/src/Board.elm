@@ -353,6 +353,9 @@ settle body board =
 
                         ForReview _ ->
                             record
+
+                        ForTeaide ->
+                            record
             in
             { closed
                 | decisions = Dict.map (\_ d -> asked (ForAgent d.agent) d) closed.decisions
@@ -473,6 +476,9 @@ settle body board =
                             record
 
                         ForReview _ ->
+                            record
+
+                        ForTeaide ->
                             record
             in
             { stopped
@@ -1258,6 +1264,9 @@ pendingFor id board =
                             False
 
                         ForReview _ ->
+                            False
+
+                        ForTeaide ->
                             False
 
                 Clash conflict ->

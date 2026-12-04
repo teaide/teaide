@@ -1591,6 +1591,22 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
             | Unreached failure -> Agent_failed { agent; reason = Machines.Failure.explained failure }
             | Interrupted cause -> Agent_stopped { agent; cause });
           None
+      | Some (Toolchain Which_toolchain) ->
+          append t (Agent_finished { agent; summary = Switches.Offer.told ~project:t.project });
+          Lwt.return None
+      | Some (Toolchain (Use_switch name)) ->
+          append t
+            (match Switches.Offer.used ~project:t.project t.hub name with
+            | Ok switch ->
+                Agent_finished
+                  {
+                    agent;
+                    summary =
+                      "This project now builds with opam switch " ^ switch.name ^ " (OCaml " ^ Switches.Version.to_string switch.ocaml
+                      ^ "), written to .teaide/toolchain.json; the code integrations start again in it.";
+                  }
+            | Error (`Offer error) -> Agent_failed { agent; reason = Switches.Offer.explained error });
+          Lwt.return None
       | None -> attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
     in
     released agent;

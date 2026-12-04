@@ -294,9 +294,15 @@ view actions at drawn board =
                                 ++ Maybe.withDefault (pullIdToString pull) (Maybe.map (\found -> "#" ++ String.fromInt found.snapshot.number ++ " " ++ found.snapshot.title) (Dict.get (pullIdToString pull) board.pulls))
                                 ++ ". It writes one review to GitHub."
 
+                        ForTeaide ->
+                            "Asked by TeaIDE for this project"
+
                 scope =
                     case ( consent.call, consent.steered, consent.asker ) of
                         ( AppRights _, _, _ ) ->
+                            Nothing
+
+                        ( ToolchainSwitch _, _, _ ) ->
                             Nothing
 
                         ( _, Just _, _ ) ->
@@ -311,10 +317,16 @@ view actions at drawn board =
                         ( _, Nothing, ForReview _ ) ->
                             Nothing
 
+                        ( _, Nothing, ForTeaide ) ->
+                            Nothing
+
                 allowing =
                     case consent.call of
                         AppRights _ ->
                             "Allow"
+
+                        ToolchainSwitch _ ->
+                            "Use it"
 
                         _ ->
                             "Allow once"
@@ -397,6 +409,13 @@ view actions at drawn board =
                               ]
                             )
 
+                        ToolchainSwitch toolchain ->
+                            ( "Use opam switch " ++ toolchain.switch ++ " for this project?"
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Switch" toolchain.switch, field "OCaml" toolchain.ocaml, field "Language server" toolchain.server ]
+                              , Html.p [ class "cds--type-body-01" ] [ Html.text ("It has " ++ toolchain.server ++ ", which the environment TeaIDE started in lacks. TeaIDE writes .teaide/toolchain.json and starts the code integrations again.") ]
+                              ]
+                            )
+
             in
             modal { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
@@ -411,6 +430,9 @@ view actions at drawn board =
 
                                         Protocol.KnownAuthor ->
                                             ( "info", "From " ++ app.author ++ ".", "It runs with these rights. Deny keeps it to reading, with no network and no project writes." )
+
+                                ( ToolchainSwitch _, _ ) ->
+                                    ( "info", "It can be undone.", "Delete .teaide/toolchain.json to go back to the environment TeaIDE started in." )
 
                                 ( _, Just Protocol.CallReads ) ->
                                     ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )

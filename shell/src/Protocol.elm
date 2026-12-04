@@ -1200,6 +1200,7 @@ type Asker
     = ForAgent AgentId
     | ForWidget WidgetId
     | ForReview PullId
+    | ForTeaide
 
 askerDecoder : Decode.Decoder Asker
 askerDecoder =
@@ -1216,6 +1217,9 @@ askerDecoder =
                     "review" ->
                         Decode.map ForReview (Decode.field "value" (Decode.map PullId Decode.string))
 
+                    "teaide" ->
+                        Decode.succeed ForTeaide
+
                     _ ->
                         Decode.fail ("unknown asker " ++ tag)
             )
@@ -1224,6 +1228,7 @@ type ConsentCall
     = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
     | TeagentQuestion { question : String }
     | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, rights : List String }
+    | ToolchainSwitch { switch : String, ocaml : String, server : String }
 
 consentCallDecoder : Decode.Decoder ConsentCall
 consentCallDecoder =
@@ -1252,6 +1257,13 @@ consentCallDecoder =
                             (Decode.field "author" Decode.string)
                             (Decode.field "standing" authorStandingDecoder)
                             (Decode.field "rights" (Decode.list Decode.string))
+
+                    "toolchain_switch" ->
+                        Decode.map3
+                            (\switch ocaml server -> ToolchainSwitch { switch = switch, ocaml = ocaml, server = server })
+                            (Decode.field "switch" Decode.string)
+                            (Decode.field "ocaml" Decode.string)
+                            (Decode.field "server" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown consent_call " ++ tag)
