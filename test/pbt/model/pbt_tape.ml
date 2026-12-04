@@ -41,7 +41,7 @@ let numbered session =
             ((cue, turn + 1) :: List.remove_assoc cue seen, (cue, turn, recorded) :: done_))
           ([], []) session))
 
-let replayed model (cue, turn) = Lwt_main.run (Model.turn model ~cue ~system:"the system" (history turn))
+let replayed model (cue, turn) = Lwt_main.run (Model.turn model ~cue ~limit:Model.longest ~system:"the system" (history turn))
 
 let () =
   Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-tape-config" "");

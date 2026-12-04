@@ -34,15 +34,15 @@ type criticism = { standing : Design.Critique.finding list; seen : Design.Critiq
 val criticise :
   t ->
   caller ->
-  Model.t ->
+  Servers.Meter.t ->
   subject:string ->
   Design.Target.t ->
   Design.Shot.Viewport.t ->
   shots:Design.Shot.Id.t list ->
   Design.Critique.finding list ->
-  (criticism, [> `Model of Protocol.model_fault | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t
+  (criticism, [> `Model of Protocol.model_fault | `Killed of string | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t
 
 (** Which of two versions the critic prefers, asked in both orders: the one it picks both times, else [Neither]; with
     the tokens both turns took. *)
 val preferred :
-  Model.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t
+  Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t

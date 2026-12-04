@@ -84,15 +84,15 @@ type bench = {
   shoot :
     Design.Target.t -> label:string -> Design.Shot.Viewport.t list -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t;
   criticise :
-    Model.t ->
+    Servers.Meter.t ->
     subject:string ->
     Design.Target.t ->
     Design.Shot.Viewport.t ->
     shots:Design.Shot.Id.t list ->
     Design.Critique.finding list ->
-    (Studio.criticism, [ `Model of Protocol.model_fault | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
+    (Studio.criticism, [ `Model of Protocol.model_fault | `Killed of string | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
   preferred :
-    Model.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
+    Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
   again : unit -> unit Lwt.t;
 }
 
@@ -138,7 +138,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
       (function `Done result -> Lwt.return result | `Again -> anew work)
   in
   let critic_patience = 90. in
-  let critic = match tuning.steps.critic with Maker_model -> Some model | Critic_named name -> Some (Model.named model name) | No_critic -> None in
+  let critic = match tuning.steps.critic with Maker_model -> Some model | Critic_named name -> Some (Servers.Meter.named model name) | No_critic -> None in
   let shots name ~label =
     anew @@ fun () ->
     Option.fold
@@ -279,6 +279,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   let turned number history =
     Lwt.bind (anew (fun () -> Servers.Turn.asked model ~cue:(Widget { wish }) ~stable ~system history)) (function
       | Error (`Model fault) -> Lwt.return_error fault
+      | Error (`Killed _) -> Lwt.fail Lwt.Canceled
       | Ok (reply : Servers.Turn.reply) ->
           spend reply.usage;
           Lwt.map (fun () -> Ok reply.text) (on (Answered { attempt = number })))

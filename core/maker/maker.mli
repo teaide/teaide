@@ -2,7 +2,8 @@
     against the live integrations, shoots it at a dock's and a tab's size and critiques the shots; build errors, data
     that did not fit and what the critique found go back to the model, and the best version is kept. The maker runs as
     a teagent session whose OS is granted the one layer folder it writes into and nothing else: each module it writes
-    is a program of that session, and the session's Stop, tokens and journal are the maker's. *)
+    is a program of that session, and the session's Stop and journal are the maker's. Its turns and the critic's go through
+    teagent's model server, held and charged against the goal's job. *)
 
 (** A made widget run once against the live integrations: what it showed on its first data, as the maker judges it. *)
 module Trial : sig
@@ -67,15 +68,15 @@ type bench = {
   shoot :
     Design.Target.t -> label:string -> Design.Shot.Viewport.t list -> (Studio.shot list, [ `Browser of Design.Browser.error ]) result Lwt.t;
   criticise :
-    Model.t ->
+    Servers.Meter.t ->
     subject:string ->
     Design.Target.t ->
     Design.Shot.Viewport.t ->
     shots:Design.Shot.Id.t list ->
     Design.Critique.finding list ->
-    (Studio.criticism, [ `Model of Protocol.model_fault | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
+    (Studio.criticism, [ `Model of Protocol.model_fault | `Killed of string | `Critic of string | `Browser of Design.Browser.error ]) result Lwt.t;
   preferred :
-    Model.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
+    Servers.Meter.t -> subject:string -> first:Design.Shot.Id.t list -> second:Design.Shot.Id.t list -> (Design.Rounds.preference * Servers.Turn.usage) Lwt.t;
   again : unit -> unit Lwt.t;
 }
 
@@ -93,7 +94,7 @@ val made :
   basis:basis ->
   bench:bench ->
   tuning:Tuning.t ->
-  Model.t ->
+  Servers.Meter.t ->
   string ->
   ended Lwt.t
 

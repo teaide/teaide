@@ -87,7 +87,7 @@ let () =
   (match Model.read ~project with
   | Error _ -> check "the replay provider reads its script" (Error "not read")
   | Ok model ->
-      let turn cue history = Lwt_main.run (Model.turn model ~cue ~system:"" history) in
+      let turn cue history = Lwt_main.run (Model.turn model ~cue ~limit:Model.longest ~system:"" history) in
       let user = { Llm.role = User; text = "task" } and assistant = { Llm.role = Assistant; text = "reply" } in
       check "a replayed turn answers with the recorded text and usage"
         (match turn (Planning { goal = "Fix the posts API crash" }) [ user ] with
@@ -116,7 +116,7 @@ let () =
            Lwt_main.run
              (Lwt.pick
                 [
-                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~system:"" [ { Llm.role = User; text = "task" } ]);
+                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~limit:Model.longest ~system:"" [ { Llm.role = User; text = "task" } ]);
                   Lwt.map (fun () -> `Waiting) (Lwt_unix.sleep 0.3);
                 ])
          with
@@ -132,7 +132,7 @@ let () =
   | Error _ -> check "the command provider reads its setup" (Error "not read")
   | Ok model ->
       check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
-        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~system:(String.make 400_000 'x') [ { Llm.role = User; text = "task" } ]) with
+        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~limit:Model.longest ~system:(String.make 400_000 'x') [ { Llm.role = User; text = "task" } ]) with
         | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
         | Error (`Model fault) -> Error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
         | Ok _ -> Error "answered"

@@ -1,6 +1,6 @@
 # teagent as TeaIDE's kernel
 
-Design, proposed 2026-12-02. Nothing is built.
+Design, proposed 2026-12-02. Built so far: K1 (2026-12-02) and K2 (2026-12-04), on teagent 91c5cbe (R-T163, R-T164, the first part of R-T166, roots of R-T168).
 
 This note changes one line of `docs/os.md` §1: the kernel is teagent, not TeaIDE's core. TeaIDE becomes the compositor plus a set of servers. It continues teagent's `docs/micro-os.md` (in ~/Home/rune), which already turned teagent's call table into an OS value. Here that value becomes a capability system, built the way current small kernels are built.
 
@@ -90,7 +90,7 @@ Keystrokes, drags, scrolls, PTY bytes, LSP traffic and display frames do not cro
 
 - **K0.** A coverage test: no `Out_channel`, `create_process`, `Lwt_process` or `Llm.` outside `core/servers/`. It starts by listing today's violations; the list may only shrink.
 - **K1.** The maker and the critic as teagent sessions with a narrowed OS. This can start before R-T163, on today's `Os.mounting` and `Os.only`.
-- **K2.** The model server: planner, critic and maker turns are metered and stoppable.
+- **K2.** The model server: planner, critic and maker turns are metered and stoppable. **Done 2026-12-04.** Each goal is a teagent job whose token quota is its budget. Every model turn of the goal (the planner, the parts, the layer agent, the arranger, the maker and its critic) goes through `Server.Model.served` over `Model.turn` (`Servers.Meter`): held against the job before it starts, cut to what is left, charged what it used, and journaled in `.teaide/log/goals/<goal>.jsonl`. The goal's `budget.tick`s are those charges, per turn. Stop kills the job, which ends a turn blocked on the model; a turn that cannot hold its estimate ends the job with `Spent Tokens`, which ends the goal over budget, as before, with "Raise budget and continue". `TEAIDE_REPLAY_GOALS` names a folder of such journals: their turns are then answered from them without the model. Still outside: questions (`Agents.ask`) and the `design.critique` tool's critic (unmetered job), see `docs/decisions.md`.
 - **K3.** The integrations hub as supervised servers (D61, done properly).
 - **K4.** The person's commands as calls in the one journal. `core/commands` shrinks to the router.
 - **K5.** git, worktree, and layer, layout and trust writes through servers.

@@ -163,7 +163,7 @@ let preferred model ~subject ~first ~second =
     Lwt.map
       (function
         | Ok (reply : Servers.Turn.reply) -> (Design.Critic.preference reply.text, reply.usage)
-        | Error (`Model _) -> (Design.Rounds.Neither, Servers.Turn.none))
+        | Error (`Model _ | `Killed _) -> (Design.Rounds.Neither, Servers.Turn.none))
       (Servers.Turn.asked model ~cue:(Critiquing { subject = subject ^ " " ^ order }) ~system:Design.Critic.comparing
          [
            Servers.Turn.person
@@ -520,7 +520,7 @@ let serve t caller ~tool arguments =
         | Shot_of_file { path } -> Design.Target.file path
         | Shot_of_widget { widget } -> Design.Target.widget widget
       in
-      match (shot "shot", Model.read ~project:t.project) with
+      match (shot "shot", Result.map (Servers.Meter.unmetered ~project:t.project) (Model.read ~project:t.project)) with
       | None, _ -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "shot, a shot design.critique took") ])
       | _, Error (`Model _) -> Lwt.return_error (failed "no_model" [ ("hint", `String "The project has no .teaide/model.json.") ])
       | Some id, Ok model -> (
@@ -545,6 +545,7 @@ let serve t caller ~tool arguments =
                   | Error (`Browser error) -> Lwt.return_error (refused error)
                   | Error (`Critic report) -> Lwt.return_error (failed "critic_unreadable" [ ("report", `String report) ])
                   | Error (`Model fault) -> Lwt.return_error (failed "model_failed" [ ("fault", Protocol.model_fault_to_json fault) ])
+                  | Error (`Killed report) -> Lwt.return_error (failed "stopped" [ ("report", `String report) ])
                   | Ok criticism ->
                       Lwt.return_ok
                         (`Assoc

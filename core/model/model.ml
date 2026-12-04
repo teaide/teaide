@@ -192,7 +192,9 @@ let content ~project (message : Llm.message) =
                          ])))
            pieces)
 
-let turn t ~cue ?stable ~system history =
+let longest = 16000
+
+let turn t ~cue ?stable ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
@@ -378,7 +380,7 @@ let turn t ~cue ?stable ~system history =
                      ])
                ^ "\n"))
        with Sys_error _ -> ());
-      (match answered with
+      (match Result.map (fun ((reply : Llm.reply), pace) -> ({ reply with usage = { reply.usage with output = min reply.usage.output limit } }, pace)) answered with
       | Ok (reply, At_once) -> Lwt.return_ok reply
       | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
       | Ok (_, Never) -> fst (Lwt.task ())
@@ -444,7 +446,7 @@ let turn t ~cue ?stable ~system history =
                    (`Assoc
                       ([
                          ("model", `String model);
-                         ("max_tokens", `Int 16000);
+                         ("max_tokens", `Int (max 1 (min longest limit)));
                          ("thinking", `Assoc [ ("type", `String "adaptive") ]);
                          ( "output_config",
                            `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );

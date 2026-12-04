@@ -176,7 +176,7 @@ let observed plan =
       (Lwt.pick
          [
            (let open Lwt.Syntax in
-            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning model wish in
+            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning (Servers.Meter.unmetered ~project:(at "model") model) wish in
             let+ () = Lwt_unix.sleep 0.05 in
             ended);
            Lwt.map (fun () -> Maker.Cut "the test gave up after 20 s") (Lwt_unix.sleep 20.);

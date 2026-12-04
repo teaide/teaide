@@ -22,7 +22,10 @@ val absent : t
     a replay is left as it is. *)
 val named : t -> string -> t
 
-(** One turn. [stable] is the start of the system prompt that stays the same from one ask to the next, before
-    [system]: the API caches it and the conversation after it. *)
-val turn : t -> cue:cue -> ?stable:string -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
+val longest : int
+
+(** One turn, its reply cut at [limit] tokens written. [stable] is the start of the system prompt that stays the same
+    from one ask to the next, before [system]: the API caches it and the conversation after it. *)
+val turn :
+  t -> cue:cue -> ?stable:string -> limit:int -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t
