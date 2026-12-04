@@ -148,7 +148,7 @@ check(
   JSON.stringify(measured?.payload),
 );
 const line = await until(
-  () => page.evaluate(() => [...document.querySelectorAll('.wb-view[data-view="agent"] *')].map((node) => node.textContent).find((text) => /^2 turns · 1\.2k in · 8\.2k cached · 100 out · \d+ s$/.test(text.trim()))),
+  () => page.evaluate(() => [...document.querySelectorAll('.wb-view[data-view="agent"] *')].map((node) => node.textContent).find((text) => /^2 turns · 1\.2k in · 8\.2k cached, a tenth of it charged · 100 out · \d+ s$/.test(text.trim()))),
   15000,
 );
 check("the agent pane shows what the goal took as one quiet line", !!line, String(line));
