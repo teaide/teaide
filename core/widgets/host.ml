@@ -992,7 +992,6 @@ let event t ~widget ~path ~text ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
-  let bus = { (bus t name) with audience = Person reply } in
   let still program =
     match Hashtbl.find_opt t.entries name with
     | Some ({ built = Running running; _ } as entry) when running.program == program -> Some (entry, running)
