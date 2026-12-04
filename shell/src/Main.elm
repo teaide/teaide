@@ -7932,35 +7932,41 @@ workbench model =
         overlays =
             (case model.overlay of
                     Reviewing position ->
-                        [ Queue.view
-                            { close = CloseQueue
-                            , browse = Browse
-                            , accept = Accept
-                            , return = Return
-                            , answer = Answer
-                            , consent = Consent
-                            , resolve = Resolve
-                            , acceptLayer = AcceptLayer
-                            , declineLayer = DeclineLayer
-                            , answerAccess = AnswerAccess
-                            , acceptPull = AcceptPull
-                            , tokened = GithubTyped
-                            , connect = ConnectGithub
-                            , askPull = AskPull
-                            , filtered = FilterQueue
-                            , openReview =
-                                case model.workspace of
-                                    Packed _ ->
-                                        Just ReviewPull
+                        [ Html.Split.view (Queue.skeleton CloseQueue)
+                            (\( openReview, ( at, drawn ), board ) ->
+                                Queue.view
+                                    { close = CloseQueue
+                                    , browse = Browse
+                                    , accept = Accept
+                                    , return = Return
+                                    , answer = Answer
+                                    , consent = Consent
+                                    , resolve = Resolve
+                                    , acceptLayer = AcceptLayer
+                                    , declineLayer = DeclineLayer
+                                    , answerAccess = AnswerAccess
+                                    , acceptPull = AcceptPull
+                                    , tokened = GithubTyped
+                                    , connect = ConnectGithub
+                                    , askPull = AskPull
+                                    , filtered = FilterQueue
+                                    , openReview = openReview
+                                    , ignored = Focused
+                                    , noted = Noted
+                                    }
+                                    at
+                                    drawn
+                                    board
+                            )
+                            ( case model.workspace of
+                                Packed _ ->
+                                    Just ReviewPull
 
-                                    Builtin ->
-                                        Nothing
-                            , ignored = Focused
-                            , noted = Noted
-                            }
-                            { position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }
-                            model.arguments
-                            model.board
+                                Builtin ->
+                                    Nothing
+                            , ( { position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
+                            , model.board
+                            )
                         ]
 
                     Searching palette ->
@@ -7979,15 +7985,17 @@ workbench model =
                         ]
 
                     Viewing portal ->
-                        [ Portal.view
-                            { close = Pressing Leave
-                            , edit = Pressing StartEditing
-                            , save = Saved
-                            , send = Sent
-                            , changed = Changed
-                            , external = External
-                            , staged = ShowStaged
-                            }
+                        [ Html.Split.view (Portal.skeleton (Pressing Leave) portal.path)
+                            (Portal.view
+                                { close = Pressing Leave
+                                , edit = Pressing StartEditing
+                                , save = Saved
+                                , send = Sent
+                                , changed = Changed
+                                , external = External
+                                , staged = ShowStaged
+                                }
+                            )
                             portal
                         ]
 

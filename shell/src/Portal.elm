@@ -1,10 +1,11 @@
-module Portal exposing (Actions, Edits(..), File(..), Portal, view)
+module Portal exposing (Actions, Edits(..), File(..), Portal, skeleton, view)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
 import Json.Decode
 import Modal
+import Skeleton
 import Widget exposing (Access(..), Support(..), Widget(..))
 
 
@@ -27,6 +28,17 @@ type alias Portal =
 
 type alias Actions msg =
     { close : msg, edit : msg, save : String -> msg, send : msg, changed : msg, external : msg, staged : msg }
+
+
+skeleton : msg -> String -> Html msg
+skeleton close path =
+    Modal.view { name = "portal-loading", label = "File", heading = path, size = Modal.Large, close = close }
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5", attribute "aria-busy" "true" ]
+            [ Skeleton.line Skeleton.Half
+            , Skeleton.lines 8
+            ]
+        ]
+        []
 
 
 view : Actions msg -> Portal -> Html msg

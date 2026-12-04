@@ -12,8 +12,8 @@ import { probe } from "./geometry-probe.mjs";
 // The rare screens as chunks (Html.Split, docs/decisions.md): the first page loads main.js alone; opening the palette or
 // the notification settings fetches its main.<screen>.js once, shows the screen's skeleton until it arrives, then the
 // screen. With every chunk held back, each skeleton is measured by the geometry probe at 1440 px (the pack's palette and
-// bell, the built-in screens' header actions, an Ask thread and Projects) and at 390 px (the overlays, the
-// phone's threads, notifications and device settings). The core serves the chunks as JavaScript; the licence file lies
+// bell, the built-in screens' header actions, an Ask thread, Projects, the review queue and the file portal) and at
+// 390 px (the overlays, the phone's threads, notifications and device settings). The core serves the chunks as JavaScript; the licence file lies
 // beside them and each chunk's header names it.
 // Usage: node split.mjs [build] [shots-dir]; with a shots dir each measured skeleton is shot at 2x.
 const here = dirname(fileURLToPath(import.meta.url));
@@ -21,6 +21,11 @@ const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
 const shots = process.argv[3];
 if (shots) mkdirSync(shots, { recursive: true });
+// The sandbox reads the packs from <build>/packs; without them the pack's page stays on "Starting classic-ide".
+if (!existsSync(join(build, "packs/classic-ide/ClassicIde.elm"))) {
+  console.error(`split.mjs: ${build} has no packs/classic-ide; give a dune build folder (dune build @default)`);
+  process.exit(2);
+}
 const results = [];
 const check = (name, ok, detail = "") => {
   results.push({ name, ok, detail });
@@ -227,6 +232,48 @@ const measured = async (page, label, pane, { inset = 16, top = 8 } = {}) => {
   await release();
   check("the device settings replace their skeleton", await shown(page, "#mobile-kinds", 5000));
   check("no page errors on the phone", errors.length === 0, errors.join(" | "));
+  await page.close();
+}
+
+// The pack's review queue and file portal: each skeleton at 1440 and, kept open while the window narrows, at 390; the
+// portal from Space on a diff in the queue, once an agent of the sandbox has staged one.
+{
+  const { page, errors, requested, release, hold } = await opened({ width: 1440, height: 1000 }, chrome.address(url));
+  await chrome.drawn(page);
+  const waits = () => page.evaluate(() => Number((document.querySelector("#queue-action")?.getAttribute("aria-label")?.match(/Waiting for you: (\d+)/) ?? ["", "0"])[1]));
+  await settled(page, () => Number((document.querySelector("#queue-action")?.getAttribute("aria-label")?.match(/Waiting for you: (\d+)/) ?? ["", "0"])[1]) > 0, null, 60000);
+  check("an agent of the sandbox stages something for review", (await waits()) > 0);
+  const narrowed = async (label, pane) => {
+    await measured(page, `${label} at 1440`, `${pane} cds-modal-body`);
+    await page.setViewportSize({ width: 390, height: 844 });
+    if (await shown(page, pane, 5000)) await measured(page, `${label} at 390`, `${pane} cds-modal-body`);
+    else check(`${label} at 390: its skeleton stays`, false, pane);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+  };
+  await page.locator("#queue-action").first().click();
+  if (await shown(page, "#queue-loading", 5000)) await narrowed("the review queue", "#queue-loading");
+  else check("the review queue at 1440: its skeleton shows", false);
+  check("opening the queue fetches main.Queue.view.js", requested.includes("main.Queue.view.js"), requested.join(", "));
+  await release();
+  check("the review queue replaces its skeleton", (await shown(page, "#queue", 5000)) && !(await page.$("#queue-loading")));
+  const diff = () => page.evaluate(() => !!document.querySelector("#queue x-diff"));
+  for (let i = 0; i < 20 && !(await diff()); i++) {
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press("j");
+    await page.waitForTimeout(500);
+    if (i % 5 === 4 && !(await page.$("#queue"))) await page.locator("#queue-action").first().click();
+  }
+  if (await diff()) {
+    hold();
+    await page.evaluate(() => document.activeElement?.blur());
+    await page.keyboard.press(" ");
+    if (await shown(page, "#portal-loading", 5000)) await narrowed("the file portal", "#portal-loading");
+    else check("the file portal at 1440: its skeleton shows", false);
+    check("opening a file fetches main.Portal.view.js", requested.includes("main.Portal.view.js"), requested.join(", "));
+    await release();
+    check("the file portal replaces its skeleton", await settled(page, () => !!document.querySelector("#portal x-editor .cm-content, #portal cds-inline-notification") && !document.querySelector("#portal-loading"), null, 10000));
+  } else check("the queue shows a diff to open in the portal", false);
+  check("no page errors in the queue and the portal", errors.length === 0, errors.join(" | "));
   await page.close();
 }
 

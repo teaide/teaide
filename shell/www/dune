@@ -16,6 +16,8 @@
   main.Mobile.threads.js
   main.Notices.view.js
   main.Palette.view.js
+  main.Portal.view.js
+  main.Queue.view.js
   main.Threads.view.js
   dartea.LICENSE.txt)
  (deps
@@ -60,5 +62,7 @@
   main.Mobile.threads.js
   main.Notices.view.js
   main.Palette.view.js
+  main.Portal.view.js
+  main.Queue.view.js
   main.Threads.view.js
   dartea.LICENSE.txt))

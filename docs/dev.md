@@ -15,7 +15,7 @@ dune exec teaide -- ~/some/project
 ### The pinned Dartea
 
 The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`
-now (Dartea main at ea66374, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
+now (Dartea main at 21f3faa, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
 path of that compiler; there is no fallback (the Dartea teagent vendors is older and is never used for the shell). On
 every build `shell/pin/check.exe` checks it and stops the build with a message saying what to do when:
 
@@ -34,9 +34,9 @@ The served `shell/www/main.js` is `dartea make --minify`: Dartea's own minifier,
 names, is written beside it (the core's static server does not serve `.txt` files, so the browser gets a 404 for it). The same program unminified is `_build/default/shell/main.dartea.js`; to debug
 with readable code, copy it over a copy of `www/main.js` and put its `main.dartea.<screen>.js` chunks beside it (it
 loads them by those names). The screens behind `Html.Split` (the palette, the notification panel, the threads, the
-phones, Projects, an Ask thread, the phone's threads, notifications and device settings) are chunks beside `main.js`,
+phones, Projects, an Ask thread, the review queue, the file portal, the phone's threads, notifications and device settings) are chunks beside `main.js`,
 `main.<screen>.js`, which it loads by `import()` the first time the screen shows, with the screen's skeleton until then;
-`shell/www/dune` and `shell/dune` declare each, and `test/e2e/split.mjs` checks them. Nothing outside the program reads
+`shell/www/dune` and `shell/dune` declare each, and `test/e2e/split.mjs [build]` checks them (its build is a dune build folder: the sandbox reads the packs from `<build>/packs`, and without them the page stays on "Starting classic-ide"). Nothing outside the program reads
 its other names:
 `connect.js` reaches it through `globalThis.Dartea` and the ports' keys. The shell's build no longer needs esbuild;
 `npm run kit` and `test/e2e/pbt.mjs` still do.

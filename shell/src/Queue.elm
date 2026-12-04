@@ -1,4 +1,4 @@
-module Queue exposing (Actions, roleName, standingText, view)
+module Queue exposing (Actions, roleName, skeleton, standingText, view)
 
 import Board exposing (Board, Pending(..))
 import Dict
@@ -10,6 +10,7 @@ import Modal
 import Json.Decode as Decode
 import Json.Encode
 import Protocol exposing (AccessAnswer(..), AccessId, ReviewItem(..), ReviewStanding(..), TeamRole(..), Verdict(..), Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), NoteState(..), ProposalId, PullId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Skeleton
 import Widget exposing (Direction(..), Tone(..), Widget(..))
 
 
@@ -77,6 +78,17 @@ standingText standing =
                             "; needs an approval from " ++ String.join ", " owners
                    )
                 ++ "."
+
+
+skeleton : msg -> Html msg
+skeleton close =
+    Modal.view { name = "queue-loading", label = "Review queue", heading = "What waits for you", size = Modal.Large, close = close }
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5", attribute "aria-busy" "true" ]
+            [ Skeleton.lines 2
+            , Skeleton.rows 6
+            ]
+        ]
+        []
 
 
 view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole, github : Maybe String }, token : String } -> Dict.Dict String Decode.Value -> Board -> Html msg

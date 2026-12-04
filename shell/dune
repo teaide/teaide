@@ -22,6 +22,8 @@
   main.dartea.Mobile.threads.js
   main.dartea.Notices.view.js
   main.dartea.Palette.view.js
+  main.dartea.Portal.view.js
+  main.dartea.Queue.view.js
   main.dartea.Threads.view.js
   dartea.LICENSE.txt)
  (deps
