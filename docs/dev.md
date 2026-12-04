@@ -15,7 +15,7 @@ dune exec teaide -- ~/some/project
 ### The pinned Dartea
 
 The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`
-now (Dartea main at 2ff3f13, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
+now (Dartea main at ea66374, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
 path of that compiler; there is no fallback (the Dartea teagent vendors is older and is never used for the shell). On
 every build `shell/pin/check.exe` checks it and stops the build with a message saying what to do when:
 
@@ -31,8 +31,13 @@ property tests: `dune build @test/pbt/pin/runtest --force`.
 
 The served `shell/www/main.js` is `dartea make --minify`: Dartea's own minifier, which wraps the program in a function
 (only `globalThis.Dartea` is global) and keeps the `/*! */` licence header; `dartea.LICENSE.txt`, which that header
-names, is written and served beside it. The same program unminified is `_build/default/shell/main.dartea.js`; to debug
-with readable code, copy it over a copy of `www/main.js`. Nothing outside the program reads its other names:
+names, is written beside it (the core's static server does not serve `.txt` files, so the browser gets a 404 for it). The same program unminified is `_build/default/shell/main.dartea.js`; to debug
+with readable code, copy it over a copy of `www/main.js` and put its `main.dartea.<screen>.js` chunks beside it (it
+loads them by those names). The screens behind `Html.Split` (the palette, the notification panel, the threads, the
+phones, Projects, an Ask thread, the phone's threads, notifications and device settings) are chunks beside `main.js`,
+`main.<screen>.js`, which it loads by `import()` the first time the screen shows, with the screen's skeleton until then;
+`shell/www/dune` and `shell/dune` declare each, and `test/e2e/split.mjs` checks them. Nothing outside the program reads
+its other names:
 `connect.js` reaches it through `globalThis.Dartea` and the ports' keys. The shell's build no longer needs esbuild;
 `npm run kit` and `test/e2e/pbt.mjs` still do.
 
