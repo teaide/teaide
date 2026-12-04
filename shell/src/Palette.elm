@@ -295,6 +295,13 @@ asked query =
 entries : Context action -> Model -> List (Entry action)
 entries context model =
     let
+        inProject path =
+            if String.startsWith "/" path || String.startsWith "~" path || List.member ".." (String.split "/" path) then
+                Nothing
+
+            else
+                Just path
+
         ranked recent key text wanted items =
             let
                 recency item =
@@ -327,7 +334,7 @@ entries context model =
                         List.filterMap
                             (\key ->
                                 if String.startsWith "file:" key then
-                                    Just (String.dropLeft 5 key)
+                                    inProject (String.dropLeft 5 key)
 
                                 else
                                     Nothing
@@ -378,7 +385,7 @@ entries context model =
 
         Workspace _ ->
             if model.answered == Just model.query then
-                List.map Jump model.symbols
+                List.filterMap (\symbol -> Maybe.map (\_ -> Jump symbol) (inProject symbol.path)) model.symbols
 
             else
                 []
@@ -599,9 +606,128 @@ type alias Numbered action =
     { index : Int, entry : Entry action }
 
 
-option : Placement -> Int -> Numbered action -> Html Msg
-option placement chosen numbered =
+option : Placement -> String -> Int -> Numbered action -> Html Msg
+option placement wanted chosen numbered =
     let
+        query =
+            String.toLower (String.replace " " "" wanted)
+
+        marked text =
+            let
+                lowered =
+                    String.toLower text
+
+                chars =
+                    String.toList text
+
+                spans from rest left =
+                    case left of
+                        [] ->
+                            if String.isEmpty rest then
+                                []
+
+                            else
+                                [ Html.text rest ]
+
+                        first :: _ ->
+                            let
+                                stretch length =
+                                    if List.member (first + length) left then
+                                        stretch (length + 1)
+
+                                    else
+                                        length
+
+                                run =
+                                    stretch 1
+
+                                plain =
+                                    String.left (first - from) rest
+                            in
+                            (if String.isEmpty plain then
+                                []
+
+                             else
+                                [ Html.text plain ]
+                            )
+                                ++ Html.mark [ class "palette-hit" ] [ Html.text (String.slice (first - from) (first - from + run) rest) ]
+                                :: spans (first + run) (String.dropLeft (first - from + run) rest) (List.filter (\at -> at >= first + run) left)
+
+                scattered =
+                    List.foldl
+                        (\( at, char ) ( needles, hits ) ->
+                            case needles of
+                                needle :: rest ->
+                                    if Char.toLower char == needle then
+                                        ( rest, at :: hits )
+
+                                    else
+                                        ( needles, hits )
+
+                                [] ->
+                                    ( needles, hits )
+                        )
+                        ( String.toList query, [] )
+                        (List.indexedMap Tuple.pair chars)
+
+                hits =
+                    if String.isEmpty query then
+                        []
+
+                    else
+                        case List.reverse (String.indexes query lowered) of
+                            last :: _ ->
+                                List.range last (last + String.length query - 1)
+
+                            [] ->
+                                case scattered of
+                                    ( [], found ) ->
+                                        found
+
+                                    _ ->
+                                        []
+            in
+            spans 0 text (List.sort hits)
+
+        split path =
+            case List.reverse (String.split "/" path) of
+                name :: folders ->
+                    ( name, List.reverse folders )
+
+                [] ->
+                    ( path, [] )
+
+        located path =
+            let
+                ( name, folders ) =
+                    split path
+
+                ( head, tail ) =
+                    case List.reverse folders of
+                        last :: before ->
+                            ( String.join "/" (List.reverse before), last )
+
+                        [] ->
+                            ( "", "" )
+            in
+            Html.span [ class "palette-file" ]
+                [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked name)
+                , if List.isEmpty folders then
+                    Html.text ""
+
+                  else
+                    Html.span [ class "cds--type-code-01 palette-folder", attribute "title" (String.join "/" folders) ]
+                        [ Html.span [ class "palette-folder-head" ]
+                            (if String.isEmpty head then
+                                []
+
+                             else
+                                marked (head ++ "/")
+                            )
+                        , Html.span [ class "palette-folder-tail" ] (marked tail)
+                        ]
+                ]
+
         chips keys =
             Html.span [ class "palette-keys" ]
                 (List.concatMap
@@ -637,13 +763,13 @@ option placement chosen numbered =
                 Run command ->
                     case placement of
                         Centred ->
-                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], muted command.keys ]
+                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked command.name), muted command.keys ]
 
                         Dropped ->
-                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]
+                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked command.name), chips command.keys ]
 
                 Use tool ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
+                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked tool.name)
                     , tag "outline" tool.integration
                     , case tool.access of
                         Reads ->
@@ -655,11 +781,18 @@ option placement chosen numbered =
                     ]
 
                 Visit path ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text path ] ]
+                    [ located path ]
 
                 Jump symbol ->
-                    [ Html.span [ class "cds--type-code-02" ] [ Html.text symbol.name ]
-                    , muted (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line)
+                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] (marked symbol.name)
+                    , let
+                        ( name, folders ) =
+                            split symbol.path
+                      in
+                      Html.span [ class "cds--type-code-01 palette-folder", attribute "title" (symbol.path ++ ":" ++ String.fromInt symbol.line) ]
+                        [ Html.span [ class "palette-folder-head" ] [ Html.text (symbol.kind ++ " · " ++ String.concat (List.map (\folder -> folder ++ "/") folders)) ]
+                        , Html.span [ class "palette-folder-tail" ] [ Html.text (name ++ ":" ++ String.fromInt symbol.line) ]
+                        ]
                     ]
 
                 Reach number ->
@@ -734,6 +867,23 @@ view context wiring model =
                 shown =
                     entries context model
 
+                wantedOf query =
+                    case mode query of
+                        Files wanted ->
+                            wanted
+
+                        Commands wanted ->
+                            wanted
+
+                        Outline wanted ->
+                            wanted
+
+                        Workspace wanted ->
+                            wanted
+
+                        Line _ ->
+                            ""
+
                 empty title =
                     Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
             in
@@ -746,10 +896,10 @@ view context wiring model =
                                 "md"
 
                             Dropped ->
-                                "lg"
+                                "sm"
                         )
                     , attribute "label-text" "Path, or > @ # : first"
-                    , attribute "placeholder" "Part of a path; > commands and tools, @ symbol in file, # workspace symbol, : line"
+                    , attribute "placeholder" "Search files by name…"
                     , attribute "close-button-label-text" "Clear"
                     , attribute "data-modal-primary-focus" ""
                     , property "value" (Encode.string model.query)
@@ -836,8 +986,12 @@ view context wiring model =
                                             )
                                     )
                                 ]
-                                (List.map (option wiring.placement model.chosen) (List.indexedMap (\index entry -> { index = index, entry = entry }) (List.take 60 shown))) ]
-                , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · > commands and tools · @ symbol in file · # workspace symbol · : line · Esc to close" ]
+                                (List.map (option wiring.placement (wantedOf model.query) model.chosen) (List.indexedMap (\index entry -> { index = index, entry = entry }) (List.take 60 shown))) ]
+                , Html.p [ class "cds--type-helper-text-01 tone-muted palette-hints" ]
+                    (List.concatMap
+                        (\( key, what ) -> [ Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text key ], Html.span [] [ Html.text what ] ])
+                        [ ( "↑↓", "choose" ), ( "↵", "open" ), ( ">", "commands" ), ( "@", "symbols here" ), ( "#", "everywhere" ), ( ":", "line" ) ]
+                    )
                 ]
 
         form filling =

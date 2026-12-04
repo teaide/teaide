@@ -620,22 +620,42 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .wb-waiting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--cds-spacing-07); background: var(--cds-background); }
 .wb-waiting > div { max-inline-size: 40rem; inline-size: 100%; }
 
-/* The palette dropped from a pack's command centre (visual.md 2.11): a floating layer under the header, 40 rem wide, no
-   heading; sm rows with the keys as chips at the right; it fades in and moves 4 px down in 150 ms */
+/* The palette dropped from a pack's command centre (visual.md 2.11): it opens where the command centre stands, its own
+   32 px field over the header's, its left edge on the field's left edge and as wide as the field, 30 rem at least; if
+   that would run past the window its right edge goes on the field's right edge; with no room for either it takes the
+   window less the 16 px gutter. Without anchor positioning it is centred, 40 rem wide. No heading; 32 px rows: a
+   file's name in the UI face, its folder after it in dimmed mono cut in the middle, the matched letters in 600; one
+   line of key hints, gone under 30 rem. It fades in and moves 4 px down in 150 ms. */
 .wb-palette-layer { position: fixed; inset: 0; z-index: 9000; }
 .wb-palette-scrim { position: absolute; inset: 0; }
-.wb-palette { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(40rem, calc(100vw - var(--cds-spacing-07))); max-block-size: 70vh; display: flex; flex-direction: column; overflow: hidden; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-palette-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-palette { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(40rem, calc(100vw - var(--cds-spacing-07))); max-block-size: 70vh; display: flex; flex-direction: column; overflow: hidden; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); container-type: inline-size; animation: wb-palette-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
 @keyframes wb-palette-in { from { opacity: 0; transform: translate(-50%, calc(-1 * var(--cds-spacing-02))); } }
+@supports (anchor-name: --wb-command-centre) {
+  .wb-command-centre-field { anchor-name: --wb-command-centre; }
+  .wb-palette { position: fixed; position-anchor: --wb-command-centre; inset-block-start: anchor(top, var(--cds-spacing-09)); inset-inline-start: anchor(left, var(--cds-spacing-05)); transform: none; inline-size: max(anchor-size(width, 40rem), 30rem); max-inline-size: calc(100vw - 2 * var(--cds-spacing-05)); position-try-fallbacks: --wb-palette-end, --wb-palette-gutters; animation-name: wb-palette-drop; }
+  @keyframes wb-palette-drop { from { opacity: 0; translate: 0 calc(-1 * var(--cds-spacing-02)); } }
+}
+@position-try --wb-palette-end { inset-inline-start: auto; inset-inline-end: anchor(right); }
+@position-try --wb-palette-gutters { inset-inline: var(--cds-spacing-05); inline-size: auto; }
 @media (prefers-reduced-motion: reduce) { .wb-palette { animation-name: wb-palette-fade; } @keyframes wb-palette-fade { from { opacity: 0; } } }
 .wb-palette > .cds--stack-vertical { gap: 0; min-block-size: 0; }
 .wb-palette > .palette-skeleton { gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
 .wb-palette .w-results .cds--list-box__menu { max-block-size: 50vh; }
 .wb-palette .cds--list-box__menu-item { block-size: var(--cds-spacing-07); }
-.wb-palette .cds--list-box__menu-item__option { display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-07); margin-inline: 0; padding-block: 0; padding-inline: var(--cds-spacing-05); border-block-start: 0; }
-.wb-palette .palette-name { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-palette .palette-keys { flex: none; display: inline-flex; gap: var(--cds-spacing-01); }
+.wb-palette .cds--list-box__menu-item__option { display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-07); margin-inline: 0; padding-block: 0; padding-inline: var(--cds-spacing-05); border-block-start: 0; color: var(--cds-text-primary); }
+.wb-palette .palette-name { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-palette .palette-file { display: flex; align-items: center; gap: var(--cds-spacing-03); flex: 1 1 auto; min-inline-size: 0; }
+.wb-palette .palette-file > .palette-name { flex: 0 1 auto; }
+.wb-palette .palette-folder { display: flex; flex: 1 1 0; line-height: 1.125rem; padding-block-start: 1px; min-inline-size: 0; overflow: hidden; white-space: nowrap; color: var(--cds-text-secondary); }
+.wb-palette .palette-folder-head { flex: 0 1000 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-palette .palette-folder-tail { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; }
+.wb-palette .palette-hit { background: none; color: var(--cds-text-primary); font-weight: 600; }
+.wb-palette .palette-keys { flex: none; margin-inline-start: auto; display: inline-flex; gap: var(--cds-spacing-01); }
 .wb-palette .palette-detail { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb-palette > .cds--stack-vertical:not(.palette-form) > p:last-child { margin: 0; padding: var(--cds-spacing-03) var(--cds-spacing-05); border-block-start: 1px solid var(--cds-border-subtle-01); }
+.wb-palette .palette-hints { display: flex; align-items: center; gap: var(--cds-spacing-02); white-space: nowrap; overflow: hidden; }
+.wb-palette .palette-hints > span { margin-inline-end: var(--cds-spacing-03); }
+@container (max-width: 30rem) { .wb-palette .palette-hints { display: none; } }
 .wb-palette .palette-form { padding: var(--cds-spacing-05); gap: var(--cds-spacing-05); overflow: hidden auto; }
 .wb-palette-footer { display: flex; justify-content: flex-end; gap: var(--cds-spacing-03); padding: var(--cds-spacing-03) var(--cds-spacing-05); border-block-start: 1px solid var(--cds-border-subtle-01); }
 

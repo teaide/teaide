@@ -28,7 +28,7 @@ type alias Context msg =
     , threads : List Threads.Row
     , seen : List ( String, Int )
     , integrations : List { name : String, title : String, tools : Int }
-    , problems : { errors : Int, warnings : Int }
+    , problems : { errors : Int, warnings : Int, first : Maybe { path : String, line : Int, message : String } }
     }
 
 
@@ -140,10 +140,28 @@ face context key size =
                             (positive (context.problems.errors + context.problems.warnings))
                             (case ( context.problems.errors, context.problems.warnings ) of
                                 ( 0, 0 ) ->
-                                    [ [ heading "No problems" ] ]
+                                    [ [ heading "No problems", note "In open files" ] ]
 
                                 ( errors, warnings ) ->
-                                    [ [ figureRow [ figure (String.fromInt errors) "errors" ], note (plural warnings "warning" "warnings") ] ]
+                                    [ figureRow
+                                        [ figure (String.fromInt errors)
+                                            (if errors == 1 then
+                                                "error"
+
+                                             else
+                                                "errors"
+                                            )
+                                        , figure (String.fromInt warnings)
+                                            (if warnings == 1 then
+                                                "warning"
+
+                                             else
+                                                "warnings"
+                                            )
+                                        ]
+                                        :: Maybe.withDefault [] (Maybe.map (\first -> [ note ("First at " ++ Maybe.withDefault first.path (List.head (List.reverse (String.split "/" first.path))) ++ ":" ++ String.fromInt first.line) ]) context.problems.first)
+                                    ]
+                                        ++ Maybe.withDefault [] (Maybe.map (\first -> [ [ heading first.message, note (first.path ++ ":" ++ String.fromInt first.line) ] ]) context.problems.first)
                             )
                     , live = []
                     }
@@ -246,7 +264,7 @@ face context key size =
                     (positive (List.length waiting))
                     (case goals of
                         [] ->
-                            [ [ heading "No agents yet", note "Give a goal" ] ]
+                            [ [ heading "All quiet", note "None running" ] ]
 
                         _ ->
                             [ figureRow [ figure (String.fromInt (List.length working)) "at work" ], note (plural (List.length waiting) "needs you" "need you") ]
@@ -325,7 +343,7 @@ face context key size =
                     (positive (List.foldl (\row sum -> sum + unread context.seen row) 0 context.threads))
                     (case context.threads of
                         [] ->
-                            [ [ heading "No threads yet", note "Ask the agents" ] ]
+                            [ [ heading "No questions", note "Ask anything" ] ]
 
                         _ ->
                             [ figureRow [ figure (String.fromInt (List.length context.threads)) "threads" ], note (String.fromInt (List.length fresh) ++ " with news") ]
@@ -630,7 +648,7 @@ terminalInner : String -> String -> Html msg
 terminalInner _ icon =
     Html.div [ class "st-inner" ]
         [ Widget.icon icon [ class "st-icon" ]
-        , Html.div [ class "st-face st-flips-1" ] [ Html.div [ class "st-frame st-tail-frame", attribute "style" "--i:0" ] [ Html.node "x-tail" [ attribute "surface" "view:terminal", attribute "lines" "6", class "st-tail cds--type-code-01" ] [] ] ]
+        , Html.div [ class "st-face st-flips-1" ] [ Html.div [ class "st-frame st-tail-frame", attribute "style" "--i:0" ] [ Html.node "x-tail" [ attribute "surface" "view:terminal", class "st-tail" ] [] ] ]
         ]
 
 

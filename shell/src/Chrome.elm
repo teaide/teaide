@@ -3244,7 +3244,30 @@ view handlers parts arrangement current desktop =
                                 Nothing
 
                 top =
-                    parts.presets Presets.StartBar :: List.filterMap topOf desktop.header
+                    { lead = [ parts.presets Presets.StartBar ]
+                    , centre =
+                        List.filterMap
+                            (\head ->
+                                case head of
+                                    CommandCentre ->
+                                        topOf head
+
+                                    _ ->
+                                        Nothing
+                            )
+                            desktop.header
+                    , trail =
+                        List.filterMap
+                            (\head ->
+                                case head of
+                                    CommandCentre ->
+                                        Nothing
+
+                                    _ ->
+                                        topOf head
+                            )
+                            desktop.header
+                    }
 
                 appTop =
                     parts.presets Presets.StartBar

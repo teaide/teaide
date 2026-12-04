@@ -1087,16 +1087,21 @@ step move model =
         )
 
 
-tally : Model -> { errors : Int, warnings : Int }
+tally : Model -> { errors : Int, warnings : Int, first : Maybe { path : String, line : Int, message : String } }
 tally model =
     let
         problems =
-            List.concat (Dict.values model.problems)
+            List.concatMap (\( path, found ) -> List.map (Tuple.pair path) found) (Dict.toList model.problems)
 
         count severity =
-            List.length (List.filter (\problem -> problem.severity == severity) problems)
+            List.length (List.filter (\( _, problem ) -> problem.severity == severity) problems)
     in
-    { errors = count Error, warnings = count Warning }
+    { errors = count Error
+    , warnings = count Warning
+    , first =
+        Maybe.map (\( path, problem ) -> { path = path, line = problem.line, message = problem.message })
+            (List.head (List.filter (\( _, problem ) -> problem.severity == Error) problems ++ List.filter (\( _, problem ) -> problem.severity == Warning) problems))
+    }
 
 
 diagnoses : Model -> List { path : String, line : Int, message : String }

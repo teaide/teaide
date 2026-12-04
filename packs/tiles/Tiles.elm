@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Layer
 import Live
+import Tests
 import Widget exposing (TileSize(..))
 
 
@@ -19,6 +20,7 @@ type alias Model =
     , budget : Bus.Budget
     , decisions : List Bus.Decision
     , checkout : Checkout
+    , tests : Testing
     , core : Layer.Core
     }
 
@@ -27,7 +29,24 @@ type alias Model =
 -}
 type Checkout
     = Unread
-    | OnBranch { name : String, ahead : Int, behind : Int, changed : List String }
+    | OnBranch { name : String, upstream : Upstream, changed : List String }
+
+
+{-| Where the branch stands against the branch it tracks.
+-}
+type Upstream
+    = Untracked
+    | Tracking { name : String, ahead : Int, behind : Int }
+    | Gone String
+
+
+{-| The project's last test run, if any: still running, or finished with its counts.
+-}
+type Testing
+    = Unlisted
+    | NeverRan
+    | Running { passed : Int, failed : Int }
+    | Finished { passed : Int, failed : Int, skipped : Int }
 
 
 type Msg
@@ -35,6 +54,7 @@ type Msg
     | GotBudget Bus.Budget
     | GotDecisions (List Bus.Decision)
     | GotStatus Decode.Value
+    | GotRuns Decode.Value
     | GotCore Layer.Core
 
 
@@ -45,7 +65,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], checkout = Unread, core = Layer.unknown }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], checkout = Unread, tests = Unlisted, core = Layer.unknown }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -67,6 +87,7 @@ starter =
                 , Bus.on Bus.budget GotBudget
                 , Bus.on Bus.decisions GotDecisions
                 , Git.gitStatusFeed (Encode.object []) GotStatus
+                , Tests.testsRunsFeed (Encode.object []) GotRuns
                 , Layer.listen GotCore
                 ]
     }
@@ -89,17 +110,48 @@ update msg model =
 
         GotStatus value ->
             let
-                upstream field =
-                    Decode.oneOf [ Decode.at [ "upstream", field ] Decode.int, Decode.succeed 0 ]
+                tracked =
+                    Decode.field "state" Decode.string
+                        |> Decode.andThen
+                            (\state ->
+                                if state == "gone" then
+                                    Decode.map Gone (Decode.field "name" Decode.string)
+
+                                else
+                                    Decode.map3 (\name ahead behind -> Tracking { name = name, ahead = ahead, behind = behind })
+                                        (Decode.field "name" Decode.string)
+                                        (Decode.oneOf [ Decode.field "ahead" Decode.int, Decode.succeed 0 ])
+                                        (Decode.oneOf [ Decode.field "behind" Decode.int, Decode.succeed 0 ])
+                            )
 
                 read =
-                    Decode.map4 (\name ahead behind changed -> OnBranch { name = name, ahead = ahead, behind = behind, changed = changed })
+                    Decode.map3 (\name upstream changed -> OnBranch { name = name, upstream = upstream, changed = changed })
                         (Decode.field "branch" Decode.string)
-                        (upstream "ahead")
-                        (upstream "behind")
+                        (Decode.oneOf [ Decode.field "upstream" (Decode.map (Maybe.withDefault Untracked) (Decode.nullable tracked)), Decode.succeed Untracked ])
                         (Decode.oneOf [ Decode.field "files" (Decode.list (Decode.field "path" Decode.string)), Decode.succeed [] ])
             in
             ( { model | checkout = Result.withDefault model.checkout (Decode.decodeValue read value) }, Cmd.none )
+
+        GotRuns value ->
+            let
+                run =
+                    Decode.map4
+                        (\state passed failed skipped ->
+                            if state == "running" || state == "watching" then
+                                Running { passed = passed, failed = failed }
+
+                            else
+                                Finished { passed = passed, failed = failed, skipped = skipped }
+                        )
+                        (Decode.field "state" Decode.string)
+                        (Decode.field "passed" Decode.int)
+                        (Decode.field "failed" Decode.int)
+                        (Decode.oneOf [ Decode.field "skipped" Decode.int, Decode.succeed 0 ])
+
+                read =
+                    Decode.field "runs" (Decode.map (Maybe.withDefault NeverRan << List.head) (Decode.list run))
+            in
+            ( { model | tests = Result.withDefault model.tests (Decode.decodeValue read value) }, Cmd.none )
 
 
 desktop : Layer.Context -> Model -> Desktop.Desktop Msg
@@ -158,20 +210,26 @@ desktop context model =
                 OnBranch on ->
                     let
                         travel =
-                            String.join " · "
-                                (List.filter (not << String.isEmpty)
-                                    [ if on.ahead > 0 then
-                                        "↑" ++ String.fromInt on.ahead
+                            case on.upstream of
+                                Untracked ->
+                                    "No upstream"
 
-                                      else
-                                        ""
-                                    , if on.behind > 0 then
-                                        "↓" ++ String.fromInt on.behind
+                                Gone name ->
+                                    name ++ " is gone"
 
-                                      else
-                                        ""
-                                    ]
-                                )
+                                Tracking far ->
+                                    case ( far.ahead, far.behind ) of
+                                        ( 0, 0 ) ->
+                                            "Up to date with " ++ far.name
+
+                                        ( ahead, 0 ) ->
+                                            "↑" ++ String.fromInt ahead ++ " ahead of " ++ far.name
+
+                                        ( 0, behind ) ->
+                                            "↓" ++ String.fromInt behind ++ " behind " ++ far.name
+
+                                        ( ahead, behind ) ->
+                                            "↑" ++ String.fromInt ahead ++ " ↓" ++ String.fromInt behind ++ " · " ++ far.name
 
                         changes =
                             if List.isEmpty on.changed then
@@ -186,16 +244,13 @@ desktop context model =
                         files =
                             List.map (\path -> Widget.row { icon = Just Widget.DocumentIcon, title = named path, detail = path, meta = "", pick = Widget.Unpicked, run = Just (Open (File path)) }) on.changed
 
-                        changedFrames =
-                            List.map (\paths -> Widget.column (Widget.label "Changed" :: List.map (\path -> Widget.muted (named path)) paths)) (List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) on.changed)) [ 0, 1, 2 ]))
-
                         summary =
                             case on.changed of
                                 [] ->
-                                    Widget.column [ Widget.label on.name, Widget.muted (String.join " · " (List.filter (not << String.isEmpty) [ "No changes", travel ])) ]
+                                    Widget.column [ Widget.label on.name, Widget.muted "Working tree clean", Widget.muted travel ]
 
                                 _ ->
-                                    Widget.column [ Widget.tonedStat Widget.Normal "changed" (String.fromInt (List.length on.changed)), Widget.text on.name, Widget.muted travel ]
+                                    Widget.column [ Widget.label on.name, Widget.muted (plural (List.length on.changed) "file changed" "files changed"), Widget.muted travel ]
                     in
                     Drawn
                         (Widget.liveTile
@@ -207,8 +262,8 @@ desktop context model =
                                     Just (List.length on.changed)
                             , faces =
                                 [ ( Small, [ Widget.label on.name ] )
-                                , ( Medium, summary :: changedFrames )
-                                , ( Wide, summary :: changedFrames )
+                                , ( Medium, [ summary ] )
+                                , ( Wide, [ summary ] )
                                 , ( Large, [ Widget.column (summary :: List.map (\path -> Widget.muted (named path)) (List.take 8 on.changed)) ] )
                                 ]
                             }
@@ -219,6 +274,54 @@ desktop context model =
                                 )
                             )
                         )
+
+        testing =
+            let
+                counts passed failed =
+                    [ Widget.tonedStat
+                        (if failed > 0 then
+                            Widget.Danger
+
+                         else
+                            Widget.Normal
+                        )
+                        "failed"
+                        (String.fromInt failed)
+                    , Widget.stat "passed" (String.fromInt passed)
+                    ]
+
+                said =
+                    case model.tests of
+                        Unlisted ->
+                            [ Widget.label "Tests", Widget.skeleton 1 ]
+
+                        NeverRan ->
+                            [ Widget.label "No test run yet", Widget.muted "Runs from the terminal show here" ]
+
+                        Running run ->
+                            counts run.passed run.failed ++ [ Widget.muted "Running…" ]
+
+                        Finished run ->
+                            counts run.passed run.failed
+                                ++ [ Widget.muted
+                                        (if run.failed > 0 then
+                                            "Last run failed"
+
+                                         else if run.skipped > 0 then
+                                            "Last run passed · " ++ String.fromInt run.skipped ++ " skipped"
+
+                                         else
+                                            "Last run passed"
+                                        )
+                                   ]
+            in
+            Drawn
+                (Widget.liveTile
+                    { badge = Nothing
+                    , faces = [ ( Medium, [ Widget.column said ] ), ( Wide, [ Widget.column said ] ), ( Large, [ Widget.column said ] ) ]
+                    }
+                    (Widget.column (Widget.paneBar [ Widget.iconButton Widget.TerminalIcon "Open the terminal" (Show "terminal") ] :: said))
+                )
 
         views =
             [ view "explorer" "Explorer" Widget.FolderIcon (WidgetNamed "IdeExplorer")
@@ -244,7 +347,7 @@ desktop context model =
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")
-            , view "tests" "Tests" Widget.TestIcon (widgetOr [ "TestExplorer", "TestRunner" ] "Tests" "Add a test widget, such as TestExplorer or TestRunner.")
+            , view "tests" "Tests" Widget.TestIcon (Maybe.withDefault testing (Maybe.map WidgetNamed (List.head (List.filter has [ "TestExplorer", "TestRunner" ]))))
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] "No output" "The dev server's or the build's output shows here.")
             , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
@@ -313,9 +416,8 @@ desktop context model =
                     , tile (ViewPin "explorer") Medium
                     , tile (ViewPin "terminal") Wide
                     , tile (ViewPin "problems") Medium
-                    , tile (ViewPin "tests") Medium
+                    , tile (ViewPin "tests") Wide
                     , tile (ViewPin "search") Medium
-                    , tile (CommandPin "start-palette") Medium
                     ]
               }
             , { name = "Project", tiles = project }

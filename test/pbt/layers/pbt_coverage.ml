@@ -49,6 +49,19 @@ hereFeed _ toMsg =
     Live.listen "node.here" toMsg
 |elm}
 
+let tests =
+  {elm|module Tests exposing (testsRunsFeed)
+
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+
+
+testsRunsFeed : Encode.Value -> (Decode.Value -> msg) -> Sub msg
+testsRunsFeed _ toMsg =
+    Live.listen "tests.runs" toMsg
+|elm}
+
 let libraries =
   [
     ("Action", Widgets.Library.action);
@@ -60,6 +73,7 @@ let libraries =
     ("Layer", Layers.Library.layer);
     ("Git", git);
     ("Node", node);
+    ("Tests", tests);
   ]
 
 (** A layer as the core tells it: its scope, whether this program applies it, and its state. *)

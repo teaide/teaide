@@ -179,7 +179,7 @@ preview session mosaic =
 
 view :
     { event : Event -> msg }
-    -> { mosaic : Mosaic, session : Session, face : String -> Mosaic.Size -> Face msg, form : Form, top : List (Html msg), appTop : List (Html msg), app : Maybe (App msg), sections : List Section, chords : Encode.Value, said : Html msg }
+    -> { mosaic : Mosaic, session : Session, face : String -> Mosaic.Size -> Face msg, form : Form, top : { lead : List (Html msg), centre : List (Html msg), trail : List (Html msg) }, appTop : List (Html msg), app : Maybe (App msg), sections : List Section, chords : Encode.Value, said : Html msg }
     -> List (Html msg)
 view config drawn =
     let
@@ -262,7 +262,6 @@ view config drawn =
                 , attribute "data-tile" placed.key
                 , attribute "data-size" (sizeName placed.size)
                 , attribute "data-place" (String.join "," (List.map String.fromInt [ placed.x, placed.y, placed.width, placed.height ]))
-                , attribute "title" face.title
                 , Html.Events.onClick (event (Opened placed.key))
                 , Html.Events.preventDefaultOn "contextmenu" (Decode.map2 (\x y -> ( event (Menued (TileMenu placed.key x y)), True )) (Decode.field "clientX" Decode.int) (Decode.field "clientY" Decode.int))
                 ]
@@ -423,6 +422,7 @@ view config drawn =
                             "st-screen"
                     )
                 , attribute "data-start" ""
+                , attribute "style" ("--st-count:" ++ String.fromInt (max 1 groupCount))
                 ]
                 [ Html.Keyed.node "div"
                     [ class "st-groups" ]
@@ -471,14 +471,17 @@ view config drawn =
 
         startBar =
             Html.header [ class "st-top st-startbar" ]
-                (Html.h1 [ class "st-title cds--type-heading-03" ] [ Html.text "Start" ]
-                    :: drawn.top
-                    ++ [ drawn.said
-                       , Html.node "cds-button"
-                            [ attribute "kind" "ghost", attribute "size" "sm", class "st-all", attribute "data-start-all" "", Html.Events.onClick (event (Listing (Listed ""))) ]
-                            [ Html.text "All apps", Widget.icon "apps" [ attribute "slot" "icon" ] ]
-                       ]
-                )
+                [ Html.div [ class "st-lead" ] (Html.h1 [ class "st-title cds--type-heading-03" ] [ Html.text "Start" ] :: drawn.top.lead)
+                , Html.div [ class "st-centre" ] drawn.top.centre
+                , Html.div [ class "st-trail" ]
+                    (drawn.said
+                        :: drawn.top.trail
+                        ++ [ Html.node "cds-button"
+                                [ attribute "kind" "ghost", attribute "size" "sm", class "st-all", attribute "data-start-all" "", attribute "aria-label" "All apps", Html.Events.onClick (event (Listing (Listed ""))) ]
+                                [ Html.span [ class "st-all-label" ] [ Html.text "All apps" ], Widget.icon "apps" [ attribute "slot" "icon" ] ]
+                           ]
+                    )
+                ]
 
         recentEntries =
             List.map (\key -> ( key, drawn.face key Mosaic.Small )) session.recent

@@ -280,8 +280,15 @@ update msg model =
 
         GotActive value ->
             let
+                inProject path =
+                    if String.startsWith "/" path || String.startsWith "~" path then
+                        Nothing
+
+                    else
+                        Just path
+
                 active =
-                    Result.withDefault Nothing (Decode.decodeValue (Decode.field "path" (Decode.nullable Decode.string)) value)
+                    Maybe.andThen inProject (Result.withDefault Nothing (Decode.decodeValue (Decode.field "path" (Decode.nullable Decode.string)) value))
             in
             if active == model.active then
                 ( model, Cmd.none )
@@ -591,30 +598,25 @@ view model =
                 Unopened path problem ->
                     Widget.notification Widget.Error ("Could not open " ++ path) problem.text
 
-        changedPaths =
-            Dict.keys model.changes
+        lastFile =
+            Widget.column
+                (Maybe.withDefault [ Widget.label "No file open", Widget.muted "Browse files" ]
+                    (Maybe.map
+                        (\active ->
+                            case List.reverse (String.split "/" active) of
+                                name :: (_ :: _ as folders) ->
+                                    [ Widget.label name, Widget.muted (String.join "/" (List.reverse folders)) ]
 
-        named path =
-            Maybe.withDefault path (List.head (List.reverse (String.split "/" path)))
-
-        changedFigure =
-            case changedPaths of
-                [] ->
-                    Widget.column (Widget.label "No changes" :: Maybe.withDefault [] (Maybe.map (\active -> [ Widget.muted (named active) ]) model.active))
-
-                _ ->
-                    Widget.column
-                        [ Widget.tonedStat Widget.Normal "changed files" (String.fromInt (List.length changedPaths))
-                        , Widget.muted (Maybe.withDefault "" (Maybe.map named model.active))
-                        ]
-
-        changedFrames =
-            List.filter (not << List.isEmpty) (List.map (\at -> List.take 3 (List.drop (3 * at) changedPaths)) [ 0, 1 ])
-                |> List.map (\paths -> Widget.column (List.map (\path -> Widget.muted (named path)) paths))
+                                _ ->
+                                    [ Widget.label active, Widget.muted "Project root" ]
+                        )
+                        model.active
+                    )
+                )
     in
     Widget.liveTile
         { badge = Nothing
-        , faces = [ ( Widget.Medium, [ changedFigure ] ), ( Widget.Wide, changedFigure :: changedFrames ), ( Widget.Large, changedFigure :: changedFrames ) ]
+        , faces = [ ( Widget.Medium, [ lastFile ] ), ( Widget.Wide, [ lastFile ] ), ( Widget.Large, [ lastFile ] ) ]
         }
     <|
     Widget.column

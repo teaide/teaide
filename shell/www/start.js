@@ -124,8 +124,9 @@
           }
         }
         let at = null;
-        for (const grid of this.querySelectorAll("[data-group-grid]")) {
-          const rect = grid.getBoundingClientRect();
+        const grids = [...this.querySelectorAll("[data-group-grid]")].map((grid) => ({ grid, rect: grid.getBoundingClientRect() }));
+        const inside = grids.filter(({ rect }) => x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom);
+        for (const { grid, rect } of inside.length > 0 ? inside : grids) {
           const across = Number(grid.dataset.across) || 6;
           const pitch = rect.width / across;
           if (x < rect.left - pitch / 2 || x > rect.right + pitch / 2 || y < rect.top - pitch || y > rect.bottom + pitch) continue;
@@ -176,10 +177,23 @@
           const surface = [...document.querySelectorAll("[data-surface]")].find((found) => found.dataset.surface === this.getAttribute("surface"));
           const panes = surface ? [...surface.querySelectorAll(".w-terminal-pane")].filter((pane) => typeof pane.lastLines === "function") : [];
           const pane = panes.find((found) => !found.hidden) ?? panes[0];
-          const lines = pane ? pane.lastLines(Number(this.getAttribute("lines")) || 6) : [];
-          const text = lines.length > 0 ? lines.join("\n") : "The terminal's last lines show here.";
-          if (this.textContent !== text) this.textContent = text;
+          const lines = pane ? pane.lastLines(40) : [];
+          const prompt = /^(?:\S+@\S+\s+)?(\S*)\s*[%$#❯›>]\s?(.*)$/;
+          const prompts = lines.map((line, at) => ({ at, found: prompt.exec(line) })).filter((each) => each.found);
+          const ran = prompts.filter((each) => each.found[2].trim() !== "").at(-1);
+          const after = ran ? prompts.find((each) => each.at > ran.at) : undefined;
+          const place = (prompts.at(-1)?.found[1] ?? "").replace(/[\]):]+$/, "");
+          const output = ran ? lines.slice(ran.at + 1, after ? after.at : lines.length).filter((line) => line.trim() !== "").at(-1)?.trim() : undefined;
+          const said = lines.length === 0 ? ["Nothing run yet", "Open to start a shell"]
+            : ran && after ? [ran.found[2].trim(), output ? `Done · ${output}` : "Done"]
+            : ran ? [ran.found[2].trim(), output ? `Running · ${output}` : "Running"]
+            : [place ? `Ready in ${place}` : "Ready", "No command run yet"];
+          if (this.dataset.said !== said.join("\n")) {
+            this.dataset.said = said.join("\n");
+            this.replaceChildren(...said.map((text, index) => Object.assign(document.createElement("span"), { className: index === 0 ? "st-tail-command" : "st-tail-state cds--type-label-01", textContent: text })));
+          }
           this.toggleAttribute("data-empty", lines.length === 0);
+          this.toggleAttribute("data-ran", !!ran);
         };
         if (this.timer === 0) read();
       }

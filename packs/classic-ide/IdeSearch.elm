@@ -556,7 +556,29 @@ view model =
 
         switch name option state =
             Widget.checkbox name state (Switched option)
+
+        searched =
+            Widget.column
+                (if String.isEmpty model.query.pattern then
+                    [ Widget.label "Search code", Widget.muted "Text or regex" ]
+
+                 else
+                    [ Widget.label model.query.pattern
+                    , Widget.muted
+                        (case ( model.results, files ) of
+                            ( Found _, _ :: _ ) ->
+                                summary
+
+                            ( Failed _, _ ) ->
+                                "The search failed"
+
+                            _ ->
+                                "No results"
+                        )
+                    ]
+                )
     in
+    Widget.liveTile { badge = Nothing, faces = [ ( Widget.Medium, [ searched ] ), ( Widget.Wide, [ searched ] ), ( Widget.Large, [ searched ] ) ] } <|
     Widget.screen "Search"
         (Widget.page
             { title = "Search"

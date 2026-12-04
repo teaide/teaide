@@ -128,9 +128,9 @@ const menuOn = async (key, item, sub) => {
 check("the start screen shows its groups: Agents, Code and Project", await settled(() => [...document.querySelectorAll(".st-group-name")].map((name) => name.textContent).join(",") === "Agents,Code,Project", null, 120000), JSON.stringify(await groups()));
 check("there is no status bar, rail or dock: the start screen fills the window under one bar", await page.evaluate(() => !document.querySelector(".wb-rail, .wb-status, .wb-stack") && !!document.querySelector(".st-startbar")));
 check("the default start screen is made of rich tiles: medium and wide (large for an overview), no bare small icons", await page.evaluate(() => ["medium", "wide"].every((size) => document.querySelector(`.st-tile[data-size="${size}"]`)) && !document.querySelector('.st-tile[data-size="small"]')));
-check("every tile names itself in a tooltip", await page.evaluate(() => [...document.querySelectorAll(".st-groups .st-tile")].every((tile) => (tile.getAttribute("title") ?? "").length > 0)));
+check("every tile names itself on its face, with no native tooltip over its neighbours", await page.evaluate(() => [...document.querySelectorAll(".st-groups .st-tile")].every((tile) => (tile.querySelector(".st-name")?.textContent ?? "").length > 0 && !tile.hasAttribute("title"))));
 check("tiles never overlap and stay inside their group", await apart());
-check("the branch tile is live: the checkout's branch and its changes, with a badge", await settled(() => /main/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "") && /change/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "none"));
+check("the branch tile is live: the checkout's branch and its changes, with a badge", await settled(() => /main/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "") && /change|clean/.test(document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="view:git"]')?.innerText ?? "none"));
 check("the review queue's tile counts what waits, by agent", await settled(() => /to review/.test(document.querySelector('.st-tile[data-tile="view:agents"]')?.innerText ?? ""), null, 60000));
 check("a widget's own live tile: Sentry's unresolved issues from the demo world, flipping through them", await settled(() => /unresolved/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"]')?.innerText ?? "") && document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame').length >= 2 && !!document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-badge'), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"]')?.innerText ?? "none"));
 check("CI runs have a live tile of their own: what fails and passes among the latest runs, then the runs", await settled(() => /failing/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:ActionsRuns"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:ActionsRuns"]')?.innerText ?? "none"));
@@ -273,15 +273,15 @@ check("pinning from All apps adds the tile to the start screen", await settled((
 await page.locator('.st-entry[data-entry="view:outline"] [data-entry-pin="pinned"]').click();
 check("unpinning removes it", await settled(() => !document.querySelector('.st-groups .st-tile[data-tile="view:outline"]'), null, 5000));
 await page.locator("[data-apps-close]").click();
-await menuOn("command:start-palette", "Unpin from Start");
-check("Unpin from the tile's menu removes a tile", await settled(() => !document.querySelector('.st-groups .st-tile[data-tile="command:start-palette"]'), null, 5000));
+await menuOn("view:search", "Unpin from Start");
+check("Unpin from the tile's menu removes a tile", await settled(() => !document.querySelector('.st-groups .st-tile[data-tile="view:search"]'), null, 5000));
 
 // a property over what is drawn: after random resizes, moves, drags, unpins and pins, no two tiles' boxes meet, each
 // box is its model cell times its size on its group's grid, and the groups drawn are the start screen last committed
 const drawnAgrees = () =>
   page.evaluate(() => {
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-02")) * rem;
+    const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-03")) * rem;
     const problems = [];
     for (const grid of document.querySelectorAll(".st-groups .st-grid:not(.st-grid-new)")) {
       const box = grid.getBoundingClientRect();
@@ -586,7 +586,7 @@ check("the phone scrolls nothing sideways", await phone.evaluate(() => document.
 await phone.waitForTimeout(500);
 check("on the phone too, every tile is drawn at its cell times its size and no two meet", await phone.evaluate(() => {
   const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
-  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-02")) * rem;
+  const gap = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--cds-spacing-03")) * rem;
   return [...document.querySelectorAll(".st-groups .st-grid")].every((grid) => {
     const box = grid.getBoundingClientRect();
     const pitch = (box.width + gap) / Number(grid.dataset.across);

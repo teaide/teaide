@@ -6055,7 +6055,7 @@ packView model name toasting =
                                                 )
                                                 model.catalog
                                             )
-                                    , problems = { errors = counts.errors, warnings = counts.warnings }
+                                    , problems = counts
                                     }
 
                                 started =
@@ -7206,6 +7206,18 @@ severity problem =
         Protocol.WidgetExists _ ->
             Caution
 
+        Protocol.PathOutside _ ->
+            Caution
+
+        Protocol.FileMissing _ ->
+            Caution
+
+        Protocol.FileBinary _ ->
+            Caution
+
+        Protocol.FileTooLarge _ ->
+            Caution
+
         _ ->
             Fault
 
@@ -7260,7 +7272,7 @@ problemText problem =
             "This question is already answered."
 
         Protocol.PathOutside p ->
-            "The path is outside the project: " ++ p.path
+            "Not opened: " ++ Maybe.withDefault p.path (List.head (List.reverse (String.split "/" p.path))) ++ " is outside the project"
 
         Protocol.FileMissing p ->
             "No such file: " ++ p.path
@@ -8385,17 +8397,6 @@ workbench model =
                                 Fault ->
                                     "error"
                             )
-                        , attribute "title"
-                            (case toast.severity of
-                                News ->
-                                    "From the core"
-
-                                Caution ->
-                                    "Check this"
-
-                                Fault ->
-                                    "Error"
-                            )
                         , attribute "subtitle" toast.text
                         , attribute "low-contrast" ""
                         , attribute "close-button-label" "Close"
@@ -8455,6 +8456,7 @@ workbench model =
                         ( key
                         , Html.node "cds-actionable-notification"
                             [ class "wb-decision"
+                            , attribute "inline" ""
                             , attribute "kind" "info"
                             , property "hasFocus" (Encode.bool False)
                             , property "closeOnEscape" (Encode.bool False)

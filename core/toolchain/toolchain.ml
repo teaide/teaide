@@ -244,10 +244,17 @@ let adopt root =
 
 let holds t path =
   let real path = match Unix.realpath path with found -> Some found | exception Unix.Unix_error _ -> None in
-  Option.bind t.prefix (fun prefix ->
-      Option.bind (real prefix) (fun prefix ->
-          Option.bind (if Filename.is_relative path then None else real path) (fun found ->
-              if String.starts_with ~prefix:(prefix ^ "/") found then Some found else None)))
+  let npx =
+    Option.map
+      (fun cache -> Filename.concat cache "_npx")
+      (match Sys.getenv_opt "npm_config_cache" with
+      | Some cache when cache <> "" -> Some cache
+      | _ -> Option.map (fun home -> Filename.concat home ".npm") (Sys.getenv_opt "HOME"))
+  in
+  Option.bind (if Filename.is_relative path then None else real path) (fun found ->
+      List.find_map
+        (fun folder -> Option.bind (real folder) (fun folder -> if String.starts_with ~prefix:(folder ^ "/") found then Some found else None))
+        (Option.to_list t.prefix @ Option.to_list npx))
 
 let json_of_source = function
   | Configured switch -> `Assoc [ ("kind", `String "configured"); ("switch", `String switch) ]

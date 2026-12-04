@@ -1,0 +1,3 @@
+(test
+ (name pbt_libraries)
+ (libraries pbt toolchain workspace unix qcheck-core))
