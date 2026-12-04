@@ -110,6 +110,16 @@
 /* The conversation's text edges, shared by the offer above it, its blocks, the composer's box and the key line under
    it: 16 px inside the column. */
 .wb[data-canvas="agent"] .wb-canvas-keys { box-sizing: border-box; inline-size: min(100% - 4 * var(--cds-spacing-05), 45rem - 2 * var(--cds-spacing-05)); margin-inline: auto; justify-content: flex-start; padding-inline: 0; }
+/* Beside the chats' rail the column moves right, and the key line with it (the same sums as the rail's, below). */
+.wb[data-canvas="agent"] .wb-canvas { container: canvas-frame / inline-size; }
+@container canvas-frame (min-width: 75rem) {
+  .wb[data-canvas="agent"]:has(.wb-canvas-surface[data-view="agent"] .w-rail) .wb-canvas > .wb-canvas-keys {
+    --wb-rail: min(18rem, (100cqi - 45rem) / 2);
+    --wb-column: min(100cqi - var(--wb-rail) - 2 * var(--cds-spacing-05), 45rem);
+    inline-size: calc(var(--wb-column) - 2 * var(--cds-spacing-05));
+    margin-inline: calc(var(--wb-rail) + (100cqi - var(--wb-rail) - var(--wb-column)) / 2 + var(--cds-spacing-05)) 0;
+  }
+}
 
 /* The goal: a heading-03 title with its status tag and a quiet stop at the column's right edge (danger waits in the
    confirmation), its branch and agents under it, then the budget meter with its count at the right. */
@@ -140,6 +150,26 @@
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { --wb-gutter: 0px; }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-markdown { padding-inline: var(--cds-spacing-05); }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
+/* An agent is a participant: its row leads with its face, and its thread's guide, on its title's edge, takes the
+   agent's colour, so who said what reads at a glance. Its steps are sentences and wrap whole. */
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face) + .cds--stack-vertical { margin-inline-start: calc(var(--cds-spacing-08) + var(--cds-spacing-02) - 2px); border-inline-start-width: 2px; }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="cyan"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-cyan); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="purple"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-purple); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="teal"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-teal); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="magenta"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-magenta); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face[data-hue="blue"]) + .cds--stack-vertical { border-inline-start-color: var(--cds-tag-color-blue); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-row .w-row-title { white-space: normal; text-wrap: pretty; }
+/* The thread ends on its agent's actions, on the steps' icon edge, close under the last step: no band of nothing with a
+   lone stop at its far end. */
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face) + .cds--stack-vertical { padding-block-end: var(--cds-spacing-03); }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face) + .cds--stack-vertical > .cds--stack-horizontal:has(> .wb-ruling-stop) { justify-content: flex-start; }
+.wb-canvas-surface[data-view="agent"] .w-row-picked:has(> .w-row-face) + .cds--stack-vertical .wb-ruling-stop { margin-inline: var(--cds-spacing-05) 0; }
+/* What changes arrives: an agent joining, its live line moving on, a step it took; each fades in rising 4 px with
+   Carbon's productive entrance (moderate-01), and nothing moves at all under reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .wb-canvas-surface[data-view="agent"] :is(.w-row:has(> .w-row-face), .w-row-picked + .cds--stack-vertical > *, .w-row-detail) { transition: opacity 150ms cubic-bezier(0, 0, 0.38, 0.9), translate 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+  @starting-style { .wb-canvas-surface[data-view="agent"] :is(.w-row:has(> .w-row-face), .w-row-picked + .cds--stack-vertical > *, .w-row-detail) { opacity: 0; translate: 0 var(--cds-spacing-02); } }
+}
 
 /* The offer to go back after the move to Agents: once, inline at the top of the canvas, over nothing. */
 .wb-canvas-notice { flex: none; display: grid; justify-items: center; padding-block-start: var(--cds-spacing-05); }
@@ -193,6 +223,16 @@
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
+/* The goal is the title of the page: heading-04 where the column has room, heading-03 on a phone; on a narrow canvas
+   the budget takes a line of its own under the branch instead of crowding it. */
+@container canvas (min-width: 48rem) {
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > h3 { font-size: var(--cds-heading-04-font-size, 1.75rem); font-weight: var(--cds-heading-04-font-weight, 400); line-height: var(--cds-heading-04-line-height, 1.28572); letter-spacing: 0; }
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { margin-block-start: var(--cds-spacing-03); }
+}
+@container canvas (max-width: 30rem) {
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) { flex-wrap: wrap; row-gap: var(--cds-spacing-03); }
+  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) > .cds--progress-bar { flex: 1 1 100%; margin: 0; }
+}
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { gap: var(--cds-spacing-03); align-content: start; }
 
 /* The transcript, in reading order: the person's words as their turn ("You", how long ago), each turn the system took as

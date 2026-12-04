@@ -139,6 +139,22 @@ Widget.row
     }
 ```
 
+A row that is a participant (an agent, a person) leads with its face instead: Carbon's avatar in the participant's
+colour, its state a badge on it. Give each participant of one list its own colour (cyan, teal, magenta, purple; never
+red, yellow or green, which mean a status).
+
+```elm
+Widget.participant
+    { name = agent.title
+    , color = Widget.Teal
+    , state = Widget.RunningIcon
+    , detail = "Running · Reading lib/db.ts"
+    , meta = "12.4k"
+    , pick = Widget.Unpicked
+    , run = Just (Tell (Picked agent.id))
+    }
+```
+
 ## A live tile face
 
 Every widget wraps its body in a live tile, so the Live tiles start screen shows its first fact. Small is one figure

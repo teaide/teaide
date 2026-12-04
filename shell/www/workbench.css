@@ -237,6 +237,16 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb .w-row-icon.tone-danger { color: var(--cds-support-error); }
 .wb .w-row-icon.tone-accent { color: var(--cds-support-info); }
 .wb .w-row-icon.tone-caution { color: var(--cds-support-warning); }
+/* A participant's row leads with its face: Carbon's user avatar in the participant's colour, its status icon a badge on
+   the lower right, cut out of the avatar by a ring of whatever the row sits on (its hover or picked tint included). */
+.wb .w-row { --w-row-tint: transparent; }
+.wb .w-row[role="button"]:hover { --w-row-tint: var(--cds-background-hover); }
+.wb .w-row-picked { --w-row-tint: var(--cds-background-selected); }
+.wb .w-row-face { position: relative; display: block; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); margin-inline-end: var(--cds-spacing-02); }
+.wb .w-row-face > cds-user-avatar { display: block; --cds-text-inverse: var(--cds-text-on-color); }
+.wb .w-row-face > .w-row-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); inset-block-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); line-height: 0; }
+@media (prefers-reduced-motion: no-preference) { .wb .w-row-face > .w-row-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
+@keyframes w-row-running { to { rotate: 1turn; } }
 .wb .w-pane-bar { display: flex; align-items: center; gap: var(--cds-spacing-01); }
 
 /* A block that asks for attention: a 3 px edge on $layer-01 */

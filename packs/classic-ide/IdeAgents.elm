@@ -303,9 +303,17 @@ view model =
                             "Not responding"
 
                 row picked agent =
-                    Widget.row
-                        { icon = Just (stateIcon agent.state)
-                        , title = agent.title
+                    Widget.participant
+                        { name = agent.title
+                        , color =
+                            Maybe.withDefault Widget.Cyan
+                                (List.head
+                                    (List.drop
+                                        (modBy 4 (Maybe.withDefault 0 (List.head (List.filterMap (\( at, other ) -> if other.id == agent.id then Just at else Nothing) (List.indexedMap Tuple.pair mine)))))
+                                        [ Widget.Cyan, Widget.Teal, Widget.Magenta, Widget.Purple ]
+                                    )
+                                )
+                        , state = stateIcon agent.state
                         , detail = String.join " · " (List.filter (not << String.isEmpty) [ word agent, activity agent ])
                         , meta =
                             Maybe.withDefault (compact agent.tokens)
@@ -455,7 +463,7 @@ view model =
                             inTurn turn.number
 
                         count =
-                            List.length (List.filter (\agent -> agent.parent /= "" || List.length agents == 1) agents)
+                            List.length agents
                     in
                     Widget.column
                         ((case turn.voice of

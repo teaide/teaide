@@ -561,6 +561,25 @@ for (const [theme, width, height] of [["g10", 1440, 900], ["g100", 1024, 768], [
   } else await shot(sized.page, `phone-${width}-${theme}`);
   await sized.page.context().close();
 }
+
+// The agents' conversation holds from a phone's width to a desktop's: in a 390 px window (the workbench arrangement
+// asked for, as a narrow pane gets it) and at 1440, every agent leads with its face, and nothing runs off sideways
+for (const [width, height, query] of [[390, 844, { arrangement: "workbench" }], [1440, 900, {}]]) {
+  const sized = await opened(url, { width, height, query });
+  const drew = await settled(sized.page, () => document.querySelectorAll('#canvas[data-view="agent"] .w-row-face').length > 0, null, 60000);
+  check(`the agents' conversation at ${width}: every agent leads with its face`, drew && (await sized.page.evaluate(() => [...document.querySelectorAll('#canvas[data-view="agent"] .w-row:has(> .w-row-face)')].every((row) => row.querySelector("cds-user-avatar")?.getBoundingClientRect().width > 0))));
+  const sideways = await sized.page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const past = [...canvas.querySelectorAll("*")].filter((node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && node.checkVisibility() && (box.right > innerWidth + 0.5 || box.left < -0.5);
+    });
+    return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, canvas: canvas.scrollWidth - canvas.clientWidth, past: past.slice(0, 3).map((node) => node.className || node.tagName) };
+  });
+  check(`the agents' conversation at ${width}: nothing runs off sideways`, sideways.page <= 0 && sideways.canvas <= 0 && sideways.past.length === 0, JSON.stringify(sideways));
+  await shot(sized.page, `agents-conversation-${width}`);
+  await sized.page.context().close();
+}
 child.kill("SIGTERM");
 
 // Someone who used TeaIDE before: their remembered layout (Screens) moves to Agents once, with one calm offer to go

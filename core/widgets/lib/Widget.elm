@@ -129,6 +129,7 @@ module Widget exposing
     , replaceInFiles
     , replacedExcerpt
     , row
+    , participant
     , ruling
     , screen
     , search
@@ -632,8 +633,8 @@ type Widget msg
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
       -- Panes the person resizes by dragging the hairline between them; the shell keeps their sizes and sends the program only the sizes the person let go at.
     | Split { key : String, axis : Axis, panes : List (Pane msg), onResize : Maybe (String -> msg) }
-      -- A dense row of a list: icon, title, a second line, a fact at the right, and what pressing it does.
-    | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) }
+      -- A dense row of a list: icon, title, second line, a fact at the right, its action; a participant's face leads it.
+    | ListRow { face : Maybe { name : String, color : Color }, icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) }
       -- A block with a coloured edge that asks for attention: a label over its content.
     | Callout { kind : Support, label : String, body : List (Widget msg) }
       -- The body of the item the person chose under the host key (Action.Choose), else of the fallback: each person who looks sees their own choice.
@@ -1587,7 +1588,12 @@ splitOn key axis panes toMsg =
 
 row : { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
 row spec =
-    ListRow spec
+    ListRow { face = Nothing, icon = spec.icon, title = spec.title, detail = spec.detail, meta = spec.meta, pick = spec.pick, run = spec.run }
+
+
+participant : { name : String, color : Color, state : Icon, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+participant spec =
+    ListRow { face = Just { name = spec.name, color = spec.color }, icon = Just spec.state, title = spec.name, detail = spec.detail, meta = spec.meta, pick = spec.pick, run = spec.run }
 
 
 callout : Support -> String -> List (Widget msg) -> Widget msg

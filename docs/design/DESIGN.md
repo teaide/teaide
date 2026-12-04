@@ -43,7 +43,7 @@ Contrast: primary and secondary text pass WCAG AA on every surface in both theme
 
 ## 3. Type
 
-IBM Plex Sans for interface text, IBM Plex Mono for code, paths, branch names, hashes, token counts and diff stats; never mono as decoration. Productive set only; no `heading-04` or larger inside the workbench.
+IBM Plex Sans for interface text, IBM Plex Mono for code, paths, branch names, hashes, token counts and diff stats; never mono as decoration. Productive set only; no `heading-04` or larger inside the workbench, except the goal's title on the Agents canvas (§13), the one page title of the agent-first shell.
 
 | Surface | Style |
 | --- | --- |
@@ -370,15 +370,18 @@ status bar: the header carries the modes, Code and Panel, and the routine messag
 
 One column, read top to bottom, every block on one left text edge and one right edge:
 
-- **The goal**: its words as `heading-03` (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
+- **The goal**: its words as `heading-04` where the canvas is 48 rem or wider, `heading-03` below (balanced when it wraps), its status as a Carbon tag (Running, Needs you,
   Done, Failed, Stopped) and a quiet stop at the right edge; under it the branch and the count of agents in
   `$text-secondary`, then the budget as a 4 px meter with its count (`42.2k of 400k tokens`, `code-01` figures) at the
-  right.
-- **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows: the state's glyph, the agent's title,
-  the status word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff
-  (`+2 −1`) at the right edge.
-- **The thread**: under the picked row only, indented to the titles behind a 1 px guide that drops from the row's
-  glyph: the steps, the agent's words, the question or the consent waiting as a callout, and the agent's stop at the
+  right; on a canvas under 30 rem the meter takes a line of its own under the branch.
+- **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows (`Widget.participant`): the agent's
+  face, Carbon's `cds-user-avatar` (32 px, its initials in `$text-on-color`) in the agent's colour, its state's glyph
+  a badge on the face's lower right, cut out by a 2 px ring of the row's own tint; then the agent's title, the status
+  word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff (`+2 −1`) at the
+  right edge. An agent's colour is its place in the goal, cycling cyan, teal, magenta, purple (never a status colour:
+  no red, yellow or green), so up to four agents of a goal never share one; a running agent's badge turns slowly.
+- **The thread**: under the picked row only, indented to the titles behind a 2 px guide in the agent's colour
+  (`$tag-color-*`); its steps are sentences and wrap whole; its actions end it on the steps' icon edge: the steps, the agent's words, the question or the consent waiting as a callout, and the agent's stop at the
   end. Picking another row moves the thread; the title is never repeated as a label.
 - **Stops are quiet**: Stop goal and Stop agent are 32 px ghost icon buttons (`stop--outline`, a tooltip naming them);
   the danger colour waits in the confirmation that follows.
@@ -538,6 +541,8 @@ the browser's: Chrome reserves only `⌘N`, `⌘T`, `⌘W`, `⇧⌘N`, `⇧⌘T`
 | The code panel goes | the canvas glides left over where the panel stood | 150 ms (`moderate-01`), the same curve | the same fade |
 | The bottom panel, the right dock | they appear in place; the canvas gives them its height | instant | the same |
 | The keyboard map, the palette | fade and a 4 px drop | 150 ms, entrance productive | fade only |
+| An agent joins, its live line moves on, a step lands in its thread | fades in rising 4 px (`@starting-style`; the live line is keyed by its text) | 150 ms, entrance productive | nothing moves |
+| A running agent's badge | turns once every 2.4 s, the one perpetual motion on the canvas | linear | still |
 
 The core hears of a panel once per gesture (the arrangement's commit), never per frame. Nothing moves while the person
 reads: the diff keeps its scroll when the code panel comes and goes.

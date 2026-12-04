@@ -464,7 +464,7 @@ type Widget msg
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
-    | ListRow { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
+    | ListRow { face : Maybe { name : String, color : Color }, icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
     | Rail { label : String, body : Widget msg }
     | Spoken { text : String, at : Float }
@@ -2021,14 +2021,62 @@ view widget =
                  ]
                     ++ Maybe.withDefault [] (Maybe.map (\message -> [ attribute "role" "button", attribute "tabindex" "0", pressing message ]) row.run)
                 )
-                (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) row.icon)
-                    ++ [ Html.div [ class "w-row-text" ]
-                            (Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
+                (Maybe.withDefault (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) row.icon))
+                    (Maybe.map
+                        (\face ->
+                            [ Html.span [ class "w-row-face", attribute "data-hue" (colorName face.color) ]
+                                (Html.node "cds-user-avatar"
+                                    [ attribute "name" face.name
+                                    , attribute "size" "md"
+                                    , attribute "aria-hidden" "true"
+                                    , attribute "background-color"
+                                        (case face.color of
+                                            Cyan ->
+                                                "order-1-cyan"
+
+                                            Green ->
+                                                "order-3-green"
+
+                                            Magenta ->
+                                                "order-4-magenta"
+
+                                            Purple ->
+                                                "order-5-purple"
+
+                                            Teal ->
+                                                "order-6-teal"
+
+                                            Blue ->
+                                                "order-7-cyan"
+
+                                            Red ->
+                                                "order-10-magenta"
+
+                                            Gray ->
+                                                "order-2-gray"
+
+                                            CoolGray ->
+                                                "order-2-gray"
+
+                                            WarmGray ->
+                                                "order-8-gray"
+                                        )
+                                    ]
+                                    []
+                                    :: Maybe.withDefault [] (Maybe.map (\shape -> [ Html.span [ class "w-row-badge" ] [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ] ]) row.icon)
+                                )
+                            ]
+                        )
+                        row.face
+                    )
+                    ++ [ Html.Keyed.node "div"
+                            [ class "w-row-text" ]
+                            (( "title", Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ] )
                                 :: (if String.isEmpty row.detail then
                                         []
 
                                     else
-                                        [ Html.span [ class "w-row-detail cds--type-label-01", attribute "title" row.detail ] [ Html.text row.detail ] ]
+                                        [ ( "detail " ++ row.detail, Html.span [ class "w-row-detail cds--type-label-01", attribute "title" row.detail ] [ Html.text row.detail ] ) ]
                                    )
                             )
                        ]
@@ -2615,6 +2663,9 @@ decoded depth wiring path =
         switchOf =
             nullary [ ( "On", On ), ( "Off", Off ) ]
 
+        colorOf =
+            nullary [ ( "Red", Red ), ( "Magenta", Magenta ), ( "Purple", Purple ), ( "Blue", Blue ), ( "Cyan", Cyan ), ( "Teal", Teal ), ( "Green", Green ), ( "Gray", Gray ), ( "CoolGray", CoolGray ), ( "WarmGray", WarmGray ) ]
+
         stepOf =
             nullary [ ( "Complete", Complete ), ( "Current", Current ), ( "Incomplete", Incomplete ), ( "Invalid", Invalid ) ]
 
@@ -2777,21 +2828,7 @@ decoded depth wiring path =
                     "Tag" ->
                         at 1
                             (Decode.map2 (\color label -> Tag { color = color, label = label })
-                                (Decode.field "color"
-                                    (nullary
-                                        [ ( "Red", Red )
-                                        , ( "Magenta", Magenta )
-                                        , ( "Purple", Purple )
-                                        , ( "Blue", Blue )
-                                        , ( "Cyan", Cyan )
-                                        , ( "Teal", Teal )
-                                        , ( "Green", Green )
-                                        , ( "Gray", Gray )
-                                        , ( "CoolGray", CoolGray )
-                                        , ( "WarmGray", WarmGray )
-                                        ]
-                                    )
-                                )
+                                (Decode.field "color" colorOf)
                                 (text "label")
                             )
 
@@ -3244,7 +3281,8 @@ decoded depth wiring path =
 
                     "ListRow" ->
                         at 1
-                            (Decode.map6 (\shape title detail meta pick run -> ListRow { icon = shape, title = title, detail = detail, meta = meta, pick = pick, run = run })
+                            (Decode.map7 (\face shape title detail meta pick run -> ListRow { face = face, icon = shape, title = title, detail = detail, meta = meta, pick = pick, run = run })
+                                (Decode.oneOf [ Decode.field "face" (at 1 (Decode.map2 (\name color -> Just { name = name, color = color }) (text "name") (Decode.field "color" colorOf))), Decode.succeed Nothing ])
                                 (Decode.field "icon" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
                                 (text "title")
                                 (text "detail")
