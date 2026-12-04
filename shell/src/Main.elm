@@ -150,7 +150,7 @@ type alias Rulings =
 {-| What the person is about to stop, waiting for their yes: a running goal with its words and its agents still at work, or one agent with its title.
 -}
 type Halt
-    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int }
+    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int, branch : Maybe String }
     | HaltAgent { agent : Protocol.AgentId, title : String }
 
 
@@ -4235,11 +4235,17 @@ runningGoal board goal =
         (List.filterMap
             (\found ->
                 case ( goal == "" || Protocol.goalIdToString found.id == goal, found.course ) of
-                    ( True, Board.Launched _ ) ->
+                    ( True, Board.Launched launched ) ->
                         Just
                             (HaltGoal
                                 { goal = found.id
                                 , text = found.text
+                                , branch =
+                                    if String.isEmpty launched.branch then
+                                        Nothing
+
+                                    else
+                                        Just launched.branch
                                 , working =
                                     List.length
                                         (List.filter
@@ -8275,7 +8281,7 @@ workbench model =
                                                                         " working agents stop where they are."
                                                                    )
                                                        )
-                                                    ++ " What they committed stays on the goal's branch."
+                                                    ++ Maybe.withDefault "" (Maybe.map (\branch -> " What they committed stays on the goal's branch, " ++ branch ++ ".") stopping.branch)
 
                                             HaltAgent _ ->
                                                 "The agent stops where it is; the rest of its goal goes on. What it committed stays on its branch."

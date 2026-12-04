@@ -44,6 +44,26 @@ let transcript history =
         (List.map (fun (message : Llm.message) -> (match message.role with User -> "## The harness\n\n" | Assistant -> "## You\n\n") ^ words message) history
         @ [ "## You" ])
 
+let argv t file =
+  (t.program
+   :: [
+        "-p";
+        "--safe-mode";
+        "--setting-sources";
+        "";
+        "--strict-mcp-config";
+        "--disable-slash-commands";
+        "--tools";
+        "";
+        "--no-session-persistence";
+        "--exclude-dynamic-system-prompt-sections";
+      ])
+  @ choices t
+  @ [ "--system-prompt-file"; file ]
+  @ Streaming.Claude_code.flags
+
+let command t = argv t "<TeaIDE's system prompt>"
+
 let run t ~folder ~environment ?stable ~system history =
   let text = match Option.value stable ~default:system with "" -> "You answer TeaIDE's harness." | text -> text in
   let prefix = { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text } in
@@ -57,23 +77,7 @@ let run t ~folder ~environment ?stable ~system history =
       "HTTP_PROXY"; "HTTPS_PROXY"; "NO_PROXY"; "ALL_PROXY"; "http_proxy"; "https_proxy"; "no_proxy"; "all_proxy"; "NODE_EXTRA_CA_CERTS"; "SSL_CERT_FILE"; "SSL_CERT_DIR";
     ] in
   {
-    argv =
-      (t.program
-       :: [
-            "-p";
-            "--safe-mode";
-            "--setting-sources";
-            "";
-            "--strict-mcp-config";
-            "--disable-slash-commands";
-            "--tools";
-            "";
-            "--no-session-persistence";
-            "--exclude-dynamic-system-prompt-sections";
-          ])
-      @ choices t
-      @ [ "--system-prompt-file"; prefix.file ]
-      @ Streaming.Claude_code.flags;
+    argv = argv t prefix.file;
     environment =
       Array.of_list
         (List.filter

@@ -62,9 +62,10 @@ let runs project =
   let open Yojson.Safe.Util in
   let json name = match Yojson.Safe.from_file (List.fold_left Filename.concat project [ ".teaide"; name ]) with json -> Some json | exception (Sys_error _ | Yojson.Json_error _) -> None in
   let text key json = match member key json with `String text -> Some text | _ -> None | exception Type_error _ -> None in
+  let args json = List.filter_map (function `String arg -> Some arg | _ -> None) (match member "args" json with `List args -> args | _ -> [] | exception Type_error _ -> []) in
   let line json =
     Option.map
-      (fun command -> shown (command :: List.filter_map (function `String arg -> Some arg | _ -> None) (match member "args" json with `List args -> args | _ -> [] | exception Type_error _ -> [])))
+      (fun command -> shown (command :: args json))
       (text "command" json)
   in
   let programs =
@@ -86,7 +87,15 @@ let runs project =
   in
   let model =
     Option.bind (json "model.json") (fun json ->
-        match text "provider" json with Some "command" -> Option.map (fun command -> "the model command in .teaide/model.json: " ^ command) (line json) | Some _ | None -> None)
+        match (text "provider" json, Option.map Filename.basename (text "command" json)) with
+        | Some "command", Some "claude" ->
+            Option.map
+              (fun program ->
+                "Claude Code for the model, as TeaIDE runs it: "
+                ^ shown (Claude.command (Claude.of_args ~program (args json))))
+              (text "command" json)
+        | Some "command", _ -> Option.map (fun command -> "the model command in .teaide/model.json: " ^ command) (line json)
+        | (Some _ | None), _ -> None)
   in
   let allowed =
     Option.bind (json "agents.json") (fun json ->

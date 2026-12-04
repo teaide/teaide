@@ -10,6 +10,9 @@ val program : t -> string
 
 val shown : t -> string list
 
+(** The words of every run's command line, its system prompt file named as such: what trusting the folder lets run. *)
+val command : t -> string list
+
 (** A run's system prompt and its file, named by the text's digest. *)
 type prefix = { file : string; text : string }
 
