@@ -498,7 +498,7 @@ let lsp () =
               | Ok (language, _) -> (
                   let state = List.assoc language states in
                   let startable =
-                    match (!state, Lsp_language.command language) with
+                    match (!state, Lsp_language.command ~root language) with
                     | Running _, _ -> `Serves
                     | Idle, Lsp_language.Found { program; _ } when Filename.basename program <> "npx" -> `Serves
                     | Idle, (Lsp_language.Found _ | Lsp_language.Absent _) | Broken _, _ -> `Declines
