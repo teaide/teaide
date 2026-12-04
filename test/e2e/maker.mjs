@@ -162,7 +162,11 @@ check("the kept query tester is the fixed one", !readFileSync(widgetFile("QueryT
 
 const testerPage = await opened("QueryTester", 1280, 800);
 await testerPage.getByText("Run cli.exe", { exact: true }).click();
+const waiting = await until(() => testerPage.evaluate(() => !!document.querySelector('.wb-waiting-for-you cds-inline-notification[title="Waiting for your yes"]') || null), 30000);
+check("while its call waits for consent the widget says it waits for the person, with the way to the card", !!waiting && (await testerPage.locator(".wb-waiting-for-you .wb-waiting-open").count()) === 1);
+check("running cli.exe is a call that changes something on its card", logged("consent.asked")[0]?.payload.reach?.tag === "changes", JSON.stringify(logged("consent.asked")[0]?.payload ?? null).slice(0, 300));
 check("running cli.exe asks the person once", !!(await consented(1)));
+check("once answered the widget no longer says it waits", !!(await until(() => testerPage.evaluate(() => !document.querySelector(".wb-waiting-for-you") || null), 15000)));
 const answered = await until(() => testerPage.evaluate(() => document.body.innerText).then((text) => (/user_by_email/.test(text) && /exit 0/.test(text) ? text : null)), 30000);
 check("the query tester shows the query's signature, parameters and row type", !!answered && /email : Text/.test(answered) && /id : Int, name : Text/.test(answered) && /user_by_email : T\.t -> email:string/.test(answered), (answered ?? (await testerPage.evaluate(() => document.body.innerText))).slice(0, 800));
 await testerPage.getByText("mysql", { exact: true }).first().click().catch(() => {});

@@ -6247,43 +6247,38 @@ reached target model =
 waitingForYou : Model -> WidgetId -> List (Html Msg)
 waitingForYou model widget =
     List.filterMap
-        (\( position, pending ) ->
-            case pending of
-                Board.Permission consent ->
-                    case ( consent.asker, consent.resolution ) of
-                        ( Protocol.ForWidget asker, Board.Open ) ->
-                            if widgetIdToString asker == widgetIdToString widget then
-                                Just
-                                    (Html.div [ class "wb-waiting-for-you cds--stack-horizontal cds--stack-scale-3", attribute "data-consent" (Protocol.consentIdToString consent.id) ]
-                                        [ Html.node "cds-inline-notification"
-                                            [ attribute "kind" "info"
-                                            , attribute "low-contrast" ""
-                                            , attribute "hide-close-button" ""
-                                            , attribute "title" "Waiting for your yes"
-                                            , attribute "subtitle"
-                                                (case consent.call of
-                                                    Protocol.IntegrationCall call ->
-                                                        call.integration ++ "." ++ call.tool ++ " runs once you allow it."
+        (\consent ->
+            case ( consent.asker, consent.resolution ) of
+                ( Protocol.ForWidget asker, Board.Open ) ->
+                    if asker == widget then
+                        Just
+                            (Html.div [ class "wb-waiting-for-you cds--stack-horizontal cds--stack-scale-3", attribute "data-consent" (Protocol.consentIdToString consent.id) ]
+                                [ Html.node "cds-inline-notification"
+                                    [ attribute "kind" "info"
+                                    , attribute "low-contrast" ""
+                                    , attribute "hide-close-button" ""
+                                    , attribute "title" "Waiting for your yes"
+                                    , attribute "subtitle"
+                                        (case consent.call of
+                                            Protocol.IntegrationCall call ->
+                                                call.integration ++ "." ++ call.tool ++ " runs once you allow it."
 
-                                                    Protocol.TeagentQuestion _ ->
-                                                        "Its next call runs once you allow it."
-                                                )
-                                            ]
-                                            []
-                                        , Html.node "cds-button" [ attribute "kind" "primary", attribute "size" "sm", class "wb-waiting-open", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review the call" ]
-                                        ]
-                                    )
+                                            Protocol.TeagentQuestion _ ->
+                                                "Its next call runs once you allow it."
+                                        )
+                                    ]
+                                    []
+                                , Html.node "cds-button" [ attribute "kind" "primary", attribute "size" "sm", class "wb-waiting-open", Html.Events.onClick (Clicked (Notices.OnConsent (Protocol.consentIdToString consent.id))) ] [ Html.text "Review the call" ]
+                                ]
+                            )
 
-                            else
-                                Nothing
-
-                        _ ->
-                            Nothing
+                    else
+                        Nothing
 
                 _ ->
                     Nothing
         )
-        (List.indexedMap Tuple.pair (Board.queue model.board))
+        (Dict.values model.board.consents)
 
 
 pendingKey : Pending -> String
@@ -8565,7 +8560,7 @@ workbench model =
 
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
-                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted found ])
+                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] (waitingForYou model found ++ [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted found ]))
                                     (List.head (List.filter (\found -> widgetIdToString found == widget) (List.map .id pages ++ List.map .id cards)))
                                 )
 
@@ -8882,7 +8877,7 @@ workbench model =
                                     ]
 
                                 ( _, Just page ) ->
-                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted page.id ]
+                                    waitingForYou model page.id ++ [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted page.id ]
 
                                 _ ->
                                     []
