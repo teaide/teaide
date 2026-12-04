@@ -57,6 +57,7 @@ module Root : sig
   (** Where the folder is: under the project, by the names that lead to it, or outside it. *)
   type t = Inside of string list | Outside of string
 
+  val placed : project:string -> string -> t
   val directory : project:string -> t -> string
   val granted : project:string -> t -> (Os.t * Tools.Path.t, [> `Root of string ]) result
 end

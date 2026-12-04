@@ -111,6 +111,13 @@ end
 module Root = struct
   type t = Inside of string list | Outside of string
 
+  let placed ~project folder =
+    let under = Filename.concat project "" in
+    match String.starts_with ~prefix:under folder with
+    | true ->
+        Inside (List.filter (fun name -> name <> "") (String.split_on_char '/' (String.sub folder (String.length under) (String.length folder - String.length under))))
+    | false -> Outside folder
+
   let directory ~project = function Inside names -> List.fold_left Filename.concat project names | Outside folder -> folder
 
   let granted ~project folder =

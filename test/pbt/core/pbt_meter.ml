@@ -65,6 +65,18 @@ let () =
   in
   Pbt.run
     [
+      Test.make ~name:"a folder under the project is granted as a folder of it, any other as a root of its own" ~count:(Pbt.count 300)
+        Gen.(
+          pair
+            (list_size (int_range 1 3) (oneof_list [ "home"; "me"; "p"; "a b" ]))
+            (pair (list_size (int_range 1 3) (oneof_list [ ".config"; "teaide"; "widgets"; "x" ])) (oneof_list [ `Under; `Beside ])))
+        (fun (project, (names, where)) ->
+          let project = "/" ^ String.concat "/" project in
+          match where with
+          | `Under -> Servers.Root.placed ~project (String.concat "/" (project :: names)) = Inside names
+          | `Beside ->
+              let folder = String.concat "/" ((project ^ "-other") :: names) in
+              Servers.Root.placed ~project folder = Outside folder);
       Test.make ~name:"a goal's job charges its turns no more than its quota, whatever the replayed turns take, and its meter reads the job"
         ~count:(Pbt.count 100)
         ~print:(fun (quota, turns) ->

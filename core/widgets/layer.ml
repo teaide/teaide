@@ -15,7 +15,7 @@ end
 
 type t = { project : string; folder : Servers.Root.t }
 
-let personal ~config ~project = { project; folder = Outside (Filename.concat config "widgets") }
+let personal ~config ~project = { project; folder = Servers.Root.placed ~project (Filename.concat config "widgets") }
 let shared ~project = { project; folder = Inside [ ".teaide"; "workspace"; "widgets" ] }
 let granted layer = Result.map_error (fun (`Root report) -> `Layer report) (Servers.Root.granted ~project:layer.project layer.folder)
 let file layer name = Filename.concat (Servers.Root.directory ~project:layer.project layer.folder) (Name.to_string name ^ ".elm")
