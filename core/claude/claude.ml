@@ -48,6 +48,14 @@ let run t ~folder ~environment ?stable ~system history =
   let text = match Option.value stable ~default:system with "" -> "You answer TeaIDE's harness." | text -> text in
   let prefix = { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text } in
   let switched = [ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] in
+  let passed =
+    [
+      "PATH"; "HOME"; "USER"; "LOGNAME"; "TMPDIR"; "LANG"; "LANGUAGE"; "TZ";
+      "ANTHROPIC_API_KEY"; "ANTHROPIC_AUTH_TOKEN"; "ANTHROPIC_BASE_URL"; "ANTHROPIC_CUSTOM_HEADERS"; "CLAUDE_CODE_OAUTH_TOKEN"; "CLAUDE_CONFIG_DIR";
+      "CLAUDE_CODE_USE_BEDROCK"; "CLAUDE_CODE_USE_VERTEX"; "AWS_PROFILE"; "AWS_REGION"; "AWS_ACCESS_KEY_ID"; "AWS_SECRET_ACCESS_KEY"; "AWS_SESSION_TOKEN";
+      "ANTHROPIC_VERTEX_PROJECT_ID"; "CLOUD_ML_REGION"; "GOOGLE_APPLICATION_CREDENTIALS";
+      "HTTP_PROXY"; "HTTPS_PROXY"; "NO_PROXY"; "ALL_PROXY"; "http_proxy"; "https_proxy"; "no_proxy"; "all_proxy"; "NODE_EXTRA_CA_CERTS"; "SSL_CERT_FILE"; "SSL_CERT_DIR";
+    ] in
   {
     argv =
       (t.program
@@ -68,7 +76,11 @@ let run t ~folder ~environment ?stable ~system history =
       @ Streaming.Claude_code.flags;
     environment =
       Array.of_list
-        (List.filter (fun binding -> not (List.exists (fun name -> String.starts_with ~prefix:(name ^ "=") binding) switched)) (Array.to_list environment)
+        (List.filter
+           (fun binding ->
+             let name = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
+             String.starts_with ~prefix:"LC_" name || List.mem name passed)
+           (Array.to_list environment)
         @ List.map (fun name -> name ^ "=1") switched);
     prefix;
     input = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]);

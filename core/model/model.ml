@@ -224,6 +224,40 @@ let content ~project (message : Llm.message) =
              | `Image block -> Some block)
            blocks)
 
+type conversation = { system : Yojson.Safe.t; messages : Yojson.Safe.t }
+
+let conversation ~project ?stable ~varying history =
+  let block ~kept text =
+    `Assoc ([ ("type", `String "text"); ("text", `String text) ] @ match kept with `Cached -> [ ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ] | `Passing -> [])
+  in
+  let last = List.length history - 1 in
+  let blocks = function `List blocks -> blocks | `String "" -> [] | text -> [ `Assoc [ ("type", `String "text"); ("text", text) ] ] in
+  {
+    system =
+      `List
+        (List.filter_map
+           (fun (text, kept) -> match text with "" -> None | text -> Some (block ~kept text))
+           (Option.fold ~none:[ (varying, `Cached) ] ~some:(fun stable -> [ (stable, `Cached) ]) stable));
+    messages =
+      `List
+        (List.mapi
+           (fun index (message : Llm.message) ->
+             `Assoc
+               [
+                 ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
+                 ( "content",
+                   match ((match (index = last, index) with true, _ -> `Last | false, 0 -> `First | false, _ when index = last - 1 -> `Stable | false, _ -> `Between), words message) with
+                   | `Last, _ ->
+                       Option.fold ~none:(content ~project message)
+                         ~some:(fun _ -> `List (List.filter_map (fun text -> match text with "" -> None | text -> Some (block ~kept:`Passing text)) [ varying ] @ blocks (content ~project message)))
+                         stable
+                   | _, "" -> `String ""
+                   | (`First | `Stable), text -> `List [ block ~kept:`Cached text ]
+                   | `Between, text -> `List [ block ~kept:`Passing text ] );
+               ])
+           history);
+  }
+
 let longest = 16000
 
 let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
@@ -530,7 +564,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
   | Anthropic { model; key; project } ->
       let stopped = Atomic.make false in
       let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
-      let block ~kept text = `Assoc ([ ("type", `String "text"); ("text", `String text) ] @ match kept with `Cached -> [ cached ] | `Passing -> []) in
+      let conversation = conversation ~project ?stable ~varying history in
       let request =
         Yojson.Safe.to_string
           (`Assoc
@@ -545,25 +579,8 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
              @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
              @ [
                  cached;
-                 ( "system",
-                   `List
-                     (List.filter_map
-                        (fun (text, kept) -> match text with "" -> None | text -> Some (block ~kept text))
-                        (Option.fold ~none:[ (varying, `Cached) ] ~some:(fun stable -> [ (stable, `Cached); (varying, `Passing) ]) stable)) );
-                 ( "messages",
-                   `List
-                     (List.mapi
-                        (fun index (message : Llm.message) ->
-                          `Assoc
-                            [
-                              ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-                              ( "content",
-                                match (index = List.length history - 1, index, words message) with
-                                | true, _, _ -> content ~project message
-                                | false, 0, text when text <> "" -> `List [ block ~kept:`Cached text ]
-                                | false, _, text -> `String text );
-                            ])
-                        history) );
+                 ("system", conversation.system);
+                 ("messages", conversation.messages);
                ]))
       in
       let worked =

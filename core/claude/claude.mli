@@ -13,7 +13,9 @@ val shown : t -> string list
 (** A run's system prompt and its file, named by the text's digest. *)
 type prefix = { file : string; text : string }
 
-(** One run: command line, environment, system prompt and stdin. *)
+(** One run: command line, environment, system prompt and stdin. The environment holds only the path, home and user,
+    the temporary folder, the locale, Claude Code's login and endpoint and the proxy from the core's, and the two
+    switches that keep the person's CLAUDE.md and memory out. *)
 type run = { argv : string list; environment : string array; prefix : prefix; input : string }
 
 val run : t -> folder:string -> environment:string array -> ?stable:string -> system:string -> Llm.message list -> run

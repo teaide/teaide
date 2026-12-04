@@ -45,3 +45,10 @@ val turn :
   Llm.message list ->
   (answer, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t
+
+(** The Messages API's system and messages for a turn. With [stable], the system is [stable] alone and [varying] leads
+    the last message, so the system, the first message and the conversation up to the last reply are cache points
+    that read back on the next turn; without it, [varying] is the cached system. *)
+type conversation = { system : Yojson.Safe.t; messages : Yojson.Safe.t }
+
+val conversation : project:string -> ?stable:string -> varying:string -> Llm.message list -> conversation
