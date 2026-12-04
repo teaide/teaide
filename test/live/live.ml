@@ -39,7 +39,7 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~root ~log
+           (Listener.start ~root ~log
               {
                 handle = (fun ~reply:_ _ -> Lwt.return_unit);
                 watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;

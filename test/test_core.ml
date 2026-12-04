@@ -166,11 +166,11 @@ let () =
     (if Workspace.list project ~query:"sa" = [ "src/a.ml" ] then Ok () else Error "wrong list");
   Result.iter
     (fun log ->
-      let kernel = Kernel.create log project ~toolchain:(Toolchain.inherited ()) ~session in
+      let kernel = Commands.create log project ~toolchain:(Toolchain.inherited ()) ~session in
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {
-          Kernel.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
+          Commands.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~text:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
@@ -186,7 +186,7 @@ let () =
       let answered command =
         let replies = ref [] in
         Lwt_main.run
-          (Kernel.handle kernel elsewhere
+          (Commands.handle kernel elsewhere
              ~reply:(fun reply ->
                replies := reply :: !replies;
                Lwt.return_unit)

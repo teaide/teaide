@@ -264,7 +264,7 @@ Imported first by `shell/kit/kit.js`, before the elements are defined. It sets u
 `docs/observability-wiring.patch` applies with `git apply` to this branch (main as of cad399a plus this branch) and touches:
 
 - `core/bin/main.ml`, `test/sandbox/sandbox.ml`: `Telemetry.start ~service:Core`.
-- `core/server/server.ml`: POST bodies in `Request`, `POST /v1/traces`, `command <kind>` spans from the frame's `traceparent`, socket frame and byte counters.
+- `core/listener/listener.ml`: POST bodies in `Request`, `POST /v1/traces`, `command <kind>` spans from the frame's `traceparent`, socket frame and byte counters.
 - `core/widgets/host.ml`: `widget.build`, `widget.update`, `widget.listen`, `widget.view`, tree and patch counters, a `widget.failed` log.
 - `core/integration/hub.ml`, `client.ml`: `integration.call` spans and latency, `_meta.traceparent`.
 - `core/maker/maker.ml`, `model.ml`: `maker.attempt`, `model.answer` (now `core/model`, `model.turn`).

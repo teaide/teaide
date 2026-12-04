@@ -19,6 +19,6 @@ val team :
   Integration.Hub.t ->
   pulls:Inbox.Pulls.t ->
   carry ->
-  Server.team
+  Listener.team
 
 val viewers : door:Team.Door.t -> unit -> Layers.Stack.viewer list

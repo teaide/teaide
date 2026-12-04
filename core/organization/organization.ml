@@ -26,7 +26,7 @@ let surface ~door member =
       let suffix = Layers.Stack.suffix viewer in
       fun name -> if String.ends_with ~suffix:"Workspace" name then name ^ suffix else name
 
-let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
+let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
   let open Lwt.Syntax in
   let vault = Team.Door.vault door in
   let org = Team.Door.org door in
@@ -147,7 +147,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
                 Lwt.return_ok login))
   in
   let sso = Team.Sso.create () in
-  let page status ?(headers = []) body : Server.page = { status; headers; body } in
+  let page status ?(headers = []) body : Listener.page = { status; headers; body } in
   let html title text =
     page "200 OK"
       ~headers:[ ("Content-Type", "text/html; charset=utf-8") ]
@@ -176,7 +176,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Server.team =
     in
     go 0;
     Buffer.contents buffer in
-  let web ~origin (call : Server.call) =
+  let web ~origin (call : Listener.call) =
     let query name = Option.map decoded (List.assoc_opt name call.query) in
     match (call.meth, String.split_on_char '/' call.path) with
     | "GET", [ ""; "sso"; "start" ] -> (

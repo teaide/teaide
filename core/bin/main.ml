@@ -103,7 +103,7 @@ let () =
                 prerr_endline "teaide: this folder is not trusted yet; nothing from it runs until its owner trusts it in the shell";
                 Toolchain.inherited ()
           in
-          let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
+          let kernel = Commands.create log (Workspace.at project) ~toolchain ~session in
           let hub = Integration.Hub.start ~project:root_dir ~path:(Integration.Hub.near Sys.executable_name) in
           let display = Display.create () in
           let config = Layers.Stack.config () in
@@ -252,7 +252,7 @@ let () =
           in
           let elsewhere =
             {
-              Kernel.widget_event = Widgets.Host.event host;
+              Commands.widget_event = Widgets.Host.event host;
               tool_call =
                 (fun ~call ~integration ~tool ~arguments ~reply ->
                   Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
@@ -298,7 +298,7 @@ let () =
                     let refused = ref None in
                     Lwt.map
                       (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                      (Kernel.handle kernel elsewhere command ~reply:(function
+                      (Commands.handle kernel elsewhere command ~reply:(function
                         | Protocol.Problem { problem } ->
                             refused := Some problem;
                             Lwt.return_unit
@@ -324,13 +324,13 @@ let () =
           Lwt_main.run
             (let notifier =
                 {
-                  Server.key =
+                  Listener.key =
                     (fun () ->
                       Lwt.map
                         (function
-                          | Ok (key, (Push.Keys.In_keychain | In_file _)) -> Ok { Server.key; note = None }
+                          | Ok (key, (Push.Keys.In_keychain | In_file _)) -> Ok { Listener.key; note = None }
                           | Ok (key, Instead_of_keychain { path; reason }) ->
-                              Ok { Server.key; note = Some (Printf.sprintf "The push key is kept in %s (only you can read it), because %s." path reason) }
+                              Ok { Listener.key; note = Some (Printf.sprintf "The push key is kept in %s (only you can read it), because %s." path reason) }
                           | Error (`Keys (Push.Keys.Unreadable reason | Unwritable reason)) -> Error ("The push key: " ^ reason)
                           | Error (`Keychain error) -> Error ("The Keychain: " ^ Yojson.Safe.to_string (Integration.Keychain.json_of_error error)))
                         (Outbox.key outbox));
@@ -360,9 +360,9 @@ let () =
                 }
              in
              Lwt.bind
-               (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
+               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
                   {
-                    handle = Kernel.handle kernel elsewhere;
+                    handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;
                     display;
                     layouts;

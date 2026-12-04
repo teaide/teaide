@@ -1,4 +1,4 @@
 (library
- (name kernel)
- (public_name teaide.kernel)
+ (name commands)
+ (public_name teaide.commands)
  (libraries protocol log workspace toolchain lwt unix))

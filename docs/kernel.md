@@ -47,7 +47,7 @@ Calls. Everything else is a server protocol on a channel.
 | model | `turn {messages, model} -> reply + usage`; charges the caller's token quota | `Llm.` calls in maker, studio, agents and model; `claude -p` in model.ml |
 | integrations | the hub; each integration is a server; secrets stay inside the server and are granted as handles | `integration/hub.ml` spawning servers and holding env (D61) |
 | shell | runs a command for a session's base and overlay (R-T36) | teagent's built-in contained shell, so toolchains can live elsewhere |
-| ui | summon, show, layout, consent cards, questions to the person | `core/kernel`'s `elsewhere` callbacks and the router |
+| ui | summon, show, layout, consent cards, questions to the person | `core/commands`'s `elsewhere` callbacks and the router |
 | pty, lsp, dap | start, stop, resize. Byte streams have their own channels and are not journaled byte by byte | direct process ownership in core |
 
 Consent is the ui server asking the person. A process that waits on it is blocked on a channel, so it can be killed like any other.
@@ -92,7 +92,7 @@ Keystrokes, drags, scrolls, PTY bytes, LSP traffic and display frames do not cro
 - **K1.** The maker and the critic as teagent sessions with a narrowed OS. This can start before R-T163, on today's `Os.mounting` and `Os.only`.
 - **K2.** The model server: planner, critic and maker turns are metered and stoppable.
 - **K3.** The integrations hub as supervised servers (D61, done properly).
-- **K4.** The person's commands as calls in the one journal. `core/kernel` shrinks to the router.
+- **K4.** The person's commands as calls in the one journal. `core/commands` shrinks to the router.
 - **K5.** git, worktree, and layer, layout and trust writes through servers.
 - **K6.** `teagent attach` from outside, for us and for Q3.
 

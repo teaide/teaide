@@ -174,7 +174,7 @@ let () =
             prerr_endline ("teaide: the project's toolchain is not used: " ^ Yojson.Safe.to_string (Toolchain.json_of_error error));
             inherited
       in
-      let kernel = Kernel.create log (Workspace.at project) ~toolchain ~session in
+      let kernel = Commands.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let display = Display.create () in
       let host =
@@ -204,7 +204,7 @@ let () =
       ignore (Inbox.Pulls.host pulls);
       let elsewhere =
         {
-          Kernel.widget_event = Widgets.Host.event host;
+          Commands.widget_event = Widgets.Host.event host;
           tool_call =
             (fun ~call ~integration ~tool ~arguments ~reply ->
               Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
@@ -232,12 +232,12 @@ let () =
       in
       Lwt_main.run
         (Lwt.bind
-           (Server.start ~callback:(Integration.Hub.callback hub) ~root ~log ~pty:(Pty.route hub)
+           (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~pty:(Pty.route hub)
               ~collab:
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
               {
-                handle = Kernel.handle kernel elsewhere;
+                handle = Commands.handle kernel elsewhere;
                 watch = Widgets.Host.watch host;
                 display;
                 layouts;
@@ -253,7 +253,7 @@ let () =
                            let refused = ref None in
                            Lwt.map
                              (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                             (Kernel.handle kernel elsewhere command ~reply:(function
+                             (Commands.handle kernel elsewhere command ~reply:(function
                                | Protocol.Problem { problem } ->
                                    refused := Some problem;
                                    Lwt.return_unit

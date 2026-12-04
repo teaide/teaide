@@ -757,7 +757,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       | Reported { report; fault } -> (
       match report.ending with
       | Ok summary -> Agent_finished { agent; summary }
-      | Error Cancelled ->
+      | Error (Cancelled | Killed _) ->
           Agent_stopped { agent; cause = (match Lwt.state cancelled with Lwt.Return cause -> cause | Sleep | Fail _ -> Person_stopped) }
       | Error (Llm_failed problem) ->
           Agent_faulted
@@ -1854,7 +1854,7 @@ let ask t ~thread ~recalled ~context text =
         | Error stop ->
             let fault : Protocol.question_fault =
               match stop with
-              | Cancelled -> Ask_stopped { cause = Person_stopped }
+              | Cancelled | Killed _ -> Ask_stopped { cause = Person_stopped }
               | Llm_failed problem ->
                   Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
               | Never_compiled report -> Ask_never_compiled { report }

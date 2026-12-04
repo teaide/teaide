@@ -32,7 +32,7 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 
 ## Trust boundaries and data flows
 
-1. **Browser → core** (`core/server/server.ml`). HTTP and WebSocket on 127.0.0.1, plus a LAN listener that only admits phones. Every request must name a known host (`Host`, against DNS rebinding). Every socket needs an `Origin` that the core knows, and a credential: the launch token, an invite code, an SSO session or a phone cookie (`Upgrade.admit`). Each command is checked against the sender's role (`Team.Right.needed`, `Team.Permit.grant`). The kernel then parses every path (`Workspace.Path.parse`).
+1. **Browser → core** (`core/listener/listener.ml`). HTTP and WebSocket on 127.0.0.1, plus a LAN listener that only admits phones. Every request must name a known host (`Host`, against DNS rebinding). Every socket needs an `Origin` that the core knows, and a credential: the launch token, an invite code, an SSO session or a phone cookie (`Upgrade.admit`). Each command is checked against the sender's role (`Team.Right.needed`, `Team.Permit.grant`). The kernel then parses every path (`Workspace.Path.parse`).
 2. **Core → integration servers** (`core/integration/hub.ml`). These are stdio MCP processes, or HTTP MCP with the owner's tokens. Until the folder is trusted, only TeaIDE's own `workspace` and `git` servers start (`core/trust`). A source (`source.watch`, a widget's `listen.*`) only ever calls tools that are marked as reading.
 3. **Core → agents** (teagent, `core/agents`). Agents run in their own worktrees. Their changing tool calls go through consent cards (`Consent.ask`), unless the session's allow-list frees them (`Sessions.Command_line`: plain words only). Their diffs land in the review queue, and only a person holding the Rule right settles it (`Team.Desk.rule`, through `/ws`).
 4. **Core → shell** (the display channel and the log). The core sends widget trees as data. The shell builds the DOM through Elm (Dartea), which never parses HTML. Links leave the page only as `http(s):` or `mailto:`, with `rel=noopener noreferrer`.
@@ -56,7 +56,7 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 
 ## Existing mitigations, by file
 
-- `core/server/server.ml`: `Token` (constant-time); `Upgrade.admit` (Origin, credential); `addressed` (Host); `Frame.read` (size cap); `serve_file` (no `.` or `..`, regular files only, `Referrer-Policy`); `personal` (owner-only commands: pairing, trust); the pty route (Steer, loopback only).
+- `core/listener/listener.ml`: `Token` (constant-time); `Upgrade.admit` (Origin, credential); `addressed` (Host); `Frame.read` (size cap); `serve_file` (no `.` or `..`, regular files only, `Referrer-Policy`); `personal` (owner-only commands: pairing, trust); the pty route (Steer, loopback only).
 - `core/team/right.ml`, `permit.ml`: the role matrix, with each command's right (`needed`), and permits as evidence.
 - `core/team/door.ml`, `invite.ml`, `sso.ml`: invites (hashed, expiring, revocable; revoking ends their sockets), fresh handles, SSO verification.
 - `core/trust/trust.ml`: workspace trust.
