@@ -245,7 +245,7 @@ let answering hub ~apis ~asked question =
         | Value.Call { name; argument } ->
             Option.bind (Integration.Hub.bound hub ~name argument) (fun (bound : Integration.Hub.bound) ->
                 match bound.answered_by with `Core -> Some bound | `Server -> None)
-        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> None)
+        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
   in
   let posted =
     List.find_opt
@@ -353,6 +353,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
             | Enter _ -> "enter"
             | Leave -> "leave"
             | Merge _ -> "merge"
+            | Open _ -> "channel"
+            | Duplicate _ -> "duplicate"
+            | Send _ -> "send"
+            | Receive _ -> "receive"
           in
           Telemetry.Span.lwt Nested "agents.call" [ ("teaide.agent", `String agent_key); ("teaide.call", `String called) ] @@ fun _ ->
           woken ();
@@ -413,7 +417,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                     | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
                   in
                   Handler.Performed (result, state))
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> inner.perform tool sources state)
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
             (fun () ->
               noticed t agent Heard;
               Lwt.return_unit));
@@ -712,7 +716,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let job =
     Job.root ~clock:Lwt_unix.sleep ~journal:turns (Os.only [ Os.Model ] (Os.granted t.project ~net:[])) (Servers.Meter.quota ~tokens:settings.budget)
   in
-  let spending ending = match (ending : Job.ending) with Spent _ | Overtime -> ignore (stopped t.goals goal_key Budget_spent) | Killed _ -> () in
+  let spending ending = match (ending : Job.ending) with Spent _ | Overtime -> ignore (stopped t.goals goal_key Budget_spent) | Killed _ | Exhausted _ -> () in
   Job.charge job Tokens !spent;
   Lwt.on_success halt.cause (fun cause -> Job.kill job (halted_by cause));
   Lwt.on_success (Job.ended job) spending;
@@ -805,7 +809,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       | Error Too_many_programs -> Agent_faulted { agent; fault = Programs_exhausted }
       | Error Unanswered -> Agent_faulted { agent; fault = Reply_missing }
       | Error (Open_hole question) -> Agent_faulted { agent; fault = Hole_open { question } }
-      | Error Discarded -> Agent_faulted { agent; fault = Returned_too_often { times = 3 } }))
+      | Error Discarded -> Agent_faulted { agent; fault = Returned_too_often { times = 3 } }
+      | Error (Crashed report) -> Agent_faulted { agent; fault = Run_broke { report } }))
   in
   let steps_of agent =
     List.length (List.filter (fun (event : Protocol.event) -> match event.body with Agent_step stepped -> stepped.agent = agent | _ -> false) (Log.since t.log 0))
@@ -1819,7 +1824,7 @@ let ask t ~thread ~recalled ~context text =
                       Lwt.return
                         (Handler.Performed
                            (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))
-              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ -> inner.perform tool sources state);
+              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state);
         }
       in
       let world =
@@ -1892,9 +1897,10 @@ let ask t ~thread ~recalled ~context text =
               match stop with
               | Cancelled | Killed _ ->
                   Ask_stopped
-                    { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
+                    { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime | Exhausted _) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
               | Llm_failed problem ->
                   Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
+              | Crashed report -> Ask_unreachable { fault = Request_failed { report } }
               | Never_compiled report -> Ask_never_compiled { report }
               | Too_many_programs -> Ask_exhausted
               | Unanswered | Discarded -> Ask_unanswered

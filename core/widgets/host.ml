@@ -360,7 +360,7 @@ let ran bus program task =
       | Finished (Error `Exhausted) -> Error Protocol.Calls_exhausted
       | Stopped _ -> Error Protocol.Call_blocked
       | Reached _ -> Error Protocol.Hole_reached)
-    (Handler.interpret Kernel.Table.empty handler program () task)
+    (Handler.interpret (Kernel.Process.of_table Kernel.Table.empty) handler program () task)
 
 let settled bus program live tasks =
   let open Lwt_result.Syntax in

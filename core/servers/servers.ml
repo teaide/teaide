@@ -90,6 +90,7 @@ module Meter = struct
             (match Lwt.state (Job.ended meter.job) with Sleep -> meter.charged reply.usage | Return _ | Fail _ -> ());
             Ok reply
         | Error (`Killed reason) -> Error (`Killed reason)
+        | Error (`Exhausted counted) -> Error (`Killed (Job.explained (Exhausted counted)))
         | Error (`Llm problem) ->
             Error (`Model (Option.value !(conversation.fault) ~default:(Protocol.Request_failed { report = Llm.explained problem }))))
       (Server.Model.turn conversation.served meter.job ~system:(opening ^ system) history)
