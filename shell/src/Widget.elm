@@ -9,7 +9,9 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Board exposing (Hosted)
 import Dict exposing (Dict)
+import Drawing
 import Markdown
+import Protocol
 import Patch
 import Tiling
 import Typing
@@ -248,6 +250,7 @@ type Hooks msg
         , density : Density
         , presented : Offer -> String -> msg
         , pointed : String -> msg
+        , pointer : String -> List Encode.Value -> Protocol.Pointer -> msg
         }
 
 
@@ -473,6 +476,7 @@ type Widget msg
     | OverflowMenu (List (MenuItem msg))
     | MenuButton { label : String, items : List (Item msg) }
     | Plot Decode.Value
+    | Drawing { drawing : Drawing.Drawing, onPointer : Maybe (Protocol.Pointer -> msg) }
     | Source { path : String, language : String, text : String }
     | Sticky { kind : Support, text : String }
     | Screen { title : String, body : Widget msg }
@@ -1789,6 +1793,9 @@ view widget =
 
         Plot plot ->
             Html.node "x-chart" [ class "w-chart", property "plot" plot ] []
+
+        Drawing drawing ->
+            Drawing.view drawing.drawing drawing.onPointer
 
         Sticky sticky ->
             Html.div [ class ("cds--tile w-sticky cds--type-body-compact-01 " ++ supportName sticky.kind) ] [ Html.text sticky.text ]
@@ -3262,6 +3269,9 @@ decoded depth wiring path =
 
                     "Plot" ->
                         Decode.map Plot (at 1 Decode.value)
+
+                    "Drawing" ->
+                        at 1 (Decode.map (\drawing -> Drawing { drawing = drawing, onPointer = Maybe.map (\steps -> hooks.pointer wiring.widget (path ++ int 1 :: steps)) (Drawing.handler drawing) }) Drawing.decoder)
 
                     "Source" ->
                         at 1 (Decode.map3 (\file language body -> Source { path = file, language = language, text = body }) (text "path") (text "language") (text "text"))

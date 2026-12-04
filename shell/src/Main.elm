@@ -480,6 +480,7 @@ type Msg
     | Changed
     | External
     | Interacted WidgetId (List Encode.Value) (Maybe String)
+    | PointedAt WidgetId (List Encode.Value) Protocol.Pointer
     | Go Place
     | Revealed WidgetId
     | ShowStaged
@@ -3379,6 +3380,9 @@ update msg model =
 
         Interacted widget path text ->
             ( model, send (Protocol.WidgetEvent { widget = widget, path = Encode.list identity path, text = text }) )
+
+        PointedAt widget path pointer ->
+            ( model, send (Protocol.WidgetPointer { widget = widget, path = Encode.list identity path, pointer = pointer }) )
 
         Go OnHosts ->
             let
@@ -8925,6 +8929,7 @@ hooks density =
         , fold = Folded
         , presented = \offer uri -> Acted (Widget.Offered offer uri)
         , pointed = \uri -> Acted (Widget.Pointed uri)
+        , pointer = \widget path pointer -> PointedAt (Protocol.WidgetId widget) path pointer
         , embedded =
             \via site name ->
                 let

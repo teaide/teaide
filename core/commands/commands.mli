@@ -11,6 +11,13 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** Runs in the background, so a consent card it waits on can be answered on the same socket. *)
+  widget_pointer :
+    widget:Protocol.widget_id ->
+    path:Yojson.Safe.t ->
+    pointer:Protocol.pointer ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+      (** In the background, as [widget_event]. *)
   tool_call :
     call:string ->
     integration:string ->

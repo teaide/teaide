@@ -41,6 +41,7 @@
   connect.js
   display.js
   layer.js
+  drawing.js
   leader.js
   start.js
   shot.js

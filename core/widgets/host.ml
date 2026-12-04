@@ -1007,7 +1007,7 @@ let steps_of (path : Yojson.Safe.t) =
         items (Some [])
   | _ -> None
 
-let event t ~widget ~path ~text ~reply =
+let delivered t ~widget ~path ~arguments ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
@@ -1053,7 +1053,6 @@ let event t ~widget ~path ~text ~reply =
     (Lwt_mutex.with_lock t.lock (fun () ->
          match (Hashtbl.find_opt t.entries name, steps) with
          | Some ({ built = Running running; _ } as entry), Some steps -> (
-             let arguments = Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text in
              let (Current drawn | Behind drawn) = running.view in
              match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
              | Error error -> Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error }))
@@ -1061,6 +1060,14 @@ let event t ~widget ~path ~text ~reply =
          | _, None -> Lwt.map (fun () -> None) (problem (Widget_path_unreadable { widget }))
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
     (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
+
+let event t ~widget ~path ~text ~reply =
+  delivered t ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply
+
+let pointer t ~widget ~path ~(pointer : Protocol.pointer) ~reply =
+  delivered t ~widget ~path
+    ~arguments:[ Canvas.pointer (match pointer.press with Press_down -> Canvas.Down | Press_up -> Up | Press_move -> Move) ~x:pointer.x ~y:pointer.y ]
+    ~reply
 
 let watch t ~sources ~reply =
   let number = !(t.watcher) in

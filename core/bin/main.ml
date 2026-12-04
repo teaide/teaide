@@ -304,6 +304,7 @@ let () =
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
+              widget_pointer = Widgets.Host.pointer host;
               tool_call =
                 (fun ~call ~integration ~tool ~arguments ~reply ->
                   Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function

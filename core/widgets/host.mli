@@ -64,6 +64,15 @@ val event :
   reply:(Protocol.reply -> unit Lwt.t) ->
   unit Lwt.t
 
+(** A pointer on a widget's canvas, given to the handler at [path] as [Canvas.pointer]. *)
+val pointer :
+  t ->
+  widget:Protocol.widget_id ->
+  path:Yojson.Safe.t ->
+  pointer:Protocol.pointer ->
+  reply:(Protocol.reply -> unit Lwt.t) ->
+  unit Lwt.t
+
 val watch : t -> sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
 val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t

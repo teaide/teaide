@@ -377,6 +377,17 @@ paintedDecoder =
         (Decode.field "surface" (Decode.map WidgetId Decode.string))
         (Decode.field "version" Decode.int)
 
+type alias Pointer =
+    { press : Press, x : Float, y : Float }
+
+pointerDecoder : Decode.Decoder Pointer
+pointerDecoder =
+    Decode.map3
+        (\press x y ->  { press = press, x = x, y = y })
+        (Decode.field "press" pressDecoder)
+        (Decode.field "x" Decode.float)
+        (Decode.field "y" Decode.float)
+
 type alias LayerEntry =
     { scope : LayerScope, path : String, hash : String }
 
@@ -2985,6 +2996,30 @@ visibilityDecoder =
                         Decode.fail ("unknown visibility " ++ tag)
             )
 
+type Press
+    = PressDown
+    | PressUp
+    | PressMove
+
+pressDecoder : Decode.Decoder Press
+pressDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "down" ->
+                        Decode.succeed PressDown
+
+                    "up" ->
+                        Decode.succeed PressUp
+
+                    "move" ->
+                        Decode.succeed PressMove
+
+                    _ ->
+                        Decode.fail ("unknown press " ++ tag)
+            )
+
 type WidgetShape
     = ScreenShape { title : String }
     | CardShape
@@ -3992,6 +4027,19 @@ encodeVisibility value =
             Encode.object [ ( "tag", Encode.string "hidden" ) ]
 
 
+encodePress : Press -> Encode.Value
+encodePress value =
+    case value of
+        PressDown ->
+            Encode.object [ ( "tag", Encode.string "down" ) ]
+
+        PressUp ->
+            Encode.object [ ( "tag", Encode.string "up" ) ]
+
+        PressMove ->
+            Encode.object [ ( "tag", Encode.string "move" ) ]
+
+
 encodeDeviceForm : DeviceForm -> Encode.Value
 encodeDeviceForm value =
     case value of
@@ -4199,6 +4247,10 @@ encodePainted : Painted -> Encode.Value
 encodePainted value =
     Encode.object [ ( "surface", Encode.string (widgetIdToString value.surface) ), ( "version", Encode.int value.version ) ]
 
+encodePointer : Pointer -> Encode.Value
+encodePointer value =
+    Encode.object [ ( "press", (encodePress value.press) ), ( "x", Encode.float value.x ), ( "y", Encode.float value.y ) ]
+
 type alias Event =
     { seq : Int, ts : Float, session : SessionId, body : Body }
 
@@ -4310,6 +4362,7 @@ type Command
     | FileSave { path : String, base : String, text : String }
     | FileExternal { path : String }
     | WidgetEvent { widget : WidgetId, path : Decode.Value, text : Maybe String }
+    | WidgetPointer { widget : WidgetId, path : Decode.Value, pointer : Pointer }
     | ToolCall { call : String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreate { name : Maybe String, integration : String, tool : String, arguments : Decode.Value }
     | WidgetCreateFromBus { name : Maybe String, source : String }
@@ -5134,6 +5187,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "widget.event" )
                 , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "path", payload.path ), ( "text", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.text)) ) ] )
+                ]
+        WidgetPointer payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.pointer" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "path", payload.path ), ( "pointer", (encodePointer payload.pointer) ) ] )
                 ]
         ToolCall payload ->
             Encode.object

@@ -114,6 +114,7 @@ let protocol =
         { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
         { name = "held"; fields = [ field "surface" (Id "widget"); field "have" Int ] };
         { name = "painted"; fields = [ field "surface" (Id "widget"); field "version" Int ] };
+        { name = "pointer"; fields = [ field "press" (Variant "press"); field "x" Float; field "y" Float ] };
         { name = "layer_entry"; fields = [ field "scope" (Variant "layer_scope"); field "path" String; field "hash" String ] };
         { name = "status_fact"; fields = [ field "id" String; field "text" String ] };
         {
@@ -641,6 +642,7 @@ let protocol =
         };
         { name = "layout_fold"; cases = [ named "open" "pane_open" []; named "shut" "pane_shut" [] ] };
         { name = "visibility"; cases = [ case "shown" []; case "hidden" [] ] };
+        { name = "press"; cases = [ named "down" "press_down" []; named "up" "press_up" []; named "move" "press_move" [] ] };
         { name = "widget_shape"; cases = [ named "screen" "screen_shape" [ field "title" String ]; named "card" "card_shape" [] ] };
         { name = "widget_part"; cases = [ named "terminal" "holds_terminal" []; named "find_in_files" "finds_in_files" []; named "embed" "embeds" [] ] };
         { name = "device_form"; cases = [ named "desktop" "desktop_form" []; named "tablet" "tablet_form" []; named "phone" "phone_form" [] ] };
@@ -1178,6 +1180,7 @@ let protocol =
           kind = "widget.event";
           fields = [ field "widget" (Id "widget"); field "path" Json; field "text" (Option String) ];
         };
+        { kind = "widget.pointer"; fields = [ field "widget" (Id "widget"); field "path" Json; field "pointer" (Record "pointer") ] };
         {
           kind = "tool.call";
           fields =

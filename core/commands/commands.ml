@@ -7,6 +7,12 @@ type elsewhere = {
     text:string option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+  widget_pointer :
+    widget:Protocol.widget_id ->
+    path:Yojson.Safe.t ->
+    pointer:Protocol.pointer ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
   tool_call :
     call:string ->
     integration:string ->
@@ -84,6 +90,9 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.return_unit
+  | Widget_pointer { widget; path; pointer } ->
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_pointer ~widget ~path ~pointer ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));

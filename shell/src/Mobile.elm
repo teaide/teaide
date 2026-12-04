@@ -744,7 +744,7 @@ item ctx model key =
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { hooks = Widget.Hooks { press = \_ _ -> ctx.actions.ignored, submit = \_ _ _ -> ctx.actions.ignored, secret = \_ _ -> ctx.actions.ignored, typed = \_ _ _ -> ctx.actions.ignored, fold = \_ _ -> ctx.actions.ignored, embedded = \_ _ _ -> Widget.Text Muted "", density = Widget.Roomy, presented = \_ _ -> ctx.actions.ignored, pointed = \_ -> ctx.actions.ignored }
+                                                        { hooks = Widget.Hooks { press = \_ _ -> ctx.actions.ignored, submit = \_ _ _ -> ctx.actions.ignored, secret = \_ _ -> ctx.actions.ignored, typed = \_ _ _ -> ctx.actions.ignored, fold = \_ _ -> ctx.actions.ignored, embedded = \_ _ _ -> Widget.Text Muted "", density = Widget.Roomy, presented = \_ _ -> ctx.actions.ignored, pointed = \_ -> ctx.actions.ignored, pointer = \_ _ _ -> ctx.actions.ignored }
                                                         , widget = "consent"
                                                         , scope = "consent"
                                                         , local = Widget.untouched

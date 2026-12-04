@@ -172,6 +172,7 @@ let () =
       let elsewhere =
         {
           Commands.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
+          widget_pointer = (fun ~widget:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
