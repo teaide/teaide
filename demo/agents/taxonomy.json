@@ -445,7 +445,7 @@
                 "        |> mapErr (\\_ -> \"the route file is missing\")",
                 "```"
               ],
-              "input": 385000,
+              "input": 480000,
               "output": 300
             },
             {
@@ -466,7 +466,7 @@
                 "        |> mapErr (\\_ -> \"nobody answered\")",
                 "```"
               ],
-              "input": 250000,
+              "input": 140000,
               "output": 200
             },
             {

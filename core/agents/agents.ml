@@ -228,7 +228,7 @@ let journaled t agent =
   List.iter
     (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
     [ Filename.dirname (Filename.dirname path); Filename.dirname path ];
-  match Out_channel.open_gen [ Open_wronly; Open_creat; Open_trunc; Open_text ] 0o644 path with
+  match Out_channel.open_gen [ Open_wronly; Open_append; Open_creat; Open_trunc; Open_text ] 0o644 path with
   | channel -> Some channel
   | exception Sys_error _ -> None
 
@@ -584,7 +584,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
             (fun replied ->
               noticed t agent Heard;
               match replied with
-              | Ok reply -> Lwt.return_ok reply
+              | Ok reply ->
+                  (match Lwt.state (Job.ended own) with
+                  | Sleep -> ()
+                  | Return _ | Fail _ -> (
+                      match Out_channel.with_open_gen [ Open_wronly; Open_append; Open_creat; Open_text ] 0o644 (journal t agent) (fun channel -> logged_in channel (Driver.Wrote reply.text)) with
+                      | () -> ()
+                      | exception Sys_error _ -> ()));
+                  Lwt.return_ok reply
               | Error (`Model (problem : Protocol.model_fault)) ->
                   fault := Some problem;
                   Lwt.return_error (`Llm (Llm.Transport "model"))

@@ -105,6 +105,9 @@ check(
 );
 check("what streamed is the recorded thinking, in order", thinking.startsWith((await live())?.text ?? first.text), JSON.stringify(await live()));
 
+// the planner's two turns are over and the part's thread shows now, so pick the planner to read its thread again
+await until(() => logged("agent.thought").length >= 2, 30000);
+await page.locator('.wb-view[data-view="agent"] .w-row-title', { hasText: "Plan the goal" }).first().click();
 const closed = await until(
   () =>
     page.evaluate(() => {
@@ -115,9 +118,6 @@ const closed = await until(
 );
 check("once the turn is over the section closes to how long it thought", closed?.open === false && /^Thought for \d+ s$/.test(closed?.summary ?? ""), JSON.stringify(closed));
 await shoot("closed");
-// the planner's two turns are over and a part runs now, so pick the planner to read its thread again
-await until(() => logged("agent.thought").length >= 2, 30000);
-await page.locator('.wb-view[data-view="agent"] .w-row-title', { hasText: "Plan the goal" }).first().click();
 check(
   "the planner's thread keeps a line per turn: the thought one closed, the other with how long it took",
   await settled(
