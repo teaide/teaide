@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="g100">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE — Room</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="carbon.css">
+<style>
+body { height: 100vh; overflow: hidden; }
+.page { height: 100vh; display: grid; grid-template-rows: 48px auto 1fr auto; }
+.plus { color: #6fdc8c; } .minus { color: #ff8389; }
+.stack { display: flex; padding: 0 8px; }
+.stack .av { width: 28px; height: 28px; font-size: 11px; box-shadow: 0 0 0 2px var(--background); }
+.stack .av + .av { margin-left: -4px; }
+.voice { display: flex; align-items: center; gap: 8px; height: 48px; padding: 0 16px; border-left: 1px solid var(--border-subtle-00); color: var(--text-primary); white-space: nowrap; }
+.bars { display: inline-flex; gap: 2px; align-items: flex-end; height: 14px; }
+.bars i { width: 3px; background: var(--c-mira); }
+
+/* who is in the room */
+.room { display: flex; align-items: stretch; border-bottom: 1px solid var(--border-subtle-00); overflow: hidden; }
+.room .ttl { padding: 12px 24px 12px 16px; border-right: 1px solid var(--border-subtle-00); flex: none; }
+.room .ttl h1 { font-weight: 300; font-size: 32px; line-height: 40px; white-space: nowrap; }
+.room .ttl .label { display: flex; gap: 8px; align-items: center; }
+.p { display: flex; align-items: center; gap: 12px; padding: 0 20px; border-right: 1px solid var(--border-subtle-00); min-width: 0; }
+.p .t { min-width: 0; }
+.p .t b { font-weight: 600; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.p .t .label { white-space: nowrap; display: flex; align-items: center; gap: 4px; }
+.p .role { font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+.p.wheel { background: var(--layer-01); }
+.p .av.s40 { box-shadow: 0 0 0 2px var(--background), 0 0 0 3px var(--border-subtle-01); }
+.p.wheel .av.s40 { box-shadow: 0 0 0 2px var(--layer-01), 0 0 0 4px var(--c-gleb); }
+.p.more { color: var(--text-secondary); gap: 4px; border-right: 0; }
+
+.work { display: grid; grid-template-columns: 1fr 432px; min-height: 0; }
+.review { min-width: 0; overflow: hidden; border-right: 1px solid var(--border-subtle-00); display: flex; flex-direction: column; }
+.fhead { display: flex; align-items: center; gap: 12px; height: 48px; padding: 0 16px; border-bottom: 1px solid var(--border-subtle-00); white-space: nowrap; }
+.fhead .path { font: 14px/18px "IBM Plex Mono", monospace; color: var(--text-secondary); }
+.fhead .path b { color: var(--text-primary); }
+.fhead .sp { flex: 1; }
+.code { flex: 1; background: var(--layer-01); padding: 8px 0; overflow: hidden; position: relative; }
+.code .ln { grid-template-columns: 48px 20px 1fr; line-height: 22px; position: relative; }
+.code .ln.mark { box-shadow: inset 2px 0 0 var(--c-mira); }
+.cur { position: absolute; top: 0; height: 22px; width: 2px; }
+.cur span { position: absolute; left: 0; top: -16px; height: 16px; padding: 0 4px; font: 600 11px/16px "IBM Plex Sans", sans-serif; color: #161616; white-space: nowrap; }
+.thread { margin: 8px 16px 8px 68px; background: var(--layer-02); max-width: 640px; font: 14px/20px "IBM Plex Sans", sans-serif; white-space: normal; }
+.msg { display: grid; grid-template-columns: 24px 1fr; gap: 12px; padding: 12px 16px; }
+.msg + .msg { border-top: 1px solid var(--border-subtle-01); }
+.msg .who { display: flex; gap: 8px; align-items: baseline; margin-bottom: 2px; }
+.msg .who b { font-weight: 600; }
+.msg .who .time { font: 12px/16px "IBM Plex Mono", monospace; color: var(--text-secondary); }
+.became { display: flex; align-items: center; gap: 8px; padding: 8px 16px; border-top: 1px solid var(--border-subtle-01); font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+.hunk-ok { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 16px 0 68px; background: var(--layer-02); font: 12px/16px "IBM Plex Sans", sans-serif; color: var(--text-secondary); white-space: nowrap; }
+
+.side { overflow: hidden; display: flex; flex-direction: column; }
+.sec { padding: 16px; }
+.sec + .sec { border-top: 1px solid var(--border-subtle-00); }
+.sh { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sh h2 { font-size: 14px; line-height: 18px; font-weight: 600; }
+.sh .sp { flex: 1; }
+.holder { display: flex; align-items: center; gap: 12px; background: var(--layer-01); padding: 0 0 0 12px; }
+.holder .t { flex: 1; padding: 10px 0; }
+.holder .t b { font-weight: 600; }
+.q { display: grid; grid-template-columns: 20px 24px 1fr; gap: 10px; align-items: start; padding: 10px 0; }
+.q + .q { border-top: 1px solid var(--border-subtle-00); }
+.q .n { font: 12px/24px "IBM Plex Mono", monospace; color: var(--text-secondary); }
+.q .who { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+.q .who b { color: var(--text-primary); font-weight: 600; }
+.q p { margin-top: 2px; }
+
+.ev { background: var(--layer-01); }
+.ev .eh { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle-01); }
+.ev .eh b { font-weight: 600; }
+.ev .eh .sp { flex: 1; }
+.row { display: grid; grid-template-columns: 96px 1fr; gap: 12px; padding: 8px 16px; align-items: center; min-height: 36px; }
+.row + .row { border-top: 1px solid var(--border-subtle-00); }
+.row .k { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+.row .v { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.row .v .av { width: 20px; height: 20px; font-size: 9px; }
+.row .v.checks { flex-direction: column; align-items: flex-start; gap: 4px; }
+.row .v.checks span { display: flex; align-items: center; gap: 8px; }
+.row.forming { background: rgba(120, 169, 255, .10); }
+.dots { display: inline-flex; gap: 3px; } .dots i { width: 4px; height: 4px; border-radius: 50%; background: var(--c-mira); }
+.ev .foot { display: flex; }
+.ev .foot .btn { flex: 1; }
+
+.say { border-top: 1px solid var(--border-subtle-00); padding: 12px 16px; display: grid; grid-template-columns: 1fr 432px; gap: 0; }
+.say .composer { grid-column: 1; margin-right: 16px; display: flex; align-items: center; }
+.say .composer .field { flex: 1; padding: 12px 16px; }
+.say .keys { display: flex; align-items: center; gap: 16px; padding-left: 16px; color: var(--text-helper); font-size: 12px; }
+.say .keys span { display: flex; align-items: center; gap: 6px; }
+
+.phone-only { display: none; }
+@media (max-width: 671px) {
+  .desk-only { display: none !important; }
+  .phone-only { display: revert; }
+  body { height: auto; overflow: auto; }
+  .page { height: auto; min-height: 100vh; display: block; }
+  .hdr .ttlp { flex: 1; min-width: 0; padding-left: 4px; }
+  .hdr .ttlp div:first-child { font-weight: 600; }
+  .faces { display: flex; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--border-subtle-00); overflow: hidden; }
+  .faces .f { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 48px; font-size: 11px; line-height: 14px; color: var(--text-secondary); }
+  .faces .f .av { width: 44px; height: 44px; font-size: 15px; box-shadow: 0 0 0 2px var(--background), 0 0 0 3px var(--border-subtle-01); }
+  .faces .f.hot .av { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--c-gleb); }
+  .faces .f.me .av { box-shadow: 0 0 0 2px var(--background), 0 0 0 4px var(--c-mira); }
+  .wheelbar { display: flex; align-items: center; gap: 12px; padding: 0 0 0 16px; background: var(--layer-01); }
+  .wheelbar .t { flex: 1; padding: 8px 0; font-size: 14px; line-height: 18px; }
+  .wheelbar .t b { font-weight: 600; }
+  .work { display: block; }
+  .review { border: 0; }
+  .fhead { padding: 0 16px; height: 48px; }
+  .fhead .path { font-size: 13px; }
+  .code { padding: 4px 0; }
+  .code .ln { grid-template-columns: 32px 14px 1fr; font-size: 12px; line-height: 20px; white-space: pre-wrap; word-break: break-all; }
+  .thread { margin: 4px 16px 4px 16px; }
+  .code .ln.ctx { display: none; }
+  .fold { display: block; padding: 2px 16px; font-size: 12px; color: var(--text-helper); }
+  .hunk-ok { padding-left: 16px; }
+  .side .sec.wheel { display: none; }
+  .ev { margin: 0; }
+  .row { grid-template-columns: 88px 1fr; }
+  .row .v { flex-wrap: nowrap; }
+  .side { padding-bottom: 72px; }
+  .sign { position: fixed; left: 0; right: 0; bottom: 0; display: flex; background: var(--background); border-top: 1px solid var(--border-subtle-00); }
+  .sign .btn { flex: 1; height: 56px; }
+  .say { display: none; }
+}
+</style>
+</head>
+<body>
+<!--SPRITE-->
+<div class="page">
+  <header class="hdr">
+    <span class="brand desk-only">TeaIDE</span>
+    <span class="ib phone-only"><svg class="i"><use href="#menu"/></svg></span>
+    <span class="ttlp phone-only"><div>Review room</div><div class="label">posts API crash</div></span>
+    <span class="crumb desk-only">taxonomy <svg class="i"><use href="#chev"/></svg></span>
+    <span class="crumb desk-only"><svg class="i"><use href="#branch"/></svg> teaide/g54</span>
+    <span class="crumb desk-only" style="color:var(--text-primary)">Agents</span>
+    <span class="crumb desk-only" style="color:var(--text-primary);font-weight:600;box-shadow:inset 0 -2px 0 var(--interactive)">Review room</span>
+    <span class="sp" style="flex:1"></span>
+    <span class="stack desk-only"><span class="av gleb">G</span><span class="av mira">M</span><span class="av agent posts">P5</span><span class="av agent sentry">SI</span></span>
+    <span class="voice desk-only"><svg class="i"><use href="#headset"/></svg>Voice<span class="bars"><i style="height:6px"></i><i style="height:12px"></i><i style="height:9px"></i><i style="height:14px"></i></span><span class="label">Mira talking</span></span>
+    <span class="voice desk-only"><svg class="i"><use href="#share"/></svg>Invite</span>
+    <span class="ib phone-only"><svg class="i"><use href="#headset"/></svg></span>
+  </header>
+
+  <!-- desktop: who is here and what they hold -->
+  <div class="room desk-only">
+    <div class="ttl"><h1>posts API crash</h1><div class="label"><span class="tag red"><svg class="i" style="width:14px;height:14px"><use href="#warnf"/></svg>Needs you</span><span class="mono">42.2k of 400k</span></div></div>
+    <div class="p wheel"><span class="av s40 gleb">G</span><div class="t"><b>Gleb <span class="role">owner · you</span></b><span class="label"><svg class="i" style="width:14px;height:14px"><use href="#wheel"/></svg>Has the wheel of Posts route 503</span></div></div>
+    <div class="p"><span class="av s40 mira">M</span><div class="t"><b>Mira <span class="role">approver</span></b><span class="label"><svg class="i" style="width:14px;height:14px"><use href="#pen"/></svg>Signing route.ts</span></div></div>
+    <div class="p"><span class="av s40 agent posts">P5</span><div class="t"><b>Posts route 503</b><span class="label">Paused for review · <span class="mono"><span class="plus">+2</span> <span class="minus">−1</span></span></span></div></div>
+    <div class="p"><span class="av s40 agent sentry">SI<span class="badge"><svg class="i"><use href="#warnf"/></svg></span></span><div class="t"><b>Sentry issue</b><span class="label">Asks Gleb about [postId]</span></div></div>
+    <div class="p more"><span class="av s24 agent plan">PG</span><span class="av s24 agent slack">SS</span><span class="label" style="margin-left:6px">+2 agents</span></div>
+  </div>
+
+  <!-- phone: faces and the wheel -->
+  <div class="phone-only">
+    <div class="faces">
+      <div class="f me"><span class="av mira">M</span>You</div>
+      <div class="f hot"><span class="av gleb">G</span>Gleb</div>
+      <div class="f"><span class="av agent posts">P5</span>Posts</div>
+      <div class="f"><span class="av agent sentry">SI</span>Sentry</div>
+      <div class="f"><span class="av agent plan">PG</span>Plan</div>
+      <div class="f"><span class="av agent slack">SS</span>Slack</div>
+    </div>
+    <div class="wheelbar"><svg class="i t-gleb"><use href="#wheel"/></svg><div class="t"><b>Gleb has the wheel</b><div class="label">Posts route 503 · 2 waiting, yours is 1st</div></div><button class="btn ghost lg">Take it</button></div>
+  </div>
+
+  <div class="work">
+    <section class="review">
+      <div class="fhead"><svg class="i"><use href="#file"/></svg><span class="path">app/api/posts/<b>route.ts</b></span><span class="mono label"><span class="plus">+2</span> <span class="minus">−1</span></span><span class="sp"></span><span class="label desk-only">Written by <b style="color:var(--text-primary);font-weight:600">Posts route 503</b> · Claude Sonnet 4.5</span></div>
+      <div class="code diff">
+        <div class="ln ctx"><span class="n">1</span><span> </span><span><span class="k">import</span> { db } <span class="k">from</span> <span class="s">"@/lib/db"</span>;</span></div>
+        <div class="ln ctx"><span class="n">2</span><span> </span><span><span class="k">import</span> { NextResponse } <span class="k">from</span> <span class="s">"next/server"</span>;</span></div>
+        <div class="ln desk-only"><span class="n">3</span><span> </span><span></span></div>
+        <div class="ln desk-only"><span class="n">4</span><span> </span><span><span class="k">export const</span> dynamic = <span class="s">"force-dynamic"</span>;</span></div>
+        <div class="ln desk-only"><span class="n">5</span><span> </span><span></span></div>
+        <div class="ln ctx"><span class="n">6</span><span> </span><span><span class="k">export async function</span> <span class="f">GET</span>(req: Request) {</span></div>
+        <div class="ln ctx"><span class="n">7</span><span> </span><span>  <span class="k">const</span> tag = <span class="k">new</span> URL(req.url).searchParams.get(<span class="s">"tag"</span>) ?? undefined;</span></div>
+        <div class="fold phone-only">Lines 1–7 unchanged</div>
+        <div class="ln del"><span class="n">8</span><span>−</span><span>  <span class="k">const</span> posts = <span class="k">await</span> db.post.<span class="f">findMany</span>({ where: { tag } });</span></div>
+        <div class="ln add"><span class="n">8</span><span>+</span><span>  <span class="k">const</span> posts = <span class="k">await</span> db.post.<span class="f">findMany</span>({ where: { tag } }).<span class="f">catch</span>(() =&gt; <span class="k">null</span>);</span></div>
+        <div class="ln add mark"><span class="n">9</span><span>+</span><span>  <span class="k">if</span> (!posts) <span class="k">return</span> NextResponse.<span class="f">json</span>({ error: <span class="s">"posts unavailable"</span> }, { status: <span class="s">503</span> });<span class="cur desk-only" style="left:776px;background:var(--c-mira)"><span style="background:var(--c-mira)">Mira</span></span></span></div>
+        <div class="thread">
+          <div class="msg"><span class="av s24 mira">M</span><div><div class="who"><b>Mira</b><span class="time">14:09</span></div>Log the error before the 503, or Sentry never sees the next one.</div></div>
+          <div class="msg desk-only"><span class="av s24 gleb">G</span><div><div class="who"><b>Gleb</b><span class="time">14:10</span></div>Agreed. Keep the body as is, the client retries on status.</div></div>
+          <div class="became"><svg class="i t-posts"><use href="#wheel"/></svg>Became an instruction to Posts route 503 · 1st in the queue</div>
+        </div>
+        <div class="ln"><span class="n">10</span><span> </span><span>  <span class="k">return</span> NextResponse.<span class="f">json</span>(posts);<span class="cur desk-only" style="left:268px;background:var(--c-posts)"><span style="top:22px;background:var(--c-posts)">Posts route 503</span></span></span></div>
+        <div class="ln ctx"><span class="n">11</span><span> </span><span>}</span></div>
+        <div class="hunk-ok desk-only" style="margin-top:8px"><svg class="i"><use href="#checkf"/></svg>Hunk 1 of 1 approved by <b style="color:var(--text-primary);font-weight:600;margin-left:-4px">Mira</b> · 14:11 · Gleb agreed</div>
+      </div>
+    </section>
+
+    <aside class="side">
+      <div class="sec wheel">
+        <div class="sh"><svg class="i"><use href="#wheel"/></svg><h2>The wheel</h2><span class="label">Posts route 503 · paused</span><span class="sp"></span><span class="label"><svg class="i" style="width:14px;height:14px;vertical-align:-3px"><use href="#eye"/></svg> 2 watching</span></div>
+        <div class="holder"><span class="av s24 gleb">G</span><div class="t"><b>You</b> steer<div class="label">Mira can take it; she has the steer right</div></div><button class="btn ghost" style="margin-right:4px">Hand over</button></div>
+        <div class="q"><span class="n">1</span><span class="av s24 mira">M</span><div><div class="who"><b>Mira</b> · from a line comment · 14:10</div><p>Log the error before the 503, or Sentry never sees the next one.</p></div></div>
+        <div class="q"><span class="n">2</span><span class="av s24 gleb">G</span><div><div class="who"><b>Gleb</b> · 14:11</div><p>Then fix <span class="mono" style="font-size:13px">[postId]/route.ts</span> the same way.</p></div></div>
+      </div>
+      <div class="sec">
+        <div class="ev">
+          <div class="eh"><svg class="i t-mira"><use href="#shield"/></svg><b>Evidence</b><span class="label desk-only">forming as Mira signs</span><span class="sp"></span><span class="tag blue">Draft</span></div>
+          <div class="row"><span class="k">Asked by</span><span class="v"><span class="av gleb">G</span>Gleb · 14:02</span></div>
+          <div class="row"><span class="k">Written by</span><span class="v"><span class="av agent posts">P5</span>Posts route 503 · Claude Sonnet 4.5</span></div>
+          <div class="row forming"><span class="k">Approved by</span><span class="v"><span class="av mira">M</span><span class="desk-only">Mira, not the author</span><span class="phone-only">You, not the author: sign below</span><span class="dots"><i></i><i style="opacity:.6"></i><i style="opacity:.3"></i></span></span></div>
+          <div class="row"><span class="k">Checks</span><span class="v checks"><span><svg class="i"><use href="#checkf"/></svg>typecheck</span><span><svg class="i"><use href="#checkf"/></svg>vitest 12/12</span><span><svg class="i"><use href="#checkf"/></svg>e2e posts</span></span></div>
+          <div class="row"><span class="k">Roll back</span><span class="v mono" style="font-size:12px">git revert 3f9c2a1</span></div>
+          <div class="foot desk-only"><button class="btn secondary lg">Open the record</button><button class="btn primary lg">Merge when signed</button></div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <div class="say desk-only">
+    <div class="composer"><div class="field">Talk to the room, or @Posts route 503 to steer — it joins the queue after Gleb…</div><button class="btn ghost icon lg" aria-label="Talk"><svg class="i"><use href="#mic"/></svg></button><button class="btn secondary lg" aria-disabled="true">Send <svg class="i"><use href="#send"/></svg></button></div>
+    <div class="keys"><span><span class="kbd">⌘Z</span> Undo</span><span><span class="kbd">⌘⇧W</span> Hand over the wheel</span><span><span class="kbd">R</span> Rewind</span></div>
+  </div>
+  <div class="sign phone-only"><button class="btn secondary">Comment</button><button class="btn primary">Approve and sign <svg class="i"><use href="#pen"/></svg></button></div>
+</div>
+</body>
+</html>

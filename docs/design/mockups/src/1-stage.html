@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="g100">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE — Stage</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@300;400;600&display=block" rel="stylesheet">
+<link rel="stylesheet" href="carbon.css">
+<style>
+.page { min-height: 100vh; display: flex; flex-direction: column; }
+.stage { flex: 1; width: 100%; max-width: 1072px; margin: 0 auto; padding: 32px 16px 16px; display: flex; flex-direction: column; }
+
+.goal-top { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); }
+.goal-top .sp { flex: 1; }
+.title-row { display: flex; align-items: flex-end; gap: 24px; margin-top: 8px; }
+h1 { font-weight: 300; font-size: 54px; line-height: 64px; letter-spacing: 0; flex: 1; }
+.tt { flex: 1; } .tagrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.budget { width: 280px; padding-bottom: 12px; }
+.budget .nums { display: flex; justify-content: space-between; margin-bottom: 8px; }
+.budget .nums b { font-weight: 400; color: var(--text-primary); }
+
+/* the table: seats around the composer */
+.table { position: relative; margin-top: 28px; height: 150px; }
+.table svg.arc { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seats { position: relative; display: grid; grid-template-columns: repeat(2, 128px) 24px repeat(4, 1fr); align-items: start; height: 100%; }
+.seat { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 8px; padding-top: var(--lift, 0); }
+.seat .name { font-weight: 600; white-space: nowrap; }
+.seat .state { display: flex; align-items: center; gap: 4px; font-size: 12px; line-height: 16px; color: var(--text-secondary); white-space: nowrap; }
+.seat .av { box-shadow: 0 0 0 3px var(--background), 0 0 0 4px var(--border-subtle-01); }
+.seat.hot .av { box-shadow: 0 0 0 3px var(--background), 0 0 0 5px var(--c-sentry); }
+.seat.hot .state { color: var(--text-primary); }
+.seat .who { font-size: 12px; color: var(--text-helper); }
+.gap-line { width: 1px; height: 96px; background: var(--border-subtle-00); justify-self: center; margin-top: 8px; }
+.ring-run { position: absolute; inset: -6px; border-radius: 6px; border: 2px solid transparent; border-top-color: var(--c-posts); animation: turn 2.4s linear infinite; }
+
+/* the scene: what is happening right now */
+.scene { display: grid; grid-template-columns: 1fr 336px; gap: 16px; margin-top: 8px; }
+.spot { background: var(--layer-01); padding: 24px; position: relative; }
+.spot::before { content: ""; position: absolute; left: 557px; top: -9px; width: 16px; height: 16px; background: var(--layer-01); transform: rotate(45deg); }
+.spot .cap { display: flex; align-items: center; gap: 8px; }
+.spot .q { font-weight: 300; font-size: 28px; line-height: 36px; margin: 16px 0 24px; max-width: 34ch; }
+.spot .q code { font: 400 22px/36px "IBM Plex Mono", monospace; color: var(--text-primary); background: var(--layer-02); padding: 0 6px; }
+.spot .acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.side { background: var(--layer-01); padding: 16px; display: flex; flex-direction: column; gap: 12px; }
+.side .cap { display: flex; align-items: center; gap: 8px; }
+.side .path { display: flex; justify-content: space-between; font: 12px/16px "IBM Plex Mono", monospace; color: var(--text-secondary); }
+.side .path b { color: var(--text-primary); font-weight: 600; }
+.side .diff { background: var(--background); padding: 4px 0; }
+.side .diff .ln { grid-template-columns: 32px 14px 1fr; }
+.side .watch { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.plus { color: #6fdc8c; } .minus { color: #ff8389; }
+
+/* the composer is the hero */
+.hero { margin-top: 24px; }
+.composer.big .to { display: flex; align-items: center; gap: 8px; padding: 12px 16px 0; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 4px 0 4px; background: var(--layer-02); font-size: 12px; }
+.chip .x { width: 16px; height: 16px; display: grid; place-items: center; color: var(--text-secondary); }
+.composer.big .field { font-size: 20px; line-height: 28px; padding: 12px 16px 24px; }
+.composer.big .field .caret { display: inline-block; width: 2px; height: 24px; background: var(--focus); vertical-align: -4px; margin-right: 2px; }
+.keys { display: flex; gap: 24px; margin-top: 12px; color: var(--text-helper); font-size: 12px; }
+.keys span { display: flex; align-items: center; gap: 6px; }
+.since { display: flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; margin-left: auto; }
+
+.phone-only { display: none; }
+@media (max-width: 671px) {
+  .desk-only { display: none !important; }
+  .phone-only { display: revert; }
+  .stage { padding: 16px 16px 0; }
+  h1 { font-size: 36px; line-height: 44px; }
+  .title-row { display: block; margin-top: 4px; }
+  .tagrow { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+  .budget { width: auto; padding: 0; margin-top: 12px; }
+  .table { height: auto; margin-top: 20px; }
+  .table svg.arc { display: none; }
+  .seats { display: flex; gap: 10px; height: auto; align-items: center; }
+  .seat { padding: 0; }
+  .seat .name, .seat .state, .seat .who { display: none; }
+  .seat .av.s56 { width: 44px; height: 44px; font-size: 15px; }
+  .gap-line { height: 32px; margin: 0 4px; }
+  .caption { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+  .scene { display: block; margin-top: 20px; }
+  .spot { padding: 16px; }
+  .spot::before { left: 172px; }
+  .spot .q { font-size: 20px; line-height: 28px; margin: 12px 0 16px; }
+  .spot .q code { font-size: 15px; line-height: 28px; padding: 0 4px; word-break: break-all; }
+  .spot .acts .btn { width: 100%; height: 48px; }
+  .side { display: none; }
+  .mini { display: flex; align-items: center; gap: 12px; height: 56px; padding: 0 0 0 16px; margin-top: 8px; background: var(--layer-01); }
+  .mini .t { flex: 1; min-width: 0; }
+  .mini .t div:first-child { font-weight: 600; }
+  .mini .go { width: 48px; height: 56px; display: grid; place-items: center; color: var(--text-secondary); }
+  .hero { position: sticky; bottom: 0; margin: 16px -16px 0; padding: 0 0 0; background: var(--background); }
+  .composer.big { border-left: 0; border-right: 0; }
+  .composer.big .field { font-size: 16px; line-height: 24px; padding: 8px 16px 12px; }
+  .keys { display: none; }
+}
+</style>
+</head>
+<body>
+<!--SPRITE-->
+<div class="page">
+  <header class="hdr">
+    <span class="brand">TeaIDE</span>
+    <span class="crumb desk-only">taxonomy <svg class="i"><use href="#chev"/></svg></span>
+    <span class="crumb desk-only"><svg class="i"><use href="#branch"/></svg> teaide/g54</span>
+    <span class="sp"></span>
+    <span class="crumb desk-only" style="border:0"><span class="kbd">⌘K</span> Ask or command</span>
+    <span class="ib desk-only"><svg class="i"><use href="#code"/></svg></span>
+    <span class="ib desk-only"><svg class="i"><use href="#headset"/></svg></span>
+    <span class="ib phone-only"><svg class="i"><use href="#search"/></svg></span>
+    <span class="ib phone-only"><svg class="i"><use href="#menu"/></svg></span>
+  </header>
+
+  <main class="stage">
+    <div class="goal-top label">
+      <span>Goal 1 of 3 · taxonomy · Next.js</span>
+      <span class="sp"></span>
+      <span class="desk-only">started 14:02 by Gleb</span>
+    </div>
+    <div class="title-row">
+      <div class="tt"><h1>posts API crash</h1>
+      <div class="tagrow"><span class="tag red"><svg class="i" style="width:14px;height:14px"><use href="#warnf"/></svg>Needs you</span><span class="label">4 agents · 2 people · <span class="mono">teaide/g54</span></span></div></div>
+      <div class="budget">
+        <div class="nums label"><span>Budget</span><span class="mono"><b>42.2k</b> of 400k tokens</span></div>
+        <div class="meter"><i style="width:10.5%"></i></div>
+      </div>
+    </div>
+
+    <div class="table">
+      <svg class="arc desk-only" viewBox="0 0 1040 150" preserveAspectRatio="none" aria-hidden="true">
+        <path d="M0 150 Q520 90 1040 150" fill="none" stroke="#393939" stroke-width="1" vector-effect="non-scaling-stroke"/>
+      </svg>
+      <div class="seats">
+        <div class="seat" style="--lift:22px"><span class="av s56 gleb">G</span><span class="name">Gleb</span><span class="state"><svg class="i" style="width:12px;height:12px"><use href="#pen"/></svg>typing · owner</span></div>
+        <div class="seat" style="--lift:12px"><span class="av s56 mira">M</span><span class="name">Mira</span><span class="state"><svg class="i" style="width:12px;height:12px"><use href="#eye"/></svg>in route.ts · approver</span></div>
+        <div class="gap-line"></div>
+        <div class="seat" style="--lift:6px"><span class="av s56 agent plan">PG<span class="badge"><svg class="i"><use href="#checkf"/></svg></span></span><span class="name">Plan the goal</span><span class="state">Done · <span class="mono">14.1k</span></span></div>
+        <div class="seat hot" style="--lift:0px"><span class="av s56 agent sentry">SI<span class="badge"><svg class="i"><use href="#warnf"/></svg></span></span><span class="name">Sentry issue</span><span class="state">Asks you · <span class="mono">15.0k</span></span></div>
+        <div class="seat" style="--lift:0px"><span class="av s56 agent posts">P5<span class="badge"><svg class="i"><use href="#infof"/></svg></span></span><span class="name">Posts route 503</span><span class="state">To review · <span class="mono"><span class="plus">+2</span> <span class="minus">−1</span></span></span></div>
+        <div class="seat" style="--lift:12px"><span class="av s56 agent slack">SS<span class="badge" style="color:#c6c6c6"><svg class="i"><use href="#queued"/></svg></span></span><span class="name">Slack summary</span><span class="state">Waits for the fix</span></div>
+      </div>
+      <div class="caption phone-only"><span class="av s24 agent sentry">SI</span><span><b style="color:var(--text-primary);font-weight:600">Sentry issue</b> asks you · Mira is in route.ts</span></div>
+    </div>
+
+    <section class="scene">
+      <div class="spot">
+        <div class="cap label"><span class="av s24 agent sentry">SI</span><span><b style="color:var(--text-primary);font-weight:600">Sentry issue</b> asks Gleb · 12 s ago</span></div>
+        <p class="q">TAXONOMY-4G fails the same way in <code>app/api/posts/[postId]/route.ts</code>. Should this fix cover that route too?</p>
+        <div class="acts">
+          <button class="btn primary lg">Yes, both routes <svg class="i"><use href="#check"/></svg></button>
+          <button class="btn tertiary lg">Only GET /api/posts</button>
+          <button class="btn ghost lg desk-only">Or answer in words below</button>
+        </div>
+      </div>
+      <aside class="side">
+        <div class="cap label"><span class="av s24 agent posts">P5</span><span><b style="color:var(--text-primary);font-weight:600">Posts route 503</b> has a change</span></div>
+        <div class="path"><span>app/api/posts/<b>route.ts</b></span><span><span class="plus">+2</span> <span class="minus">−1</span></span></div>
+        <div class="diff">
+          <div class="ln"><span class="n">13</span><span> </span><span>  <span class="k">try</span> {</span></div>
+          <div class="ln del"><span class="n">14</span><span>−</span><span>  <span class="k">return</span> <span class="f">db</span>.post.findMany()</span></div>
+          <div class="ln add"><span class="n">14</span><span>+</span><span>  <span class="k">const</span> posts = <span class="k">await</span> …</span></div>
+          <div class="ln add"><span class="n">15</span><span>+</span><span>  } <span class="k">catch</span> { <span class="k">return</span> <span class="f">res</span>(<span class="s">503</span>) }</span></div>
+        </div>
+        <div class="watch"><span class="av s24 mira">M</span>Mira is reading line 14</div>
+        <button class="btn secondary" style="width:100%">Review with Mira <svg class="i"><use href="#chevr"/></svg></button>
+      </aside>
+    </section>
+    <div class="mini phone-only"><span class="av s24 agent posts">P5</span><div class="t"><div>Posts route 503 · <span class="mono"><span class="plus">+2</span> <span class="minus">−1</span></span></div><div class="label">Mira is reviewing route.ts</div></div><span class="go"><svg class="i"><use href="#chevr"/></svg></span></div>
+
+    <div class="hero">
+      <div class="composer big">
+        <div class="to"><span class="label">To</span><span class="chip"><span class="av s24 agent sentry" style="width:16px;height:16px;font-size:8px;border-radius:2px">SI</span>Sentry issue<span class="x"><svg class="i" style="width:12px;height:12px"><use href="#close"/></svg></span></span></div>
+        <div class="field"><span class="caret"></span>Answer Sentry issue, or say what should change next…</div>
+        <div class="bar">
+          <button class="btn ghost icon lg" aria-label="Mention">@</button>
+          <button class="btn ghost icon lg" aria-label="Talk"><svg class="i"><use href="#mic"/></svg></button>
+          <span class="sp"></span>
+          <span class="switch desk-only"><span class="on">Goal</span><span>Ask</span></span>
+          <button class="btn secondary lg" style="margin-left:8px" aria-disabled="true">Send <svg class="i"><use href="#send"/></svg></button>
+        </div>
+      </div>
+      <div class="keys">
+        <span><span class="kbd">⌘↵</span> Send</span>
+        <span><span class="kbd">⌘Z</span> Undo the last step</span>
+        <span><span class="kbd">Space</span> Hold to talk</span>
+        <span class="since"><svg class="i"><use href="#undo"/></svg>Last step: Plan the goal wrote 4 tasks, 14:03</span>
+      </div>
+    </div>
+  </main>
+</div>
+</body>
+</html>
