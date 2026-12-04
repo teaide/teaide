@@ -76,6 +76,13 @@ let reopened ~project ~name =
       { directory; branch }
 
 let directory t = t.directory
+
+let removed t =
+  let open Lwt_result.Syntax in
+  let top = Filename.dirname (Filename.dirname (Filename.dirname t.directory)) in
+  let* _ = exclusive ~cwd:top [ "worktree"; "remove"; t.directory ] in
+  let+ _ = exclusive ~cwd:top [ "branch"; "-d"; t.branch ] in
+  ()
 let branch t = t.branch
 
 let committed t ~message =

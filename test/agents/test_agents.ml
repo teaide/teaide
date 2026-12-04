@@ -164,8 +164,26 @@ let () =
             | Ok _ when In_channel.with_open_bin (Filename.concat (Worktree.directory goal) "notes.txt") In_channel.input_all = "one\n2\nthree\n" -> Ok ()
             | _ -> Error "not resolved");
           check "the person's checkout is untouched"
-            (if In_channel.with_open_bin (Filename.concat repo "notes.txt") In_channel.input_all = "one\ntwo\nthree\n" then Ok () else Error "changed"))
+            (if In_channel.with_open_bin (Filename.concat repo "notes.txt") In_channel.input_all = "one\ntwo\nthree\n" then Ok () else Error "changed");
+          check "removing a goal's tree keeps its branch while it holds commits the checkout lacks"
+            (match run (Worktree.removed goal) with
+            | Error _ when not (Sys.file_exists (Worktree.directory goal)) -> (
+                match Unix.system (Filename.quote_command "git" [ "-C"; repo; "rev-parse"; "--verify"; "-q"; "teaide/g1" ] ^ " >/dev/null") with
+                | WEXITED 0 -> Ok ()
+                | _ -> Error "the branch is gone")
+            | Error _ -> Error "the tree stayed"
+            | Ok () -> Error "the branch with commits was deleted"))
       | _ -> check "agents get worktrees" (Error "no branch")));
+  check "a goal that changed nothing leaves no tree and no branch"
+    (match run (Worktree.opened ~project:repo ~name:"g2") with
+    | Error (`Worktree error) -> Error (Worktree.report error)
+    | Ok tree -> (
+        match run (Worktree.removed tree) with
+        | Error (`Worktree error) -> Error (Worktree.report error)
+        | Ok () -> (
+            match (Sys.file_exists (Worktree.directory tree), Unix.system (Filename.quote_command "git" [ "-C"; repo; "rev-parse"; "--verify"; "-q"; "teaide/g2" ] ^ " >/dev/null")) with
+            | false, WEXITED 1 -> Ok ()
+            | _ -> Error "left behind")));
   check "outside a repository there is no worktree"
     (match run (Worktree.opened ~project:(Filename.temp_dir "teaide-plain" "") ~name:"g1") with
     | Error (`Worktree (Worktree.Not_a_repository _)) -> Ok ()
