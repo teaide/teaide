@@ -337,6 +337,7 @@ let protocol =
               case "isolation_failed" [ field "report" String ];
               case "no_work" [ field "reason" String ];
               case "plan_unreadable" [ field "report" String ];
+              case "toolchain_missing" [ field "switch" String; field "missing" (List String) ];
             ];
         };
         { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };

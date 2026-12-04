@@ -1,12 +1,36 @@
-type source = Configured of string | Local of string | Inherited
+module Config = struct
+  type t = Opam_switch of string | Command of { program : string; arguments : string list }
+
+  let of_string text =
+    let rec strings = function [] -> Some [] | `String text :: rest -> Option.map (List.cons text) (strings rest) | _ :: _ -> None in
+    match Yojson.Safe.from_string text with
+    | exception Yojson.Json_error report -> Error ("not JSON: " ^ report)
+    | `Assoc [ ("opam_switch", `String switch) ] when String.trim switch <> "" -> Ok (Opam_switch switch)
+    | `Assoc [ ("opam_switch", _) ] -> Error "opam_switch is not the name or folder of a switch"
+    | `Assoc [ ("command", `List (`String program :: rest)) ] when String.trim program <> "" ->
+        Option.to_result ~none:"command holds something other than strings"
+          (Option.map (fun arguments -> Command { program; arguments }) (strings rest))
+    | `Assoc [ ("command", _) ] -> Error "command is not a list of strings that starts with a program"
+    | `Assoc [] -> Error "it names neither opam_switch nor command"
+    | `Assoc fields -> Error ("it holds " ^ String.concat ", " (List.map fst fields) ^ "; name one of opam_switch or command")
+    | _ -> Error "not a JSON object"
+
+  let to_string = function
+    | Opam_switch switch -> Yojson.Safe.to_string (`Assoc [ ("opam_switch", `String switch) ])
+    | Command { program; arguments } -> Yojson.Safe.to_string (`Assoc [ ("command", `List (List.map (fun text -> `String text) (program :: arguments))) ])
+end
+
+type source = Configured of string | Prefixed of { program : string; arguments : string list } | Local of string | Inherited
 type t = { source : source; prefix : string option; environment : (string * string) list }
 
 type error =
   | Unreadable_config of { path : string; report : string }
-  | Malformed_config of string
+  | Malformed_config of { path : string; reason : string }
   | Opam_missing
   | Opam_refused of { switch : string; status : int; output : string }
   | Environment_malformed of string
+
+type readiness = Ready | Unchecked | Missing of { switch : string; libraries : string * string list }
 
 let environment_of_sexp text =
   let length = String.length text in
@@ -58,24 +82,154 @@ let opam switch =
 
 let inherited () = { source = Inherited; prefix = Sys.getenv_opt "OPAM_SWITCH_PREFIX"; environment = [] }
 
+let configured root =
+  let path = Filename.concat (Filename.concat root ".teaide") "toolchain.json" in
+  match In_channel.with_open_bin path In_channel.input_all with
+  | text -> Result.map Option.some (Result.map_error (fun reason -> `Toolchain (Malformed_config { path; reason })) (Config.of_string text))
+  | exception Sys_error report when Sys.file_exists path -> Error (`Toolchain (Unreadable_config { path; report }))
+  | exception Sys_error _ -> Ok None
+
 let detect root =
-  let config = Filename.concat (Filename.concat root ".teaide") "toolchain.json" in
   let switched source switch =
     Result.map (fun environment -> { source; prefix = List.assoc_opt "OPAM_SWITCH_PREFIX" environment; environment }) (opam switch)
   in
-  match In_channel.with_open_bin config In_channel.input_all with
-  | text -> (
-      match Yojson.Safe.from_string text with
-      | `Assoc fields -> (
-          match List.assoc_opt "opam_switch" fields with
-          | Some (`String switch) when switch <> "" -> switched (Configured switch) switch
-          | _ -> Error (`Toolchain (Malformed_config config)))
-      | _ | (exception Yojson.Json_error _) -> Error (`Toolchain (Malformed_config config)))
-  | exception Sys_error report when Sys.file_exists config -> Error (`Toolchain (Unreadable_config { path = config; report }))
-  | exception Sys_error _ -> (
-      match Sys.is_directory (Filename.concat root "_opam") with
-      | true -> switched (Local root) root
-      | false | (exception Sys_error _) -> Ok (inherited ()))
+  Result.bind (configured root) (function
+    | Some (Config.Opam_switch switch) -> switched (Configured switch) switch
+    | Some (Command { program; arguments }) -> Ok { source = Prefixed { program; arguments }; prefix = None; environment = [] }
+    | None -> (
+        match Sys.is_directory (Filename.concat root "_opam") with
+        | true -> switched (Local root) root
+        | false | (exception Sys_error _) -> Ok (inherited ())))
+
+let wrapped ~root program arguments =
+  match configured root with
+  | Ok (Some (Command { program = first; arguments = given })) -> (first, given @ (program :: arguments))
+  | Ok (Some (Opam_switch _) | None) | Error _ -> (program, arguments)
+
+type sexp = Atom of string | Node of sexp list
+
+let readiness t root =
+  let parsed text =
+    let length = String.length text in
+    let rec skip i =
+      if i >= length then length
+      else
+        match text.[i] with
+        | ' ' | '\t' | '\n' | '\r' -> skip (i + 1)
+        | ';' -> Option.fold ~none:length ~some:(fun j -> skip (j + 1)) (String.index_from_opt text i '\n')
+        | _ -> i
+    in
+    let rec item i =
+      let i = skip i in
+      if i >= length then (None, length)
+      else
+        match text.[i] with
+        | ')' -> (None, i)
+        | '(' ->
+            let found, next = items (i + 1) [] in
+            (Some (Node found), next)
+        | '"' ->
+            let rec close j = if j >= length then length else match text.[j] with '\\' -> close (j + 2) | '"' -> j | _ -> close (j + 1) in
+            let finish = min length (close (i + 1)) in
+            (Some (Atom (String.sub text (i + 1) (finish - i - 1))), finish + 1)
+        | _ ->
+            let rec stop j = if j >= length || String.contains " \t\n\r();\"" text.[j] then j else stop (j + 1) in
+            let finish = stop i in
+            (Some (Atom (String.sub text i (finish - i))), finish)
+    and items i found = match item i with Some one, next -> items next (one :: found) | None, next -> (List.rev found, next + 1) in
+    let rec stanzas i found =
+      match item i with
+      | Some one, next -> stanzas next (one :: found)
+      | None, next when next < length -> stanzas (next + 1) found
+      | None, _ -> List.rev found
+    in
+    stanzas 0 []
+  in
+  let rec dune_files dir =
+    match Sys.readdir dir with
+    | exception Sys_error _ -> []
+    | names ->
+        List.concat_map
+          (fun name ->
+            let path = Filename.concat dir name in
+            match (name, Sys.is_directory path) with
+            | ("dune" | "dune-project"), false -> [ path ]
+            | _, true when name <> "" && name.[0] <> '.' && name.[0] <> '_' && name <> "node_modules" -> dune_files path
+            | _, (true | false) | (exception Sys_error _) -> [])
+          (List.sort compare (Array.to_list names))
+  in
+  let atoms =
+    List.filter_map (function Atom text when text <> "" && text.[0] <> '-' && not (String.contains text '%') -> Some text | Atom _ | Node _ -> None)
+  in
+  let fields names body = List.concat_map (function Node (Atom key :: values) when List.mem key names -> values | Atom _ | Node _ -> []) body in
+  let root_of name = List.hd (String.split_on_char '.' name) in
+  let defined, used =
+    List.fold_left
+      (fun (defined, used) stanza ->
+        match stanza with
+        | Node (Atom ("library" | "executable" | "executables" | "test" | "tests" | "package") :: body) when not (List.mem (Node [ Atom "optional" ]) body) ->
+            ( defined @ atoms (fields [ "name"; "names"; "public_name"; "public_names" ] body),
+              used
+              @ List.concat_map (function Atom _ as one -> atoms [ one ] | Node [ Atom "re_export"; one ] -> atoms [ one ] | Node _ -> []) (fields [ "libraries" ] body)
+              @ atoms (fields [ "pps" ] (fields [ "preprocess" ] body)) )
+        | Atom _ | Node _ -> (defined, used))
+      ([], [])
+      (List.concat_map (fun path -> match In_channel.with_open_bin path In_channel.input_all with text -> parsed text | exception Sys_error _ -> []) (dune_files root))
+  in
+  let own =
+    List.map root_of defined
+    @ List.filter_map
+        (fun name -> if Filename.check_suffix name ".opam" then Some (Filename.chop_suffix name ".opam") else None)
+        (Array.to_list (try Sys.readdir root with Sys_error _ -> [||]))
+  in
+  Option.fold ~none:Unchecked
+    ~some:(fun prefix ->
+      let lib = Filename.concat prefix "lib" in
+      let present name =
+        List.exists Sys.file_exists
+          [
+            Filename.concat (Filename.concat lib name) "META";
+            Filename.concat (Filename.concat lib name) "dune-package";
+            Filename.concat (Filename.concat lib "ocaml") name;
+            Filename.concat (Filename.concat lib "ocaml") (name ^ ".cma");
+          ]
+      in
+      match
+        List.sort_uniq compare
+          (List.filter (fun name -> not (List.mem name own || present name)) (List.map root_of (List.filter (fun name -> not (List.mem name defined)) used)))
+      with
+      | [] -> Ready
+      | first :: rest ->
+          let switch =
+            match (t.source, Filename.basename prefix) with
+            | Configured switch, _ -> switch
+            | (Prefixed _ | Local _ | Inherited), "_opam" -> Filename.dirname prefix
+            | (Prefixed _ | Local _ | Inherited), name -> name
+          in
+          Missing { switch; libraries = (first, rest) })
+    t.prefix
+
+let remedy ~switch libraries =
+  let names = String.concat " " libraries in
+  String.concat "\n"
+    [
+      Printf.sprintf "The opam switch `%s` lacks what this project's dune files use: %s. Agents would fail at `dune build`, so none started." switch
+        (String.concat ", " libraries);
+      "";
+      "Install them into that switch:";
+      "";
+      Printf.sprintf "    opam install --switch=%s %s" switch names;
+      "";
+      "or give the project a switch of its own in its folder, which TeaIDE uses from the core's next start:";
+      "";
+      "    opam switch create . --deps-only";
+      Printf.sprintf "    opam install %s" names;
+      "";
+      Printf.sprintf
+        "A package opam does not know must be pinned from its source first: `opam pin add --switch=%s --no-action <name> <folder>`. \
+         A switch or a command prefix can also be named in `.teaide/toolchain.json`."
+        switch;
+    ]
 
 let apply t = List.iter (fun (name, value) -> Unix.putenv name value) t.environment
 
@@ -97,12 +251,13 @@ let holds t path =
 
 let json_of_source = function
   | Configured switch -> `Assoc [ ("kind", `String "configured"); ("switch", `String switch) ]
+  | Prefixed { program; arguments } -> `Assoc [ ("kind", `String "prefixed"); ("command", `List (List.map (fun text -> `String text) (program :: arguments))) ]
   | Local folder -> `Assoc [ ("kind", `String "local"); ("switch", `String folder) ]
   | Inherited -> `Assoc [ ("kind", `String "inherited") ]
 
 let json_of_error = function
   | Unreadable_config { path; report } -> `Assoc [ ("code", `String "toolchain_unreadable"); ("path", `String path); ("report", `String report) ]
-  | Malformed_config path -> `Assoc [ ("code", `String "toolchain_malformed"); ("path", `String path) ]
+  | Malformed_config { path; reason } -> `Assoc [ ("code", `String "toolchain_malformed"); ("path", `String path); ("reason", `String reason) ]
   | Opam_missing -> `Assoc [ ("code", `String "opam_missing") ]
   | Opam_refused { switch; status; output } ->
       `Assoc [ ("code", `String "opam_refused"); ("switch", `String switch); ("status", `Int status); ("output", `String output) ]

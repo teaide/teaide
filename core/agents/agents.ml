@@ -58,6 +58,7 @@ type t = {
   log : Log.t;
   session : Protocol.session_id;
   project : string;
+  toolchain : Toolchain.t;  (** The toolchain the project's agents build with. *)
   hub : Integration.Hub.t;
   goals : (string, halt) Hashtbl.t;
   agents : (string, halt) Hashtbl.t;
@@ -99,7 +100,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~hub ~skills ~studio ~sight ~outlines ~person ~arranged =
+let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outlines ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -125,7 +126,7 @@ let create log ~session ~project ~hub ~skills ~studio ~sight ~outlines ~person ~
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -1068,6 +1069,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt.catch (fun () ->
           Telemetry.Span.lwt Entry "agents.goal" [ ("teaide.goal", `String goal_key) ] @@ fun _ ->
           let* () = Integration.Hub.connected t.hub in
+          match
+            match opening with
+            | `Fresh Route.Project | `Followed { course = Coding _; _ } -> Toolchain.readiness t.toolchain t.project
+            | `Fresh (Route.Workspace _ | Unclear) | `Raised _ | `Followed _ -> Unchecked
+          with
+          | Missing { switch; libraries = first, rest } -> ended (Toolchain_missing { switch; missing = first :: rest })
+          | Ready | Unchecked -> (
           match opening with
           | `Fresh (Route.Workspace { place; surface = Widget }) -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
@@ -1300,7 +1308,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   | `Raised { Course.from = { plan = Planned { planner; parts }; _ }; _ } -> (
                       match (parts, Lwt.state halt.cause) with
                       | [], _ | _, (Return _ | Fail _) -> ended (ending ())
-                      | _ :: _, Sleep -> parted planner parts))))
+                      | _ :: _, Sleep -> parted planner parts)))))
             (fun problem ->
               let report = Printexc.to_string problem in
               List.iter

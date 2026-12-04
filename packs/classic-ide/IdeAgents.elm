@@ -96,7 +96,12 @@ view model =
                         String.fromInt count
 
                 standing =
-                    if goal.ended == "over-budget" then
+                    if goal.ended == "no-toolchain" then
+                        Widget.callout Widget.Error
+                            "No toolchain builds this project"
+                            [ Widget.markdown goal.why ]
+
+                    else if goal.ended == "over-budget" then
                         Widget.callout Widget.Warning
                             ("Stopped: the " ++ compact goal.budget ++ " token budget is spent")
                             [ Widget.text ("It spent " ++ compact goal.tokens ++ " tokens. Its agents stopped where they were; raise the budget and they go on with their work and their conversation.")
@@ -501,6 +506,9 @@ view model =
                                     Bus.Done
 
                                 ( "failed", _ ) ->
+                                    Bus.Failed
+
+                                ( "no-toolchain", _ ) ->
                                     Bus.Failed
 
                                 _ ->

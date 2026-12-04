@@ -38,7 +38,8 @@ let execute root ~seconds command =
         Unix.dup2 ~cloexec:false (Unix.openfile "/dev/null" [ Unix.O_RDONLY; Unix.O_CLOEXEC ] 0) Unix.stdin;
         Unix.dup2 ~cloexec:false writing Unix.stdout;
         Unix.dup2 ~cloexec:false writing Unix.stderr;
-        Unix.execv "/bin/sh" [| "/bin/sh"; "-c"; command |]
+        let program, arguments = Toolchain.wrapped ~root "/bin/sh" [ "-c"; command ] in
+        Unix.execvp program (Array.of_list (program :: arguments))
       with _ -> Unix._exit 127)
   | child ->
       Unix.close writing;

@@ -80,7 +80,10 @@ let ocaml () =
     in
     Option.to_result ~none:(`Ocaml No_dune_project) (found 0 [ "" ])
   in
-  let dune folder arguments = run (Option.value ~default:"dune" (located "dune")) (arguments @ [ "--root"; (match folder with "" -> "." | folder -> folder) ]) in
+  let dune folder arguments =
+    let program, arguments = Toolchain.wrapped ~root "dune" (arguments @ [ "--root"; (match folder with "" -> "." | folder -> folder) ]) in
+    run program arguments
+  in
   let placed folder path = match folder with "" -> path | folder -> Filename.concat folder path in
   let newest folder =
     let rec walk dir newest =
@@ -233,8 +236,10 @@ let ocaml () =
       {
         Tool.name = "ocaml_toolchain";
         about =
-          "The project's OCaml toolchain: where it comes from (the opam switch .teaide/toolchain.json names, a local _opam, or the \
-           environment TeaIDE started in), its folder, and the version of each tool in it (ocaml, dune, ocamllsp, ocamlformat, opam).";
+          "The project's OCaml toolchain: where it comes from (the opam switch or command prefix .teaide/toolchain.json names, a \
+           local _opam, or the environment TeaIDE started in), its folder, whether its switch holds every library the project's \
+           dune files use (and how to install the missing ones), and the version of each tool in it (ocaml, dune, ocamllsp, \
+           ocamlformat, opam).";
         access = Tool.Reads;
         fields = [];
         run =
@@ -245,6 +250,18 @@ let ocaml () =
                    `Assoc
                      [
                        ("source", Toolchain.json_of_source found.source);
+                       ( "readiness",
+                         match Toolchain.readiness found root with
+                         | Ready -> `Assoc [ ("state", `String "ready") ]
+                         | Unchecked -> `Assoc [ ("state", `String "unchecked") ]
+                         | Missing { switch; libraries = first, rest } ->
+                             `Assoc
+                               [
+                                 ("state", `String "missing");
+                                 ("switch", `String switch);
+                                 ("missing", `List (List.map (fun name -> `String name) (first :: rest)));
+                                 ("fix", `String (Toolchain.remedy ~switch (first :: rest)));
+                               ] );
                        ("prefix", Option.fold ~none:`Null ~some:(fun prefix -> `String prefix) found.prefix);
                        ( "tools",
                          `List

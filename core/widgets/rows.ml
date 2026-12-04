@@ -47,6 +47,7 @@ type goal = {
   turns : turn list;  (** The session's turns, oldest first: the goal's own words, then each follow-up. *)
   notes : note list;  (** Oldest first. *)
   made : string;  (** The widget its maker made last, or "". *)
+  why : string;  (** In Markdown, why it could not start and how to fix that, or "". *)
   touched : float;  (** When anything of it last happened. *)
 }
 
@@ -126,10 +127,10 @@ let fold events =
     let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (turn : turn) -> turn.number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; touched = event.ts } ] }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; touched = event.ts } ] }
     | Goal_followed { goal = Goal_id id; turn; text; target } ->
         let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; why = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
     | Goal_rewound { goal = Goal_id id; turn } ->
         let dropped = List.filter_map (fun (a : agent) -> if a.goal = id && a.turn = turn then Some a.id else None) folded.agents in
         let gone key = List.mem key dropped in
@@ -174,7 +175,7 @@ let fold events =
           folded with
           goals =
             List.map
-              (fun (g : goal) -> if g.id = id then { g with budget; ended = ""; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
+              (fun (g : goal) -> if g.id = id then { g with budget; ended = ""; why = ""; notes = g.notes @ [ { after = latest_turn id; line; noted = event.ts } ] } else g)
               folded.goals;
         }
     | Agent_resumed { agent = Agent_id key as id; _ } ->
@@ -194,11 +195,13 @@ let fold events =
           | Over_budget _ -> "over-budget"
           | No_work _ -> "no-work"
           | Plan_failed | Plan_empty | Isolation_failed _ | Plan_unreadable _ -> "failed"
+          | Toolchain_missing _ -> "no-toolchain"
         in
+        let why = match ending with Toolchain_missing { switch; missing } -> Toolchain.remedy ~switch missing | _ -> "" in
         let ours (w : waiting) = List.exists (fun (a : agent) -> a.id = w.agent && a.goal = id) folded.agents in
         {
           folded with
-          goals = List.map (fun (g : goal) -> if g.id = id then { g with ended } else g) folded.goals;
+          goals = List.map (fun (g : goal) -> if g.id = id then { g with ended; why } else g) folded.goals;
           waiting = List.filter (fun w -> not (ours w)) folded.waiting;
         }
     | Agent_spawned { agent = Agent_id id; goal = Goal_id goal; task; parent; title } ->
@@ -360,7 +363,7 @@ let sources events =
     ( "goals",
       `List
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; _ } : goal) ->
+           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; why; _ } : goal) ->
              `Assoc
                [
                  ("id", `String goal);
@@ -379,6 +382,7 @@ let sources events =
                         turns) );
                  ("notes", `List (List.map (fun (note : note) -> `Assoc [ ("after", `Int note.after); ("text", `String note.line); ("at", `Float note.noted) ]) notes));
                  ("made", `String made);
+                 ("why", `String why);
                  ("budget", `Int budget);
                  ("branch", `String branch);
                  ("ended", `String ended);

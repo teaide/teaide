@@ -495,6 +495,9 @@ endingText ending =
         Protocol.IsolationFailed failed ->
             "No worktree for the goal: " ++ failed.report
 
+        Protocol.ToolchainMissing missing ->
+            "No toolchain builds this project: the switch " ++ missing.switch ++ " lacks " ++ String.join ", " missing.missing
+
 
 stopText : Protocol.StopCause -> String
 stopText cause =

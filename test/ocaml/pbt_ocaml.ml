@@ -217,4 +217,54 @@ let route_needle =
       in
       Http_routes.needle path = expected)
 
-let () = Pbt.run [ route_needle; licences_read; module_sources; characters;  promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped ]
+let config_read_back =
+  let word = Gen.map (fun text -> "s" ^ text) Pbt.utf8 in
+  Test.make ~name:".teaide/toolchain.json reads back what it wrote, and a cut file is refused with a reason" ~count:(Pbt.count 300)
+    ~print:(fun (config, cut) -> Printf.sprintf "%s cut at %d" (Toolchain.Config.to_string config) cut)
+    Gen.(
+      pair
+        (oneof
+           [
+             map (fun switch -> Toolchain.Config.Opam_switch switch) word;
+             map (fun (program, arguments) -> Toolchain.Config.Command { program; arguments }) (pair word (list_size (int_range 0 4) Pbt.utf8));
+           ])
+        nat_small)
+    (fun (config, cut) ->
+      let written = Toolchain.Config.to_string config in
+      Toolchain.Config.of_string written = Ok config
+      && Result.fold ~ok:(fun _ -> false) ~error:(fun reason -> reason <> "") (Toolchain.Config.of_string (String.sub written 0 (cut mod String.length written))))
+
+let missing_named =
+  let pool = [ "jsonkit"; "linol-lwt"; "ppx_deriving_hash"; "yojson"; "integers" ] in
+  Test.make ~name:"a switch that lacks libraries the dune files use is no toolchain, naming exactly those" ~count:(Pbt.count 40)
+    ~print:(fun installed -> String.concat " " (List.map2 (fun name -> function `Installed -> name | `Absent -> "-") pool installed))
+    Gen.(list_size (return (List.length pool)) (oneof_list [ `Installed; `Absent ]))
+    (fun installed ->
+      let prefix = Filename.temp_dir "switch" "" and project = Filename.temp_dir "project" "" in
+      let put folder name text =
+        let rec made folder = if not (Sys.file_exists folder) then (made (Filename.dirname folder); Sys.mkdir folder 0o755) in
+        made folder;
+        Out_channel.with_open_bin (Filename.concat folder name) (fun channel -> output_string channel text)
+      in
+      List.iter2 (fun name -> function `Installed -> put (List.fold_left Filename.concat prefix [ "lib"; name ]) "META" "" | `Absent -> ()) pool installed;
+      put (List.fold_left Filename.concat prefix [ "lib"; "ocaml" ]) "unix.cma" "";
+      put project "proj.opam" "";
+      put project "dune-project" "(lang dune 3.0)\n(package (name proj))\n";
+      put (Filename.concat project "src") "dune"
+        "; the project's own code\n\
+         (library (name core_lib) (public_name proj.core)\n\
+        \ (libraries unix jsonkit linol-lwt.server proj.other (re_export ppx_deriving_hash) (select x.ml from (absent -> x.real.ml) (-> x.none.ml)))\n\
+        \ (preprocess (pps yojson -- -flag %{read:x})))\n\
+         (executable (name main) (libraries core_lib integers.unsigned))\n\
+         (library (name optional_db) (optional) (libraries mariadb))\n";
+      put (Filename.concat project "_build") "dune" "(library (name stale) (libraries stale_dependency))";
+      Unix.putenv "OPAM_SWITCH_PREFIX" prefix;
+      let expected = List.sort compare (List.filteri (fun index _ -> List.nth installed index = `Absent) pool) in
+      match (Toolchain.readiness (Toolchain.inherited ()) project, expected) with
+      | Ready, [] -> true
+      | Missing { switch; libraries = first, rest }, _ :: _ -> switch = Filename.basename prefix && first :: rest = expected
+      | (Ready | Missing _ | Unchecked), _ -> false)
+
+let () =
+  Pbt.run
+    [ route_needle; licences_read; module_sources; characters; promoted_wrapped; environment_round_trip; environment_rejects; problems_round_trip; routes_found; depends_scoped; config_read_back; missing_named ]
