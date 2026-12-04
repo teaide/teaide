@@ -57,6 +57,8 @@ teaide send q12 "answer"                 # answer an agent's question; teaide pe
 teaide threads [--worktree W] [--branch B] | thread ID | usage
 teaide remote user@host[:port][/path]|user@host:path [--ssh-config F] [--remote-home D] [--accept-new] [--jump H] [--env NAME=VALUE]
 teaide hosts | disconnect HOST | version | bundle FILE.tar
+teaide evidence export --project P --from YYYY-MM-DD --to YYYY-MM-DD [--merged] [--agents] [--format json|html] --out FILE
+teaide evidence verify FILE [--project P]   # docs/evidence.md; both read the journal directly, no daemon
 ```
 `--project` takes a project id (`p2`) or folder (the current folder by default); `--host` sends the verb to a connected host. Exit codes: 0 done, 1 failed, 2 usage, 3 daemon unreachable, 4 not found, 5 refused, 6 goal failed, 7 needs the person, 8 timed out, 9 unsupported, 10 ssh failed, 11 unknown or changed host key, 12 no matching build for the remote, 13 ssh authentication failed. A CI job runs `teaide run "…" --project . --timeout 600` and reads the JSON; with `TEAIDE_HOME` in the job's workspace the daemon and its state stay there.
 
