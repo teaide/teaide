@@ -15,7 +15,7 @@ dune exec teaide -- ~/some/project
 ### The pinned Dartea
 
 The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`
-now (Dartea main at 3428b35, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
+now (Dartea main at 58e461e, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
 path of that compiler; there is no fallback (the Dartea teagent vendors is older and is never used for the shell). On
 every build `shell/pin/check.exe` checks it and stops the build with a message saying what to do when:
 
@@ -29,10 +29,12 @@ depends on it, so dune compiles the shell again whenever the compiler's binary c
 the pin: build the new Dartea commit, write its hash (or its version) into `shell/dartea.pin`, rebuild. The check's
 property tests: `dune build @test/pbt/pin/runtest --force`.
 
-Dartea writes `_build/default/shell/main.dartea.js`, unminified; the served `shell/www/main.js` is that file minified by
-`shell/node_modules/esbuild` inside an IIFE (so `npm install` in `shell/` comes before the first build). To debug with
-readable code, copy `main.dartea.js` over a copy of `www/main.js`. Nothing outside the program reads its top-level
-names: `connect.js` reaches it through `globalThis.Dartea` and the ports' keys.
+The served `shell/www/main.js` is `dartea make --minify`: Dartea's own minifier, which wraps the program in a function
+(only `globalThis.Dartea` is global) and keeps the `/*! */` licence header; `dartea.LICENSE.txt`, which that header
+names, is written and served beside it. The same program unminified is `_build/default/shell/main.dartea.js`; to debug
+with readable code, copy it over a copy of `www/main.js`. Nothing outside the program reads its other names:
+`connect.js` reaches it through `globalThis.Dartea` and the ports' keys. The shell's build no longer needs esbuild;
+`npm run kit` and `test/e2e/pbt.mjs` still do.
 
 `teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 

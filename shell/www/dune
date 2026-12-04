@@ -1,13 +1,18 @@
-; The served main.js is Dartea's output (../main.dartea.js, kept unminified for debugging) minified by esbuild inside an
-; IIFE. Nothing outside reads Dartea's top-level names: connect.js reaches the program through globalThis.Dartea and its
-; ports' keys, and the elements read the $$aim property, which a minifier keeps.
+; The served main.js is Dartea's own minified build of the shell (../main.dartea.js is the same program unminified, for
+; debugging): wrapped in a function, so only globalThis.Dartea is global, with the licence header kept, and the licences
+; it names in dartea.LICENSE.txt beside it. connect.js reaches the program through globalThis.Dartea and its ports' keys,
+; and the elements read the $$aim property, which the minifier keeps.
 (rule
- (targets main.js)
+ (targets main.js dartea.LICENSE.txt)
  (deps
-  ../main.dartea.js
-  ../node_modules/esbuild/bin/esbuild)
+  (source_tree ../src)
+  ../src/Protocol.elm
+  ../dartea.json
+  ../dartea.stamp)
  (action
-  (run ../node_modules/esbuild/bin/esbuild ../main.dartea.js --minify --format=iife --log-level=warning --outfile=main.js)))
+  (chdir
+   ..
+   (run %{read:../dartea.path} make src/Main.elm --minify --output=www/main.js))))
 
 (alias
  (name default)
@@ -31,4 +36,5 @@
   kit.js
   kit.css
   (source_tree fonts)
-  main.js))
+  main.js
+  dartea.LICENSE.txt))

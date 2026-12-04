@@ -10,8 +10,9 @@
  (action
   (run %{exe:pin/check.exe} dartea.pin dartea.stamp dartea.path)))
 
+; The shell unminified, for debugging (shell/www/dune serves the minified build)
 (rule
- (targets main.dartea.js)
+ (targets main.dartea.js dartea.LICENSE.txt)
  (deps
   (source_tree src)
   src/Protocol.elm
