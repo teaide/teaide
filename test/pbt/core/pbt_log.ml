@@ -82,7 +82,7 @@ let lifecycle =
               Some (Protocol.Agent_resumed { agent; replayed = 0 })
           | 12, Some `Launched, _ when open_agents goal = [] ->
               Hashtbl.replace state goal `Spent;
-              Some (Protocol.Goal_ended { goal; ending = Over_budget { spent = 2; budget = 1 } })
+              Some (Protocol.Goal_ended { goal; ending = Over_budget { spent = 2; budget = 1; over = None } })
           | _ -> None)
         actions)
     (list_size (int_range 0 40) (pair (int_range 0 12) nat))

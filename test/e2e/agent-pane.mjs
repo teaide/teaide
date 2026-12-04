@@ -103,11 +103,17 @@ await page.keyboard.press("Enter");
 // the budget runs out
 check(
   "a goal its budget stopped says so plainly in the agent pane",
-  await settled(() => /Stopped: the (400k token budget is spent|next turn would pass the 400k token budget)/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? ""), null, 60000),
+  await settled(() => /Stopped: the last turn went 100k past the 400k token budget/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? ""), null, 60000),
   await pane(),
 );
 const ended = logged("goal.ended").at(-1);
-check("the goal ended over its budget", ended?.payload.ending.tag === "over_budget", JSON.stringify(ended));
+check(
+  "the goal ended over its budget, and it and the turn that passed it journal by how much",
+  ended?.payload.ending.tag === "over_budget" &&
+    ended.payload.ending.over === ended.payload.ending.spent - ended.payload.ending.budget &&
+    logged("budget.tick").filter((tick) => tick.payload.over !== undefined && tick.payload.over !== null).map((tick) => tick.payload.over).join() === String(ended.payload.ending.over),
+  JSON.stringify(ended),
+);
 const goal = ended?.payload.goal;
 check("its agent stopped because the budget is spent", logged("agent.stopped").some((event) => event.payload.cause.tag === "budget_spent"));
 const raise = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Raise budget and continue" });

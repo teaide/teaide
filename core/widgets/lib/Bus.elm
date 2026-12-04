@@ -133,10 +133,10 @@ type alias Decision =
     { id : String, agent : String, title : String, waiting : Waiting, options : List String }
 
 
-{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work, no-toolchain or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known; `turns` its session's turns, oldest first; `made` the widget its maker made last, or ""; `why` in Markdown why it could not start and how to fix that, or ""; `measured` what its runs took, once one ended.
+{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work, no-toolchain or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known; `turns` its session's turns, oldest first; `made` the widget its maker made last, or ""; `why` in Markdown why it could not start and how to fix that, or ""; `over` the tokens its last turn went past the budget when that stopped it, else 0; `measured` what its runs took, once one ended.
 -}
 type alias Goal =
-    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String, notes : List Note, why : String, measured : Maybe Measure }
+    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String, notes : List Note, why : String, over : Int, measured : Maybe Measure }
 
 
 {-| What a goal's runs took together: model turns, fresh input tokens, cached input tokens, output tokens, and seconds.
@@ -432,7 +432,7 @@ goals : Source (List Goal)
 goals =
     Source "goals"
         (Decode.list
-            (Decode.map8 (\id text count done failed tokens budget ( ( branch, ended, target ), ( turns, made, ( notes, why, measured ) ) ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target, turns = turns, made = made, notes = notes, why = why, measured = measured })
+            (Decode.map8 (\id text count done failed tokens budget ( ( branch, ended, target ), ( turns, made, ( notes, ( why, over ), measured ) ) ) -> { id = id, text = text, agents = count, done = done, failed = failed, tokens = tokens, budget = budget, branch = branch, ended = ended, target = target, turns = turns, made = made, notes = notes, why = why, over = over, measured = measured })
                 (Decode.field "id" Decode.string)
                 (Decode.field "text" Decode.string)
                 (Decode.field "agents" Decode.int)
@@ -463,7 +463,10 @@ goals =
                         (Decode.oneOf [ Decode.field "made" Decode.string, Decode.succeed "" ])
                         (Decode.map3 (\notes why measured -> ( notes, why, measured ))
                             (Decode.oneOf [ Decode.field "notes" (Decode.list (Decode.map3 Note (Decode.field "after" Decode.int) (Decode.field "text" Decode.string) (Decode.field "at" Decode.float))), Decode.succeed [] ])
-                            (Decode.oneOf [ Decode.field "why" Decode.string, Decode.succeed "" ])
+                            (Decode.map2 Tuple.pair
+                                (Decode.oneOf [ Decode.field "why" Decode.string, Decode.succeed "" ])
+                                (Decode.oneOf [ Decode.field "over" Decode.int, Decode.succeed 0 ])
+                            )
                             (Decode.oneOf
                                 [ Decode.field "measured"
                                     (Decode.nullable

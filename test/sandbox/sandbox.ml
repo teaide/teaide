@@ -76,7 +76,7 @@ let () =
       in
       let tick agent =
         append
-          (Budget_tick { agent; input_tokens = 300 + Random.int 2500; output_tokens = 50 + Random.int 900; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None })
+          (Budget_tick { agent; input_tokens = 300 + Random.int 2500; output_tokens = 50 + Random.int 900; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None })
       in
       let pick_hunks () =
         List.init (1 + Random.int 2) (fun _ -> hunks.(Random.int (Array.length hunks)))

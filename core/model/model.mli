@@ -26,6 +26,9 @@ val named : t -> string -> t
 
 val longest : int
 
+(** The seconds the provider keeps a prompt cached after a turn uses it: five minutes, Anthropic's default, for all. *)
+val cache_life : t -> float
+
 (** Whether a turn's tokens are what the provider reported, or an estimate from the length of the text. *)
 type counted = Reported | Estimated
 

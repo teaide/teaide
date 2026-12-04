@@ -136,7 +136,7 @@ let metered folder =
 
 let () =
   Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-streaming-config" "");
-  let total (usage : Llm.usage) = usage.input + usage.cached + usage.written + usage.output in
+  let total (usage : Llm.usage) = usage.input + usage.written + usage.output + ((usage.cached + 9) / 10) in
   Pbt.run
     [
       Test.make ~name:"claude -p: on any chunking the text deltas add up to the result, the thinking is whole, the usage is the result's"
@@ -176,7 +176,7 @@ let () =
           && joined written api = "I will keep the column and drop only `legacy`.\n"
           && Streaming.Reply.thinking (assembled api) = "Two returned diffs say the migration is wrong: keep the ✓ column, drop \"legacy\"."
           && Streaming.Reply.usage (assembled api) = { Llm.input = 412; output = 96; cached = 20114; written = 0 });
-      Test.make ~name:"a streaming command's turn is charged exactly the usage it reports, and what streamed is the reply" ~count:(Pbt.count 25)
+      Test.make ~name:"a streaming command's turn is charged the usage it reports, a cached token a tenth rounded up, keeps the raw counts apart, and what streamed is the reply" ~count:(Pbt.count 25)
         ~print:print_reply reply (fun reply ->
           let file = Filename.temp_file "teaide-stream" ".jsonl" in
           Out_channel.with_open_bin file (fun channel -> Out_channel.output_string channel (claude_p reply));

@@ -32,16 +32,16 @@ let critic = Gen.(oneof [ pure Tuning.Maker_model; pure Tuning.No_critic; map (f
 let tuning =
   Gen.(
     map
-      (fun ((guidance, hints), (attempts, fixes), ((rules, skills, map), (widget, layer)), ((planner, part, maker, arranger), critic)) ->
+      (fun ((guidance, hints), (attempts, fixes), ((rules, skills, map), (widget, layer, agent)), ((planner, part, maker, arranger), critic)) ->
         {
           Tuning.guidance;
           hints;
           effort = Option.get (Tuning.Effort.make ~attempts ~fixes);
           caps = Option.get (Tuning.Caps.make ~rules ~skills ~map);
-          space = Option.get (Tuning.Space.make ~widget ~layer);
+          space = Option.get (Tuning.Space.make ~widget ~layer ~agent);
           steps = { planner; part; maker; arranger; critic };
         })
-      (quad (pair guidance hints) (pair (int_range 1 4) (int_range 0 2)) (pair (triple (int_range 0 65536) (int_range 0 65536) (int_range 0 9000)) (pair (int_range 1024 (1 lsl 30)) (int_range 1024 (1 lsl 30)))) (pair (quad model model model model) critic)))
+      (quad (pair guidance hints) (pair (int_range 1 4) (int_range 0 2)) (pair (triple (int_range 0 65536) (int_range 0 65536) (int_range 0 9000)) (triple (int_range 1024 (1 lsl 30)) (int_range 1024 (1 lsl 30)) (int_range (1 lsl 20) (1 lsl 32)))) (pair (quad model model model model) critic)))
 
 let sentence = Gen.(map (String.concat " ") (list_size (int_range 0 6) (oneof_list [ "please"; "a"; "for"; "me"; "quickly"; "the"; "сделай"; "нужен"; "make"; "widget"; "test"; "fix"; "layout"; "src/a.ml" ])))
 
@@ -51,7 +51,7 @@ let () =
       Test.make ~name:"tuning: what [json] writes, [overlaid] reads back" ~count:(Pbt.count 200) tuning (fun tuning ->
           Tuning.overlaid Tuning.stock (Tuning.json tuning) = tuning);
       Test.make ~name:"tuning: a knob it cannot read keeps the value below it" ~count:(Pbt.count 200)
-        Gen.(pair tuning (oneof_list [ `Assoc []; `Assoc [ ("maker_attempts", `Int 0) ]; `Assoc [ ("maker_fixes", `Int (-1)) ]; `Assoc [ ("rules_cap", `Int (-5)) ]; `Assoc [ ("map_tokens", `Int (-1)) ]; `Assoc [ ("widget_space", `Int 0) ]; `Assoc [ ("layer_space", `Int 100) ]; `Assoc [ ("hints", `String "loud") ]; `Assoc [ ("planner", `String "relative.md") ]; `Assoc [ ("planner", `String "/no/such/file.md") ] ]))
+        Gen.(pair tuning (oneof_list [ `Assoc []; `Assoc [ ("maker_attempts", `Int 0) ]; `Assoc [ ("maker_fixes", `Int (-1)) ]; `Assoc [ ("rules_cap", `Int (-5)) ]; `Assoc [ ("map_tokens", `Int (-1)) ]; `Assoc [ ("widget_space", `Int 0) ]; `Assoc [ ("layer_space", `Int 100) ]; `Assoc [ ("agent_space", `Int 1023) ]; `Assoc [ ("agent_space", `Int (1024 * 1024 - 1)) ]; `Assoc [ ("hints", `String "loud") ]; `Assoc [ ("planner", `String "relative.md") ]; `Assoc [ ("planner", `String "/no/such/file.md") ] ]))
         (fun (tuning, unreadable) -> Tuning.overlaid tuning unreadable = tuning);
       Test.make ~name:"tuning: a step a variant leaves out keeps its model; stock, the planner and maker run on Sonnet, the arranger and critic on Haiku, parts on the goal's model" ~count:(Pbt.count 200)
         Gen.(pair tuning (oneof_list [ "planner"; "part"; "maker"; "arranger"; "critic" ]))

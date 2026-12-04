@@ -19,7 +19,7 @@ let endings =
     [
       Completed { merged = 1 };
       Stopped;
-      Over_budget { spent = 500; budget = 400 };
+      Over_budget { spent = 500; budget = 400; over = None };
       No_work { reason = "nothing" };
       Plan_failed;
       Plan_unreadable { report = "no json" };

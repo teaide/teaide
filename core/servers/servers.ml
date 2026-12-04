@@ -140,7 +140,7 @@ module Meter = struct
             {
               fault;
               served =
-                Server.Model.served ~longest:Model.longest (fun ~system ~limit messages ->
+                Server.Model.served ~longest:Model.longest ~cache_life:(Model.cache_life meter.model) ~clock:Unix.gettimeofday (fun ~system ~limit messages ->
                     let began = Unix.gettimeofday () in
                     Lwt.map
                       (function
@@ -169,7 +169,7 @@ module Meter = struct
           (function
             | Ok reply -> Ok reply
             | Error (`Killed reason) -> Error (`Killed reason)
-            | Error (`Exhausted counted) -> Error (`Killed (Job.explained (Exhausted counted)))
+            | Error (`Exhausted counted) -> Error (`Killed (Job.explained (Exhausted { counted; over = 0 })))
             | Error (`Llm problem) ->
                 Error (`Model (Option.value !(conversation.fault) ~default:(Protocol.Request_failed { report = Llm.explained problem }))))
           (Server.Model.turn conversation.served meter.job ~system:(opening ^ system) history))

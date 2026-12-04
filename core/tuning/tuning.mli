@@ -1,6 +1,6 @@
 (** The knobs an evaluation turns, from the ["tuning"] object of [agents.json]: what the planner is told, which words
     route a goal, how hard the widget maker tries, how much of the rules and skills goes inline into a prompt, how much
-    space widgets and layers get, and which model each kind of step runs on. A knob it cannot read keeps the value below it. *)
+    space widgets, layers and agents' programs get, and which model each kind of step runs on. A knob it cannot read keeps the value below it. *)
 
 (** What the planner is told besides the format of its reply. *)
 type guidance =
@@ -25,12 +25,13 @@ module Caps : sig
   val stock : t
 end
 
-(** The bytes a program may make and hand out (R-T141): a widget's, the maker's trials included, and the workspace
-    program's, the starter pack and its layers. A program that grows past it stops with [Too_large]. *)
+(** The bytes a program may make and hand out (R-T141): a widget's, the maker's trials included, the workspace
+    program's, the starter pack and its layers, and an agent session's (R-T175), at least 1 MiB. A program that grows
+    past it stops with [Too_large]. *)
 module Space : sig
-  type t = private { widget : int; layer : int }
+  type t = private { widget : int; layer : int; agent : int }
 
-  val make : widget:int -> layer:int -> t option
+  val make : widget:int -> layer:int -> agent:int -> t option
   val stock : t
 end
 

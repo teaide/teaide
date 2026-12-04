@@ -204,6 +204,7 @@ is trusted, then the person's own `agents.json` over it); a variant file is that
 | `hints` | The routing words: `"stock"`, `"planner_only"` (none: the planner places every goal) or `{ "workspace": [...], "project": [...] }`, the stock words and these (each the start of a word). | `"stock"` |
 | `maker_attempts`, `maker_fixes` | The widget maker's attempts at a widget that builds and runs (at least 1), and its rounds of fixing what the self-review found. Each write is one program of the maker's teagent session, which the maker writes itself (R-T170), so there is no cap. | 3, 2 |
 | `rules_cap`, `skills_cap` | The most bytes of the project's rules and of the skills inlined into a session's prompt (and the maker's). | 16384, 24576 |
+| `widget_space`, `layer_space`, `agent_space` | The bytes of text and lists one program may make and hand out: a widget's (the maker's trials included), a layer's, and an agent session's or a question's (at least 1024, 1024 and 1 MiB). A program past it stops with `Too_large`. | 32 MiB, 16 MiB, 64 MiB |
 | `map_tokens` | The most tokens of the repository map that opens every agent session's and question's prompt. | 2500 |
 | `steps` | `{ "planner", "part", "maker", "arranger", "critic" }`: the model each kind of step runs on, when named (also read from `steps` in `.teaide/model.json`, under `agents.json`); `null` for the goal's model. Unless the person named a model for the session. | planner and maker Sonnet, arranger and critic Haiku, part the goal's model |
 

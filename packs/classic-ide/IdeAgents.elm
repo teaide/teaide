@@ -129,6 +129,9 @@ view model =
                             (if goal.tokens < goal.budget then
                                 "Stopped: the next turn would pass the " ++ compact goal.budget ++ " token budget"
 
+                             else if goal.over > 0 then
+                                "Stopped: the last turn went " ++ compact goal.over ++ " past the " ++ compact goal.budget ++ " token budget"
+
                              else
                                 "Stopped: the " ++ compact goal.budget ++ " token budget is spent"
                             )

@@ -148,8 +148,51 @@ let () =
           (settled outcomes || Test.fail_report "a turn failed, was charged although killed, or answered after one was killed")
           && (once_past ended || Test.fail_reportf "a turn ran after the job passed its quota %d" quota)
           && (Job.left job Tokens = max 0 (quota - !charged) || Test.fail_reportf "the job has %d left, the meter says %d" (Job.left job Tokens) (quota - !charged))
-          && ((List.mem `Killed outcomes || !charged > quota) = (Lwt.state (Job.ended job) = Return (Job.Spent Tokens))
-             || Test.fail_report "a killed turn or a passed quota and a spent job do not go together"));
+          && ((List.mem `Killed outcomes || !charged > quota)
+              = (Lwt.state (Job.ended job) = Return (Job.Spent { counted = Tokens; over = max 0 (!charged - quota) }))
+             || Test.fail_report "a killed turn or a passed quota and a spent job, by what passed it, do not go together"));
+      Test.make
+        ~name:
+          "a known prompt is estimated at a tenth while the provider's cache keeps it, and at full price once [cache_life] \
+           seconds passed since the turn that used it"
+        ~count:(Pbt.count 300)
+        ~print:(fun ((prompt, cached, written), (life, waited)) ->
+          Printf.sprintf "prompt %d (%d cached, %d written), cache life %g s, next turn %g s later" prompt cached written life waited)
+        Gen.(
+          pair
+            (map (fun (prompt, cached, written) -> (prompt + cached + written, cached, written)) (triple (int_range 0 50_000) (int_range 0 50_000) (int_range 1 50_000)))
+            (bind (oneof_list [ 300.; 3600. ]) (fun life ->
+                 map (fun waited -> (life, waited)) (oneof [ pure life; pure (life -. 0.001); float_range 0. (2. *. life) ]))))
+        (fun ((prompt, cached, written), (life, waited)) ->
+          let estimated usage =
+            let now = ref 0. in
+            let limits = ref [] in
+            let model =
+              Server.Model.served ~longest:(max_int / 4) ~cache_life:life
+                ~clock:(fun () -> !now)
+                (fun ~system:_ ~limit _ ->
+                  limits := limit :: !limits;
+                  Lwt.return_ok { Llm.text = "Seen."; usage })
+            in
+            let job =
+              Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [ Os.Model ] (Os.granted (Filename.get_temp_dir_name ()) ~net:[]))
+                (Result.get_ok (Job.Quota.of_limits ~steps:max_int ~tokens:10_000_000 ~seconds:max_int ~shells:max_int))
+            in
+            let asked = { Llm.role = User; parts = [ Text "Look at the widget." ] } in
+            ignore (Lwt_main.run (Server.Model.turn model job ~system [ asked ]));
+            now := waited;
+            let left = Job.left job Tokens in
+            ignore
+              (Lwt_main.run
+                 (Server.Model.turn model job ~system [ asked; { role = Assistant; parts = [ Text "Seen." ] }; { role = User; parts = [ Text "And now?" ] } ]));
+            Option.map (fun limit -> left - limit) (List.nth_opt !limits 0)
+          in
+          let cold = estimated { Llm.input = prompt; cached = 0; written = 0; output = 10 }
+          and warm = estimated { Llm.input = prompt - cached - written; cached; written; output = 10 } in
+          match (cold, warm, waited < life) with
+          | Some cold, Some warm, true -> warm - cold = ((prompt + 9) / 10) - prompt || Test.fail_reportf "estimated %d cold, %d warm" cold warm
+          | Some cold, Some warm, false -> warm = cold || Test.fail_reportf "estimated %d cold, %d past its cache life" cold warm
+          | _ -> Test.fail_report "a turn was not asked");
       Test.make ~name:"Stop during a pending model turn ends the goal as stopped, with nothing charged after the stop"
         ~count:(Pbt.count 20)
         ~print:(function On_first -> "stopped on the first turn" | On_second { input; output } -> Printf.sprintf "stopped on the second, after %d in and %d out" input output)

@@ -354,7 +354,7 @@ let protocol =
             [
               case "completed" [ field "merged" Int ];
               case "stopped" [];
-              case "over_budget" [ field "spent" Int; field "budget" Int ];
+              case "over_budget" [ field "spent" Int; field "budget" Int; field "over" (Option Int) ];
               case "plan_failed" [];
               case "plan_empty" [];
               case "isolation_failed" [ field "report" String ];
@@ -885,6 +885,7 @@ let protocol =
               field "written_tokens" (Option Int);
               field "model" (Option String);
               field "step" (Option (Variant "turn_step"));
+              field "over" (Option Int);
             ];
         };
         {

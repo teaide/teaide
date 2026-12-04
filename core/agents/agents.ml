@@ -188,7 +188,7 @@ let waited_on_person t (Protocol.Goal_id key) agent promise =
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let steer_end side = { Kernel.End.channel = Hosted { name = "steer"; protocol = "String" }; side }
 let steered os = Result.value ~default:os (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] os)
-let widest ~project hub = steered (Servers.granted ~project ~apis:(Integration.Hub.apis hub) ~untrusted:[])
+let widest ~project hub = Os.spaced max_int (steered (Servers.granted ~project ~apis:(Integration.Hub.apis hub) ~untrusted:[]))
 
 let delivered t goal =
   let events = Log.since t.log 0 in
@@ -885,7 +885,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
     Servers.Core.child t.core ~name:("goal " ^ goal_key) ~journal:turns
-      (steered (Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub)))
+      (Os.spaced settings.tuning.space.agent (steered (Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub))))
       (Servers.Meter.quota ~tokens:settings.budget)
   in
   let ran_out = ref None in
@@ -920,8 +920,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let metered agent own model =
     Servers.Meter.metered model own
       ~charged:(fun ({ usage; counted; thinking; seconds; cue; model } : Servers.Meter.spent) ->
-        let input = usage.input + usage.cached + usage.written in
-        spent := !spent + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
+        let input = usage.input + usage.cached + usage.written and before = !spent in
+        spent := before + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
         took := { turns = !took.turns + 1; fresh = !took.fresh + usage.input + usage.written; cached = !took.cached + usage.cached; output = !took.output + usage.output };
         (match input + usage.output with
         | 0 -> ()
@@ -945,13 +945,15 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                        | Critiquing _ -> Critic_turn
                        | Arranging _ -> Arranger_turn
                        | Asking _ -> Question_turn);
+                   over = (match !spent - settings.budget with over when over > 0 && before <= settings.budget -> Some over | _ -> None);
                  }));
         append t (Agent_thought { agent; thinking; seconds }))
       ~heard:(Widgets.Thoughts.heard t.thoughts agent)
   in
   let ending () : Protocol.goal_ending =
     match (!ran_out, Lwt.state halt.cause) with
-    | Some (Job.Spent _ | Overtime), _ | _, Return Budget_spent -> Over_budget { spent = !spent; budget = settings.budget }
+    | Some (Job.Spent { counted = Tokens; over }), _ when over > 0 -> Over_budget { spent = !spent; budget = settings.budget; over = Some over }
+    | Some (Job.Spent _ | Overtime), _ | _, Return Budget_spent -> Over_budget { spent = !spent; budget = settings.budget; over = None }
     | _, (Return Person_stopped | Return Core_restarted | Fail _) -> Stopped
     | _, Sleep -> Completed { merged = !merged }
   in
@@ -2115,7 +2117,7 @@ let ask t ~thread ~recalled ~context text =
            });
       let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
       let apis = usable t settings in
-      let os = Os.only [ Os.Read; Grep ] (Servers.granted ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub)) in
+      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.granted ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
       let workspace = Os.workspace os in
       let job =
         Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os

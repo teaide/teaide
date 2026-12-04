@@ -24,13 +24,13 @@ let bodies =
     Agent_step { agent; step = 3; description = "reads main.ml" };
     Agent_finished { agent; summary = "done" };
     Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };
-    Budget_tick { agent; input_tokens = 1200; output_tokens = 340; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None };
+    Budget_tick { agent; input_tokens = 1200; output_tokens = 340; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None };
   ]
 
 let live_bodies : Protocol.body list =
   [
     Goal_launched { goal; budget = 400_000; branch = "teaide/g1"; model = "replay taxonomy.json" };
-    Goal_ended { goal; ending = Over_budget { spent = 5_200; budget = 5_000 } };
+    Goal_ended { goal; ending = Over_budget { spent = 5_200; budget = 5_000; over = None } };
     Agent_touched { agent; read = [ "app/api/posts/route.ts" ]; changed = [] };
     Agent_stopped { agent; cause = Person_stopped };
     Agent_faulted { agent; fault = Model_unreachable { fault = Replay_exhausted { cue = "planner: x"; turn = 3 } } };

@@ -188,6 +188,26 @@ let () =
     (match run (Worktree.opened ~project:(Filename.temp_dir "teaide-plain" "") ~name:"g1") with
     | Error (`Worktree (Worktree.Not_a_repository _)) -> Ok ()
     | _ -> Error "a worktree");
+  let built = Filename.temp_dir "teaide-ignored" "" in
+  Unix.mkdir (Filename.concat built "src") 0o755;
+  write (Filename.concat built ".gitignore") "*.o\nbuild/\n";
+  write (List.fold_left Filename.concat built [ "src"; "app.ml" ]) "let x = 1\n";
+  git ~cwd:built [ "init"; "-q"; "-b"; "main" ];
+  git ~cwd:built [ "add"; "-A" ];
+  git ~cwd:built [ "-c"; "user.name=T"; "-c"; "user.email=t@e"; "commit"; "-qm"; "start" ];
+  check "a build's output that .gitignore covers never reaches an agent's diff, and the agent is told it was not kept"
+    (match run (Worktree.opened ~project:built ~name:"g3") with
+    | Error (`Worktree error) -> Error (Worktree.report error)
+    | Ok tree -> (
+        match Os.moved (Worktree.directory tree) (Servers.granted ~project:built ~apis:[] ~untrusted:[]) with
+        | Error report -> Error report
+        | Ok os -> (
+            let ran, changes =
+              run (Tools.contained (Os.workspace os) [] "mkdir -p build && printf x > build/app.exe && printf o > src/app.o && printf 'let x = 2\\n' > src/app.ml")
+            in
+            match List.map (fun (change : Tools.change) -> (change.path :> string)) changes with
+            | [ "src/app.ml" ] when within ran.out "teagent: not kept, because git ignores them: build/app.exe, src/app.o" -> Ok ()
+            | paths -> Error (Printf.sprintf "staged [%s], said %S" (String.concat ", " paths) ran.out))));
   let dir = Filename.temp_dir "teaide-consent" "" in
   (match Log.open_ ~dir with
   | Error _ -> check "consent log" (Error "no log")

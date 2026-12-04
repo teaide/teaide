@@ -260,6 +260,8 @@ let conversation ~project ?stable ~varying history =
 
 let longest = 16000
 
+let cache_life t = match t.provider with Anthropic _ | Claude _ | Command _ | Replay _ | Absent -> 300.
+
 let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in

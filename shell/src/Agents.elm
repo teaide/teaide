@@ -478,7 +478,12 @@ endingText ending =
             "Stopped"
 
         Protocol.OverBudget over ->
-            "Stopped at the budget: " ++ grouped over.spent ++ " of " ++ grouped over.budget ++ " tokens"
+            "Stopped at the budget: "
+                ++ grouped over.spent
+                ++ " of "
+                ++ grouped over.budget
+                ++ " tokens"
+                ++ Maybe.withDefault "" (Maybe.map (\past -> ", the last turn went " ++ grouped past ++ " past it") over.over)
 
         Protocol.PlanFailed ->
             "The planner did not make a plan"

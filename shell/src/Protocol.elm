@@ -1447,7 +1447,7 @@ agentFaultDecoder =
 type GoalEnding
     = Completed { merged : Int }
     | Stopped
-    | OverBudget { spent : Int, budget : Int }
+    | OverBudget { spent : Int, budget : Int, over : Maybe Int }
     | PlanFailed
     | PlanEmpty
     | IsolationFailed { report : String }
@@ -1470,10 +1470,11 @@ goalEndingDecoder =
                         Decode.succeed Stopped
 
                     "over_budget" ->
-                        Decode.map2
-                            (\spent budget -> OverBudget { spent = spent, budget = budget })
+                        Decode.map3
+                            (\spent budget over -> OverBudget { spent = spent, budget = budget, over = over })
                             (Decode.field "spent" Decode.int)
                             (Decode.field "budget" Decode.int)
+                            (Decode.oneOf [ Decode.field "over" (Decode.nullable Decode.int), Decode.succeed Nothing ])
 
                     "plan_failed" ->
                         Decode.succeed PlanFailed
@@ -4362,7 +4363,7 @@ type Body
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
-    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep }
+    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep, over : Maybe Int }
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : Maybe (List UnshownFile) }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
@@ -4582,16 +4583,18 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "reason" Decode.string)
         "budget.tick" ->
-            Decode.map8
-                (\agent inputTokens outputTokens counted cachedTokens writtenTokens model step -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted, cachedTokens = cachedTokens, writtenTokens = writtenTokens, model = model, step = step })
-                (Decode.field "agent" (Decode.map AgentId Decode.string))
-                (Decode.field "input_tokens" Decode.int)
-                (Decode.field "output_tokens" Decode.int)
-                (Decode.oneOf [ Decode.field "counted" (Decode.nullable tokenCountDecoder), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "cached_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "written_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-                (Decode.oneOf [ Decode.field "step" (Decode.nullable turnStepDecoder), Decode.succeed Nothing ])
+            (Decode.succeed
+                (\agent inputTokens outputTokens counted cachedTokens writtenTokens model step over -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted, cachedTokens = cachedTokens, writtenTokens = writtenTokens, model = model, step = step, over = over })
+                |> Decode.map2 (|>) (Decode.field "agent" (Decode.map AgentId Decode.string))
+                |> Decode.map2 (|>) (Decode.field "input_tokens" Decode.int)
+                |> Decode.map2 (|>) (Decode.field "output_tokens" Decode.int)
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "counted" (Decode.nullable tokenCountDecoder), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "cached_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "written_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "step" (Decode.nullable turnStepDecoder), Decode.succeed Nothing ])
+                |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "over" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+            )
         "diff.staged" ->
             Decode.map5
                 (\diff author claim hunks unshown -> DiffStaged { diff = diff, author = author, claim = claim, hunks = hunks, unshown = unshown })

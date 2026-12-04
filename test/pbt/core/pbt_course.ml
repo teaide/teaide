@@ -35,7 +35,7 @@ let step model (action, number) =
         (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal"; title = None })
   | 3, `Launched -> (
       match picked with
-      | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None })
+      | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None })
       | None -> model)
   | 4, `Launched -> (
       match planner with
@@ -61,7 +61,7 @@ let step model (action, number) =
       | Some (agent, _) -> told (ended model agent Other) (Agent_faulted { agent = Agent_id agent; fault = Reply_missing })
       | None -> model)
   | 8, `Launched when open_agents model = [] ->
-      told { model with phase = `Over_budget } (Goal_ended { goal; ending = Over_budget { spent = model.spent; budget = model.budget } })
+      told { model with phase = `Over_budget } (Goal_ended { goal; ending = Over_budget { spent = model.spent; budget = model.budget; over = None } })
   | 9, `Launched when open_agents model = [] -> told { model with phase = `Ended } (Goal_ended { goal; ending = Completed { merged = 0 } })
   | 10, `Over_budget ->
       let budget = model.spent + 1 + number in
