@@ -16,6 +16,19 @@ type remote = {
   env : Remote_variable.t list;
 }
 
+type consent = Ask_person | Assume_yes
+type keeping = Keep_data | Delete_data | Ask_about_data
+
+type app =
+  | Pack of { folder : string; out : string option }
+  | Keygen of { key : string option }
+  | Sign of { package : string; key : string option }
+  | Install of { target : string; consent : consent }
+  | Update of { name : string option; consent : consent }
+  | Remove of { name : Apps.App.Name.t; data : keeping }
+  | Publish of { package : string; store : string; title : string option; key : string option }
+  | Listed
+
 type t =
   | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
   | Daemon of daemon
@@ -42,6 +55,7 @@ type t =
   | Bundle of { out : string }
   | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
   | Evidence_verify of { pack : string; project : string option }
+  | App of app
   | Help
 
 type error =
@@ -79,13 +93,21 @@ let usage =
       "  teaide new app NAME [--kind view|canvas|server|filesystem|game] [--in FOLDER]   an app's folder, loaded live";
       "  teaide evidence export --project P --from YYYY-MM-DD --to YYYY-MM-DD [--merged] [--agents] [--format json|html] --out FILE";
       "  teaide evidence verify FILE [--project P]          check a pack against the journal it cites";
+      "  teaide app pack FOLDER [--out FILE.teaapp]          a deterministic package of an app's folder";
+      "  teaide app keygen [--key FILE]                      your ed25519 signing key (Keychain, or a 0600 file)";
+      "  teaide app sign FILE.teaapp [--key FILE]            seal a package as app.json's author";
+      "  teaide app install FILE|URL|NAME [--yes]            verify, ask for its rights, install";
+      "  teaide app update [NAME] [--yes]                    install newer versions; asks again when rights grow";
+      "  teaide app remove NAME --keep-data|--delete-data";
+      "  teaide app publish FILE.teaapp --store DIR [--title T] [--key FILE]   add a signed package to a store";
+      "  teaide app list                                     the apps installed for you";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "help" ] in
-  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "app"; "help" ] in
+  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -346,6 +368,42 @@ let parse arguments =
       | [ "verify" ] -> fail (Missing_argument { verb; argument = "pack" })
       | [] -> fail (Missing_argument { verb; argument = "export or verify" })
       | _ :: _ -> fail (Bad_value { flag = "evidence"; value = String.concat " " positional; expected = "export or verify FILE" }))
+  | "app" -> (
+      let consent = match List.mem "yes" on with true -> Assume_yes | false -> Ask_person in
+      match positional with
+      | [ "pack"; folder ] ->
+          let* () = allowed [ "out" ] in
+          Ok (App (Pack { folder; out = value "out" }))
+      | [ "keygen" ] ->
+          let* () = allowed [ "key" ] in
+          Ok (App (Keygen { key = value "key" }))
+      | [ "sign"; package ] ->
+          let* () = allowed [ "key" ] in
+          Ok (App (Sign { package; key = value "key" }))
+      | [ "install"; target ] ->
+          let* () = allowed [ "yes" ] in
+          Ok (App (Install { target; consent }))
+      | [ "update" ] | [ "update"; _ ] ->
+          let* () = allowed [ "yes" ] in
+          Ok (App (Update { name = List.nth_opt positional 1; consent }))
+      | [ "remove"; name ] -> (
+          let* () = allowed [ "keep-data"; "delete-data" ] in
+          match (Apps.App.Name.of_string name, List.mem "keep-data" on, List.mem "delete-data" on) with
+          | None, _, _ -> fail (Bad_value { flag = "name"; value = name; expected = "an installed app's name, such as snake" })
+          | Some _, true, true -> fail (Bad_value { flag = "keep-data"; value = "--delete-data"; expected = "one of --keep-data and --delete-data" })
+          | Some name, true, false -> Ok (App (Remove { name; data = Keep_data }))
+          | Some name, false, true -> Ok (App (Remove { name; data = Delete_data }))
+          | Some name, false, false -> Ok (App (Remove { name; data = Ask_about_data })))
+      | [ "publish"; package ] -> (
+          let* () = allowed [ "store"; "title"; "key" ] in
+          match value "store" with
+          | None -> fail (Missing_value "store")
+          | Some store -> Ok (App (Publish { package; store; title = value "title"; key = value "key" })))
+      | [ "list" ] ->
+          let* () = allowed [] in
+          Ok (App Listed)
+      | [] -> fail (Missing_argument { verb; argument = "pack, keygen, sign, install, update, remove, publish or list" })
+      | _ :: _ -> fail (Bad_value { flag = "app"; value = String.concat " " positional; expected = "pack FOLDER, keygen, sign FILE, install TARGET, update [NAME], remove NAME, publish FILE or list" }))
   | other -> fail (Unknown_verb other)
 
 let arguments t =
@@ -413,6 +471,18 @@ let arguments t =
         [ "export" ]
   | Evidence_verify { pack; project } -> line "evidence" (given "project" project) [ "verify"; pack ]
   | New_app { name; starter; within } -> line "new" ([ "--kind"; Apps.Starter.to_string starter ] @ given "in" within) [ "app"; Apps.App.Name.to_string name ]
+  | App verb -> (
+      let yes = function Assume_yes -> [ "--yes" ] | Ask_person -> [] in
+      match verb with
+      | Pack { folder; out } -> line "app" (given "out" out) [ "pack"; folder ]
+      | Keygen { key } -> line "app" (given "key" key) [ "keygen" ]
+      | Sign { package; key } -> line "app" (given "key" key) [ "sign"; package ]
+      | Install { target; consent } -> line "app" (yes consent) [ "install"; target ]
+      | Update { name; consent } -> line "app" (yes consent) ("update" :: Option.to_list name)
+      | Remove { name; data } ->
+          line "app" (match data with Keep_data -> [ "--keep-data" ] | Delete_data -> [ "--delete-data" ] | Ask_about_data -> []) [ "remove"; Apps.App.Name.to_string name ]
+      | Publish { package; store; title; key } -> line "app" ([ "--store"; store ] @ given "title" title @ given "key" key) [ "publish"; package ]
+      | Listed -> line "app" [] [ "list" ])
 
 let json_of_error error =
   let coded code fields = `Assoc (("code", `String code) :: fields) in

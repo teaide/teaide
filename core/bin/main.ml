@@ -512,4 +512,8 @@ let () =
       | Error (`Scaffold refusal) ->
           prerr_endline ("teaide: " ^ Widgets.Scaffold.explained refusal);
           exit 1)
+  | Ok (App verb) ->
+      let config = Layers.Stack.config () in
+      let author = Team.Handle.to_string (owner_handle (Result.to_option (Onboarding.Profile.read ~config)) (owner_name ())) in
+      exit (Verbs.code (Lwt_main.run (App_verbs.run ~config ~author verb)))
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

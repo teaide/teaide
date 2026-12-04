@@ -1,0 +1,12 @@
+{
+  "entry": "Snake",
+  "steps": [
+    { "shows": "Length 3" },
+    { "key": "ArrowRight" },
+    { "key": "ArrowRight" },
+    { "key": "ArrowRight" },
+    { "shows": "Length 4" },
+    { "key": "ArrowLeft" },
+    { "shows": "Bitten at length 4" }
+  ]
+}

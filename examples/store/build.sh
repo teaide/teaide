@@ -1,0 +1,17 @@
+#!/bin/sh
+# Builds the example store (docs/store.md) from the five example apps and Snake, packed, signed and published with
+# the test key. Packing and ed25519 signing are deterministic, so the same sources give the same bytes.
+# Usage, from the repository's root: examples/store/build.sh [path to teaide]
+set -eu
+teaide=${1:-_build/default/core/bin/main.exe}
+store=examples/store
+key=$store/keys/example.key
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+rm -rf "$store/packages" "$store/screenshots" "$store/index.json"
+for folder in examples/apps/panel examples/apps/canvas examples/apps/server examples/apps/filesystem examples/apps/game $store/apps/snake; do
+  package=$scratch/$(basename "$folder").teaapp
+  TEAIDE_CONFIG=$scratch/config "$teaide" app pack "$folder" --out "$package" > /dev/null
+  TEAIDE_CONFIG=$scratch/config "$teaide" app sign "$package" --key "$key" > /dev/null
+  TEAIDE_CONFIG=$scratch/config "$teaide" app publish "$package" --store "$store" --title "TeaIDE example store" --key "$key"
+done

@@ -329,9 +329,40 @@ let protocol =
                   field "rights" (List String);
                 ];
               case "toolchain_switch" [ field "switch" String; field "ocaml" String; field "server" String ];
+              case "app_install"
+                [
+                  field "app" String;
+                  field "title" String;
+                  field "version" String;
+                  field "author" String;
+                  field "seal" (Variant "app_seal");
+                  field "source" String;
+                  field "step" (Variant "install_step");
+                  field "rights" (List String);
+                ];
             ];
         };
         { name = "author_standing"; cases = [ named "known" "known_author" []; named "unknown" "unknown_author" [] ] };
+        {
+          name = "app_seal";
+          cases =
+            [
+              named "verified" "seal_verified" [ field "author" String; field "key" String ];
+              named "unknown_author" "seal_unknown" [ field "author" String; field "key" String ];
+              named "unsigned" "seal_none" [];
+            ];
+        };
+        { name = "install_step"; cases = [ named "fresh" "fresh_install" []; named "grown" "grown_rights" [ field "from" String ] ] };
+        { name = "app_data"; cases = [ named "kept" "data_kept" []; named "deleted" "data_deleted" [] ] };
+        {
+          name = "store_view";
+          cases =
+            [
+              named "browse" "store_browse" [ field "search" String; field "kind" (Option String) ];
+              named "app" "store_app_page" [ field "app" String ];
+              named "installed" "store_installed_apps" [];
+            ];
+        };
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
         {
           name = "evidence_scope";
@@ -588,6 +619,7 @@ let protocol =
               case "invite_role_unknown" [ field "role" String ];
               case "roster_unwritten" [ field "path" String; field "report" String ];
               case "evidence_unexported" [ field "report" String ];
+              case "store_failed" [ field "report" String ];
             ];
         };
         {
@@ -606,6 +638,7 @@ let protocol =
               case "secret_kept" [ field "integration" String; field "variable" String ];
               case "evidence_exported"
                 [ field "html" String; field "json" String; field "changes" Int; field "independent" Int; field "exceptions" Int ];
+              case "store_opened" [ field "view" (Variant "store_view"); field "said" String ];
             ];
         };
         {
@@ -959,6 +992,32 @@ let protocol =
         { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
         { kind = "widget.waiting"; fields = [ field "widget" (Id "widget"); field "integration" String ] };
         { kind = "mount.online"; fields = [ field "mount" String; field "widget" (Option (Id "widget")) ] };
+        {
+          kind = "app.installed";
+          fields =
+            [
+              field "app" String;
+              field "version" String;
+              field "hash" String;
+              field "seal" (Variant "app_seal");
+              field "source" String;
+              field "rights" (List String);
+            ];
+        };
+        {
+          kind = "app.updated";
+          fields =
+            [
+              field "app" String;
+              field "from" String;
+              field "version" String;
+              field "hash" String;
+              field "seal" (Variant "app_seal");
+              field "source" String;
+              field "grown" (List String);
+            ];
+        };
+        { kind = "app.removed"; fields = [ field "app" String; field "version" String; field "data" (Variant "app_data") ] };
         { kind = "mount.offline"; fields = [ field "mount" String; field "widget" (Option (Id "widget")); field "why" String ] };
         {
           kind = "machine.connected";

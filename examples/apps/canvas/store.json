@@ -1,0 +1,10 @@
+{
+  "summary": "Plasma: a WebGL plasma shader that follows your pointer, drawn by the shell.",
+  "licence": "BSD-3-Clause",
+  "tags": [
+    "shader",
+    "glsl",
+    "demo"
+  ],
+  "screenshots": []
+}

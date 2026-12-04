@@ -1,0 +1,10 @@
+{
+  "summary": "Scratch folder: a writable scratch: folder, kept in the app's own /data; agents write to it through review.",
+  "licence": "BSD-3-Clause",
+  "tags": [
+    "files",
+    "scratch",
+    "storage"
+  ],
+  "screenshots": []
+}

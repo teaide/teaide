@@ -94,7 +94,7 @@ let reach = function
       with
       | Some true -> Protocol.Call_reads
       | Some false | None -> Call_changes)
-  | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ -> Call_changes
+  | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
 let offered log ~session asker call steered =
   let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
@@ -123,6 +123,7 @@ let ask log ~session (asker : Protocol.asker) question =
     | Teagent_question { question } -> `Question question
     | App_rights { app; rights; _ } -> `Rights (app, rights)
     | Toolchain_switch { switch; _ } -> `Switch switch
+    | App_install { app; version; rights; _ } -> `Install (app, version, rights)
   in
   let granted =
     List.filter_map

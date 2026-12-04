@@ -79,7 +79,9 @@ let json events notices =
             | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
             | Teagent_question { question } -> `String question
             | App_rights { title; _ } -> `String ("Rights for " ^ title)
-            | Toolchain_switch { switch; _ } -> `String ("Use opam switch " ^ switch) )
+            | Toolchain_switch { switch; _ } -> `String ("Use opam switch " ^ switch)
+            | App_install { title; step = Fresh_install; _ } -> `String ("Install " ^ title)
+            | App_install { title; step = Grown_rights _; _ } -> `String ("Update " ^ title) )
       | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
       | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
       | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)

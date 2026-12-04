@@ -1,0 +1,10 @@
+{
+  "summary": "Recipes: a read-only recipes: folder that agents can read and grep.",
+  "licence": "BSD-3-Clause",
+  "tags": [
+    "scheme",
+    "read-only",
+    "example"
+  ],
+  "screenshots": []
+}

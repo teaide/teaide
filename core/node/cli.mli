@@ -35,6 +35,23 @@ type remote = {
   env : Remote_variable.t list;  (** Variables the remote daemon starts with. *)
 }
 
+(** Whether a command asks the person in the terminal, or takes their yes as given ([--yes]). *)
+type consent = Ask_person | Assume_yes
+
+(** What [teaide app remove] does with the app's data: keep it, delete it, or ask. *)
+type keeping = Keep_data | Delete_data | Ask_about_data
+
+(** [teaide app …]: packages, keys and the apps installed for the person (docs/store.md). *)
+type app =
+  | Pack of { folder : string; out : string option }
+  | Keygen of { key : string option }  (** [--key FILE] keeps the key in that file instead of the Keychain. *)
+  | Sign of { package : string; key : string option }
+  | Install of { target : string; consent : consent }
+  | Update of { name : string option; consent : consent }
+  | Remove of { name : Apps.App.Name.t; data : keeping }
+  | Publish of { package : string; store : string; title : string option; key : string option }
+  | Listed
+
 type t =
   | Core of { project : string option; shell : string option; packs : string option; mode : Protocol.stack_mode }
       (** One core in the foreground, as before the daemon; [packs] is a folder of workspace packs besides the project's own;
@@ -66,6 +83,7 @@ type t =
       (** Writes the evidence pack of a project's changes in a period, read from its journal with no core. *)
   | Evidence_verify of { pack : string; project : string option }
       (** Checks a pack against the journal it cites: the project it names, or [project]. *)
+  | App of app
   | Help
 
 type error =

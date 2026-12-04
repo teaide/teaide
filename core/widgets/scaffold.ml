@@ -73,7 +73,21 @@ let write order ~within =
       made (Filename.concat folder "tests");
       List.iter
         (fun (path, text) -> Out_channel.with_open_bin (Filename.concat folder path) (fun channel -> Out_channel.output_string channel text))
-        [ (module_name ^ ".elm", source); (Filename.concat "tests" "replay.json", replay); ("app.json", Apps.App.print app) ];
+        [
+          (module_name ^ ".elm", source);
+          (Filename.concat "tests" "replay.json", replay);
+          ("app.json", Apps.App.print app);
+          ( "store.json",
+            Yojson.Safe.pretty_to_string
+              (`Assoc
+                 [
+                   ("summary", `String (title ^ ": say in one line what it does."));
+                   ("licence", `String "MIT");
+                   ("tags", `List [ `String (Apps.App.Kind.to_string (fst app.kinds)) ]);
+                   ("screenshots", `List []);
+                 ])
+            ^ "\n" );
+        ];
       Ok { app; folder }
     with Sys_error report -> Error (`Scaffold (Unwritable { path = folder; report }))
 

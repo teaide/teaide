@@ -1,0 +1,54 @@
+type author = { handle : string; key : Key.Public.t }
+
+type mismatch =
+  | Hash_differs of { listed : Package.Hash.t; found : Package.Hash.t }
+  | Forged
+  | Author_differs of { app : string; sealed : string }
+  | Not_the_authors_key of author
+
+type t = Verified of author | Unknown_author of author | Unsigned | Mismatch of mismatch
+
+let of_package authors ~listed package =
+  let app = Package.app package in
+  match (listed, Package.seal package) with
+  | Some listed, _ when not (Package.Hash.equal listed (Package.hash package)) -> Mismatch (Hash_differs { listed; found = Package.hash package })
+  | _, None -> Unsigned
+  | _, Some seal when seal.author <> app.author -> Mismatch (Author_differs { app = app.author; sealed = seal.author })
+  | _, Some seal ->
+      let author = { handle = seal.author; key = seal.key } in
+      Option.fold ~none:(Mismatch Forged)
+        ~some:(fun _ ->
+          match Authors.keys authors seal.author with
+          | [] -> Unknown_author author
+          | keys when List.exists (Key.Public.equal seal.key) keys -> Verified author
+          | _ :: _ -> Mismatch (Not_the_authors_key author))
+        (Key.verified seal.key seal.signature (Package.message package))
+
+let sealed = function
+  | Verified { handle; key } -> Protocol.Seal_verified { author = handle; key = Key.Public.to_string key }
+  | Unknown_author { handle; key } -> Seal_unknown { author = handle; key = Key.Public.to_string key }
+  | Unsigned | Mismatch _ -> Seal_none
+
+let said = function
+  | Verified { handle; _ } -> "verified: signed by " ^ handle ^ "'s key"
+  | Unknown_author { handle; key } -> "signed by a key no store vouches for as " ^ handle ^ "'s (" ^ Key.Public.to_string key ^ ")"
+  | Unsigned -> "unsigned"
+  | Mismatch (Hash_differs { listed; found }) ->
+      "refused: the store lists " ^ Package.Hash.to_string listed ^ ", and the package is " ^ Package.Hash.to_string found
+  | Mismatch Forged -> "refused: its signature does not match its content"
+  | Mismatch (Author_differs { app; sealed }) -> "refused: app.json names " ^ app ^ ", and the seal " ^ sealed
+  | Mismatch (Not_the_authors_key { handle; key }) -> "refused: " ^ Key.Public.to_string key ^ " is not one of " ^ handle ^ "'s keys"
+
+let to_json = function
+  | Verified { handle; key } -> `Assoc [ ("seal", `String "verified"); ("author", `String handle); ("key", `String (Key.Public.to_string key)) ]
+  | Unknown_author { handle; key } -> `Assoc [ ("seal", `String "unknown_author"); ("author", `String handle); ("key", `String (Key.Public.to_string key)) ]
+  | Unsigned | Mismatch _ -> `Assoc [ ("seal", `String "unsigned") ]
+
+let of_json json =
+  let text field = Yojson.Safe.Util.(to_string_option (member field json)) in
+  let author () = Option.bind (text "author") (fun handle -> Option.map (fun key -> { handle; key }) (Option.bind (text "key") Key.Public.of_string)) in
+  match text "seal" with
+  | Some "verified" -> Option.map (fun author -> Verified author) (author ())
+  | Some "unknown_author" -> Option.map (fun author -> Unknown_author author) (author ())
+  | Some "unsigned" -> Some Unsigned
+  | Some _ | None -> None

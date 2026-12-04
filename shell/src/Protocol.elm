@@ -1229,6 +1229,7 @@ type ConsentCall
     | TeagentQuestion { question : String }
     | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, rights : List String }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
+    | AppInstall { app : String, title : String, version : String, author : String, seal : AppSeal, source : String, step : InstallStep, rights : List String }
 
 consentCallDecoder : Decode.Decoder ConsentCall
 consentCallDecoder =
@@ -1265,6 +1266,18 @@ consentCallDecoder =
                             (Decode.field "ocaml" Decode.string)
                             (Decode.field "server" Decode.string)
 
+                    "app_install" ->
+                        Decode.map8
+                            (\app title version author seal source step rights -> AppInstall { app = app, title = title, version = version, author = author, seal = seal, source = source, step = step, rights = rights })
+                            (Decode.field "app" Decode.string)
+                            (Decode.field "title" Decode.string)
+                            (Decode.field "version" Decode.string)
+                            (Decode.field "author" Decode.string)
+                            (Decode.field "seal" appSealDecoder)
+                            (Decode.field "source" Decode.string)
+                            (Decode.field "step" installStepDecoder)
+                            (Decode.field "rights" (Decode.list Decode.string))
+
                     _ ->
                         Decode.fail ("unknown consent_call " ++ tag)
             )
@@ -1287,6 +1300,107 @@ authorStandingDecoder =
 
                     _ ->
                         Decode.fail ("unknown author_standing " ++ tag)
+            )
+
+type AppSeal
+    = SealVerified { author : String, key : String }
+    | SealUnknown { author : String, key : String }
+    | SealNone
+
+appSealDecoder : Decode.Decoder AppSeal
+appSealDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "verified" ->
+                        Decode.map2
+                            (\author key -> SealVerified { author = author, key = key })
+                            (Decode.field "author" Decode.string)
+                            (Decode.field "key" Decode.string)
+
+                    "unknown_author" ->
+                        Decode.map2
+                            (\author key -> SealUnknown { author = author, key = key })
+                            (Decode.field "author" Decode.string)
+                            (Decode.field "key" Decode.string)
+
+                    "unsigned" ->
+                        Decode.succeed SealNone
+
+                    _ ->
+                        Decode.fail ("unknown app_seal " ++ tag)
+            )
+
+type InstallStep
+    = FreshInstall
+    | GrownRights { from : String }
+
+installStepDecoder : Decode.Decoder InstallStep
+installStepDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "fresh" ->
+                        Decode.succeed FreshInstall
+
+                    "grown" ->
+                        Decode.map
+                            (\from -> GrownRights { from = from })
+                            (Decode.field "from" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown install_step " ++ tag)
+            )
+
+type AppData
+    = DataKept
+    | DataDeleted
+
+appDataDecoder : Decode.Decoder AppData
+appDataDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "kept" ->
+                        Decode.succeed DataKept
+
+                    "deleted" ->
+                        Decode.succeed DataDeleted
+
+                    _ ->
+                        Decode.fail ("unknown app_data " ++ tag)
+            )
+
+type StoreView
+    = StoreBrowse { search : String, kind : Maybe String }
+    | StoreAppPage { app : String }
+    | StoreInstalledApps
+
+storeViewDecoder : Decode.Decoder StoreView
+storeViewDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "browse" ->
+                        Decode.map2
+                            (\search kind -> StoreBrowse { search = search, kind = kind })
+                            (Decode.field "search" Decode.string)
+                            (Decode.oneOf [ Decode.field "kind" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+                    "app" ->
+                        Decode.map
+                            (\app -> StoreAppPage { app = app })
+                            (Decode.field "app" Decode.string)
+
+                    "installed" ->
+                        Decode.succeed StoreInstalledApps
+
+                    _ ->
+                        Decode.fail ("unknown store_view " ++ tag)
             )
 
 type Grant
@@ -2183,6 +2297,7 @@ type Problem
     | InviteRoleUnknown { role : String }
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
+    | StoreFailed { report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -2771,6 +2886,11 @@ problemDecoder =
                             (\report -> EvidenceUnexported { report = report })
                             (Decode.field "report" Decode.string)
 
+                    "store_failed" ->
+                        Decode.map
+                            (\report -> StoreFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -2787,6 +2907,7 @@ type Info
     | GithubSaved { login : String }
     | SecretKept { integration : String, variable : String }
     | EvidenceExported { html : String, json : String, changes : Int, independent : Int, exceptions : Int }
+    | StoreOpened { view : StoreView, said : String }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -2853,6 +2974,12 @@ infoDecoder =
                             (Decode.field "changes" Decode.int)
                             (Decode.field "independent" Decode.int)
                             (Decode.field "exceptions" Decode.int)
+
+                    "store_opened" ->
+                        Decode.map2
+                            (\view said -> StoreOpened { view = view, said = said })
+                            (Decode.field "view" storeViewDecoder)
+                            (Decode.field "said" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -4549,6 +4676,9 @@ type Body
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
     | WidgetWaiting { widget : WidgetId, integration : String }
     | MountOnline { mount : String, widget : Maybe WidgetId }
+    | AppInstalled { app : String, version : String, hash : String, seal : AppSeal, source : String, rights : List String }
+    | AppUpdated { app : String, from : String, version : String, hash : String, seal : AppSeal, source : String, grown : List String }
+    | AppRemoved { app : String, version : String, data : AppData }
     | MountOffline { mount : String, widget : Maybe WidgetId, why : String }
     | MachineConnected { machine : String, target : String, path : String, mount : String, access : MachineAccess }
     | MachineDisconnected { machine : String }
@@ -4839,6 +4969,31 @@ bodyDecoder kind =
                 (\mount widget -> MountOnline { mount = mount, widget = widget })
                 (Decode.field "mount" Decode.string)
                 (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
+        "app.installed" ->
+            Decode.map6
+                (\app version hash seal source rights -> AppInstalled { app = app, version = version, hash = hash, seal = seal, source = source, rights = rights })
+                (Decode.field "app" Decode.string)
+                (Decode.field "version" Decode.string)
+                (Decode.field "hash" Decode.string)
+                (Decode.field "seal" appSealDecoder)
+                (Decode.field "source" Decode.string)
+                (Decode.field "rights" (Decode.list Decode.string))
+        "app.updated" ->
+            Decode.map7
+                (\app from version hash seal source grown -> AppUpdated { app = app, from = from, version = version, hash = hash, seal = seal, source = source, grown = grown })
+                (Decode.field "app" Decode.string)
+                (Decode.field "from" Decode.string)
+                (Decode.field "version" Decode.string)
+                (Decode.field "hash" Decode.string)
+                (Decode.field "seal" appSealDecoder)
+                (Decode.field "source" Decode.string)
+                (Decode.field "grown" (Decode.list Decode.string))
+        "app.removed" ->
+            Decode.map3
+                (\app version data -> AppRemoved { app = app, version = version, data = data })
+                (Decode.field "app" Decode.string)
+                (Decode.field "version" Decode.string)
+                (Decode.field "data" appDataDecoder)
         "mount.offline" ->
             Decode.map3
                 (\mount widget why -> MountOffline { mount = mount, widget = widget, why = why })

@@ -252,6 +252,8 @@ let fold events =
           | Teagent_question { question } -> question
           | App_rights { title; _ } -> "rights for " ^ title
           | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch
+          | App_install { title; step = Fresh_install; _ } -> "install " ^ title
+          | App_install { title; step = Grown_rights _; _ } -> "update " ^ title
         in
         { folded with waiting = folded.waiting @ [ { key; agent; title; kind = `Consent } ] }
     | Consent_asked { asker = For_widget _ | For_review _ | For_teaide; _ } -> folded
@@ -312,7 +314,7 @@ let fold events =
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
-    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Log_set_aside _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ | Integration_called _ | Widget_kept _ | Mount_online _ | Mount_offline _ | Machine_connected _ | Machine_disconnected _ | Agent_ran _ ->
+    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Log_set_aside _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ | Integration_called _ | Widget_kept _ | Mount_online _ | Mount_offline _ | Machine_connected _ | Machine_disconnected _ | Agent_ran _ | App_installed _ | App_updated _ | App_removed _ ->
         folded
   in
   List.fold_left settle
