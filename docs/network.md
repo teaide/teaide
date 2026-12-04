@@ -946,7 +946,7 @@ end
 - **Every space has exactly one authority at a time.** It orders sequenced events, stores the space of record, hosts the space's capabilities and aggregates presence. This is the actor per room of Durable Objects, Figma's server per document and AT's PDS. A space's authority can move (a sequenced handover with a new term), but there are never two at once.
 - **The personal space's authority** is the person's home node if they have one, else their laptop. With a laptop only, everything still works, and other devices sync when the laptop is reachable.
 - **Team and org spaces** have the org relay as authority, hosted by us (Team tier) or run by the enterprise (Enterprise tier, "self-hosted relay" in `docs/business.md`). The relay holds the live, ordered state. What is durable and reviewable stays in the org workspace repository (os.md §8.2), which works without the relay.
-- **Devices talk to authorities, not to each other.** Direct sync between one person's devices on a LAN is an optimisation, never required.
+- **Order comes from authorities; bytes may go direct.** Sequenced events, decisions and capability tables always go through the space's authority. File transfers, AirDrop, Yjs rooms, terminals and screens go device to device when a direct path exists (section 11.5, 2026-12-04). Before then this read: devices talk to authorities, not to each other.
 - **Placement is separate from authority.** A process can run on any fabric node with capacity, while its space's authority stays put. Small deployments put everything on one node: a laptop alone, or a home node.
 - **Federation comes later and stays simple.** Orgs connect through CapTP sessions between their relays. A space shared across orgs has one host org as authority, with a transferable host. There is no multi-homed state resolution as in Matrix: two orgs that disagree about order never both decide.
 
@@ -990,6 +990,32 @@ Event kinds stay described once, in `protocol/schema`. The schema gains the orde
 - **Members replace guests.** Each member has their own identity, seat, roles and capabilities, and effects run where the capability is held, not on the owner's machine.
 - **Logs per space.** A project's log becomes the log of the space the project belongs to. The personal space spans projects and lives in the daemon's data directory (section 6.8). `seq` stays the local position.
 - **Syscalls.** os.md §6.1 makes every OS function an integration tool with a schema (`os.*`, `workspace_os.*`, `packs.*`, `org.*`). On the network, a tool call on another node's object is a CapTP deliver to that node, under a `Cap.t`. Person-only tools (os.md §11.3) stay person-only: their audience rule is checked on the node where the person's compositor is attached, and the authority checks the role on the event they produce.
+
+### 11.5 Direct paths, the relay and phones (2026-12-04)
+
+This section serves collaboration without product limits (`docs/collaboration.md`, "Sharing anything"). People share anything, and IDE AirDrop pushes files, widgets, layouts, branches and sessions to another person. That traffic should go direct whenever it can. Our cloud is the part that makes it always work, and that is where money is made (`docs/business.md`, "The bet").
+
+**The local network needs no server.**
+- Daemons find each other by Bonjour/mDNS.
+- A daemon opens an authenticated listener on the local network only while the person has local sharing on. Peers authenticate by mutual TLS with self-certifying keys (section 9.1).
+- Everything else in section 11.4's listener rule stays as written.
+
+**Across the internet, our cloud introduces devices.**
+- Each daemon keeps one outgoing connection to a rendezvous service.
+- Two peers exchange addresses through it, punch through their NATs with QUIC, and then talk directly.
+- When punching fails, the same service relays the encrypted stream. This happens on symmetric NATs, behind corporate firewalls and on some mobile carriers. The relay cannot read what it carries.
+- Tailscale works this way, with its coordination server and DERP relays.
+- **Candidate library:** iroh (n0, MIT/Apache-2.0). It dials by public key, does hole punching and has relays built in. It runs as a sidecar next to the OCaml daemon, or we write our own on the same design. This choice is still open (decision 14).
+
+**What only a server can do:**
+- **A mailbox.** A drop for someone who is offline waits encrypted on the relay until they connect.
+- **Sessions and agents that stay alive** while the laptop sleeps (sections 8 and 12, decision 3).
+- **One authority per space** for ordered decisions (section 11.2).
+- **Invites, identities, history** and backup of the personal space.
+
+**Phones** attach through the relay or a home node. Mobile systems limit background peer-to-peer networking, so a phone never has to be reachable itself. A phone wakes by push notification and then connects outward. AirDrop from a phone goes through the system share sheet.
+
+**Pricing.** Direct paths and the local network are free. Relay traffic, the mailbox, history and sessions that stay alive are metered (decision 8).
 
 ## 12. Agents living in the network
 
@@ -1233,6 +1259,7 @@ The author accepted these on 2026-11-21. They were the open questions of this de
     - Both are configurable per org.
 12. **Personal agents are invisible to the team** unless the person shares them.
 13. **The hosted fabric is Linux only.** People's own nodes stay macOS and Linux.
+14. **Direct first, our relay second** (2026-12-04, section 11.5). Discovery on the local network needs no server. Across the internet, devices go through our rendezvous service, QUIC hole punching and a relay that cannot read what it carries, plus a mailbox for people who are offline. Phones always go through the relay or a home node. Still open: use iroh as a sidecar, or write our own on the same design.
 
 ## 16. Sources
 

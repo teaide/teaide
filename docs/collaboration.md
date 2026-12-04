@@ -13,6 +13,82 @@ Several people work in one TeaIDE session: the owner who started the core, and g
 | Ask threads | Everyone in the session sees the Ask threads and writes in them: a follow-up from a guest is answered like the owner's, shows under the guest's name and colour, and reaches every open copy of the thread at once. The thread shows who else has it open. |
 | Threads through git | A shared thread is a text file in `.teaide/threads/`; commit and push it, and colleagues who pull see it, add to it while you are offline, and push back. Merges never conflict. |
 
+## Sharing anything (design, 2026-12-04)
+
+Nothing here is built yet. TeaIDE can be reprogrammed all the way down, and collaboration has to be just as open. **Nothing is ruled out by the product.** People can share anything and do anything together. Only configuration narrows that, and the configuration is code like the rest of the workspace: the person's layer, the project and the org policy.
+
+### The mechanism: a shared thing is a handle
+
+Sharing reuses the kernel's capabilities, so there is no separate permission system for collaboration:
+- To share X with someone with rights R, TeaIDE mints a handle on X with rights R and gives it to that person. The kernel side is R-T163 in `requests.md`.
+- At rest the handle is a macaroon bound to its holder (`network.md` §9.2).
+- The giver keeps the revoker. Revoking the grant takes the thing back from everyone it was passed on to.
+- A holder can narrow a handle and pass it on, but can never widen it.
+
+Anything the kernel can name can be shared:
+- files, folders, or a whole mount of a person's file system, read-only or writable;
+- the workspace, a single widget, a layout or a layer;
+- a running agent session, with one of three rights: watch, steer, or take the wheel;
+- a terminal;
+- a model quota or a budget;
+- an integration (its secrets stay inside its server);
+- a review item;
+- a journal, to replay from any point.
+
+### Ways to work together
+
+- **The live session.** Presence, cursors, co-editing, comments, follow mode, shared threads and phones. All of this is built; see the table above.
+- **Agents as participants.** An agent has an avatar and a colour, and its cursor shows in the file it is editing. People can follow an agent the same way they follow a person.
+- **A shared wheel.** Everyone watches a running agent think. Anyone with the steer right can interject in the middle of a turn. Interjections queue under their authors' names, and the wheel can be handed from person to person. This needs channels (R-T165).
+- **The review room.** People go through a diff together and see approvals as they happen. A comment on a line becomes an instruction to the agent. The approver's signature produces the evidence card for that change: who asked, which agent wrote it, who approved it, and how to roll it back.
+- **Fork.** Anyone forks an agent's run into a branch of their own, and the two attempts show side by side. This needs a forkable session (R-T13).
+- **Rewind.** Anyone who joins late can replay the session from the journal, starting at any point ("while you were away").
+- **Voice.** Each session has a voice room where people talk to each other and to the agents (D45).
+- **IDE AirDrop.** A person pushes any object straight to another person:
+  - what can be pushed: a file into their file system, a widget or layout into their layer, a branch, a session;
+  - the receiver sees a card, or an auto-accept rule from their own configuration answers it, and the object lands in their namespace;
+  - who can be reached: people in the session, the team roster, the local network (Bonjour/mDNS), and anyone through the relay.
+- **A shared budget.** The session shows what each person and each agent in it has spent.
+- **Widgets together.** Making a widget is itself a shared session. Everyone sees the Elm program running live, and anyone can edit it.
+
+### Configuration, not limits
+
+The person's layer and the org policy hold these settings:
+- who may push to me, and what is auto-accepted from whom (for example, "files from my team land in `~/Drop` without asking");
+- what rights a guest gets by default;
+- an org ceiling, such as "no writable file-system handles to people outside the org", for companies that want one.
+
+The defaults are generous. The first share between two people asks once. After that the receiver's own rules decide, and a person marked as trusted is never asked.
+
+### Phones
+
+Every way of working together above works on a phone:
+- the review room and approvals;
+- taking the wheel;
+- rewind;
+- voice;
+- budgets;
+- AirDrop from the system share sheet, and receiving drops.
+
+Each surface holds at any width. Phones reach sessions through the relay or a home node, so a phone never has to be reachable itself.
+
+### Transport
+
+The design is in `network.md` §11.5.
+- On the local network, devices find each other with no server and connect directly.
+- Across the internet, our rendezvous service introduces two devices, which then connect directly by QUIC hole punching. When that fails, our relay carries the traffic but cannot read it.
+- A drop for someone who is offline waits in a mailbox on the relay.
+- Until all of this exists, people connect with tunnels, as described under "Remote access".
+- An invite link is a capability.
+
+### Order
+
+1. **Agents as participants** and **the review room.** They build on today's presence and queue and need no new kernel work.
+2. **AirDrop on the local network** for files, widgets and layouts. This comes after `vendor/teagent` moves to handles (R-T163) and once the fs server exists (K5).
+3. **The shared wheel**, after R-T165.
+4. **The relay.** This is the largest piece and opens everything to people on other networks.
+5. **Fork, rewind and voice.**
+
 ## How it works
 
 ```
