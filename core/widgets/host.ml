@@ -259,7 +259,7 @@ let made t order =
         | names -> List.filter_map (Filename.chop_suffix_opt ~suffix:".elm") (Array.to_list names))
       t.folders
   in
-  Blueprint.written t.hub ~project:t.project ~layer:(Layer.personal ~config:t.workspace.config) ~names:{ reserved = taken t; present } order
+  Blueprint.written t.hub ~project:t.project ~layer:(Layer.personal ~config:t.workspace.config ~project:t.project) ~names:{ reserved = taken t; present } order
 
 let make t order ~reply = Lwt.bind (made t order) (fun made -> reply (Blueprint.replied made))
 let rows t =

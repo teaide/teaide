@@ -1,6 +1,6 @@
 (** What the widget maker, the critic, the planner, the agents and questions need from the host: the model behind
-    teagent's model server, metered against a job (R-T166, K2), where a job journals its turns, and a folder made before
-    it is granted (R-T168). Nothing here writes a widget or reaches the project's files. *)
+    teagent's model server, metered against a job (R-T166, K2), where a job journals its turns, and a folder granted
+    through one handle (R-T168, R-T171). Nothing here writes a widget or reaches the project's files. *)
 
 (** Where a job journals its host turns: [.teaide/log/goals], [questions] or [reviews] of the project, as
     [<key>.jsonl]; or, when TEAIDE_REPLAY_GOALS names a folder, that folder's [<key>.jsonl], replayed. [recorded] reads
@@ -50,8 +50,13 @@ module Turn : sig
     (string, [> `Model of Protocol.model_fault | `Killed of string ]) result Lwt.t
 end
 
-(** A folder a teagent OS is granted at: teagent grants only a folder that exists, so the host makes it first. *)
+(** A folder granted as the OS of the project whose programs hold only [layer : Handle Fs { read, write }] on it, a
+    folder outside the project bound as the root [/layer]. teagent makes the folder on the first commit (R-T171), so
+    the host never makes it first. *)
 module Root : sig
-  (** The OS of one folder: write and read inside it, nothing else, no network. *)
-  val granted : string -> (Os.t, [> `Root of string ]) result
+  (** Where the folder is: under the project, by the names that lead to it, or outside it. *)
+  type t = Inside of string list | Outside of string
+
+  val directory : project:string -> t -> string
+  val granted : project:string -> t -> (Os.t * Tools.Path.t, [> `Root of string ]) result
 end

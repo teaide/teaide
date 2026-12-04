@@ -21,6 +21,9 @@ type stop = Not_stopped | Stopped_at of { call : int; hang : hang }
 (** What the maker starts from. *)
 type start = Fresh | Changing_todo
 
+(** Whether the person's widgets folder is there before the maker writes into it. *)
+type folder = Present | Absent
+
 type plan = {
   answers : answer list;
   builds : Maker.build list;
@@ -30,6 +33,7 @@ type plan = {
   attempts : int;
   fixes : int;
   start : start;
+  folder : folder;
   stop : stop;
 }
 
@@ -74,12 +78,16 @@ let observed plan =
   let root = Filename.temp_dir "teaide-pbt-maker" "" in
   let at path = Filename.concat root path in
   let quoted = Filename.quote in
-  List.iter (fun folder -> Sys.mkdir (at folder) 0o755) [ "project"; "config"; "config/widgets"; "outside"; "model"; "model/.teaide" ];
+  List.iter (fun folder -> Sys.mkdir (at folder) 0o755) [ "project"; "config"; "outside"; "model"; "model/.teaide" ];
   let put path text = Out_channel.with_open_bin (at path) (fun channel -> output_string channel text) in
   put "project/README.md" "# A plain repository\n";
   put "project/main.ml" "let () = print_endline \"hi\"\n";
   put "config/settings.json" "{}\n";
-  put "config/widgets/Old.elm" "module Old exposing (main)\n\nmain = 1\n";
+  (match plan.folder with
+  | Present ->
+      Sys.mkdir (at "config/widgets") 0o755;
+      put "config/widgets/Old.elm" "module Old exposing (main)\n\nmain = 1\n"
+  | Absent -> ());
   put "outside/Secret.elm" "module Secret exposing (main)\n";
   ignore
     (Sys.command
@@ -94,7 +102,7 @@ let observed plan =
   Yojson.Safe.to_file (at "model/replay.json")
     (`Assoc [ ("widgets", `List [ `Assoc [ ("widget", `String wish); ("turns", `List (List.map (fun answer -> `Assoc [ ("reply", `String (reply answer)) ]) plan.answers)) ] ]) ]);
   let model = match Model.read ~project:(at "model") with Ok model -> model | Error _ -> failwith "the replay model did not load" in
-  let layer = Widgets.Layer.personal ~config:(at "config") in
+  let layer = Widgets.Layer.personal ~config:(at "config") ~project:(at "project") in
   let outside () = snapshot ~except:[ "config/widgets"; "model" ] root in
   let outside_before = outside () in
   let told = ref [] and calls = ref 0 and stopped_after = ref None and layer_at_stop = ref None in
@@ -250,15 +258,15 @@ let plans =
       [ (1, pure Not_stopped); (2, map2 (fun call hang -> Stopped_at { call; hang }) (int_range 1 40) (oneof_list [ Returns; Hangs ])) ]
   in
   map
-    (fun ((answers, builds, sights, shots), (critics, (attempts, fixes), start, stop)) ->
-      { answers; builds; sights; shots; critics; attempts; fixes; start; stop })
+    (fun ((answers, builds, sights, shots), (critics, (attempts, fixes), (start, folder), stop)) ->
+      { answers; builds; sights; shots; critics; attempts; fixes; start; folder; stop })
     (pair
        (quad (list_size (int_range 0 12) answer) (list_size (int_range 0 6) build) (list_size (int_range 0 4) (oneof_list [ Sighted; Unsighted ]))
           (list_size (int_range 0 4) (oneof [ pure No_browser; map (fun found -> Shot found) severities ])))
        (quad
           (list_size (int_range 0 4) (oneof [ pure Critic_fails; map (fun found -> Critic_finds found) severities ]))
           (pair (int_range 1 6) (int_range 0 4))
-          (oneof_list [ Fresh; Changing_todo ])
+          (pair (oneof_list [ Fresh; Changing_todo ]) (oneof_list [ Present; Absent ]))
           stop))
 
 let shown plan =
@@ -267,6 +275,7 @@ let shown plan =
       Printf.sprintf "%d answers: %s" (List.length plan.answers)
         (String.concat ", " (List.map (function Module { name; _ } -> "module " ^ name | Needing what -> "needs " ^ what | Prose text -> "prose " ^ String.escaped text) plan.answers));
       Printf.sprintf "effort %d+%d" plan.attempts plan.fixes;
+      (match plan.folder with Present -> "the widgets folder there" | Absent -> "no widgets folder yet");
       (match plan.stop with Not_stopped -> "not stopped" | Stopped_at { call; hang } -> Printf.sprintf "stopped at call %d (%s)" call (match hang with Returns -> "returns" | Hangs -> "hangs"));
     ]
 
@@ -300,6 +309,30 @@ let () =
               Test.fail_reportf "git status %S, %s commits, layer %s: %s" status commits
                 (match layer_ok with true -> "as written" | false -> "holds what the model did not send")
                 (String.concat ", " (List.map (fun (path, content) -> path ^ " = " ^ String.escaped content) observed.layer)));
+      Test.make ~name:"maker: past teagent's eight programs a model session has, every attempt is one more program of the session" ~count:(Pbt.count 4)
+        ~print:shown
+        Gen.(
+          map
+            (fun attempts ->
+              {
+                answers = List.init attempts (fun index -> Module { name = "Todo"; body = "main = " ^ string_of_int index });
+                builds = List.init attempts (fun _ -> Maker.Breaks (Protocol.Compile_failed { report = "TYPE MISMATCH" }));
+                sights = [];
+                shots = [];
+                critics = [];
+                attempts;
+                fixes = 0;
+                start = Fresh;
+                folder = Absent;
+                stop = Not_stopped;
+              })
+            (int_range 9 12))
+        (fun plan ->
+          let observed = observed plan in
+          let programs = List.length (List.filter (function Journal (Driver.Wrote _) -> true | Journal _ | Progress _ -> false) observed.told) in
+          match observed.ended with
+          | Ended (Error (Protocol.Widget_build_failed { attempts; _ })) when attempts = plan.attempts && programs = plan.attempts -> true
+          | Ended _ | Stopped | Cut _ -> Test.fail_reportf "%d programs for %d attempts" programs plan.attempts);
       Test.make ~name:"maker: a stop at any step ends the session, with nothing journaled or written after it" ~count:(Pbt.count 120) ~print:shown plans
         (fun plan ->
           let observed = observed plan in

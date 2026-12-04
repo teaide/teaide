@@ -43,8 +43,11 @@ let kept t caller ~(target : Protocol.design_target) ~label (viewport : Design.S
     Result.fold ~error:Lwt.return_error
       ~ok:(fun (os, file) -> Lwt.map (Result.map_error (fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> `Store report)) (Tools.write (Os.workspace os) file content))
       (Result.bind
-         (Result.map_error (fun (`Root report) -> `Store report) (Servers.Root.granted (Filename.dirname path)))
-         (fun os -> Result.map (fun file -> (os, file)) (Result.map_error (fun (`Tools _) -> `Store ("not a shot file: " ^ path)) (Tools.Path.of_string (Filename.basename path)))))
+         (Result.map_error (fun (`Root report) -> `Store report) (Servers.Root.granted ~project:t.project (Inside Design.Shot.folder)))
+         (fun (os, folder) ->
+           Result.map
+             (fun file -> (os, file))
+             (Result.map_error (fun (`Tools _) -> `Store ("not a shot file: " ^ path)) (Tools.Path.of_rooted ((folder :> string) ^ "/" ^ Filename.basename path)))))
   in
   let* () = stored (Design.Shot.path ~project:t.project id) png in
   let+ () = Option.fold ~none:(Lwt.return_ok ()) ~some:(fun styles -> stored (styles_path t id) (Yojson.Safe.to_string styles)) styles in

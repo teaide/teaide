@@ -12,9 +12,9 @@ module Name : sig
   val to_string : t -> string
 end
 
-val personal : config:string -> t
+val personal : config:string -> project:string -> t
 val shared : project:string -> t
-val granted : t -> (Os.t, [> `Layer of string ]) result
+val granted : t -> (Os.t * Tools.Path.t, [> `Layer of string ]) result
 val file : t -> Name.t -> string
 
 (** The widgets the layer holds, with their sources. *)

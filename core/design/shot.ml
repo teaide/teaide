@@ -23,7 +23,8 @@ module Viewport = struct
 end
 
 let id ~seq (viewport : Viewport.t) = Printf.sprintf "sh%d-%s" (abs seq) (Viewport.to_string viewport)
-let path ~project id = List.fold_left Filename.concat project [ ".teaide"; "design"; "shots"; id ^ ".png" ]
+let folder = [ ".teaide"; "design"; "shots" ]
+let path ~project id = List.fold_left Filename.concat project (folder @ [ id ^ ".png" ])
 
 type piece = Words of string | Shown of Id.t
 

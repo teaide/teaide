@@ -1,4 +1,4 @@
 (library
  (name servers)
  (public_name teaide.servers)
- (libraries protocol model lwt lwt.unix yojson teagent.llm teagent.os teagent.job teagent.driver teagent.server))
+ (libraries protocol model lwt lwt.unix yojson teagent.llm teagent.os teagent.tools teagent.kernel teagent.job teagent.driver teagent.server))

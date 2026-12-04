@@ -19,6 +19,7 @@ module Viewport : sig
 end
 
 val id : seq:int -> Viewport.t -> Id.t
+val folder : string list
 val path : project:string -> Id.t -> string
 
 (** A part of a message: words, or a shot to show. *)

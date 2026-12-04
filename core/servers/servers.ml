@@ -109,17 +109,25 @@ module Turn = struct
 end
 
 module Root = struct
-  let granted folder =
-    let rec made folder =
-      match Sys.is_directory folder with
-      | true -> Ok ()
-      | false -> Error (`Root (folder ^ " is not a folder"))
-      | exception Sys_error _ ->
-          Result.bind (made (Filename.dirname folder)) (fun () ->
-              match Sys.mkdir folder 0o755 with
-              | () -> Ok ()
-              | exception Sys_error report -> (
-                  match Sys.is_directory folder with true -> Ok () | false | (exception Sys_error _) -> Error (`Root report)))
-    in
-    Result.map (fun () -> Os.only [ Os.Read; Write ] (Os.granted folder ~net:[])) (made folder)
+  type t = Inside of string list | Outside of string
+
+  let directory ~project = function Inside names -> List.fold_left Filename.concat project names | Outside folder -> folder
+
+  let granted ~project folder =
+    let os = Os.granted project ~net:[] in
+    Result.map_error
+      (fun report -> `Root report)
+      (Result.bind
+         (match folder with
+         | Inside names ->
+             Result.map
+               (fun path -> (os, path))
+               (Result.map_error
+                  (fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> "not a folder of the project: " ^ report)
+                  (Tools.Path.of_string (String.concat "/" names)))
+         | Outside directory -> Os.binding "layer" directory os)
+         (fun (os, path) ->
+           Result.map
+             (fun os -> (Os.only [ Os.Run ] os, path))
+             (Os.granting [ ("layer", Kernel.Handle.granted (Under path) [ Read; Write ]) ] os)))
 end

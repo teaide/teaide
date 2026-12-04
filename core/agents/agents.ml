@@ -837,7 +837,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       append t (Agent_step { agent; step = !steps; description });
       Lwt.return_unit
     in
-    let layer = match (place : Protocol.workspace_place) with Personal -> Widgets.Layer.personal ~config:t.person | Shared -> Widgets.Layer.shared ~project:t.project in
+    let layer = match (place : Protocol.workspace_place) with Personal -> Widgets.Layer.personal ~config:t.person ~project:t.project | Shared -> Widgets.Layer.shared ~project:t.project in
     let before = Widgets.Layer.held layer in
     let (Protocol.Agent_id agent_key) = agent in
     let retried = Lwt_condition.create () in

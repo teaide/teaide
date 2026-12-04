@@ -13,15 +13,15 @@ module Name = struct
   let to_string (Name name) = name
 end
 
-type t = Layer of string [@@unboxed]
+type t = { project : string; folder : Servers.Root.t }
 
-let personal ~config = Layer (Filename.concat config "widgets")
-let shared ~project = Layer (List.fold_left Filename.concat project [ ".teaide"; "workspace"; "widgets" ])
-let granted (Layer folder) = Result.map_error (fun (`Root report) -> `Layer report) (Servers.Root.granted folder)
-let file (Layer folder) name = Filename.concat folder (Name.to_string name ^ ".elm")
+let personal ~config ~project = { project; folder = Outside (Filename.concat config "widgets") }
+let shared ~project = { project; folder = Inside [ ".teaide"; "workspace"; "widgets" ] }
+let granted layer = Result.map_error (fun (`Root report) -> `Layer report) (Servers.Root.granted ~project:layer.project layer.folder)
+let file layer name = Filename.concat (Servers.Root.directory ~project:layer.project layer.folder) (Name.to_string name ^ ".elm")
 
-let held (Layer folder as layer) =
-  match Sys.readdir folder with
+let held layer =
+  match Sys.readdir (Servers.Root.directory ~project:layer.project layer.folder) with
   | exception Sys_error _ -> []
   | names ->
       List.filter_map
@@ -34,10 +34,12 @@ let held (Layer folder as layer) =
         (List.sort String.compare (Array.to_list names))
 
 let reached layer name =
-  Result.bind (granted layer) (fun os ->
+  Result.bind (granted layer) (fun (os, folder) ->
       Result.map
         (fun path -> (Os.workspace os, path))
-        (Result.map_error (fun (`Tools _) -> `Layer ("not a widget file: " ^ Name.to_string name)) (Tools.Path.of_string (Name.to_string name ^ ".elm"))))
+        (Result.map_error
+           (fun (`Tools _) -> `Layer ("not a widget file: " ^ Name.to_string name))
+           (Tools.Path.of_rooted ((folder :> string) ^ "/" ^ Name.to_string name ^ ".elm"))))
 
 let failed (`Tools (Tools.Not_found report | Denied report | Conflict report)) = `Layer report
 

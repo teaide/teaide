@@ -523,7 +523,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         "";
         "main : Task IoErr ()";
         "main =";
-        "    write " ^ literal (Widgets.Layer.Name.to_string name ^ ".elm") ^ " " ^ literal source;
+        "    writeIn layer " ^ literal (Widgets.Layer.Name.to_string name ^ ".elm") ^ " " ^ literal source;
       ]
   in
   let summary : (made, Protocol.problem) result -> string = function
@@ -533,7 +533,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   in
   Result.fold
     ~error:(fun (`Layer report) -> Lwt.return (Cut ("the folder it writes into could not be granted: " ^ report)))
-    ~ok:(fun os ->
+    ~ok:(fun (os, _) ->
       let workspace = Os.workspace os in
       let course = ref Unbegun and wrote = ref (Refused "no program of the session wrote it") in
       let author (previous : Driver.previous) =
