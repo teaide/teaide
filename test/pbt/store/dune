@@ -1,0 +1,5 @@
+(tests
+ (names pbt_store)
+ (deps
+  (source_tree ../../../examples))
+ (libraries pbt apps store unix yojson qcheck-core teagent.handler))

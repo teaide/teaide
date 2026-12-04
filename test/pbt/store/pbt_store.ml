@@ -1,0 +1,275 @@
+open QCheck2
+
+let root = Filename.concat (Sys.getcwd ()) "../../../examples"
+let read path = In_channel.with_open_bin path In_channel.input_all
+
+let scratch =
+  let counter = ref 0 in
+  fun label ->
+    incr counter;
+    let path = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-store-%d-%d-%s" (Unix.getpid ()) !counter label) in
+    Unix.mkdir path 0o755;
+    path
+
+let rec folders path = match Sys.file_exists path with true -> () | false -> folders (Filename.dirname path); Unix.mkdir path 0o755
+
+let write folder (path, contents, mode) =
+  let full = List.fold_left Filename.concat folder (String.split_on_char '/' path) in
+  folders (Filename.dirname full);
+  Out_channel.with_open_bin full (fun channel -> output_string channel contents);
+  Unix.chmod full mode
+
+let manifest = read (Filename.concat root "apps/game/app.json")
+
+let tree =
+  Gen.(
+    map
+      (fun files -> List.sort_uniq (fun (a, _, _) (b, _, _) -> String.compare a b) (("app.json", manifest, 0o644) :: files))
+      (list_size (int_range 0 6)
+         (triple
+            (map2 (fun folder name -> folder ^ name) (oneof_list [ ""; "src/"; "assets/"; "tests/"; "a/b/" ]) (oneof_list [ "A.elm"; "b.txt"; "c.json"; "shot.png"; "x" ]))
+            (string_size ~gen:char (int_range 0 1200))
+            (oneof_list [ 0o644; 0o600; 0o755; 0o700 ]))))
+
+let packed files =
+  let folder = scratch "tree" in
+  List.iter (write folder) files;
+  match Store.Package.pack folder with Ok package -> package | Error (`Package error) -> failwith (Store.Package.explained error)
+
+let secret = Store.Key.Secret.generate ()
+let vouched = Store.Authors.bound Store.Authors.empty ~handle:"teaide" (Store.Key.Secret.public secret)
+
+let flipped bytes at by =
+  let copy = Bytes.of_string bytes in
+  Bytes.set copy at (Char.chr ((Char.code (Bytes.get copy at) + by) mod 256));
+  Bytes.to_string copy
+
+let verified bytes =
+  match Store.Package.of_bytes bytes with
+  | Error _ -> `Refused
+  | Ok package -> ( match Store.Verdict.of_package vouched ~listed:None package with Verified _ -> `Verified | Unknown_author _ | Unsigned | Mismatch _ -> `Refused)
+
+let index_of packages =
+  List.fold_left
+    (fun index package ->
+      let app = Store.Package.app package in
+      match
+        Store.Index.published secret ~store:"Test store" index package
+          ~file:("packages/" ^ Apps.App.Name.to_string app.name ^ ".teaapp")
+          ~screenshots:[]
+      with
+      | Ok index -> Some index
+      | Error (`Index error) -> failwith (Store.Index.explained error))
+    None packages
+
+let listed name version extra =
+  let folder = scratch "listed" in
+  List.iter (write folder)
+    [
+      ( "app.json",
+        Printf.sprintf
+          {|{ "name": "%s", "title": "%s", "version": "%s", "author": "teaide", "kinds": [ "view" ], "rights": { "modules": {}, "calls": [], "files": "none", "commands": "none", "network": "none" }, "entries": [ "Main" ] }|}
+          name (String.capitalize_ascii name) version,
+        0o644 );
+      ("store.json", {|{ "summary": "A test app.", "licence": "MIT", "tags": [ "test" ] }|}, 0o644);
+      ("Main.elm", extra, 0o644);
+    ];
+  match Store.Package.pack folder with Ok package -> Store.Package.signed secret package | Error (`Package error) -> failwith (Store.Package.explained error)
+
+let app_of (kinds, modules, calls, files, commands, hosts) =
+  let scheme = match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with true -> Apps.App.Scheme_name.of_string "notes" | false -> None in
+  let rights =
+    Result.get_ok
+      (Apps.App.rights ~modules ~calls ~files ~commands
+         ~network:(match hosts with [] -> Apps.App.No_network | first :: rest -> Hosts (first, rest)))
+  in
+  match
+    Apps.App.make ~name:(Option.get (Apps.App.Name.of_string "grower")) ~title:"Grower"
+      ~version:(Option.get (Apps.App.Version.of_string "1.0.0"))
+      ~author:"teaide" ~kinds:(List.hd kinds, List.tl kinds) ~scheme ~rights ~entries:("Grower", [])
+  with
+  | Ok app -> app
+  | Error (`App error) -> failwith (Apps.App.explained error)
+
+let rights_gen =
+  let subset items = Gen.(map (fun picks -> List.filteri (fun index _ -> List.nth picks index) items) (list_size (return (List.length items)) bool)) in
+  let access = Gen.oneof_list [ Handler.Ceiling.Reads; Acts ] in
+  Gen.(
+    map
+      (fun ((kinds, modules, calls), (files, commands, hosts)) ->
+        ( (match kinds with [] -> [ Apps.App.Kind.View ] | kinds -> kinds),
+          modules,
+          calls,
+          files,
+          commands,
+          hosts ))
+      (pair
+         (triple
+            (subset Apps.App.Kind.[ View; Canvas; Server; Filesystem; Game ])
+            (map (List.filter_map Fun.id) (flatten_list (List.map (fun name -> map (fun (on, access) -> match on with true -> Some (name, access) | false -> None) (pair bool access)) [ "jira"; "slack"; "listen" ])))
+            (subset [ "teaide.open_file"; "slack.send_message" ]))
+         (triple
+            (oneof_list [ Apps.App.No_files; Files Reads; Files Acts ])
+            (oneof_list [ Apps.App.No_commands; Commands ])
+            (subset [ "a.example.com"; "b.example.com" ]))))
+
+let atoms (kinds, modules, calls, files, commands, hosts) =
+  List.map (fun kind -> `Kind kind) kinds
+  @ List.concat_map (fun (name, (access : Handler.Ceiling.access)) -> match access with Reads -> [ `Module (name, `Reads) ] | Acts -> [ `Module (name, `Reads); `Module (name, `Acts) ]) modules
+  @ List.map (fun call -> `Call call) calls
+  @ (match files with Apps.App.No_files -> [] | Files Reads -> [ `Files `Reads ] | Files Acts -> [ `Files `Reads; `Files `Acts ])
+  @ (match commands with Apps.App.No_commands -> [] | Commands -> [ `Commands ])
+  @ List.map (fun host -> `Host host) hosts
+
+let expected before after =
+  let gained = List.filter (fun atom -> not (List.mem atom (atoms before))) (atoms after) in
+  List.sort compare
+    (List.filter_map
+       (function
+         | `Module (name, `Reads) when List.mem (`Module (name, `Acts)) gained -> None
+         | `Files `Reads when List.mem (`Files `Acts) gained -> None
+         | `Module (name, `Reads) -> Some (Store.Growth.Module (name, Reads))
+         | `Module (name, `Acts) -> Some (Module (name, Acts))
+         | `Files `Reads -> Some (Files Reads)
+         | `Files `Acts -> Some (Files Acts)
+         | `Call call -> Some (Call call)
+         | `Commands -> Some Commands
+         | `Host host -> Some (Host host)
+         | `Kind kind -> Some (Kind kind))
+       gained)
+
+let () =
+  let examples = Filename.concat root "store" in
+  let example_key = Result.get_ok (Store.Key.of_file (Filename.concat examples "keys/example.key")) in
+  (match Store.Index.read ~trusted:(Store.Key.Secret.public example_key) (read (Filename.concat examples "index.json")) with
+  | Error (`Index error) -> failwith ("the example store's index does not read: " ^ Store.Index.explained error)
+  | Ok index ->
+      let authors = Store.Index.authors index in
+      List.iter
+        (fun (entry : Store.Index.entry) ->
+          let release = Store.Index.latest entry in
+          let bytes = read (Filename.concat examples release.file) in
+          let package = Result.get_ok (Store.Package.of_bytes bytes) in
+          (match Store.Verdict.of_package authors ~listed:(Some release.hash) package with
+          | Verified _ -> ()
+          | verdict -> failwith (release.file ^ " is not verified: " ^ Store.Verdict.said verdict));
+          let source =
+            match Apps.App.Name.to_string entry.name with
+            | "snake" -> Filename.concat examples "apps/snake"
+            | "agents-at-work" -> Filename.concat root "apps/panel"
+            | "plasma" -> Filename.concat root "apps/canvas"
+            | "recipes" -> Filename.concat root "apps/server"
+            | "scratch-folder" -> Filename.concat root "apps/filesystem"
+            | "catch" -> Filename.concat root "apps/game"
+            | other -> failwith ("an unknown example " ^ other)
+          in
+          match Store.Package.pack source with
+          | Ok repacked when String.equal (Store.Package.to_bytes (Store.Package.signed example_key repacked)) bytes -> ()
+          | Ok _ | Error _ -> failwith (release.file ^ " is stale: run examples/store/build.sh"))
+        index.entries;
+      print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries)));
+  Pbt.run
+    [
+      Test.make ~name:"packing a folder is deterministic: file order, times, hidden files and read bits do not change its bytes" ~count:(Pbt.count 100)
+        Gen.(pair tree (int_range 0 1000))
+        (fun (files, seed) ->
+          let first = scratch "first" and second = scratch "second" in
+          List.iter (write first) files;
+          List.iter (write second) (List.rev files);
+          write second (".DS_Store", "noise", 0o644);
+          write second (".git/config", "noise", 0o644);
+          List.iter
+            (fun (path, _, mode) ->
+              Unix.utimes (List.fold_left Filename.concat second (String.split_on_char '/' path)) (float seed) (float seed);
+              Unix.chmod (List.fold_left Filename.concat second (String.split_on_char '/' path)) (match mode land 0o111 with 0 -> 0o600 | _ -> 0o700))
+            files;
+          match (Store.Package.pack first, Store.Package.pack second) with
+          | Ok a, Ok b -> (
+              let unpacked = Filename.concat (scratch "unpacked") "app" in
+              match Store.Package.unpacked a ~into:unpacked with
+              | Error _ -> Test.fail_report "the package did not unpack"
+              | Ok () -> (
+                  match Store.Package.pack unpacked with
+                  | Ok again ->
+                      String.equal (Store.Package.to_bytes a) (Store.Package.to_bytes b)
+                      && String.equal (Store.Package.to_bytes a) (Store.Package.to_bytes again)
+                      && Store.Package.files a = List.map (fun (path, contents, _) -> (path, contents)) files
+                      || Test.fail_report "two packings of the same files differ"
+                  | Error _ -> Test.fail_report "the unpacked folder does not pack"))
+          | Error (`Package error), _ | _, Error (`Package error) -> Test.fail_reportf "a folder did not pack: %s" (Store.Package.explained error));
+      Test.make ~name:"a signed package verifies as its author's, and any changed byte makes it refused" ~count:(Pbt.count 300)
+        Gen.(triple tree (float_range 0. 1.) (int_range 1 255))
+        (fun (files, where, by) ->
+          let bytes = Store.Package.to_bytes (Store.Package.signed secret (packed files)) in
+          let at = min (String.length bytes - 1) (int_of_float (where *. float (String.length bytes))) in
+          match (verified bytes, verified (flipped bytes at by)) with
+          | `Verified, `Refused -> true
+          | `Refused, _ -> Test.fail_report "the signed package did not verify"
+          | `Verified, `Verified -> Test.fail_reportf "byte %d of %d changed and it still verified" at (String.length bytes));
+      Test.make ~name:"a signed index reads with its key only, and any changed byte makes it refused" ~count:(Pbt.count 200)
+        Gen.(triple (list_size (int_range 1 3) (pair (oneof_list [ "alpha"; "beta"; "gamma" ]) (string_size (int_range 0 40)))) (float_range 0. 1.) (int_range 1 255))
+        (fun (apps, where, by) ->
+          let versions = Hashtbl.create 3 in
+          let packages =
+            List.map
+              (fun (name, extra) ->
+                let version = 1 + Option.value ~default:0 (Hashtbl.find_opt versions name) in
+                Hashtbl.replace versions name version;
+                listed name (Printf.sprintf "%d.0.0" version) extra)
+              apps
+          in
+          let text = Store.Index.print (Option.get (index_of packages)) in
+          let at = min (String.length text - 1) (int_of_float (where *. float (String.length text))) in
+          match
+            ( Store.Index.read ~trusted:(Store.Key.Secret.public secret) text,
+              Store.Index.read ~trusted:(Store.Key.Secret.public secret) (flipped text at by),
+              Store.Index.read ~trusted:(Store.Key.Secret.public example_key) text )
+          with
+          | Ok index, Error _, Error (`Index Store.Index.Another_key) ->
+              List.length index.entries = Hashtbl.length versions || Test.fail_report "the index lost an entry"
+          | Error (`Index error), _, _ -> Test.fail_reportf "the index does not read: %s" (Store.Index.explained error)
+          | Ok _, Ok _, _ -> Test.fail_reportf "byte %d changed and the index still read" at
+          | Ok _, Error _, _ -> Test.fail_report "the index read under another store's key");
+      Test.make ~name:"an update asks again exactly when its rights grow, listing exactly the new rights" ~count:(Pbt.count 1000)
+        Gen.(pair rights_gen rights_gen)
+        (fun (before, after) ->
+          let wanted = expected before after in
+          match (Store.Growth.between ~before:(app_of before) ~after:(app_of after), wanted) with
+          | Kept_or_narrowed, [] -> true
+          | Grown (first, rest), _ :: _ when List.sort compare (first :: rest) = wanted ->
+              List.length (List.sort_uniq compare (List.map Store.Growth.line (first :: rest))) = List.length wanted
+              || Test.fail_report "two new rights read as the same line"
+          | Kept_or_narrowed, _ :: _ -> Test.fail_report "rights grew and nothing was asked"
+          | Grown (first, rest), _ -> Test.fail_reportf "it asked for %s" (String.concat "; " (List.map Store.Growth.line (first :: rest))));
+      Test.make ~name:"an app's storage never reaches another app's data, through .. or a link" ~count:(Pbt.count 300)
+        Gen.(
+          pair
+            (pair (oneof_list [ "snake"; "notes"; "chess" ]) (oneof_list [ "scratch-folder"; "snake-2"; "game" ]))
+            (list_size (int_range 1 8)
+               (pair
+                  (map (String.concat "/") (list_size (int_range 1 4) (oneof_list [ "x"; ".."; "."; ""; "data"; "link"; "notes"; "snake"; "a\\b" ])))
+                  (string_size (int_range 0 64)))))
+        (fun ((mine, theirs), writes) ->
+          let config = scratch "apps" in
+          let mine = Store.Storage.of_app ~config (Option.get (Apps.App.Name.of_string mine)) in
+          let theirs = Store.Storage.of_app ~config (Option.get (Apps.App.Name.of_string theirs)) in
+          folders (Store.Storage.folder mine);
+          folders (Store.Storage.folder theirs);
+          write (Store.Storage.folder theirs) ("secret", "theirs", 0o644);
+          Unix.symlink (Store.Storage.folder theirs) (Filename.concat (Store.Storage.folder mine) "link");
+          let inside = Store.Storage.folder mine ^ "/" in
+          List.iter
+            (fun (path, text) ->
+              Option.iter
+                (fun path ->
+                  (match Store.Storage.located mine path with
+                  | Ok place when String.starts_with ~prefix:inside place -> ()
+                  | Ok place -> Test.fail_reportf "%s was placed at %s" (Store.Storage.Path.to_string path) place
+                  | Error _ -> ());
+                  ignore (Store.Storage.written mine Store.Storage.Quota.default path text))
+                (Store.Storage.Path.of_string path))
+            writes;
+          match Store.Storage.files theirs with
+          | [ (path, "theirs") ] when Store.Storage.Path.to_string path = "secret" -> true
+          | files -> Test.fail_reportf "the other app's data changed: %s" (String.concat ", " (List.map (fun (path, _) -> Store.Storage.Path.to_string path) files)));
+    ]

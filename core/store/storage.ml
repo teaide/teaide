@@ -42,7 +42,8 @@ let located t path =
         match Unix.lstat next with
         | { st_kind = S_LNK; _ } -> Error (`Storage (Escapes (Path.to_string path)))
         | _ -> walk next rest
-        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok (List.fold_left Filename.concat next rest))
+        | exception Unix.Unix_error (Unix.ENOENT, _, _) -> Ok (List.fold_left Filename.concat next rest)
+        | exception Unix.Unix_error (problem, _, _) -> Error (`Storage (Unwritable (Path.to_string path ^ ": " ^ Unix.error_message problem))))
   in
   match Unix.lstat t.folder with
   | { st_kind = S_LNK; _ } -> Error (`Storage (Escapes (Path.to_string path)))
