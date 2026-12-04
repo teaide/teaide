@@ -1,6 +1,6 @@
 // Every goal is a session to go on with (DESIGN.md §13, docs/dogfood D28, D23), end to end on a real core and the
 // replay model (demo/agents/sessions.json, no tokens): the maker makes a Snake widget; "make it prettier and add a loop"
-// in the composer follows up the same session and changes the same file in place; Rewind takes that turn back after a
+// in the composer follows up the same session and changes the same file in place, asking Keep again (D63); Rewind takes that turn back after a
 // confirmation; New goal (⌘N) starts another goal, a project goal on a branch, and a follow-up to it after it ended
 // continues on that branch with a new agent that goes on from the first; plain words change the session's settings
 // (journaled, undoable, letting more run without asking waits for one plain yes); the sessions rail lists both goals,
@@ -148,7 +148,9 @@ const made = await until(() => (logged("widget.made").length >= 2 ? logged("widg
 check("the maker changed the same file in place", made?.[1]?.payload.path === made?.[0]?.payload.path && made?.[1]?.payload.widget === "Snake" && made?.[1]?.payload.previous === first, JSON.stringify(made?.map((event) => event.payload.path)));
 check("the file holds the prettier Snake with its loop", await until(() => existsSync(snakeFile) && readFileSync(snakeFile, "utf8").includes("Play again")));
 check("the transcript shows the person's reply as their turn, after the goal's", await settled(() => { const said = [...document.querySelectorAll('#canvas[data-view="agent"] .w-said')].map((turn) => turn.innerText); return said.length === 2 && /Make a snake widget/.test(said[0]) && /make it prettier and add a loop/.test(said[1]) && /^You · /.test(said[1]); }, null, 20000), await conversation());
-check("the refinement did not ask to keep it again (Rewind takes it back)", await settled(() => !document.querySelector('#canvas .wb-ruling[data-ruling="Keep"]') && /changed in place/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 30000));
+check("D63: the refinement of a kept widget asks Keep again", await settled(() => !!document.querySelector('#canvas .wb-ruling[data-ruling="Keep"]') && /Keep the change\?/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 30000), await conversation());
+await page.locator('#canvas .wb-ruling[data-ruling="Keep"]').click();
+check("kept, the change stays", await settled(() => !document.querySelector('#canvas .wb-ruling[data-ruling="Keep"]'), null, 20000) && readFileSync(snakeFile, "utf8").includes("Play again"));
 const prompt = followed ? JSON.parse(readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").filter((line) => JSON.parse(line).cue.startsWith("widget: make it prettier")).at(0) ?? "{}") : {};
 check("the maker got the widget's whole source to change", (prompt.prompt ?? "").includes("change the widget Snake") && (prompt.prompt ?? "").includes('Widget.button "Left"'), (prompt.prompt ?? "").slice(0, 200));
 await shoot("followed");

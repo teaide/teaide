@@ -16,7 +16,8 @@ import * as chrome from "./chrome.mjs";
 // a line, asks for changes and accepts the rework, asks a question in a thread, and hears a push notification: the
 // core's message to a fake push service is decrypted here (RFC 8291) and delivered to the service worker over CDP.
 // Revoking the phone on the computer cuts its socket. iPhone 15 and Pixel 8 descriptors on Chromium, touch, coarse
-// pointer. Usage: node mobile.mjs [build] [shots-dir]; every screen is shot in g100 and g10.
+// pointer. After the goal ends, Start a goal starts a new goal and a follow-up goes only to the goal its composer shows
+// (D63). Usage: node mobile.mjs [build] [shots-dir]; every screen is shot in g100 and g10.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
@@ -345,6 +346,28 @@ await tap("cds-header-menu-button");
 await tapText("cds-side-nav-link", "Goals and agents");
 check("the goal shows as done with its merge", !!(await until(() => phone.evaluate(() => /merged/.test(document.querySelector("#mobile-goals")?.innerText ?? "")), 30000)));
 await shot("goals-done");
+
+// 7b. D63: after a goal ended, Start a goal starts a new one; a follow-up is chosen and shown, and goes to that goal only.
+const firstGoal = kinds("goal.created")[0]?.payload.goal;
+const createdBefore = kinds("goal.created").length;
+await tap("#mobile-compose");
+await phone.locator('#mobile-mode cds-content-switcher-item[value="goal"]').tap();
+check("D63: Start a goal opens the composer aimed at a new goal", !!(await until(async () => (await screen()) === "#/new")) && (await phone.evaluate(() => document.querySelector("#mobile-aim")?.getAttribute("value"))) === "");
+await phone.locator('[data-name="mobile-draft"] textarea').fill("Add a /health route");
+await tap("#mobile-submit");
+check("D63: after the last goal ended, Start a goal journals a new goal, not a follow-up", !!(await until(() => kinds("goal.created").length === createdBefore + 1)) && kinds("goal.followed").length === 0, JSON.stringify(kinds("goal.followed").map((event) => event.payload)));
+await until(async () => (await screen()) === "#/goals");
+await tap(`#mobile-goals .mobile-goal[data-goal="${firstGoal}"] .mobile-follow`);
+check("D63: Follow up on a goal opens the composer replying to it, and says so", !!(await until(async () => (await screen()) === `#/reply/${firstGoal}`)) && /Replying to “Fix the posts API crash/.test(await phone.evaluate(() => document.querySelector("#mobile-place")?.innerText ?? "")) && (await phone.evaluate(() => document.querySelector("#mobile-aim")?.getAttribute("value"))) === firstGoal);
+await shot("compose-follow-up");
+await phone.locator("#mobile-aim select").selectOption("");
+check("D63: the person can change it back to a new goal from Sends to", !!(await until(async () => (await screen()) === "#/new")));
+await phone.locator("#mobile-aim select").selectOption(firstGoal);
+check("D63: and to the goal again", !!(await until(async () => (await screen()) === `#/reply/${firstGoal}`)));
+await phone.locator('[data-name="mobile-draft"] textarea').fill("Also log the failure");
+await tap("#mobile-submit");
+const followedUp = await until(() => kinds("goal.followed")[0]);
+check("D63: the follow-up goes to the goal it showed, and makes no new goal", followedUp?.payload.goal === firstGoal && kinds("goal.created").length === createdBefore + 1, JSON.stringify(followedUp?.payload));
 
 // 8. Revocation cuts the phone off.
 await phones();

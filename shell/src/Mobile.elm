@@ -1,9 +1,10 @@
-module Mobile exposing (Actions, Context, Model, Msg(..), Screen(..), alerts, change, compose, goals, inbox, init, item, path, picking, route, screen, settings, show, threads, update, view)
+module Mobile exposing (Actions, Context, Model, Msg(..), Screen(..), aim, alerts, change, compose, goals, inbox, init, item, path, picking, route, screen, settings, show, threads, update, view)
 
 {-| The Mobile arrangement: TeaIDE on a phone or a tablet, where a person approves, answers and steers while away from the computer. Carbon's UI shell on small screens (header, global actions with badges, the side nav as an overlay) over pages made for touch: the inbox of what waits (the review queue first), a change read file by file as a unified diff with line comments, Accept or Ask for changes, questions, consent cards, Ask threads, starting a goal with context picked by touch, notifications, goals and agents, widgets as one column, and this device's settings. Every page is built from the shell's Carbon parts and is a public function of its own, the pieces a workspace pack composes once packs land.
 -}
 
 import Agents
+import Aim exposing (Aim(..))
 import Board exposing (Board, Pending(..))
 import Composer
 import Conversation
@@ -24,7 +25,7 @@ import Unified
 import Widget exposing (State(..), Tone(..))
 
 
-{-| Where the person is: a page of the arrangement, an item of the inbox, one file of a change, or a widget screen.
+{-| Where the person is: a page of the arrangement, an item of the inbox, one file of a change, the composer and its context picker with where their words go, or a widget screen.
 -}
 type Screen
     = Inbox
@@ -32,8 +33,8 @@ type Screen
     | Change String String
     | Goals
     | Threads
-    | Compose
-    | Picking
+    | Compose Aim
+    | Picking Aim
     | Alerts
     | Widgets
     | Page String
@@ -134,10 +135,16 @@ route at =
             Threads
 
         [ "new" ] ->
-            Compose
+            Compose Fresh
 
         [ "new", "context" ] ->
-            Picking
+            Picking Fresh
+
+        [ "reply", goal ] ->
+            Compose (Following (Protocol.GoalId goal))
+
+        [ "reply", goal, "context" ] ->
+            Picking (Following (Protocol.GoalId goal))
 
         [ "notifications" ] ->
             Alerts
@@ -173,11 +180,17 @@ path screen =
         Threads ->
             "#/threads"
 
-        Compose ->
+        Compose Fresh ->
             "#/new"
 
-        Picking ->
+        Picking Fresh ->
             "#/new/context"
+
+        Compose (Following goal) ->
+            "#/reply/" ++ goalIdToString goal
+
+        Picking (Following goal) ->
+            "#/reply/" ++ goalIdToString goal ++ "/context"
 
         Alerts ->
             "#/notifications"
@@ -195,6 +208,19 @@ path screen =
 show : Screen -> Model -> Model
 show screen model =
     { model | screen = screen, writing = Nothing }
+
+
+aim : Model -> Aim
+aim model =
+    case model.screen of
+        Compose chosen ->
+            chosen
+
+        Picking chosen ->
+            chosen
+
+        _ ->
+            Fresh
 
 
 update : Msg -> Model -> ( Model, Maybe Screen )
@@ -298,8 +324,8 @@ view ctx model =
                 Change _ _ ->
                     Inbox
 
-                Picking ->
-                    Compose
+                Picking chosen ->
+                    Compose chosen
 
                 other ->
                     other
@@ -323,7 +349,7 @@ view ctx model =
             [ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
             , Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#/inbox", Html.Events.preventDefaultOn "click" (Decode.succeed ( go Inbox, True )) ] [ Html.text "TeaIDE" ]
             , Html.div [ class "header-actions mobile-header-actions" ]
-                [ globalAction "Start a goal" "add/20" [ id "mobile-compose", Html.Events.onClick (go Compose) ] []
+                [ globalAction "Start a goal" "add/20" [ id "mobile-compose", Html.Events.onClick (go (Compose Fresh)) ] []
                 , globalAction ("Notifications: " ++ String.fromInt unread ++ " unread") "notification/20" [ id "mobile-alerts", Html.Events.onClick (go Alerts) ] (badge unread)
                 , globalAction ("Waiting for you: " ++ String.fromInt waiting) "task/20" [ id "mobile-inbox", Html.Events.onClick (go Inbox) ] (badge waiting)
                 ]
@@ -334,7 +360,7 @@ view ctx model =
                     ([ navLink "Inbox" Inbox
                      , navLink "Goals and agents" Goals
                      , navLink "Threads" Threads
-                     , navLink "Start a goal" Compose
+                     , navLink "Start a goal" (Compose Fresh)
                      , navLink "Notifications" Alerts
                      , navLink "Widgets" Widgets
                      ]
@@ -371,11 +397,11 @@ screen ctx model =
         Threads ->
             threads ctx
 
-        Compose ->
-            compose ctx
+        Compose chosen ->
+            compose ctx chosen
 
-        Picking ->
-            picking ctx
+        Picking chosen ->
+            picking ctx chosen
 
         Alerts ->
             alerts ctx
@@ -587,7 +613,7 @@ inbox ctx =
                         empty "notifications"
                             "You are all caught up"
                             "Agents keep working on their own. Their diffs and questions land here when they need your decision."
-                            [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go Compose) ]
+                            [ button "tertiary" "Start a goal" [ id "mobile-empty-compose" ] (go (Compose Fresh)) ]
 
                     _ ->
                         list "mobile-inbox-list" "Waiting for you" (List.map entry pending)
@@ -1166,13 +1192,17 @@ goals ctx =
                                     )
                                 ]
                            )
-                        ++ (case entry.course of
-                                Board.Launched _ ->
-                                    [ button "danger--tertiary" "Stop goal" [ class "mobile-stop" ] (ctx.actions.stop entry.id) ]
+                        ++ [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3 mobile-goal-actions" ]
+                                (button "tertiary" "Follow up" [ class "mobile-follow" ] (go (Compose (Following entry.id)))
+                                    :: (case entry.course of
+                                            Board.Launched _ ->
+                                                [ button "danger--tertiary" "Stop goal" [ class "mobile-stop" ] (ctx.actions.stop entry.id) ]
 
-                                _ ->
-                                    []
-                           )
+                                            _ ->
+                                                []
+                                       )
+                                )
+                           ]
                     )
                 ]
             )
@@ -1180,7 +1210,7 @@ goals ctx =
     [ top { back = Nothing, label = "", title = "Goals and agents", description = counted (List.length ctx.board.goals) "goal" ++ " · " ++ String.fromInt ctx.board.tokens ++ " tokens", aside = [] }
     , body
         [ if List.isEmpty ctx.board.goals then
-            empty "noData" "Give the agents a goal" "Say what should change; agents plan it, work on a branch and bring their diffs to your inbox." [ button "primary" "Start a goal" [] (go Compose) ]
+            empty "noData" "Give the agents a goal" "Say what should change; agents plan it, work on a branch and bring their diffs to your inbox." [ button "primary" "Start a goal" [] (go (Compose Fresh)) ]
 
           else
             Html.Keyed.node "div" [ class "cds--stack-vertical cds--stack-scale-5", id "mobile-goals" ] (List.map goal (List.reverse ctx.board.goals))
@@ -1204,7 +1234,7 @@ threads ctx =
     in
     [ top { back = Nothing, label = "", title = "Threads", description = "Ask threads: read-only answers with their sources, and the follow-ups after them.", aside = [] }
     , body
-        [ button "primary" "Ask a question" [ id "mobile-ask" ] (ctx.actions.wrap (Went Compose))
+        [ button "primary" "Ask a question" [ id "mobile-ask" ] (ctx.actions.wrap (Went (Compose Fresh)))
         , Html.node "cds-search"
             [ id "mobile-thread-search"
             , attribute "size" "lg"
@@ -1243,31 +1273,92 @@ threads ctx =
     ]
 
 
-compose : Context msg -> List (Html msg)
-compose ctx =
+compose : Context msg -> Aim -> List (Html msg)
+compose ctx chosen =
     let
         mode =
             ctx.composer.mode
 
+        target =
+            Aim.next chosen ctx.board.goals
+
         suggestions =
             Maybe.withDefault [] (Maybe.map (Composer.suggestions ctx.diagnoses) (Composer.mentioning ctx.composer))
+
+        aimed =
+            case mode of
+                AskMode ->
+                    []
+
+                GoalMode ->
+                    [ Html.node "cds-select"
+                        [ id "mobile-aim"
+                        , attribute "label-text" "Sends to"
+                        , attribute "size" "lg"
+                        , attribute "helper-text"
+                            (case target of
+                                Aim.FreshGoal ->
+                                    "A goal of its own, on a branch of its own."
+
+                                Aim.FollowUp _ ->
+                                    "The same goal and branch: its agents go on from what they did."
+                            )
+                        , attribute "value"
+                            (case target of
+                                Aim.FreshGoal ->
+                                    ""
+
+                                Aim.FollowUp follow ->
+                                    goalIdToString follow.goal
+                            )
+                        , Html.Events.on "cds-select-selected"
+                            (Decode.map
+                                (\value ->
+                                    ctx.actions.wrap
+                                        (Went
+                                            (Compose
+                                                (case value of
+                                                    "" ->
+                                                        Fresh
+
+                                                    goal ->
+                                                        Following (Protocol.GoalId goal)
+                                                )
+                                            )
+                                        )
+                                )
+                                (Decode.at [ "detail", "value" ] Decode.string)
+                            )
+                        ]
+                        (Html.node "cds-select-item" [ attribute "value" "", attribute "label" "A new goal" ] []
+                            :: List.map
+                                (\goal -> Html.node "cds-select-item" [ attribute "value" (goalIdToString goal.id), attribute "label" ("Follow up: " ++ goal.text) ] [])
+                                (List.reverse ctx.board.goals)
+                        )
+                    ]
     in
     [ top
         { back = Nothing
         , label = ""
         , title =
-            case mode of
-                GoalMode ->
+            case ( mode, target ) of
+                ( GoalMode, Aim.FreshGoal ) ->
                     "Start a goal"
 
-                AskMode ->
+                ( GoalMode, Aim.FollowUp _ ) ->
+                    "Follow up a goal"
+
+                ( AskMode, _ ) ->
                     "Ask about the code"
         , description =
-            case mode of
-                GoalMode ->
+            case ( mode, target ) of
+                ( GoalMode, Aim.FreshGoal ) ->
                     "Agents plan it, work on a branch of their own and bring their diffs to your inbox."
 
-                AskMode ->
+                ( GoalMode, Aim.FollowUp follow ) ->
+                    "Replying to “" ++ follow.text ++ "”. Its agents go on from what they did, on the same branch."
+
+                ( AskMode, _ ) ->
                     "A read-only session reads the project and answers with sources. Nothing changes."
         , aside = []
         }
@@ -1303,7 +1394,9 @@ compose ctx =
             [ Html.node "cds-content-switcher-item" [ attribute "value" "goal" ] [ Html.text "Goal" ]
             , Html.node "cds-content-switcher-item" [ attribute "value" "ask" ] [ Html.text "Ask" ]
             ]
-         , Html.node "cds-textarea"
+         ]
+            ++ aimed
+            ++ [ Html.node "cds-textarea"
             [ attribute "data-name" "mobile-draft"
             , attribute "label"
                 (case mode of
@@ -1352,7 +1445,7 @@ compose ctx =
                                     )
                                 ]
                            )
-                        ++ [ button "tertiary" "Add context" [ id "mobile-add-context" ] (ctx.actions.wrap (Went Picking)) ]
+                        ++ [ button "tertiary" "Add context" [ id "mobile-add-context" ] (ctx.actions.wrap (Went (Picking chosen))) ]
                     )
                ]
         )
@@ -1360,11 +1453,14 @@ compose ctx =
         (ctx.waits
             ++ [ Html.div [ class "mobile-bar-row" ]
             [ button "primary"
-                (case mode of
-                    GoalMode ->
+                (case ( mode, target ) of
+                    ( GoalMode, Aim.FreshGoal ) ->
                         "Start the goal"
 
-                    AskMode ->
+                    ( GoalMode, Aim.FollowUp _ ) ->
+                        "Send the follow-up"
+
+                    ( AskMode, _ ) ->
                         "Ask"
                 )
                 (id "mobile-submit"
@@ -1389,8 +1485,8 @@ mention suggestion =
     ]
 
 
-picking : Context msg -> List (Html msg)
-picking ctx =
+picking : Context msg -> Aim -> List (Html msg)
+picking ctx chosen =
     let
         query =
             Maybe.withDefault "" (Maybe.map .query (Composer.mentioning ctx.composer))
@@ -1398,7 +1494,19 @@ picking ctx =
         found =
             Maybe.withDefault [] (Maybe.map (Composer.suggestions ctx.diagnoses) (Composer.mentioning ctx.composer))
     in
-    [ top { back = Just ( "Back", ctx.actions.wrap (Went Compose) ), label = "Start a goal", title = "Add context", description = "Search the project; tap what the agents should read first.", aside = [] }
+    [ top
+        { back = Just ( "Back", ctx.actions.wrap (Went (Compose chosen)) )
+        , label =
+            case Aim.next chosen ctx.board.goals of
+                Aim.FreshGoal ->
+                    "Start a goal"
+
+                Aim.FollowUp _ ->
+                    "Follow up a goal"
+        , title = "Add context"
+        , description = "Search the project; tap what the agents should read first."
+        , aside = []
+        }
     , body
         [ Html.node "cds-search"
             [ id "mobile-context-search"
@@ -1425,7 +1533,7 @@ picking ctx =
                     (List.map (\entry -> Html.li [ class "cds--list__item mobile-path" ] [ Html.text (Composer.label entry) ]) ctx.composer.items)
                 ]
         ]
-    , bar [ Html.div [ class "mobile-bar-row" ] [ button "primary" "Done" [ id "mobile-context-done" ] (ctx.actions.wrap (Went Compose)) ] ]
+    , bar [ Html.div [ class "mobile-bar-row" ] [ button "primary" "Done" [ id "mobile-context-done" ] (ctx.actions.wrap (Went (Compose chosen))) ] ]
     ]
 
 

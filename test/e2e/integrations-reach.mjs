@@ -4,7 +4,9 @@
 // server that fails leaves the others' modules alone; a secret typed into the shell's own field goes to the Keychain
 // (an in-process one here, TEAIDE_KEYCHAIN=memory) and starts that integration live, and no written log, journal,
 // console line or frame the core sends holds it. Then the panel's geometry at dock widths 180, 240, 320 and 480 px:
-// nothing overflows the panel, no two text boxes overlap, and no line breaks inside a word.
+// nothing overflows the panel, no two text boxes overlap, and no line breaks inside a word. A widget that reads the failing
+// server says so on the phone's Widgets page at 390, 768 and 1440 px, in plain words and with what happens next (D72),
+// checked with geometry-probe.mjs.
 // Usage: node integrations-reach.mjs [build dir] [shots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -14,6 +16,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { probe as geometryProbe } from "./geometry-probe.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -62,6 +65,29 @@ writeFileSync(
       { name: "slack", title: "Slack", category: "Chat", use: "demo", demo: stdio(mcp, ["slack"]), needs: ["SLACK_BOT_TOKEN"] },
     ],
   }),
+);
+
+mkdirSync(join(process.env.TEAIDE_CONFIG, "widgets"), { recursive: true });
+writeFileSync(
+  join(process.env.TEAIDE_CONFIG, "widgets/BrokenNews.elm"),
+  [
+    "module BrokenNews exposing (main)",
+    "",
+    "import Json.Decode",
+    "import Live",
+    "import Widget",
+    "",
+    "",
+    "main : Live.Program String Json.Decode.Value (Widget.Widget Json.Decode.Value)",
+    "main =",
+    "    Live.program",
+    '        { init = ( "Waiting for the news", Cmd.none )',
+    '        , update = \\_ _ -> ( "The news came", Cmd.none )',
+    "        , view = Widget.text",
+    '        , subscriptions = \\_ -> Live.listen "mcp:broken/news" identity',
+    "        }",
+    "",
+  ].join("\n"),
 );
 
 const events = (folder) =>
@@ -180,6 +206,35 @@ try {
   // D61: Slack's typed answers reach its module
   await tab(page, "Chat");
   check("Slack runs on replay with its tools", await settled(page, () => /slack_read_channel/.test(([...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Slack/.test(tile.innerText.trim()))?.innerText ?? "").replaceAll("\u200B", ""))));
+
+  // D72: a widget whose integration fails says so in plain words, with what to do, at every width
+  for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
+    const context = await browser.newContext({ viewport: { width, height }, isMobile: width < 1000, hasTouch: true });
+    const phone = await context.newPage();
+    phone.on("pageerror", (error) => consoled.push(String(error)));
+    const target = new URL(url);
+    target.searchParams.set("arrangement", "mobile");
+    target.hash = "#/widgets";
+    await phone.goto(target.toString());
+    const told = await settled(
+      phone,
+      () => {
+        const card = document.querySelector("#w-BrokenNews");
+        card?.scrollIntoView();
+        const text = card?.innerText ?? "";
+        return /Broken failed; it tries again in \d+ s/.test(text) && /exited with code 2: the token is missing/.test(text) && /fills in once it answers/.test(text);
+      },
+      null,
+      60000,
+    );
+    check(`D72 at ${width} × ${height}: the widget reading a failing integration says so in plain words, with what happens next`, told, await phone.evaluate(() => document.querySelector("#w-BrokenNews")?.innerText.slice(0, 300) ?? "no card"));
+    check(`D72 at ${width} × ${height}: it is no grey skeleton`, await phone.evaluate(() => !document.querySelector("#w-BrokenNews .w-unseen, #w-BrokenNews .cds--skeleton__placeholder")));
+    const found = await phone.evaluate(geometryProbe, { pane: "#w-BrokenNews", inset: 16, top: 8 });
+    const faults = [...found.inset, ...found.edge, ...found.words, ...found.sideways];
+    check(`D72 at ${width} × ${height}: the notice keeps its inset, one left edge, no word breaks (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+    if (shots) await phone.locator("#w-BrokenNews").screenshot({ path: join(shots, `d72-broken-${width}.png`) }).catch(() => null);
+    await context.close();
+  }
 
   // Geometry at dock widths
   const probe = (width) => {

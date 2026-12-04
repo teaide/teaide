@@ -1,6 +1,7 @@
 port module Main exposing (main)
 
 import Agents
+import Aim
 import Arrange
 import Ask
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
@@ -34,6 +35,7 @@ import Mobile
 import Modal
 import Mosaic
 import Notices
+import Outage
 import Object exposing (Object(..))
 import Palette
 import Phone
@@ -136,7 +138,7 @@ type alias Rulings =
     , pulls : Dict String Board.Pull
     , goals : List Board.Goal
     , agents : Dict String Board.Agent
-    , next : Next
+    , next : Aim.Next
     , tuning : Tuning
     , pins : List Protocol.GoalId
     , wheels : Dict String Board.Wheel
@@ -149,13 +151,6 @@ type alias Rulings =
 type Halt
     = HaltGoal { goal : Protocol.GoalId, text : String, working : Int }
     | HaltAgent { agent : Protocol.AgentId, title : String }
-
-
-{-| What the composer sends next in a project: a follow-up to the session shown, or a new goal (New goal, ⌘N).
--}
-type Next
-    = FollowUp String
-    | FreshGoal
 
 
 {-| Where words go that ask for another kind of work than the chat they were sent in: the person chooses a new chat, or keeps them there.
@@ -1049,7 +1044,7 @@ main =
                   , composing =
                         composing
                             { arranged = Arrange.empty
-                            , rulings = rulings Board.empty FreshGoal Untuned Nothing
+                            , rulings = rulings Board.empty Aim.FreshGoal Untuned Nothing
                             , offer = Nothing
                             , panels = []
                             , diagnoses = Code.diagnoses Code.empty
@@ -2099,26 +2094,24 @@ update msg model =
                                             )
                                         )
 
-                                followedGoal =
-                                    shownGoal model
                             in
-                            case ( stopWord text, runningGoal model.board "", ( items, followedGoal ) ) of
+                            case ( stopWord text, runningGoal model.board "", ( items, nextOf model ) ) of
                                 ( Just _, Just halt, ( [], _ ) ) ->
                                     ( { model | overlay = Halting halt }, Cmd.none )
 
                                 ( Just _, Nothing, ( [], _ ) ) ->
                                     ( notice News "No goal is running, so there is nothing to stop." cleared, Cmd.none )
 
-                                ( _, _, ( _, Just goal ) ) ->
+                                ( _, _, ( _, Aim.FollowUp follow ) ) ->
                                     ( { cleared | following = Just text, offer = Nothing }
                                     , send
                                         (sessionCall "send"
                                             cleared.calls
-                                            [ ( "goal", Encode.string (Protocol.goalIdToString goal.id) ), ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
+                                            [ ( "goal", Encode.string (Protocol.goalIdToString follow.goal) ), ( "text", Encode.string text ), ( "context", Encode.list Composer.encode items ) ]
                                         )
                                     )
 
-                                ( _, _, ( _, Nothing ) ) ->
+                                ( _, _, ( _, Aim.FreshGoal ) ) ->
                                     started fresh
 
         Composed message ->
@@ -4164,7 +4157,7 @@ rearranged layout changes model =
     Tuple.mapSecond Cmd.batch (applied layout own (applied "" shared ( model, [] )))
 
 
-rulings : Board -> Next -> Tuning -> Maybe { a | person : String, role : Protocol.TeamRole } -> Rulings
+rulings : Board -> Aim.Next -> Tuning -> Maybe { a | person : String, role : Protocol.TeamRole } -> Rulings
 rulings board next tuning me =
     { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents, next = next, tuning = tuning, pins = board.pins, wheels = board.wheels, me = Maybe.map (\found -> { person = found.person, role = found.role }) me }
 
@@ -4349,7 +4342,7 @@ composing reads =
                         case completions of
                             [] ->
                                 [ Html.div [ class "wb-composer-examples", attribute "role" "group", attribute "aria-label" "What TeaIDE can do to itself" ]
-                                    (if String.isEmpty reads.draft && reads.composer.mode == GoalMode && reads.rulings.next == FreshGoal && not (List.isEmpty reads.rulings.goals) then
+                                    (if String.isEmpty reads.draft && reads.composer.mode == GoalMode && reads.rulings.next == Aim.FreshGoal && not (List.isEmpty reads.rulings.goals) then
                                         List.map
                                             (\example -> Html.button [ class "wb-composer-example cds--type-label-01", attribute "type" "button", Html.Events.onClick (Drafted example) ] [ Html.text example ])
                                             [ "Show the terminal", "Move the explorer right", "Make a layout for review", "Switch to Live tiles" ]
@@ -4376,17 +4369,17 @@ composing reads =
                                         , class "wb-composer-field"
                                         , attribute "placeholder"
                                             (case ( reads.composer.mode, reads.rulings.next ) of
-                                                ( GoalMode, FollowUp title ) ->
+                                                ( GoalMode, Aim.FollowUp follow ) ->
                                                     "Reply in “"
-                                                        ++ (if String.length title > 48 then
-                                                                String.trimRight (String.left 47 title) ++ "…"
+                                                        ++ (if String.length follow.text > 48 then
+                                                                String.trimRight (String.left 47 follow.text) ++ "…"
 
                                                             else
-                                                                title
+                                                                follow.text
                                                            )
                                                         ++ "”…"
 
-                                                ( GoalMode, FreshGoal ) ->
+                                                ( GoalMode, Aim.FreshGoal ) ->
                                                     "A new chat: one change, in a sentence…"
 
                                                 ( AskMode, _ ) ->
@@ -4407,7 +4400,7 @@ composing reads =
                                             [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "top-left", class "wb-composer-at", Html.Events.onClick (Drafted (reads.draft ++ "@")) ]
                                             [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                                          , case ( reads.rulings.goals, reads.rulings.next ) of
-                                            ( _ :: _, FollowUp _ ) ->
+                                            ( _ :: _, Aim.FollowUp _ ) ->
                                                 Html.button [ class "wb-composer-new cds--type-label-01", attribute "type" "button", attribute "title" "New chat (⌘N)", Html.Events.onClick (Ruled Widget.NewGoal) ] [ Html.text "New chat" ]
 
                                             _ ->
@@ -4569,7 +4562,7 @@ desktopOf name model =
                 (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks } ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks, catalog = model.catalog } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
                 )
@@ -5448,10 +5441,10 @@ ruling pending decision =
                 , attribute "title" "New chat (⌘N)"
                 , attribute "data-aria-pressed"
                     (case pending.next of
-                        FreshGoal ->
+                        Aim.FreshGoal ->
                             "true"
 
-                        FollowUp _ ->
+                        Aim.FollowUp _ ->
                             "false"
                     )
                 , Html.Events.onClick (Ruled decision)
@@ -5517,7 +5510,7 @@ packView model name toasting =
         Just ( _, Just tree ) ->
             let
                 drawing =
-                    { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks }
+                    { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks, catalog = model.catalog }
 
                 drawingFor hosted =
                     if Dict.member (widgetIdToString hosted.id) model.board.packs then
@@ -6064,27 +6057,32 @@ assisting tool number fields =
     ToolCall { call = "assist:" ++ tool ++ ":" ++ String.fromInt number, integration = "agents", tool = tool, arguments = Encode.object fields }
 
 
-shownGoal : Model -> Maybe Board.Goal
-shownGoal model =
-    case ( Arrange.picked "" "IdeAgents/goal" model.arranged, model.workspace ) of
-        ( Just "new", _ ) ->
-            Nothing
-
-        ( picked, Packed _ ) ->
-            case Maybe.andThen (\goal -> List.head (List.filter (\found -> Protocol.goalIdToString found.id == goal) model.board.goals)) picked of
-                Just goal ->
-                    Just goal
-
-                Nothing ->
-                    List.head (List.reverse model.board.goals)
-
-        ( _, Builtin ) ->
-            Nothing
-
-
-nextOf : Model -> Next
+nextOf : Model -> Aim.Next
 nextOf model =
-    Maybe.withDefault FreshGoal (Maybe.map (\goal -> FollowUp goal.text) (shownGoal model))
+    Aim.next
+        (case ( model.arrangement, Arrange.picked "" "IdeAgents/goal" model.arranged, model.workspace ) of
+            ( Pocket, _, _ ) ->
+                Mobile.aim model.mobile
+
+            ( Workbench, Just "new", _ ) ->
+                Aim.Fresh
+
+            ( Workbench, picked, Packed _ ) ->
+                Maybe.withDefault Aim.Fresh
+                    (Maybe.map (\goal -> Aim.Following goal.id)
+                        (List.head
+                            (List.filterMap identity
+                                [ Maybe.andThen (\goal -> List.head (List.filter (\found -> Protocol.goalIdToString found.id == goal) model.board.goals)) picked
+                                , List.head (List.reverse model.board.goals)
+                                ]
+                            )
+                        )
+                    )
+
+            ( Workbench, _, Builtin ) ->
+                Aim.Fresh
+        )
+        model.board.goals
 
 
 sessionCall : String -> Int -> List ( String, Encode.Value ) -> Command
@@ -8358,7 +8356,8 @@ workbench model =
                                         [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid mobile-widgets" ]
                                             (List.map
                                                 (\hosted ->
-                                                    Html.Lazy.lazy4 card
+                                                    Html.Lazy.lazy5 card
+                                                        model.catalog
                                                         model.local
                                                         (if List.member Protocol.Embeds hosted.parts then
                                                             model.board.hosted
@@ -8381,7 +8380,7 @@ workbench model =
 
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
-                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy3 screenBody model.local model.board.hosted found ])
+                                (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted found ])
                                     (List.head (List.filter (\found -> widgetIdToString found == widget) (List.map .id pages ++ List.map .id cards)))
                                 )
 
@@ -8698,7 +8697,7 @@ workbench model =
                                     ]
 
                                 ( _, Just page ) ->
-                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy3 screenBody model.local model.board.hosted page.id ]
+                                    [ Widget.surface (widgetIdToString page.id), Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted page.id ]
 
                                 _ ->
                                     []
@@ -8758,7 +8757,8 @@ gallery model cards =
                 [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
                     (List.map
                         (\hosted ->
-                            Html.Lazy.lazy4 card
+                            Html.Lazy.lazy5 card
+                                model.catalog
                                 model.local
                                 (if List.member Protocol.Embeds hosted.parts then
                                     model.board.hosted
@@ -8780,15 +8780,19 @@ gallery model cards =
             ]
 
 
-card : Widget.Local -> Dict String Hosted -> Sight -> Hosted -> Html Msg
-card local all sight hosted =
+card : Decode.Value -> Widget.Local -> Dict String Hosted -> Sight -> Hosted -> Html Msg
+card catalog local all sight hosted =
     let
         key =
             property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
 
         waiting =
             ( hosted.title
-            , Html.node "x-lazy" [ key, property "sight" (Encode.string "seen") ] [ Widget.surface (Protocol.widgetIdToString hosted.id), Html.div [ class "cds--skeleton__placeholder w-unseen" ] [] ]
+            , Html.node "x-lazy"
+                [ key, property "sight" (Encode.string "seen") ]
+                [ Widget.surface (Protocol.widgetIdToString hosted.id)
+                , Maybe.withDefault (Html.div [ class "cds--skeleton__placeholder w-unseen" ] []) (Maybe.map Widget.view (Outage.shown catalog hosted.source KeepSecret))
+                ]
             , []
             )
 
@@ -8803,7 +8807,7 @@ card local all sight hosted =
                 ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case Widget.peek (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
+                            case Widget.peek (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -8855,10 +8859,10 @@ wired drawing scope hosted tree =
     Wired (wiring drawing scope hosted) [] tree
 
 
-screenBody : Widget.Local -> Dict String Hosted -> WidgetId -> Html Msg
-screenBody local all widget =
+screenBody : Decode.Value -> Widget.Local -> Dict String Hosted -> WidgetId -> Html Msg
+screenBody catalog local all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
@@ -8868,10 +8872,10 @@ typedOut sent =
     send (Protocol.WidgetEvent { widget = Protocol.WidgetId sent.widget, path = Encode.list identity sent.path, text = Just sent.text })
 
 
-{-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, and the hooks of its density.
+{-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, the hooks of its density, and the integrations (a widget whose integration gives it nothing says so above its drawing).
 -}
 type alias Drawing =
-    { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg }
+    { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg, catalog : Decode.Value }
 
 
 wiring : Drawing -> String -> Hosted -> Widget.Wiring Msg
@@ -8937,7 +8941,7 @@ hooks density =
                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                             else
-                                Widget.compact (drawn { local = via.local, all = via.embeds, compositor = via.compositor, hooks = via.hooks } (site ++ "~" ++ name) embedded)
+                                Widget.compact (drawn { local = via.local, all = via.embeds, compositor = via.compositor, hooks = via.hooks, catalog = Encode.null } (site ++ "~" ++ name) embedded)
                         )
                         (Dict.get name via.embeds)
                     )
@@ -8947,29 +8951,44 @@ hooks density =
 
 drawn : Drawing -> String -> Hosted -> Widget Msg
 drawn drawing scope hosted =
-    case ( hosted.shown, hosted.tree ) of
-        ( Building, Nothing ) ->
-            Skeleton 4
+    let
+        own =
+            case ( hosted.shown, hosted.tree ) of
+                ( Building, Nothing ) ->
+                    Skeleton 4
 
-        ( Board.Live, Nothing ) ->
-            Skeleton 4
+                ( Board.Live, Nothing ) ->
+                    Skeleton 4
 
-        ( Building, Just tree ) ->
-            wired drawing scope hosted tree
+                ( Building, Just tree ) ->
+                    wired drawing scope hosted tree
 
-        ( Board.Live, Just tree ) ->
-            wired drawing scope hosted tree
+                ( Board.Live, Just tree ) ->
+                    wired drawing scope hosted tree
 
-        ( Broken failure, _ ) ->
-            case failure of
-                Protocol.CompileFailed compiled ->
-                    Stack Column
-                        [ Notification { kind = Widget.Error, title = "The widget did not build", subtitle = "Fix the file and save it; the compiler report is below." }
-                        , Code compiled.report
-                        ]
+                ( Broken failure, _ ) ->
+                    case failure of
+                        Protocol.CompileFailed compiled ->
+                            Stack Column
+                                [ Notification { kind = Widget.Error, title = "The widget did not build", subtitle = "Fix the file and save it; the compiler report is below." }
+                                , Code compiled.report
+                                ]
 
-                _ ->
-                    Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+                        _ ->
+                            Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+    in
+    Maybe.withDefault own
+        (Maybe.map
+            (\notice ->
+                case own of
+                    Skeleton _ ->
+                        notice
+
+                    _ ->
+                        Stack Column [ notice, own ]
+            )
+            (Outage.shown drawing.catalog hosted.source KeepSecret)
+        )
 
 
 raiseModal : { goal : Protocol.GoalId, spent : Int, budget : Int, raise : Raise } -> List (Html Msg)

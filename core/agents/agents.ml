@@ -1192,43 +1192,39 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           in
           let previous = List.assoc_opt name before in
           append t (Widget_made { goal; widget = made; path = Widgets.Layer.file layer name; previous });
-          match basis with
-          | Changing _ ->
-              append t (Agent_finished { agent; summary = shown ^ " is in " ^ where ^ ", changed in place. " ^ report ^ " Rewind takes it back to how it was." });
+          let acts =
+            match
+              Integration.Hub.changing t.hub
+                (match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> source | exception Sys_error _ -> "")
+            with
+            | [] -> ""
+            | reached ->
+                " It acts outside TeaIDE through "
+                ^ String.concat "; "
+                    (List.map (fun (reach : Integration.Hub.reach) -> reach.module_name ^ "." ^ reach.call ^ " (" ^ String.trim reach.tool.about ^ ")") reached)
+                ^ ". Each new call asks you first and goes into the journal."
+          in
+          let asked, discarded =
+            match basis with
+            | Changing _ -> (shown ^ " is changed in " ^ where ^ ". " ^ report ^ acts ^ " Keep the change?", "Discarded the change; " ^ shown ^ " is back to how it was.")
+            | New_widget -> (shown ^ " runs in " ^ where ^ ". " ^ report ^ acts ^ " Keep it?", "Discarded " ^ shown ^ "; nothing of it is left.")
+          in
+          let* choice = decided agent cancelled asked [ "Keep"; "Discard" ] in
+          match choice with
+          | `Chose "Discard" ->
+              let+ restored = Widgets.Layer.restored layer name previous in
+              append t
+                (Agent_finished
+                   {
+                     agent;
+                     summary = Result.fold ~ok:(fun () -> discarded) ~error:(fun (`Layer report) -> "Discarding " ^ shown ^ " failed: " ^ report) restored;
+                   })
+          | `Chose _ ->
+              append t (Agent_finished { agent; summary = shown ^ " is in " ^ where ^ ". " ^ report ^ " Open it from Widgets." });
               Lwt.return_unit
-          | New_widget -> (
-              let acts =
-                match
-                  Integration.Hub.changing t.hub
-                    (match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> source | exception Sys_error _ -> "")
-                with
-                | [] -> ""
-                | reached ->
-                    " It acts outside TeaIDE through "
-                    ^ String.concat "; "
-                        (List.map (fun (reach : Integration.Hub.reach) -> reach.module_name ^ "." ^ reach.call ^ " (" ^ String.trim reach.tool.about ^ ")") reached)
-                    ^ ". Each new call asks you first and goes into the journal."
-              in
-              let* choice = decided agent cancelled (shown ^ " runs in " ^ where ^ ". " ^ report ^ acts ^ " Keep it?") [ "Keep"; "Discard" ] in
-              match choice with
-              | `Chose "Discard" ->
-                  let+ restored = Widgets.Layer.restored layer name previous in
-                  append t
-                    (Agent_finished
-                       {
-                         agent;
-                         summary =
-                           Result.fold
-                             ~ok:(fun () -> "Discarded " ^ shown ^ "; nothing of it is left.")
-                             ~error:(fun (`Layer report) -> "Discarding " ^ shown ^ " failed: " ^ report)
-                             restored;
-                       })
-              | `Chose _ ->
-                  append t (Agent_finished { agent; summary = shown ^ " is in " ^ where ^ ". " ^ report ^ " Open it from Widgets." });
-                  Lwt.return_unit
-              | `Stopped cause ->
-                  append t (Agent_stopped { agent; cause });
-                  Lwt.return_unit))
+          | `Stopped cause ->
+              append t (Agent_stopped { agent; cause });
+              Lwt.return_unit)
     in
     Hashtbl.remove t.retries agent_key;
     released agent;
