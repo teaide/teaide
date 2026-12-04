@@ -111,7 +111,7 @@ let () =
           let followed_chat () = List.exists (fun (event : Protocol.event) -> match event.body with Goal_followed { goal; _ } -> goal = chat | _ -> false) (Log.since log before) in
           let reached : ([ `Arranged of Protocol.goal_id | `Followed of Protocol.goal_id | `Other of (Agents.sent, Protocol.problem) result ], Protocol.problem) result =
             match composer with
-            | Start_prompt -> Result.map (fun goal -> `Arranged goal) (Agents.start agents ~context:[] words)
+            | Start_prompt -> Result.map (fun goal -> `Arranged goal) (Agents.start agents ~context:[] ~by:None words)
             | Chat { to_agent; mixed; _ } -> (
                 let to_ = match to_agent with `Chat -> Agents.Goal chat | `Its_agent -> Agents.Agent agent in
                 match Agents.send agents ~by:"Tester" ~author:None ~context:[] ~to_ ~mixed words with

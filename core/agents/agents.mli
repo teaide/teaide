@@ -32,9 +32,9 @@ type answered = { answer : string; sources : Protocol.citation list; tokens : in
 
 val answering : Integration.Hub.t -> apis:Api.t list -> asked:(string -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t
 
-val start : t -> context:Assist.Context.resolved list -> string -> (Protocol.goal_id, Protocol.problem) result
+val start : t -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
 
-val summon : t -> string -> (Protocol.goal_id, Protocol.problem) result option
+val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
 val ask :
   t ->
   thread:thread option ->
@@ -118,7 +118,7 @@ val take_wheel : t -> Protocol.goal_id -> by:Protocol.steerer -> (unit, Protocol
 
 val hand_wheel : t -> Protocol.goal_id -> by:Protocol.steerer -> Protocol.steerer -> (unit, Protocol.problem) result
 val let_in : t -> by:Protocol.steerer -> Protocol.interjection_id -> (unit, Protocol.problem) result
-val instruct : t -> Protocol.comment_id -> (sent, Protocol.problem) result
+val instruct : t -> by:Protocol.steerer -> Protocol.comment_id -> (sent, Protocol.problem) result
 val hand_off : t -> context:Assist.Context.resolved list -> Protocol.agent_id -> model:string option -> string -> (sent, Protocol.problem) result
 val rewind : t -> Protocol.goal_id -> (int, Protocol.problem) result Lwt.t
 val set : t -> by:string -> Protocol.goal_id -> Protocol.session_setting -> (sent, Protocol.problem) result

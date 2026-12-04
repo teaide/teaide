@@ -23,7 +23,7 @@ type team = {
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. Every command is
     checked against the sender's role first ([not_permitted]). *)
 type commands = {
-  handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  handle : by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)

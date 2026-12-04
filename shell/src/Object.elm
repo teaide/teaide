@@ -1,4 +1,4 @@
-module Object exposing (Object(..), parse)
+module Object exposing (Audience(..), Object(..), Viewer(..), parse, reaching)
 
 {-| A thing of TeaIDE by its ref URI (`teaide:<kind>/<percent-encoded id>`, docs/self.md): what the shell opens itself, or a kind only the core opens.
 -}
@@ -13,6 +13,48 @@ type Object
     | ViewObject String
     | WidgetObject String
     | CoreObject String
+
+
+{-| Whose shells open what words named: the speaker's only, everyone's because they said so, or, when no person spoke them, every shell but a guest's.
+-}
+type Audience
+    = OnlyFor String
+    | ForEveryone
+    | Unsaid
+
+
+{-| Whose shell this is: a guest's or a member's, by their person id.
+-}
+type Viewer
+    = GuestOf String
+    | MemberOf String
+
+
+reaching : Viewer -> Audience -> List String -> List Object
+reaching viewer audience refs =
+    let
+        reached =
+            case ( audience, viewer ) of
+                ( OnlyFor speaker, GuestOf person ) ->
+                    speaker == person
+
+                ( OnlyFor speaker, MemberOf person ) ->
+                    speaker == person
+
+                ( ForEveryone, _ ) ->
+                    True
+
+                ( Unsaid, GuestOf _ ) ->
+                    False
+
+                ( Unsaid, MemberOf _ ) ->
+                    True
+    in
+    if reached then
+        List.filterMap parse refs
+
+    else
+        []
 
 
 parse : String -> Maybe Object

@@ -99,7 +99,7 @@ seated told =
     in
     case
         ClassicIde.seat
-            (List.map (\person -> { person = person, name = person, colour = "cyan", role = "guest", screen = "", file = "", item = "", doing = "" }) persons)
+            (List.map (\person -> { person = person, name = person, colour = "cyan", role = "guest", handle = "", screen = "", file = "", item = "", doing = "" }) persons)
             (List.indexedMap (\at kind -> { id = String.fromInt at, agent = "a1", title = "Which one?", waiting = waiting kind, options = [] }) kinds)
     of
         ClassicIde.Stage ->

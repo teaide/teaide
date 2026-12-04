@@ -34,14 +34,14 @@ let () =
             let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
             ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
             Widgets.Host.create log ~hub ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) })
+              ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []) })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
         (Lwt.bind
            (Listener.start ~root ~log
               {
-                handle = (fun ~reply:_ _ -> Lwt.return_unit);
+                handle = (fun ~by:_ ~reply:_ _ -> Lwt.return_unit);
                 watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;
                 display;
                 layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;

@@ -181,7 +181,7 @@ let () =
         Widgets.Host.create log ~hub ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []) }
+          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []) }
       in
       let skills =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
@@ -195,7 +195,7 @@ let () =
           ignore
             (Roster.host log ~session ~project ~skills agents converse
                ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
-               hub))
+               ~members:(fun () -> []) hub))
         (Converse.create log ~project ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
@@ -211,7 +211,7 @@ let () =
                 | Ok result -> reply (Protocol.Tool_answered { call; result })
                 | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
           input_submit =
-            (fun ~text ~reply ->
+            (fun ~by:_ ~text ~reply ->
               match Widgets.Blueprint.asked text with
               | Some order -> Widgets.Host.make host order ~reply
               | None ->
@@ -254,7 +254,7 @@ let () =
                            let refused = ref None in
                            Lwt.map
                              (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                             (Commands.handle kernel elsewhere command ~reply:(function
+                             (Commands.handle kernel elsewhere command ~by:{ person = "sandbox"; name = "Sandbox" } ~reply:(function
                                | Protocol.Problem { problem } ->
                                    refused := Some problem;
                                    Lwt.return_unit

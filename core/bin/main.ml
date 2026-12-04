@@ -144,7 +144,28 @@ let () =
                 }
           in
           let starters = [ "classic-ide"; "tiled"; "tiles" ] in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door } in
+          let members () =
+            let owner = Team.Door.owner door in
+            List.map
+              (fun (member : Team.Member.t) : Widgets.Host.member ->
+                {
+                  handle = Team.Handle.to_string member.profile.handle;
+                  name = member.profile.name;
+                  role = Team.Role.to_protocol member.role;
+                  rights = List.map Team.Right.to_string (Team.Right.held member.role);
+                })
+              (owner
+              :: List.filter_map
+                   (function
+                     | Team.Roster.Active (member : Team.Member.t) when Team.Handle.compare member.profile.handle owner.profile.handle <> 0 -> Some member
+                     | Active _ | Departed _ -> None)
+                   (Team.Roster.entries (Team.Door.roster door)))
+          in
+          let host =
+            Widgets.Host.create log ~hub ~project:root_dir ~session
+              ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ]
+              ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door; members }
+          in
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
           let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged in
@@ -230,7 +251,7 @@ let () =
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the agents integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
-            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner hub);
+            (Roster.host log ~session ~project:root_dir ~skills agents converse ~owner ~members hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the design integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -283,7 +304,7 @@ let () =
                     | Ok result -> reply (Protocol.Tool_answered { call; result })
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit =
-                (fun ~text ~reply ->
+                (fun ~by ~text ~reply ->
                   match Widgets.Blueprint.asked text with
                   | Some order -> Widgets.Host.make host order ~reply
                   | None ->
@@ -291,7 +312,7 @@ let () =
                         (Result.fold
                            ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
                            ~error:(fun problem -> Protocol.Problem { problem })
-                           (Agents.start agents ~context:[] text)));
+                           (Agents.start agents ~context:[] ~by:(Some by) text)));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
@@ -329,7 +350,9 @@ let () =
                     let refused = ref None in
                     Lwt.map
                       (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                      (Commands.handle kernel elsewhere command ~reply:(function
+                      (Commands.handle kernel elsewhere command
+                         ~by:{ person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = (Team.Door.owner door).profile.name }
+                         ~reply:(function
                         | Protocol.Problem { problem } ->
                             refused := Some problem;
                             Lwt.return_unit

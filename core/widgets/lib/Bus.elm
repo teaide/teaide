@@ -25,6 +25,7 @@ module Bus exposing
     , Verdict(..)
     , Waiting(..)
     , Present
+    , Member
     , Evidence
     , Person
     , Approval(..)
@@ -38,6 +39,7 @@ module Bus exposing
     , wheel
     , agents
     , people
+    , members
     , evidence
     , branches
     , budget
@@ -225,10 +227,16 @@ type Source a
     = Source String (Decode.Decoder a) a
 
 
-{-| Someone in the session now, as their own client says: their id, name, colour (a Carbon tag colour's name), role in the session ("owner" or "guest"), and where they are (`screen`, `file`, the review `item` they look at, and `doing`: "looking" or "answering"; each "" when unsaid).
+{-| Someone in the session now, as their own client says: their id, name, colour (a Carbon tag colour's name), their role as the roster has it ("guest", "member", "builder" or "approver"; "guest" when the roster does not list them) and their handle there ("" when it does not), and where they are (`screen`, `file`, the review `item` they look at, and `doing`: "looking" or "answering"; each "" when unsaid).
 -}
 type alias Present =
-    { person : String, name : String, colour : String, role : String, screen : String, file : String, item : String, doing : String }
+    { person : String, name : String, colour : String, role : String, handle : String, screen : String, file : String, item : String, doing : String }
+
+
+{-| A person of the roster, the owner first, here or not: their handle, name, role ("guest", "member", "builder" or "approver") and what the role lets them do ("view", "comment", "ask", "start_goal", "steer", "rule", "answer_consent", "invite").
+-}
+type alias Member =
+    { handle : String, name : String, role : String, rights : List String }
 
 
 {-| What the journal proves about a change an agent staged: who asked for it and when (`asked`, seconds of the core's clock), which agent wrote it with which model, who approved it, where it stands, its hunks, and what people said on its files. A row the journal cannot prove is absent.
@@ -265,10 +273,10 @@ type alias Hunk =
     { file : String, before : String, after : String }
 
 
-{-| A comment on a file of the change: its id, where, its author's id and name, what they said and when.
+{-| A comment on a file of the change: its id, where, its author's id and name, what they said and when, and the follow-up of the change's goal it became once made an instruction after the goal ended.
 -}
 type alias Comment =
-    { id : String, path : String, quote : String, person : String, author : String, text : String, at : Float }
+    { id : String, path : String, quote : String, person : String, author : String, text : String, at : Float, followed : Maybe Int }
 
 
 {-| A running goal's shared wheel: who holds it (the asker until someone takes it), and the words people said to its agents while they work, in the order said.
@@ -676,15 +684,29 @@ people =
     in
     Source "people"
         (Decode.list
-            (Decode.map8 Present
+            (Decode.map8 (\person name colour role handle screen file ( item, doing ) -> { person = person, name = name, colour = colour, role = role, handle = handle, screen = screen, file = file, item = item, doing = doing })
                 (Decode.field "person" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "colour" Decode.string)
                 (Decode.field "role" Decode.string)
+                (Decode.oneOf [ Decode.field "handle" Decode.string, Decode.succeed "" ])
                 (said "screen")
                 (said "file")
-                (said "item")
-                (said "doing")
+                (Decode.map2 Tuple.pair (said "item") (said "doing"))
+            )
+        )
+        []
+
+
+members : Source (List Member)
+members =
+    Source "members"
+        (Decode.list
+            (Decode.map4 Member
+                (Decode.field "handle" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" Decode.string)
+                (Decode.field "rights" (Decode.list Decode.string))
             )
         )
         []
@@ -747,7 +769,7 @@ evidence =
                     (Decode.field "hunks" (Decode.list (Decode.map3 Hunk (Decode.field "file" Decode.string) (Decode.field "before" Decode.string) (Decode.field "after" Decode.string))))
                     (Decode.field "comments"
                         (Decode.list
-                            (Decode.map7 Comment
+                            (Decode.map8 Comment
                                 (Decode.field "comment" Decode.string)
                                 (Decode.field "path" Decode.string)
                                 (Decode.field "quote" Decode.string)
@@ -755,6 +777,7 @@ evidence =
                                 (Decode.field "author" Decode.string)
                                 (Decode.field "text" Decode.string)
                                 (Decode.field "at" Decode.float)
+                                (Decode.oneOf [ Decode.field "followed" (Decode.nullable Decode.int), Decode.succeed Nothing ])
                             )
                         )
                     )

@@ -1391,21 +1391,39 @@ update msg model =
                         ( next, commands )
                         (case ( event.body, event.seq > model.board.last ) of
                             ( Protocol.GoalArranged arranged, True ) ->
-                                List.filterMap
-                                    (\op ->
-                                        case op of
-                                            Protocol.OpenObject open ->
-                                                Object.parse open.ref
+                                Object.reaching
+                                    (case model.me of
+                                        Just { person, role } ->
+                                            case role of
+                                                Protocol.RoleGuest ->
+                                                    Object.GuestOf person
 
-                                            _ ->
-                                                Nothing
+                                                _ ->
+                                                    Object.MemberOf person
+
+                                        Nothing ->
+                                            Object.MemberOf ""
                                     )
-                                    (case Maybe.map .role model.me of
-                                        Just Protocol.RoleGuest ->
-                                            []
+                                    (case arranged.audience of
+                                        Just (Protocol.ToSpeaker speaker) ->
+                                            Object.OnlyFor speaker.by.person
 
-                                        _ ->
-                                            arranged.ops
+                                        Just (Protocol.ToEveryone _) ->
+                                            Object.ForEveryone
+
+                                        Nothing ->
+                                            Object.Unsaid
+                                    )
+                                    (List.filterMap
+                                        (\op ->
+                                            case op of
+                                                Protocol.OpenObject open ->
+                                                    Just open.ref
+
+                                                _ ->
+                                                    Nothing
+                                        )
+                                        arranged.ops
                                     )
 
                             _ ->
@@ -6892,6 +6910,12 @@ problemText problem =
 
         Protocol.CommentNotFound _ ->
             "That comment is not on a change an agent wrote."
+
+        Protocol.CommentInstructed _ ->
+            "That comment is already an instruction."
+
+        Protocol.NotASteerer p ->
+            "The wheel goes only to a member with the steer right, and " ++ p.person ++ " has none."
 
         Protocol.PairingCodeUnknown ->
             Phone.problemText problem

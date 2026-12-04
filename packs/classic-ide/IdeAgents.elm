@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane, the session screen's Stage (docs/design/DESIGN.md §13, The session): a goal as a session to go on with, under it the people present and the goal's agents as one row of faces, the moment that waits (an agent's question with its answers, a call for consent, or the live line of the agent at work) drawn large above the composer; its history, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
+{-| The Classic IDE's agent pane, the session screen's Stage (docs/design/DESIGN.md §13, The session): a goal as a session to go on with, under it the people present and the goal's agents as one row of faces, the moment that waits (an agent's question with its answers, a call for consent, or the live line of the agent at work with its thinking as it streams, folded once the turn is over) drawn large above the composer; its history, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -393,11 +393,24 @@ view model =
 
                                                 else
                                                     activity agent
-                                            , body = []
+                                            , body =
+                                                case List.filter (\turn -> turn.agent == agent.id) model.thinking of
+                                                    turn :: _ ->
+                                                        [ Widget.thinking { thinking = turn.thinking, said = turn.said, since = turn.since } ]
+
+                                                    [] ->
+                                                        List.map Widget.thought
+                                                            (List.take 1
+                                                                (List.reverse
+                                                                    (List.filter (\thought -> not (String.isEmpty thought.thinking))
+                                                                        (List.concatMap .thoughts (List.filter (\trail -> trail.agent == agent.id) model.trails))
+                                                                    )
+                                                                )
+                                                            )
                                             }
                                     )
                                     (if String.isEmpty goal.ended then
-                                        List.head (List.filter (\agent -> agent.state == Bus.Running) mine)
+                                        List.head (List.filter (\agent -> agent.state == Bus.Running || List.any (\turn -> turn.agent == agent.id) model.thinking) mine)
 
                                      else
                                         Nothing

@@ -11,7 +11,7 @@ type team = {
 }
 
 type commands = {
-  handle : reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  handle : by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
   layouts : Layout.Store.t;
@@ -494,6 +494,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in
         let member = who principal in
+        let speaker = { Protocol.person = Team.Handle.to_string member.profile.handle; name = member.profile.name } in
         let following = ref Lwt.return_unit in
         let viewing ~device ~form : Layout.Store.viewer =
           match principal with
@@ -592,19 +593,18 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                 | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Tool_call ({ integration = "agents"; arguments = `Assoc fields; _ } as call), _, _ ->
               Some
-                (commands.handle ~reply:say
+                (commands.handle ~by:speaker ~reply:say
                    (Tool_call
                       {
                         call with
                         arguments =
                           `Assoc
-                            (( "caller",
-                               Protocol.steerer_to_json { person = Team.Handle.to_string member.profile.handle; name = member.profile.name } )
+                            (( "caller", Protocol.steerer_to_json speaker )
                             :: List.remove_assoc "caller" fields);
                       }))
           | Protocol.Input_submit _, _, _ ->
               Some
-                (commands.handle command ~reply:(fun reply ->
+                (commands.handle ~by:speaker command ~reply:(fun reply ->
                      (match reply with
                      | Protocol.Info { info = Goal_started { goal } } ->
                          Team.Door.asked commands.team.door member goal
@@ -660,7 +660,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                             (fun _ ->
                               match may member command with
                               | Error refused -> problem refused
-                              | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~reply:say command))
+                              | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~reply:say command))
                       | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
                 in
                 Lwt.bind handled listen)

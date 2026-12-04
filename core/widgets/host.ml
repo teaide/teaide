@@ -24,7 +24,15 @@ type course = Still | Moved
 (** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
 type origin = Project | Pack of string
 
-type workspace = { starters : string list; config : string; mode : Protocol.stack_mode; viewers : unit -> Layers.Stack.viewer list }
+type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
+
+type workspace = {
+  starters : string list;
+  config : string;
+  mode : Protocol.stack_mode;
+  viewers : unit -> Layers.Stack.viewer list;
+  members : unit -> member list;
+}
 
 type preview = {
   path : string;
@@ -273,10 +281,51 @@ let rows t =
 
 let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name }
 
+let role_word : Protocol.team_role -> string = function
+  | Role_guest -> "guest"
+  | Role_member -> "member"
+  | Role_builder -> "builder"
+  | Role_approver -> "approver"
+
 let data bus source =
   match List.assoc_opt source bus.rows with
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
-  | _ when source = "people" -> Some !(bus.host.people)
+  | _ when source = "people" ->
+      let members = bus.host.workspace.members () in
+      Some
+        (match !(bus.host.people) with
+        | `List people ->
+            `List
+              (List.map
+                 (function
+                   | `Assoc fields ->
+                       let rostered =
+                         match List.assoc_opt "role" fields with
+                         | Some (`String "owner") -> List.nth_opt members 0
+                         | Some _ | None -> List.find_opt (fun (member : member) -> Some (`String member.name) = List.assoc_opt "name" fields) members
+                       in
+                       `Assoc
+                         (List.filter (fun (key, _) -> key <> "role" && key <> "handle") fields
+                         @ [
+                             ("role", `String (Option.fold ~none:"guest" ~some:(fun (member : member) -> role_word member.role) rostered));
+                             ("handle", `String (Option.fold ~none:"" ~some:(fun (member : member) -> member.handle) rostered));
+                           ])
+                   | other -> other)
+                 people)
+        | other -> other)
+  | _ when source = "members" ->
+      Some
+        (`List
+           (List.map
+              (fun (member : member) ->
+                `Assoc
+                  [
+                    ("handle", `String member.handle);
+                    ("name", `String member.name);
+                    ("role", `String (role_word member.role));
+                    ("rights", `List (List.map (fun right -> `String right) member.rights));
+                  ])
+              (bus.host.workspace.members ())))
   | _ when source = "thinking" -> Some (Thoughts.to_json bus.host.thoughts)
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in

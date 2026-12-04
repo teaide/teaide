@@ -17,7 +17,10 @@ import { fileURLToPath } from "node:url";
 // does not count Sam: Ravi's approval leaves it waiting, Maya's carries it out. Maya rules on an external pull request
 // from her own session, under her own GitHub identity once she connects it. Builders start goals but cannot rule; a
 // guest reads; each person's own layers reach only their own desktop; a revoked invite and a deprovisioned person
-// lose their sockets and never come back in. Every ruling is in the journal with who gave it.
+// lose their sockets and never come back in. Every ruling is in the journal with who gave it. Roles come from the
+// roster alone, so Sam reads "builder" wherever people show. Sam hands the wheel to Mira Sato, invited as a builder and
+// not here yet, and it waits in her name until she arrives. Mira opens NOTES.md by words: only her shell opens it,
+// until she says "покажи всем" and everyone's does.
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
@@ -50,6 +53,7 @@ const git = (...args) => execFileSync("git", ["-C", project, ...args], { stdio: 
 git("init", "-q", "-b", "main");
 git("-c", "user.name=Ravi Patel", "-c", "user.email=ravi@dream.dev", "add", ".");
 git("-c", "user.name=Ravi Patel", "-c", "user.email=ravi@dream.dev", "commit", "-q", "-m", "Start");
+writeFileSync(join(project, "NOTES.md"), "# Notes\n");
 git("remote", "add", "github", "https://github.com/taxonomy-team/taxonomy.git");
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n");
 mkdirSync(join(project, ".teaide/log"), { recursive: true });
@@ -335,6 +339,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   });
   const faces = await page.evaluate(() => [...document.querySelectorAll("#canvas .w-faces .w-face")].map((face) => face.title).join(" / "));
   check(`the Room at ${width}: Mira, who only commented, is in the face row with what she did`, /Mira Sato · (commented|waiting to steer)$/m.test(faces.replaceAll(" / ", "\n")), faces);
+  check(`the Room at ${width}: Sam's role reads "builder", as the roster has it`, /^Sam Okafor · builder\b/m.test(faces.replaceAll(" / ", "\n")), faces);
   const hues = await page.evaluate(() => [...document.querySelectorAll('#canvas .w-faces .w-face-mark[data-being="person"]')].map((mark) => mark.dataset.hue));
   check(`the Room at ${width}: every person in the face row has a warm colour of their own`, hues.length >= 3 && new Set(hues).size === hues.length, JSON.stringify(hues));
   check(`the Room at ${width}: the card says when it was asked as time ago`, /Asked\s+3\d min ago/.test(told), told);
@@ -348,8 +353,8 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   const instructed = await until(async () => kinds("wheel.interjected").find((said) => said.goal === "g90" && said.source.tag === "comment" && said.source.comment === "c90"), 15000);
   const queued = await until(() => page.evaluate(() => /Became an instruction to Route \/health in the router · 1st in the queue/.test(document.querySelector("#canvas")?.innerText ?? "") && /Answer 503/.test(document.querySelector("#canvas .w-wheel-queue")?.innerText ?? "")), 15000);
   check(
-    `the Room at ${width}: Mira's comment becomes an instruction in one click, 1st in the wheel's queue for Sam to let in, journaled as hers`,
-    !!instructed && instructed.by.name === "Mira Sato" && !!queued && kinds("wheel.let_in").length === 0,
+    `the Room at ${width}: Mira's comment becomes an instruction in one click, 1st in the wheel's queue for Sam to let in, journaled as Ravi's, who clicked, from her comment`,
+    !!instructed && instructed.by.name === "Ravi Patel" && !!queued && kinds("wheel.let_in").length === 0 && /Ravi Patel · from Mira Sato's line comment/.test(await page.evaluate(() => document.querySelector("#canvas .w-wheel-queue")?.innerText ?? "")),
     JSON.stringify({ instructed, wheel: await page.evaluate(() => document.querySelector("#canvas .w-wheel")?.innerText ?? "no wheel") }),
   );
   check(`the Room at ${width}: nothing runs off sideways`, sideways.page <= 0 && sideways.canvas <= 0 && sideways.past.length === 0, JSON.stringify(sideways));
@@ -367,6 +372,48 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     }
   await seat.close();
 }
+
+// The wheel goes to any member with the steer right, here or not: Sam, at the wheel, hands it to Mira, invited as a
+// builder and not here yet; it waits in her name and says so until she arrives.
+const miraLink = await invite("Mira Sato", "builder");
+await ravi.locator(".invite-modal cds-modal-close-button").click();
+await ravi.waitForSelector(".invite-modal", { state: "detached", timeout: 5000 }).catch(() => null);
+const samRoom = await sam.context().newPage();
+samRoom.on("pageerror", (e) => errors.push(`sam room: ${e}`));
+await samRoom.setViewportSize({ width: 1440, height: 900 });
+await samRoom.goto(chrome.address(samLink, { layout: "" }));
+const handOver = samRoom.locator("#canvas cds-button, #canvas button").filter({ hasText: "Hand over to Mira Sato" }).first();
+check("Sam, at the wheel, is offered to hand it to Mira, who is not here", !!(await until(() => handOver.isVisible(), 60000)), await samRoom.evaluate(() => document.querySelector("#canvas .w-wheel")?.innerText ?? "no wheel"));
+await handOver.click().catch(() => null);
+const wheelText = () => samRoom.evaluate(() => document.querySelector("#canvas .w-wheel")?.innerText ?? "");
+check(
+  "the wheel is handed to Mira while she is away, journaled, and waits in her name",
+  !!(await until(async () => kinds("wheel.handed").some((handed) => handed.goal === "g90" && handed.holder.person === "mira-sato" && handed.by.person === "sam-okafor") && /The wheel waits for Mira Sato, who is not here yet/.test(await wheelText()), 15000)),
+  await wheelText(),
+);
+const mira = await context("mira");
+await mira.goto(chrome.address(miraLink));
+await chrome.drawn(mira);
+check("once Mira arrives the wheel is hers, here", !!(await until(async () => /Mira Sato has the wheel/.test(await wheelText()), 20000)), await wheelText());
+await samRoom.close();
+
+// Opening by words: what Mira opens by words opens only in her own shells, until she shares it.
+const hasNotes = (page) =>
+  page.evaluate(() => !!document.querySelector('#code .code-editor[data-path="NOTES.md"], #code-tabs cds-tab[value="NOTES.md"]') || /NOTES\.md$/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""));
+const miraComposer = await chrome.composer(mira);
+await miraComposer.fill("open NOTES.md");
+await miraComposer.press("Enter");
+const opened = await until(async () => kinds("goal.arranged").find((arranged) => arranged.audience?.tag === "speaker" && arranged.audience.by.person === "mira-sato" && arranged.ops.some((op) => op.tag === "open" && op.ref === "teaide:file/NOTES.md")), 20000);
+check("“open NOTES.md” is journaled as Mira's words, for her shells", !!opened, JSON.stringify(kinds("goal.arranged").map((arranged) => arranged.audience)));
+check("Mira's shell opens NOTES.md", !!(await until(() => hasNotes(mira), 15000)));
+await new Promise((r) => setTimeout(r, 2000));
+check("Ravi's and Sam's shells do not", !(await hasNotes(ravi)) && !(await hasNotes(sam)));
+await mira.locator(chrome.composerSelector).fill("покажи всем");
+await mira.locator(chrome.composerSelector).press("Enter");
+const shared = await until(async () => kinds("goal.arranged").find((arranged) => arranged.audience?.tag === "everyone" && arranged.audience.by.person === "mira-sato" && arranged.ops.some((op) => op.tag === "open" && op.ref === "teaide:file/NOTES.md")), 20000);
+check("“покажи всем” shares it: journaled as Mira's, for everyone", !!shared, JSON.stringify(kinds("goal.arranged").map((arranged) => arranged.audience)));
+check("now Ravi's and Sam's shells open NOTES.md too", !!(await until(async () => (await hasNotes(ravi)) && (await hasNotes(sam)), 15000)));
+await shot(mira, "mira-opened");
 
 // An external pull request, ruled by Maya from her own session under her own GitHub identity
 check("the external pull requests land in the shared queue", !!(await until(async () => kinds("pull.landed").some((p) => p.snapshot.number === 103), 60000)));

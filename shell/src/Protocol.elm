@@ -1468,6 +1468,30 @@ interjectionSourceDecoder =
                         Decode.fail ("unknown interjection_source " ++ tag)
             )
 
+type Audience
+    = ToSpeaker { by : Steerer }
+    | ToEveryone { by : Steerer }
+
+audienceDecoder : Decode.Decoder Audience
+audienceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "speaker" ->
+                        Decode.map
+                            (\by -> ToSpeaker { by = by })
+                            (Decode.field "by" steererDecoder)
+
+                    "everyone" ->
+                        Decode.map
+                            (\by -> ToEveryone { by = by })
+                            (Decode.field "by" steererDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown audience " ++ tag)
+            )
+
 type LetInBy
     = ByWheel { holder : Steerer }
     | ByPolicy
@@ -1824,6 +1848,8 @@ type Problem
     | InterjectionNotFound { interjection : InterjectionId }
     | InterjectionSettled { interjection : InterjectionId }
     | CommentNotFound { comment : CommentId }
+    | CommentInstructed { comment : CommentId }
+    | NotASteerer { person : String }
     | ConversationNotFound { conversation : ConversationId }
     | ConversationGone { conversation : ConversationId }
     | TurnNotFound { conversation : ConversationId, turn : String }
@@ -2258,6 +2284,16 @@ problemDecoder =
                         Decode.map
                             (\comment -> CommentNotFound { comment = comment })
                             (Decode.field "comment" (Decode.map CommentId Decode.string))
+
+                    "comment_instructed" ->
+                        Decode.map
+                            (\comment -> CommentInstructed { comment = comment })
+                            (Decode.field "comment" (Decode.map CommentId Decode.string))
+
+                    "not_a_steerer" ->
+                        Decode.map
+                            (\person -> NotASteerer { person = person })
+                            (Decode.field "person" Decode.string)
 
                     "conversation_not_found" ->
                         Decode.map
@@ -4186,7 +4222,7 @@ type Body
     | MemberDeparted { person : String, by : String }
     | GithubConnected { person : String, login : String }
     | DesignShot { shot : ShotId, agent : Maybe AgentId, target : DesignTarget, width : Int, height : Int, label : String }
-    | GoalFollowed { goal : GoalId, turn : Int, text : String, target : FollowTarget, by : Maybe Steerer }
+    | GoalFollowed { goal : GoalId, turn : Int, text : String, target : FollowTarget, by : Maybe Steerer, comment : Maybe CommentId }
     | WheelTaken { goal : GoalId, by : Steerer }
     | WheelHanded { goal : GoalId, by : Steerer, holder : Steerer }
     | WheelInterjected { goal : GoalId, interjection : InterjectionId, agent : Maybe AgentId, by : Steerer, text : String, source : InterjectionSource }
@@ -4198,7 +4234,7 @@ type Body
     | SessionMarked { session : SessionRef, pin : SessionPin }
     | LogRepaired { backup : String, lines : List Int }
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
-    | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value }
+    | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
     | AgentResponding { agent : AgentId }
@@ -4743,13 +4779,14 @@ bodyDecoder kind =
                 (Decode.field "height" Decode.int)
                 (Decode.field "label" Decode.string)
         "goal.followed" ->
-            Decode.map5
-                (\goal turn text target by -> GoalFollowed { goal = goal, turn = turn, text = text, target = target, by = by })
+            Decode.map6
+                (\goal turn text target by comment -> GoalFollowed { goal = goal, turn = turn, text = text, target = target, by = by, comment = comment })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "turn" Decode.int)
                 (Decode.field "text" Decode.string)
                 (Decode.field "target" followTargetDecoder)
                 (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "comment" (Decode.nullable (Decode.map CommentId Decode.string)), Decode.succeed Nothing ])
         "wheel.taken" ->
             Decode.map2
                 (\goal by -> WheelTaken { goal = goal, by = by })
@@ -4814,12 +4851,13 @@ bodyDecoder kind =
                 (Decode.field "path" Decode.string)
                 (Decode.oneOf [ Decode.field "previous" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "goal.arranged" ->
-            Decode.map4
-                (\goal ops said before -> GoalArranged { goal = goal, ops = ops, said = said, before = before })
+            Decode.map5
+                (\goal ops said before audience -> GoalArranged { goal = goal, ops = ops, said = said, before = before, audience = audience })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "ops" (Decode.list arrangementOpDecoder))
                 (Decode.field "said" Decode.string)
                 (Decode.field "before" Decode.value)
+                (Decode.oneOf [ Decode.field "audience" (Decode.nullable audienceDecoder), Decode.succeed Nothing ])
         "goal.unarranged" ->
             Decode.map
                 (\goal -> GoalUnarranged { goal = goal })

@@ -9,4 +9,4 @@
  (deps ../../../shell/src/Object.elm)
  (action
   (run %{test} ../../../shell/src/Object.elm))
- (libraries pbt self yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+ (libraries pbt protocol self yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

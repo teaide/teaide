@@ -172,7 +172,7 @@ let () =
         {
           Commands.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
-          input_submit = (fun ~text:_ -> unrouted);
+          input_submit = (fun ~by:_ ~text:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
           auto_view = (fun ~call:_ ~value:_ -> unrouted);
@@ -187,7 +187,7 @@ let () =
       let answered command =
         let replies = ref [] in
         Lwt_main.run
-          (Commands.handle kernel elsewhere
+          (Commands.handle kernel elsewhere ~by:{ person = "tester"; name = "Tester" }
              ~reply:(fun reply ->
                replies := reply :: !replies;
                Lwt.return_unit)

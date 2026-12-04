@@ -734,7 +734,7 @@ module Course = struct
     | Spent from -> Error (Below_spent { spent = from.spent; asked = budget })
 end
 
-let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening =
+let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
   Hashtbl.replace t.goals goal_key halt;
@@ -1097,7 +1097,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           "When no operation does what they ask, answer with no operations and say so in one sentence.";
         ]
     in
-    let applied (said, ops) =
+    let applied (said, ops, reach) =
       List.iter
         (fun (layout, changes) -> match changes with [] -> () | _ :: _ -> Layout.Store.commit layouts viewer ~by:0 ~layout changes)
         (Layout.Arranging.changes sheets ~fallback:shown ops);
@@ -1113,7 +1113,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           ops
       in
       let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
-      append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets });
+      append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets; audience = Self.Summoning.audience reach by });
       append t (Agent_finished { agent; summary })
     in
     let meter = metered agent own (stepped model settings.tuning.steps.arranger) in
@@ -1137,18 +1137,18 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               append t (Agent_failed { agent; reason = Layout.Arranging.explained refusal });
               Lwt.return (Some (Protocol.Plan_unreadable { report = Layout.Arranging.explained refusal }))
           | Ok { said; ops } ->
-              applied (said, ops);
+              applied (said, ops, Self.Summoning.reach task.brief);
               Lwt.return None)
     in
     let* failed =
       match summoned t events ~within:(Some goal) task.brief with
-      | Some (Summoned { said; ops }) ->
-          applied (said, ops);
+      | Some (Summoned { said; ops; reach }) ->
+          applied (said, ops, reach);
           Lwt.return None
       | Some (Asked { question; choices }) ->
           let+ choice = decided agent cancelled question (List.map fst choices) in
           (match choice with
-          | `Chose answer -> Option.iter (fun ({ said; ops } : Self.Summoning.summoned) -> applied (said, ops)) (List.assoc_opt answer choices)
+          | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
           | `Stopped cause -> append t (Agent_stopped { agent; cause }));
           None
       | None -> attempt 1 [ { Llm.role = User; text = task.brief } ]
@@ -1415,7 +1415,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Hashtbl.remove t.goals goal_key;
           Lwt.return_unit))
 
-let start t ~context text =
+let start t ~context ~by text =
   let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
   let summons = summoned t (Log.since t.log 0) ~within:None text in
   Result.map
@@ -1430,14 +1430,14 @@ let start t ~context text =
       | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
       | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
       | Unclear -> ());
-      launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route);
+      launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
     (match (Model.read ~project:t.project, summons) with
     | Ok model, _ -> Ok model
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
-let summon t text = Option.map (fun _ -> start t ~context:[] text) (summoned t (Log.since t.log 0) ~within:None text)
+let summon t ~by text = Option.map (fun _ -> start t ~context:[] ~by text) (summoned t (Log.since t.log 0) ~within:None text)
 
 let continue_goal t ~by goal ~budget =
   Result.bind
@@ -1452,7 +1452,7 @@ let continue_goal t ~by goal ~budget =
       Result.map
         (fun model ->
           append t (Goal_budget_raised { goal; previous = raised.from.budget; budget; by });
-          launch t ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised))
+          launch t ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project)))
 
 let stop_goal t (Protocol.Goal_id key as goal) =
@@ -1557,7 +1557,7 @@ let steered t ~author goal ~agent source said =
           (List.find_index (fun (waits : Sessions.Wheel.interjection) -> waits.id = interjection) waiting);
     }
 
-let followed t ~context ~author goal ~target ~chosen said =
+let followed t ~context ~author ~comment goal ~target ~chosen said =
   let (Protocol.Goal_id key) = goal in
   let events = Log.since t.log 0 in
   match (Sessions.Standing.followable (Sessions.Standing.of_events goal events), Hashtbl.mem t.goals key) with
@@ -1643,8 +1643,8 @@ let followed t ~context ~author goal ~target ~chosen said =
           let brief = match course with Making { basis = New_widget; _ } -> opening ^ "\n\n" ^ said | Making _ | Layering | Arranging | Coding _ -> said in
           let parent = match addressed with Some agent -> Some agent | None -> Option.map (fun (first : known) -> first.agent) (List.nth_opt spawned 0) in
           let title = Option.fold ~none:(Plan.Task.title_of said) ~some:(fun (known : known) -> known.title) continued in
-          append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author });
-          launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said = brief; course; before; parent; title; chosen });
+          append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
+          launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said = brief; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
 
@@ -1705,16 +1705,16 @@ let send t ~by ~author ~context ~to_ ~mixed text =
                 id = lowered || String.starts_with ~prefix:lowered (slug known.title))
               (List.rev (spawned_of events goal))
           with
-          | Some known -> followed t ~context ~author goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
+          | Some known -> followed t ~context ~author ~comment:None goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
           | None -> Error (Agent_not_found { agent = Agent_id name }))
       | Follow said -> (
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
-          let follow () = followed t ~context ~author goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
+          let follow () = followed t ~context ~author ~comment:None goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
           match (summoned t events ~within:(Some goal) said, routed) with
           | Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
-          | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context said)
+          | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
           | None, _ -> (
               match (Route.hinted (configured t goal).tuning.hints said, routed, mixed) with
               | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
@@ -1735,7 +1735,7 @@ let hand_off t ~context agent ~model text =
   in
   match (setup, model) with
   | Some fault, None -> Error (Protocol.Model_failed { fault })
-  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context ~author:None goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
+  | Some _, Some _ | None, _ -> Result.bind (goal_of events agent) (fun goal -> followed t ~context ~author:None ~comment:None goal ~target:(Handed_off { from = agent; model }) ~chosen:model text)
 
 let refused goal : Sessions.Wheel.refusal -> Protocol.problem = function
   | Not_at_wheel holder -> Not_at_wheel { goal; holder }
@@ -1764,22 +1764,23 @@ let let_in t ~by interjection =
        (fun (event : Protocol.event) -> match event.body with Wheel_interjected said when said.interjection = interjection -> Some said.goal | _ -> None)
        events)
 
-let instruct t comment =
+let instruct t ~by comment =
   let events = Log.since t.log 0 in
   Option.fold ~none:(Error (Protocol.Comment_not_found { comment }))
     ~some:(fun ((change : Widgets.Evidence.t), (said : Widgets.Evidence.comment)) ->
       let goal = Protocol.Goal_id change.goal and agent = Protocol.Agent_id change.writer.agent in
-      let author = { Protocol.person = said.person; name = said.author } in
       match
-        ( Sessions.Standing.followable (Sessions.Standing.of_events goal events),
+        ( said.followed,
+          Sessions.Standing.followable (Sessions.Standing.of_events goal events),
           List.find_opt
             (fun (known : Sessions.Wheel.interjection) -> known.source = From_comment { comment })
             (Sessions.Wheel.said (Sessions.Wheel.of_events goal events)) )
       with
-      | _, Some known -> Error (Protocol.Interjection_settled { interjection = known.id })
-      | Ok _, None -> followed t ~context:[] ~author:(Some author) goal ~target:(To_agent { agent }) ~chosen:None said.said
-      | Error (Still_running | Opening_only), None -> Ok (steered t ~author goal ~agent:(Some agent) (From_comment { comment }) said.said)
-      | Error Unknown, None -> Error (Goal_not_found { goal }))
+      | Some _, _, _ -> Error (Protocol.Comment_instructed { comment })
+      | None, _, Some known -> Error (Protocol.Interjection_settled { interjection = known.id })
+      | None, Ok _, None -> followed t ~context:[] ~author:(Some by) ~comment:(Some comment) goal ~target:(To_agent { agent }) ~chosen:None said.said
+      | None, Error (Still_running | Opening_only), None -> Ok (steered t ~author:by goal ~agent:(Some agent) (From_comment { comment }) said.said)
+      | None, Error Unknown, None -> Error (Goal_not_found { goal }))
     (List.find_map
        (fun (change : Widgets.Evidence.t) ->
          Option.map (fun said -> (change, said)) (List.find_opt (fun (said : Widgets.Evidence.comment) -> said.id = comment) change.comments))

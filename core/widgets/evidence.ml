@@ -2,7 +2,7 @@ type person = { handle : string; name : string }
 type approval = Not_the_author of person | Approved_by of person
 type writer = { agent : string; title : string; model : string option }
 type standing = Draft | Signed | Returned | Landed of string
-type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float }
+type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float; followed : int option }
 
 type t = {
   change : string;
@@ -70,7 +70,9 @@ let of_events events =
     | Person_invited { person = Person_id id; name; _ } -> { folded with names = (id, name) :: folded.names }
     | Member_signed_in { person; name; _ } -> { folded with names = (person, name) :: folded.names }
     | Comment_added { comment; target = In_file { path; quote; _ }; author = Person_id author; text; _ } ->
-        { folded with notes = folded.notes @ [ { id = comment; path; quote; person = author; author; said = text; at = event.ts } ] }
+        { folded with notes = folded.notes @ [ { id = comment; path; quote; person = author; author; said = text; at = event.ts; followed = None } ] }
+    | Goal_followed { comment = Some comment; turn; _ } ->
+        { folded with notes = List.map (fun (c : comment) -> match c.id = comment with true -> { c with followed = Some turn } | false -> c) folded.notes }
     | _ -> folded
   in
   let folded = List.fold_left settle { goals = []; agents = []; staged = []; names = []; notes = [] } events in
@@ -133,6 +135,7 @@ let to_json t =
                    ("author", `String c.author);
                    ("text", `String c.said);
                    ("at", `Float c.at);
+                   ("followed", Option.fold ~none:`Null ~some:(fun turn -> `Int turn) c.followed);
                  ])
              t.comments) );
     ]

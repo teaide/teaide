@@ -6,6 +6,9 @@
 
 type t
 
+(** A person of the roster, the owner first: their handle, name and role, and the rights the role holds. *)
+type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
+
 (** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
     (the first is the default, which proposals change; another starter's program and stack are built only once some
     compositor shows it, so the default's first render never waits for them), the person's TeaIDE folder where their layers and the
@@ -17,6 +20,7 @@ type workspace = {
   viewers : unit -> Layers.Stack.viewer list;
       (** The people besides the owner who may come in: each one a compositor shows gets a program of their own, with
           their role layer and their own layers (docs/os.md OS-4). *)
+  members : unit -> member list;  (** The roster, the one source of everyone's role. *)
 }
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now

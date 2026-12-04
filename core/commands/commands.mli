@@ -19,7 +19,7 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
-  input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->
     integration:string ->
@@ -39,4 +39,4 @@ type elsewhere = {
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t
-val handle : t -> elsewhere -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t
+val handle : t -> elsewhere -> by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t

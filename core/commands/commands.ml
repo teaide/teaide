@@ -14,7 +14,7 @@ type elsewhere = {
     arguments:Yojson.Safe.t ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
-  input_submit : text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->
     integration:string ->
@@ -40,7 +40,7 @@ type 'a pending = Open of 'a | Closed of closed
 
 let create log workspace ~toolchain ~session = { log; workspace; toolchain; session }
 
-let handle t elsewhere ~reply (command : Protocol.command) =
+let handle t elsewhere ~by ~reply (command : Protocol.command) =
   let problem problem = reply (Protocol.Problem { problem }) in
   let pending opens settles =
     List.fold_left
@@ -88,7 +88,7 @@ let handle t elsewhere ~reply (command : Protocol.command) =
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
-  | Input_submit { text } -> elsewhere.input_submit ~text ~reply
+  | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply

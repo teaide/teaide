@@ -1,6 +1,6 @@
 module IdeRoom exposing (main)
 
-{-| The Classic IDE's review room (docs/design/DESIGN.md §13, The session): the session screen once a second person is present or a change reaches review. The room bar shows everyone in the change, each in a warm colour of their own: the people present and those who took part (asked for it, commented on it, approved it, steer it), with their role and what they are doing, then the goal's agents. The wheel says who steers the goal's agents, lets the person with the steer right take it or its holder hand it over, and lists the words waiting for the holder in order, each to let in. The change under review is drawn file by file with what people said on its lines; a comment can become an instruction to the agent that wrote the change, into the same queue. The evidence card holds what the journal proves (asked by, written by, approved by, roll back) with the decision to approve and sign through the person's own ruling and the record to open. Every part is a widget, so a person's layer can replace or hide any of it.
+{-| The Classic IDE's review room (docs/design/DESIGN.md §13, The session): the session screen once a second person is present or a change reaches review. The room bar shows everyone in the change, each in a warm colour of their own: the people present and those who took part (asked for it, commented on it, approved it, steer it), with their role and what they are doing, then the goal's agents. The wheel says who steers the goal's agents, lets the person with the steer right take it or its holder hand it over to any member with that right, here or not (it then waits in their name until they arrive), and lists the words waiting for the holder in order, each to let in. The agent at the wheel is in the spotlight with its live thinking, folded once its turn is over. The change under review is drawn file by file with what people said on its lines; a comment can become an instruction to the agent that wrote the change, into the same queue, or, once the goal ended, a follow-up, and then reads as done with a link to it. The evidence card holds what the journal proves (asked by, written by, approved by, roll back) with the decision to approve and sign through the person's own ruling and the record to open. Every part is a widget, so a person's layer can replace or hide any of it.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -15,7 +15,10 @@ type alias Model =
     , decisions : List Bus.Decision
     , evidence : List Bus.Evidence
     , people : List Bus.Present
+    , members : List Bus.Member
     , wheels : List Bus.Wheel
+    , thinking : List Bus.Thinking
+    , trails : List Bus.Trail
     }
 
 
@@ -25,14 +28,17 @@ type Msg
     | GotDecisions (List Bus.Decision)
     | GotEvidence (List Bus.Evidence)
     | GotPeople (List Bus.Present)
+    | GotMembers (List Bus.Member)
     | GotWheels (List Bus.Wheel)
+    | GotThinking (List Bus.Thinking)
+    | GotTrails (List Bus.Trail)
     | Pointed Widget.Side Int
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], evidence = [], people = [], wheels = [] }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], evidence = [], people = [], members = [], wheels = [], thinking = [], trails = [] }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
@@ -43,7 +49,10 @@ main =
                     , Bus.on Bus.decisions GotDecisions
                     , Bus.on Bus.evidence GotEvidence
                     , Bus.on Bus.people GotPeople
+                    , Bus.on Bus.members GotMembers
                     , Bus.on Bus.wheel GotWheels
+                    , Bus.on Bus.thinking GotThinking
+                    , Bus.on Bus.trails GotTrails
                     ]
         }
 
@@ -66,8 +75,17 @@ update msg model =
         GotPeople people ->
             ( { model | people = people }, Cmd.none )
 
+        GotMembers members ->
+            ( { model | members = members }, Cmd.none )
+
         GotWheels wheels ->
             ( { model | wheels = wheels }, Cmd.none )
+
+        GotThinking thinking ->
+            ( { model | thinking = thinking }, Cmd.none )
+
+        GotTrails trails ->
+            ( { model | trails = trails }, Cmd.none )
 
         Pointed _ _ ->
             ( model, Cmd.none )
@@ -141,7 +159,7 @@ view model =
                         kept ++ [ person ]
                 )
                 []
-                (List.map (\person -> known "" person.name) model.people
+                (List.map (\person -> known person.handle person.name) model.people
                     ++ List.filterMap (Maybe.map (\person -> known person.handle person.name)) [ holder, Maybe.andThen .asker change ]
                     ++ List.concatMap
                         (\found ->
@@ -226,7 +244,8 @@ view model =
 
         steered =
             List.head
-                (List.filter (\agent -> agent.state == Bus.Running || agent.state == Bus.NeedsYou) mine
+                (List.filter (\agent -> List.any (\turn -> turn.agent == agent.id) model.thinking) mine
+                    ++ List.filter (\agent -> agent.state == Bus.Running || agent.state == Bus.NeedsYou) mine
                     ++ List.filter (\agent -> Just agent.id == Maybe.map (.writer >> .agent) change) mine
                 )
 
@@ -236,14 +255,19 @@ view model =
         doing person =
             let
                 here =
-                    List.head (List.filter (\present -> same person (known "" present.name)) model.people)
+                    List.head (List.filter (\present -> same person (known present.handle present.name)) model.people)
 
                 activity =
                     Maybe.withDefault ""
                         (List.head
                             (List.filter (not << String.isEmpty)
                                 [ if Maybe.map (\found -> same person (known found.handle found.name)) holder == Just True then
-                                    "has the wheel"
+                                    case here of
+                                        Just _ ->
+                                            "has the wheel"
+
+                                        Nothing ->
+                                            "the wheel waits for them"
 
                                   else
                                     ""
@@ -326,6 +350,69 @@ view model =
                                 "th"
                    )
 
+        holderHere =
+            Maybe.andThen (\person -> List.head (List.filter (\present -> same (known person.handle person.name) (known present.handle present.name)) model.people)) holder
+
+        spotlit =
+            Maybe.andThen
+                (\agent ->
+                    let
+                        live =
+                            List.filterMap
+                                (\turn ->
+                                    if turn.agent == agent.id then
+                                        Just (Widget.thinking { thinking = turn.thinking, said = turn.said, since = turn.since })
+
+                                    else
+                                        Nothing
+                                )
+                                model.thinking
+
+                        folded =
+                            List.map Widget.thought
+                                (List.take 1
+                                    (List.reverse
+                                        (List.filter (\thought -> not (String.isEmpty thought.thinking))
+                                            (List.concatMap .thoughts (List.filter (\trail -> trail.agent == agent.id) model.trails))
+                                        )
+                                    )
+                                )
+
+                        body =
+                            if List.isEmpty live then
+                                folded
+
+                            else
+                                live
+                    in
+                    if List.isEmpty body && agent.state /= Bus.Running then
+                        Nothing
+
+                    else
+                        Just
+                            (Widget.spotlight
+                                { face = agentFace Widget.Picked agent
+                                , label =
+                                    if not (List.isEmpty live) then
+                                        "is thinking"
+
+                                    else if agent.state == Bus.Running then
+                                        "is at work"
+
+                                    else
+                                        "thought last"
+                                , words =
+                                    if String.isEmpty agent.doing then
+                                        agent.task
+
+                                    else
+                                        agent.doing
+                                , body = body
+                                }
+                            )
+                )
+                steered
+
         wheelPanel found =
             Widget.wheel
                 { title = "The wheel"
@@ -339,13 +426,40 @@ view model =
                             count ->
                                 String.fromInt count ++ " waiting"
                         ]
-                , holder = Maybe.map (\person -> personFace (known person.handle person.name)) holder
+                , holder =
+                    Maybe.map
+                        (\person ->
+                            (\face ->
+                                { face
+                                    | detail =
+                                        case holderHere of
+                                            Just _ ->
+                                                ""
+
+                                            Nothing ->
+                                                "not here yet"
+                                }
+                            )
+                                (personFace (known person.handle person.name))
+                        )
+                        holder
                 , steers =
                     Maybe.withDefault "Nobody has the wheel: everyone's words go straight in."
-                        (Maybe.map (\person -> person.name ++ " has the wheel; others' words wait for them here.") holder)
+                        (Maybe.map
+                            (\person ->
+                                case holderHere of
+                                    Just _ ->
+                                        person.name ++ " has the wheel; others' words wait for them here."
+
+                                    Nothing ->
+                                        "The wheel waits for " ++ person.name ++ ", who is not here yet; words wait for them here until they arrive."
+                            )
+                            holder
+                        )
                 , actions =
                     Widget.ruling (Widget.TakeWheel found.id)
-                        :: List.map (\present -> Widget.ruling (Widget.HandWheel found.id (keyOf present.name) present.name)) model.people
+                        :: List.map (\member -> Widget.ruling (Widget.HandWheel found.id member.handle member.name))
+                            (List.filter (\member -> List.member "steer" member.rights && Maybe.map .handle holder /= Just member.handle) model.members)
                 , queue =
                     List.map
                         (\interjection ->
@@ -353,8 +467,11 @@ view model =
                             , who =
                                 interjection.by.name
                                     ++ (case interjection.comment of
-                                            Just _ ->
-                                                " · from a line comment"
+                                            Just id ->
+                                                Maybe.withDefault " · from a line comment"
+                                                    (Maybe.map (\comment -> " · from " ++ comment.author ++ "'s line comment")
+                                                        (List.head (List.filter (\comment -> comment.id == id) (Maybe.withDefault [] (Maybe.map .comments change))))
+                                                    )
 
                                             Nothing ->
                                                 ""
@@ -368,27 +485,39 @@ view model =
                 }
 
         instructed comment =
-            Maybe.withDefault (Widget.ruling (Widget.Instruct comment.id))
-                (Maybe.map
-                    (\interjection ->
-                        Widget.muted
-                            ("Became an instruction to "
-                                ++ titleOf interjection.agent
-                                ++ " · "
-                                ++ (case interjection.entry of
-                                        Bus.Held ->
-                                            ordinal (1 + List.length (List.filter (\earlier -> earlier.at < interjection.at) queued)) ++ " in the queue"
+            case comment.followed of
+                Just turn ->
+                    Widget.row
+                        { icon = Just Widget.CheckIcon
+                        , title = "Done: became follow-up " ++ String.fromInt turn ++ " to " ++ titleOf (Maybe.map (.writer >> .agent) change)
+                        , detail = "Open the follow-up"
+                        , meta = ""
+                        , pick = Widget.Unpicked
+                        , run = Maybe.map (\found -> Choose "IdeAgents/goal" found.goal) change
+                        }
 
-                                        Bus.Entered ->
-                                            "let in"
+                Nothing ->
+                    Maybe.withDefault (Widget.ruling (Widget.Instruct comment.id))
+                        (Maybe.map
+                            (\interjection ->
+                                Widget.muted
+                                    ("Became an instruction to "
+                                        ++ titleOf interjection.agent
+                                        ++ " · "
+                                        ++ (case interjection.entry of
+                                                Bus.Held ->
+                                                    ordinal (1 + List.length (List.filter (\earlier -> earlier.at < interjection.at) queued)) ++ " in the queue"
 
-                                        Bus.Reached agent ->
-                                            "it reached " ++ titleOf (Just agent)
-                                   )
+                                                Bus.Entered ->
+                                                    "let in"
+
+                                                Bus.Reached agent ->
+                                                    "it reached " ++ titleOf (Just agent)
+                                           )
+                                    )
                             )
-                    )
-                    (List.head (List.filter (\interjection -> interjection.comment == Just comment.id) said))
-                )
+                            (List.head (List.filter (\interjection -> interjection.comment == Just comment.id) said))
+                        )
 
         saidOn comment =
             Widget.column
@@ -546,6 +675,7 @@ view model =
          , roomBar
          ]
             ++ Maybe.withDefault [] (Maybe.map (\found -> [ wheelPanel found ]) goal)
+            ++ Maybe.withDefault [] (Maybe.map List.singleton spotlit)
             ++ Maybe.withDefault [ Widget.muted "Nothing waits for review. A change an agent stages for review shows here with its evidence." ]
                 (Maybe.map (\found -> [ changed found, card found ]) change)
             ++ [ Widget.composer "Talk to the room…" ]

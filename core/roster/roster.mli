@@ -11,5 +11,6 @@ val host :
   Agents.t ->
   Converse.t ->
   owner:Chat.Author.t ->
+  members:(unit -> Widgets.Host.member list) ->
   Integration.Hub.t ->
   (unit, [> `Hub of Integration.Hub.problem ]) result

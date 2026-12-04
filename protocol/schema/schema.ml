@@ -349,6 +349,10 @@ let protocol =
           cases = [ named "said" "spoken" []; named "comment" "from_comment" [ field "comment" (Id "comment") ] ];
         };
         {
+          name = "audience";
+          cases = [ named "speaker" "to_speaker" [ field "by" (Record "steerer") ]; named "everyone" "to_everyone" [ field "by" (Record "steerer") ] ];
+        };
+        {
           name = "let_in_by";
           cases = [ named "wheel" "by_wheel" [ field "holder" (Record "steerer") ]; named "policy" "by_policy" [] ];
         };
@@ -488,6 +492,8 @@ let protocol =
               case "interjection_not_found" [ field "interjection" (Id "interjection") ];
               case "interjection_settled" [ field "interjection" (Id "interjection") ];
               case "comment_not_found" [ field "comment" (Id "comment") ];
+              case "comment_instructed" [ field "comment" (Id "comment") ];
+              case "not_a_steerer" [ field "person" String ];
               case "conversation_not_found" [ field "conversation" (Id "conversation") ];
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
@@ -1054,7 +1060,14 @@ let protocol =
         {
           kind = "goal.followed";
           fields =
-            [ field "goal" (Id "goal"); field "turn" Int; field "text" String; field "target" (Variant "follow_target"); field "by" (Option (Record "steerer")) ];
+            [
+              field "goal" (Id "goal");
+              field "turn" Int;
+              field "text" String;
+              field "target" (Variant "follow_target");
+              field "by" (Option (Record "steerer"));
+              field "comment" (Option (Id "comment"));
+            ];
         };
         { kind = "wheel.taken"; fields = [ field "goal" (Id "goal"); field "by" (Record "steerer") ] };
         { kind = "wheel.handed"; fields = [ field "goal" (Id "goal"); field "by" (Record "steerer"); field "holder" (Record "steerer") ] };
@@ -1083,7 +1096,14 @@ let protocol =
         };
         {
           kind = "goal.arranged";
-          fields = [ field "goal" (Id "goal"); field "ops" (List (Variant "arrangement_op")); field "said" String; field "before" Json ];
+          fields =
+            [
+              field "goal" (Id "goal");
+              field "ops" (List (Variant "arrangement_op"));
+              field "said" String;
+              field "before" Json;
+              field "audience" (Option (Variant "audience"));
+            ];
         };
         { kind = "goal.unarranged"; fields = [ field "goal" (Id "goal") ] };
         { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };

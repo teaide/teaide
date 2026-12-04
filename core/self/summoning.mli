@@ -8,8 +8,12 @@
     beginning ("the Sentry panel", "видже"); words of what one thing shows. Every step counts only the things the verb
     can act on. Two to four candidates make one question with each as an answer; anything else is left to the model. *)
 
-(** What words came to: what to tell the person, and the operations. *)
-type summoned = { said : string; ops : Protocol.arrangement_op list }
+(** Whose shells open what words name: the speaker's own, or everyone's when the words say so ("for everyone",
+    "покажи всем"). *)
+type reach = Speaker | Everyone
+
+(** What words came to: what to tell the person, the operations, and whose shells open what they name. *)
+type summoned = { said : string; ops : Protocol.arrangement_op list; reach : reach }
 
 (** One thing done, or one question between the things the words may mean, each answer with what it does. *)
 type reading = Summoned of summoned | Asked of { question : string; choices : (string * summoned) list }
@@ -19,3 +23,9 @@ type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogu
 
 val resolve : Catalogue.t -> within:Protocol.goal_id option -> Catalogue.action -> string -> resolved
 val read : Catalogue.t -> within:Protocol.goal_id option -> string -> reading option
+
+(** How far words reach, whatever they do. *)
+val reach : string -> reach
+
+(** Who is shown what words open: the speaker, or everyone; no audience when no person spoke them. *)
+val audience : reach -> Protocol.steerer option -> Protocol.audience option

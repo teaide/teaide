@@ -1,4 +1,5 @@
-type summoned = { said : string; ops : Protocol.arrangement_op list }
+type reach = Speaker | Everyone
+type summoned = { said : string; ops : Protocol.arrangement_op list; reach : reach }
 type reading = Summoned of summoned | Asked of { question : string; choices : (string * summoned) list }
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
@@ -153,7 +154,19 @@ let resolve map ~within action phrase =
     ~some:(fun ref -> Option.fold ~none:Unknown ~some:(fun entry -> Found entry) (usable ref))
     (List.find_map (fun token -> Result.to_option (Ref.of_uri token)) (String.split_on_char ' ' (String.trim phrase)))
 
+let shared words =
+  let sharing = [ "everyone"; "everybody"; "всем"; "всех" ] in
+  match List.rev words with
+  | last :: [ verb ] when List.mem last sharing -> (Everyone, [ verb; "it" ])
+  | last :: before when List.mem last sharing -> (Everyone, List.rev before)
+  | _ -> (Speaker, words)
+
+let said_words text = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Names.key text))
+let reach text = fst (shared (said_words text))
+let audience reach by = Option.map (fun by -> match reach with Speaker -> Protocol.To_speaker { by } | Everyone -> To_everyone { by }) by
+
 let read map ~within text =
+  let reach, words = shared (said_words text) in
   let gestures : (string * Catalogue.action) list =
     List.map (fun verb -> (verb, Catalogue.Show)) [ "show"; "open"; "activate"; "display"; "bring"; "покажи"; "открой"; "включи"; "активируй"; "выведи" ]
     @ List.map (fun verb -> (verb, Catalogue.Hide)) [ "hide"; "close"; "dismiss"; "спрячь"; "скрой"; "закрой"; "убери" ]
@@ -174,30 +187,32 @@ let read map ~within text =
     match (action, entry.where.place) with
     | (Catalogue.Show | Focus), Catalogue.Panel { view; dock } ->
         let dock = Option.value ~default:dock side in
-        Some { said = entry.title ^ " is " ^ where dock ^ "."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }
-    | Hide, Panel { dock; _ } -> Some { said = entry.title ^ " is hidden."; ops = [ Hide_dock { dock; layout = None } ] }
+        Some { reach; said = entry.title ^ " is " ^ where dock ^ "."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }
+    | Hide, Panel { dock; _ } -> Some { reach; said = entry.title ^ " is hidden."; ops = [ Hide_dock { dock; layout = None } ] }
     | Move, Panel { view; _ } ->
-        Option.map (fun dock -> { said = entry.title ^ " is " ^ where dock ^ " now."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }) side
+        Option.map (fun dock -> { reach; said = entry.title ^ " is " ^ where dock ^ " now."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }) side
     | (Show | Focus | Chat), Conversation { goal = Goal_id goal } ->
         Some
           {
+            reach;
             said = "The chat of " ^ entry.title ^ " is open.";
             ops =
               List.map
                 (fun ref -> Protocol.Open_object { ref = Ref.to_uri ref })
                 (Option.to_list (Ref.make Session goal) @ match entry.ref.kind with Agent -> [ entry.ref ] | _ -> []);
           }
-    | (Show | Focus), Document -> Some { said = entry.title ^ " is open."; ops = opened }
-    | (Show | Focus | Follow), Presence -> Some { said = "Following " ^ entry.title ^ "."; ops = opened }
+    | (Show | Focus), Document -> Some { reach; said = entry.title ^ " is open."; ops = opened }
+    | (Show | Focus | Follow), Presence -> Some { reach; said = "Following " ^ entry.title ^ "."; ops = opened }
     | (Show | Switch), Arrangement ->
         Some
           {
+            reach;
             said = entry.title ^ " is shown.";
             ops = [ (match entry.ref.kind with Pack -> Protocol.Switch_workspace { pack = entry.ref.id } | _ -> Switch_layout { layout = entry.ref.id }) ];
           }
-    | Show, Runnable -> Some { said = "Ran " ^ entry.title ^ "."; ops = opened }
+    | Show, Runnable -> Some { reach; said = "Ran " ^ entry.title ^ "."; ops = opened }
     | (Show | Focus), Inside container ->
-        Some { said = entry.title ^ " is open."; ops = Protocol.Open_object { ref = Ref.to_uri container } :: opened }
+        Some { reach; said = entry.title ^ " is open."; ops = Protocol.Open_object { ref = Ref.to_uri container } :: opened }
     | Hide, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
     | Move, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
     | Chat, (Panel _ | Document | Presence | Arrangement | Runnable | Inside _)
@@ -206,7 +221,7 @@ let read map ~within text =
     | Focus, (Arrangement | Runnable) ->
         None
   in
-  match List.filter (fun word -> word <> "") (String.split_on_char ' ' (Names.key text)) with
+  match words with
   | [] | [ _ ] -> None
   | verb :: rest ->
       Option.bind (List.assoc_opt verb gestures) (fun action ->

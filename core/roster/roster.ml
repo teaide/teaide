@@ -62,7 +62,7 @@ let problem (problem : Protocol.problem) =
   | `Assoc (("tag", tag) :: fields) -> `Assoc (("code", tag) :: fields)
   | other -> failed "refused" [ ("problem", other) ]
 
-let host log ~session ~project ~skills agents converse ~owner hub =
+let host log ~session ~project ~skills agents converse ~owner ~members hub =
   let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
@@ -73,7 +73,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
   in
   let fire (s : schedule) =
     let firing : Protocol.firing =
-      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents ~context:[] s.text)
+      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents ~context:[] ~by:None s.text)
     in
     ignore (Log.append log ~session (Schedule_fired { schedule = Schedule_id s.id; firing }));
     firing
@@ -473,7 +473,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                     (Result.fold
                        ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
                        ~error:(fun refused -> Error (problem refused))
-                       (Agents.start agents ~context text)))));
+                       (Agents.start agents ~context ~by:(caller arguments) text)))));
       tool "summon" "Shows, hides or moves a panel of TeaIDE by its name, as the start prompt does (show integrations, покажи интеграции); other words start nothing and answer not_a_summon."
         Integration.Client.Changes
         [ ("text", Text, "The words.") ]
@@ -484,7 +484,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
                 (Option.fold
                    ~none:(Error (failed "not_a_summon" []))
                    ~some:(Result.fold ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ])) ~error:(fun refused -> Error (problem refused)))
-                   (Agents.summon agents text))));
+                   (Agents.summon agents ~by:(caller arguments) text))));
       tool "ask" "Answers a question about the project from a read-only session, as the first turn of a new thread: it reads and searches, changes nothing and starts no goal."
         Integration.Client.Changes
         [ ("question", Text, "What to find out about the project."); context_argument ]
@@ -761,16 +761,21 @@ let host log ~session ~project ~skills agents converse ~owner hub =
         Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
           needed "goal" arguments (fun goal ->
               steering arguments (fun by -> Result.map (fun () -> `Assoc [ ("goal", `String goal) ]) (Agents.take_wheel agents (Goal_id goal) ~by))));
-      tool "hand_wheel" "Hands the wheel of a running goal, which the caller holds, to another person."
+      tool "hand_wheel" "Hands the wheel of a running goal, which the caller holds, to a member with the steer right, here or not: it waits in their name until they arrive."
         Integration.Client.Changes
-        [ goal_id; ("person", Text, "The person's id."); ("name", Text, "The person's name.") ]
-        [ "goal"; "person"; "name" ]
+        [ goal_id; ("person", Text, "The person's handle on the roster."); ("name", Text, "The person's name; the roster's is the one journaled.") ]
+        [ "goal"; "person" ]
         (fun arguments ->
           needed "goal" arguments (fun goal ->
               needed "person" arguments (fun person ->
-                  needed "name" arguments (fun name ->
-                      steering arguments (fun by ->
-                          Result.map (fun () -> `Assoc [ ("goal", `String goal); ("holder", `String person) ]) (Agents.hand_wheel agents (Goal_id goal) ~by { person; name }))))));
+                  steering arguments (fun by ->
+                      Result.bind
+                        (Option.to_result ~none:(Protocol.Not_a_steerer { person })
+                           (List.find_opt (fun (member : Widgets.Host.member) -> member.handle = person && List.mem "steer" member.rights) (members ())))
+                        (fun (member : Widgets.Host.member) ->
+                          Result.map
+                            (fun () -> `Assoc [ ("goal", `String goal); ("holder", `String person) ])
+                            (Agents.hand_wheel agents (Goal_id goal) ~by { person; name = member.name }))))));
       tool "let_in" "Lets a waiting interjection in to the running agent; only the person at the wheel lets words in."
         Integration.Client.Changes [ ("interjection", Text, "An interjection id, such as i42.") ] [ "interjection" ] (fun arguments ->
           needed "interjection" arguments (fun interjection ->
@@ -779,7 +784,7 @@ let host log ~session ~project ~skills agents converse ~owner hub =
       tool "instruct" "Turns a comment on a change's line into an instruction to the agent that wrote the change: into the wheel's queue while its goal runs, else a follow-up."
         Integration.Client.Changes [ ("comment", Text, "A comment id.") ] [ "comment" ] (fun arguments ->
           needed "comment" arguments (fun comment ->
-              Lwt.return (Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.instruct agents (Comment_id comment)))));
+              steering arguments (fun by -> Result.map told (Agents.instruct agents ~by (Comment_id comment)))));
       tool "hand_off" "Hands an agent's work to a new agent of the same goal, with what the first one was given and did, and the model named if any."
         Integration.Client.Changes
         [ ("agent", Text, "The agent whose work goes on, such as a3."); ("text", Text, "What the new agent should do next."); ("model", Text, "The model the new agent runs on.") ]
