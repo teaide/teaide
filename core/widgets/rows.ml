@@ -243,7 +243,7 @@ let fold events =
     | Agent_ruled { agent = Agent_id key; rules } ->
         { folded with trails = traced key (fun t -> { t with rules = List.map (fun (rule : Protocol.rule_applied) -> rule.path) rules }) folded.trails }
     | Diff_merged { diff = Diff_id key; _ } -> { folded with staged = judged key Merged }
-    | Consent_asked { consent = Consent_id key; asker = For_agent (Agent_id agent); call } ->
+    | Consent_asked { consent = Consent_id key; asker = For_agent (Agent_id agent); call; _ } ->
         let title =
           match call with
           | Integration_call { integration; tool; _ } -> integration ^ "." ^ tool

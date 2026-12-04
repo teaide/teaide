@@ -152,6 +152,15 @@ steererDecoder =
         (Decode.field "person" Decode.string)
         (Decode.field "name" Decode.string)
 
+type alias Steering =
+    { by : List String }
+
+steeringDecoder : Decode.Decoder Steering
+steeringDecoder =
+    Decode.map
+        (\by ->  { by = by })
+        (Decode.field "by" (Decode.list Decode.string))
+
 type alias ContextItem =
     { source : ContextSource, fit : Fit, bytes : Int }
 
@@ -941,6 +950,7 @@ type WidgetFailure
     | BudgetExhausted
     | Crashed { report : String }
     | InterpreterStuck { report : String }
+    | TooLarge { report : String }
     | Undeclared { moduleName : String, name : String }
     | Misshaped { report : String }
     | TaskFailed
@@ -975,6 +985,11 @@ widgetFailureDecoder =
                     "interpreter_stuck" ->
                         Decode.map
                             (\report -> InterpreterStuck { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "too_large" ->
+                        Decode.map
+                            (\report -> TooLarge { report = report })
                             (Decode.field "report" Decode.string)
 
                     "undeclared" ->
@@ -4219,7 +4234,7 @@ type Body
     | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
-    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering }
     | ConsentAnswered { consent : ConsentId, grant : Grant }
     | IntegrationCalled { asker : Asker, call : ConsentCall }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
@@ -4569,11 +4584,12 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "fault" agentFaultDecoder)
         "consent.asked" ->
-            Decode.map3
-                (\consent asker call -> ConsentAsked { consent = consent, asker = asker, call = call })
+            Decode.map4
+                (\consent asker call steered -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "asker" askerDecoder)
                 (Decode.field "call" consentCallDecoder)
+                (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
         "consent.answered" ->
             Decode.map2
                 (\consent grant -> ConsentAnswered { consent = consent, grant = grant })

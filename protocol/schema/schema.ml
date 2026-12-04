@@ -58,6 +58,7 @@ let protocol =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
         { name = "steerer"; fields = [ field "person" String; field "name" String ] };
+        { name = "steering"; fields = [ field "by" (List String) ] };
         {
           name = "context_item";
           fields = [ field "source" (Variant "context_source"); field "fit" (Variant "fit"); field "bytes" Int ];
@@ -254,6 +255,7 @@ let protocol =
               case "budget_exhausted" [];
               case "crashed" [ field "report" String ];
               case "interpreter_stuck" [ field "report" String ];
+              case "too_large" [ field "report" String ];
               case "undeclared" [ field "module_name" String; field "name" String ];
               case "misshaped" [ field "report" String ];
               case "task_failed" [];
@@ -961,7 +963,12 @@ let protocol =
         {
           kind = "consent.asked";
           fields =
-            [ field "consent" (Id "consent"); field "asker" (Variant "asker"); field "call" (Variant "consent_call") ];
+            [
+              field "consent" (Id "consent");
+              field "asker" (Variant "asker");
+              field "call" (Variant "consent_call");
+              field "steered" (Option (Record "steering"));
+            ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant") ] };
         { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call") ] };

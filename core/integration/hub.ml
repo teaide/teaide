@@ -912,6 +912,17 @@ let apis t =
       | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> None)
     t.entries
 
+let untrusted t =
+  List.concat_map
+    (fun entry ->
+      match
+        List.mem entry.config.name
+          [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding" ]
+      with
+      | true -> []
+      | false -> [ String.lowercase_ascii (module_name entry.config.name); "api." ^ module_name entry.config.name ])
+    t.entries
+
 let bound t ~name argument =
   let side entry = match entry.config.use with Demo _ -> `Demo | Live _ | Off -> `Live in
   let refused (error : error) = Value.V_string (Yojson.Safe.to_string (json_of_error error)) in

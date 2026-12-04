@@ -441,9 +441,9 @@ let () =
             | `List items -> List.filter (fun item -> Yojson.Safe.Util.(member "type" item) = `String kind) items
             | _ -> []
           in
-          let sent = Model.content ~project { Llm.role = User; text } in
+          let sent = Model.content ~project { Llm.role = User; parts = [ Text text ] } in
           ignore (Sys.command (Filename.quote_command "rm" [ "-rf"; project ]));
-          Model.content ~project { Llm.role = Assistant; text } = `String text
+          Model.content ~project { Llm.role = Assistant; parts = [ Text text ] } = `String text
           &&
           match shown with
           | [] -> sent = `String text

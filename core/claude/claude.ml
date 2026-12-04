@@ -33,11 +33,15 @@ let choices t =
 
 let shown t = (t.program :: "-p" :: choices t)
 
-let transcript = function
-  | [ { Llm.role = User; text } ] -> text
+let transcript history =
+  let words (message : Llm.message) =
+    String.concat "" (List.map (function Llm.Text text -> text | Image { media; _ } -> "(an image, " ^ media ^ ", not shown here)") message.parts)
+  in
+  match history with
+  | [ ({ Llm.role = User; _ } as message) ] -> words message
   | history ->
       String.concat "\n\n"
-        (List.map (fun (message : Llm.message) -> (match message.role with User -> "## The harness\n\n" | Assistant -> "## You\n\n") ^ message.text) history
+        (List.map (fun (message : Llm.message) -> (match message.role with User -> "## The harness\n\n" | Assistant -> "## You\n\n") ^ words message) history
         @ [ "## You" ])
 
 let run t ~folder ~environment ?stable ~system history =

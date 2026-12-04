@@ -131,7 +131,7 @@ let metered folder =
   in
   let spent = ref [] and heard = ref [] in
   let meter = Servers.Meter.metered model job ~charged:(fun spending -> spent := spending :: !spent) ~heard:(fun event -> heard := event :: !heard) in
-  let replied = Lwt_main.run (Servers.Meter.turn meter ~cue:(Critiquing { subject = "a widget" }) ~system:"You judge." [ { Llm.role = User; text = "Look." } ]) in
+  let replied = Lwt_main.run (Servers.Meter.turn meter ~cue:(Critiquing { subject = "a widget" }) ~system:"You judge." [ { Llm.role = User; parts = [ Text "Look." ] } ]) in
   (replied, List.rev !spent, List.rev !heard, quota - Job.left job Tokens)
 
 let () =

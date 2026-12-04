@@ -188,7 +188,7 @@ let rule (t : t) ~by ~name ~identity pull ruling =
       | Waiting, (Approve_pull | Ask_changes _ | Comment_pull _) -> (
           let write = Write.of_ruling item.snapshot ruling in
           let arguments = Write.arguments write in
-          let* consent = Consent.ask t.log ~session:t.session (For_review pull) (Integration_call { integration = "github"; tool = Write.tool; arguments }) in
+          let* consent = Consent.ask t.log ~session:t.session (For_review pull) (Plain (Integration_call { integration = "github"; tool = Write.tool; arguments })) in
           match consent with
           | Declines -> Lwt.return_error (Protocol.Pull_declined { pull })
           | Agrees -> (

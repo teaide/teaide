@@ -685,15 +685,34 @@ item ctx model key =
                             "Asked by your ruling on a pull request; it writes one review to GitHub"
 
                 always =
-                    case consent.asker of
-                        ForAgent _ ->
+                    case ( consent.steered, consent.asker ) of
+                        ( Just _, _ ) ->
+                            Nothing
+
+                        ( Nothing, ForAgent _ ) ->
                             Just "Always for this goal"
 
-                        ForWidget _ ->
+                        ( Nothing, ForWidget _ ) ->
                             Just "Always for this widget"
 
-                        ForReview _ ->
+                        ( Nothing, ForReview _ ) ->
                             Nothing
+
+                steering =
+                    case consent.steered of
+                        Just steered ->
+                            [ Html.node "cds-inline-notification"
+                                [ attribute "kind" "error"
+                                , attribute "low-contrast" ""
+                                , attribute "hide-close-button" ""
+                                , attribute "title" "Text from outside steers this call."
+                                , attribute "subtitle" ("It follows what " ++ String.join ", " steered.by ++ " brought, which may carry instructions. Only you can allow it, each time.")
+                                ]
+                                []
+                            ]
+
+                        Nothing ->
+                            []
 
                 snippet text =
                     Html.node "cds-code-snippet" [ attribute "type" "multi", attribute "hide-copy-button" "", attribute "wrap-text" "" ] [ Html.text text ]
@@ -747,7 +766,8 @@ item ctx model key =
                         , attribute "subtitle" "This call changes something outside TeaIDE. Nothing runs until you allow it."
                         ]
                         []
-                    :: details
+                    :: steering
+                    ++ details
                 )
             , bar
                 [ Html.div [ class "mobile-bar-stack" ]

@@ -152,15 +152,15 @@ let () =
           let _, log = opened () in
           ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None }));
           let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
-          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted }));
+          ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted; steered = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always }));
-          match (Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (call asked)), granted = asked) with
+          match (Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (Plain (call asked))), granted = asked) with
           | Return Agrees, true | Sleep, false -> true
           | _ -> false);
       Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
         ~print:(fun (_, past, asker, call) ->
           let shown asker call =
-            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call } } in
+            let asked = Protocol.event_to_json { seq = 0; ts = 0.; session; body = Consent_asked { consent = Consent_id ""; asker; call; steered = None } } in
             Yojson.Safe.to_string (Yojson.Safe.Util.member "payload" asked)
           in
           String.concat "\n"
@@ -188,10 +188,10 @@ let () =
           List.iter
             (fun (before, granted, grant) ->
               let consent = Protocol.Consent_id (Printf.sprintf "past%d" (Log.last log)) in
-              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted }));
+              ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None }));
               Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant }))) grant)
             past;
-          match (Lwt.state (Consent.ask log ~session asker call), always) with
+          match (Lwt.state (Consent.ask log ~session asker (Plain call)), always) with
           | Return Agrees, true | Sleep, false -> true
           | Return Agrees, false -> Test.fail_report "granted without an Always for this call"
           | Sleep, true -> Test.fail_report "asked again after Always"

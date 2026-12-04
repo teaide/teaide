@@ -132,8 +132,30 @@ let () =
           let step = Lwt_main.run (layered.perform (tool call) carried ()) in
           match (call, !asked, step) with
           | Served _, [], Performed (Ok _, ()) -> true
-          | Served _, question :: _, _ -> Test.fail_reportf "a call the core answers asked: %s" question
+          | Served _, question :: _, _ -> Test.fail_reportf "a call the core answers asked: %s" (Device.text question)
           | Outside _, [ _ ], Performed (Error _, ()) -> true
           | Outside _, [], _ -> Test.fail_report "an outside read carrying the project went out without asking"
           | _, _, _ -> Test.fail_report "another outcome");
+      Test.make ~name:"a call steered by an outside integration's answer always asks the person, even one the core answers"
+        ~count:(Pbt.count 300) ~print
+        Gen.(pair calls sources)
+        (fun (call, carried) ->
+          let asked = ref [] in
+          let layered =
+            Handler.booted ~untrusted:(Integration.Hub.untrusted hub) Handler.Boot.standard ~class_of:(Os.class_of os)
+              ~rules:(fun _ _ -> Handler.Allow)
+              ~person:
+                (Agents.answering hub ~apis ~asked:(fun question ->
+                     asked := question :: !asked;
+                     Lwt.return Device.Declines))
+              ~journal:Fun.id
+              { perform = (fun _ _ state -> Lwt.return (Handler.Performed (Ok Value.V_unit, state))) }
+          in
+          let step = Lwt_main.run (layered.perform (tool call) (Value.Driver "api.Chat.searchMessages" :: carried) ()) in
+          match (!asked, step) with
+          | [ Device.Steered { by; _ } ], Performed (Error _, ()) when List.mem "api.Chat.searchMessages" by -> true
+          | [ Device.Steered _ ], _ -> Test.fail_report "the question does not name the call that steered it"
+          | [ Device.Plain question ], _ -> Test.fail_reportf "a steered call was asked as a plain one: %s" question
+          | [], _ -> Test.fail_report "a steered call went ahead without asking"
+          | _ :: _ :: _, _ -> Test.fail_report "asked more than once");
     ]

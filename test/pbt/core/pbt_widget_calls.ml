@@ -1,29 +1,43 @@
 open QCheck2
 
-(** One call a widget makes: what the tool does, which side answers it, its integration and command, and how the person
-    answers if asked. *)
-type call = { access : Integration.Client.access; side : [ `Demo | `Live ]; integration : string; command : string; answer : Protocol.grant }
+(** Whether text from outside, a GitHub issue the widget read, steers the call. *)
+type steering = Inside | Outside
+
+(** One call a widget makes: what the tool does, which side answers it, its integration and command, what steers it,
+    and how the person answers if asked. *)
+type call = {
+  access : Integration.Client.access;
+  side : [ `Demo | `Live ];
+  integration : string;
+  command : string;
+  steering : steering;
+  answer : Protocol.grant;
+}
 
 let call =
   Gen.(
     map
-      (fun ((access, side), (integration, command), answer) -> { access; side; integration; command; answer })
+      (fun ((access, side), (integration, command), (steering, answer)) -> { access; side; integration; command; steering; answer })
       (triple
          (pair (oneof_list [ Integration.Client.Reads; Changes; Changes ]) (oneof_list [ `Demo; `Live ]))
          (pair (oneof_list [ "terminal"; "slack" ]) (oneof_list [ "sqlite3 -readonly shop.db .tables"; "ls"; "rm -rf build" ]))
-         (oneof_list [ Protocol.Once; Always; Deny ])))
+         (pair (oneof_list [ Inside; Inside; Outside ]) (oneof_list [ Protocol.Once; Always; Deny ]))))
 
 let print call =
-  Printf.sprintf "%s %s %s %S %s"
+  Printf.sprintf "%s %s %s %S %s %s"
     (match call.access with Reads -> "reads" | Changes -> "changes")
     (match call.side with `Demo -> "demo" | `Live -> "live")
     call.integration call.command
+    (match call.steering with Inside -> "inside" | Outside -> "steered by github")
     (match call.answer with Once -> "once" | Always -> "always" | Deny -> "deny")
 
 let () =
   Pbt.run
     [
-      Test.make ~name:"no integration call from a widget that changes something skips the person's yes or the journal; a read runs at once"
+      Test.make
+        ~name:
+          "no integration call from a widget that changes something skips the person's yes or the journal; a read runs at once; one \
+           steered by text from outside is never answered from Always, and its Always frees nothing"
         ~count:(Pbt.count 200) ~print:Print.(list print)
         Gen.(list_size (int_range 1 12) call)
         (fun calls ->
@@ -50,11 +64,12 @@ let () =
                          Lwt.return_ok Value.V_unit);
                    }
                  in
-                 let pending = Widgets.Host.called log ~session widget bound in
+                 let sources = match call.steering with Inside -> [ Value.File "shop.db" ] | Outside -> [ Value.Driver "github.get_issue"; Value.File "shop.db" ] in
+                 let pending = Widgets.Host.called log ~session widget ~asked:(Consent.steering ~untrusted:[ "github"; "api.Github" ] sources) bound in
                  let asked =
-                   List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log from)
+                   List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; steered; _ } -> Some (consent, steered) | _ -> None) (Log.since log from)
                  in
-                 List.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = call.answer }))) asked;
+                 List.iter (fun (consent, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = call.answer }))) asked;
                  let _ = Lwt_main.run pending in
                  let journaled =
                    List.filter_map
@@ -66,8 +81,13 @@ let () =
                        | _ -> None)
                      (Log.since log from)
                  in
-                 let granted = List.mem (key call) always in
+                 let granted = match call.steering with Inside -> List.mem (key call) always | Outside -> false in
                  let verdict =
+                   match (call.steering, asked) with
+                   | Outside, (_, Some { Protocol.by }) :: _ when not (List.mem "github.get_issue" by) -> Error "the card does not name what steered it"
+                   | Outside, (_, None) :: _ -> Error "a steered call was asked as a plain one"
+                   | Inside, (_, Some _) :: _ -> Error "a plain call was asked as a steered one"
+                   | (Inside | Outside), _ ->
                    match (call.access, granted, asked, call.answer, !ran, journaled) with
                    | Reads, _, [], _, Some _, [] -> Ok ()
                    | Reads, _, _, _, _, _ -> Error "a read asked, was journaled or did not run"
@@ -76,7 +96,7 @@ let () =
                    | Changes, false, [ _ ], Deny, None, [] -> Ok ()
                    | Changes, _, _, _, _, _ -> Error "a change ran without the person's yes, or without its journal entry before it"
                  in
-                 let always = match (call.access, granted, call.answer) with Changes, false, Always -> key call :: always | _ -> always in
+                 let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> key call :: always | _ -> always in
                  (always, fine && Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s: %s" (print call) report) verdict))
                ([], true) calls));
     ]

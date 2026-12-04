@@ -37,7 +37,7 @@ let feed events =
               (fun about -> { seq = event.seq; time = event.ts; about })
               (match event.body with
               | Decision_asked { decision; agent; question; _ } -> Some (Asked { decision; agent; question })
-              | Consent_asked { consent; asker; call } -> Some (Consent { consent; asker; call })
+              | Consent_asked { consent; asker; call; _ } -> Some (Consent { consent; asker; call })
               | Diff_staged { diff; author = By_agent agent; claim; _ } -> Some (Staged { diff; agent; claim })
               | Merge_conflicted { diff; goal; files } -> Some (Clashed { diff; goal; files })
               | Agent_finished { agent; summary } when not (List.mem agent planners) -> Some (Finished { agent; summary })

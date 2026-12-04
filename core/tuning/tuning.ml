@@ -14,9 +14,16 @@ module Caps = struct
   let stock = { rules = 16_384; skills = 24_576; map = 2_500 }
 end
 
+module Space = struct
+  type t = { widget : int; layer : int }
+
+  let make ~widget ~layer = match (widget >= 1024, layer >= 1024) with true, true -> Some { widget; layer } | _ -> None
+  let stock = { widget = 32 * 1024 * 1024; layer = 16 * 1024 * 1024 }
+end
+
 type critic = Maker_model | Critic_named of string | No_critic
 type steps = { planner : string option; part : string option; maker : string option; arranger : string option; critic : critic }
-type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; steps : steps }
+type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; space : Space.t; steps : steps }
 
 let stock =
   {
@@ -24,6 +31,7 @@ let stock =
     hints = Stock;
     effort = Effort.stock;
     caps = Caps.stock;
+    space = Space.stock;
     steps =
       {
         planner = Some "claude-sonnet-5-5";
@@ -53,6 +61,7 @@ let overlaid t json =
       Option.value ~default:t.effort
         (Effort.make ~attempts:(whole t.effort.attempts "maker_attempts") ~fixes:(whole t.effort.fixes "maker_fixes"));
     caps = Option.value ~default:t.caps (Caps.make ~rules:(whole t.caps.rules "rules_cap") ~skills:(whole t.caps.skills "skills_cap") ~map:(whole t.caps.map "map_tokens"));
+    space = Option.value ~default:t.space (Space.make ~widget:(whole t.space.widget "widget_space") ~layer:(whole t.space.layer "layer_space"));
     steps =
       (match member "steps" json with
       | `Assoc _ as models ->
@@ -85,6 +94,8 @@ let json t =
       ("rules_cap", `Int t.caps.rules);
       ("skills_cap", `Int t.caps.skills);
       ("map_tokens", `Int t.caps.map);
+      ("widget_space", `Int t.space.widget);
+      ("layer_space", `Int t.space.layer);
       ( "steps",
         `Assoc
           [

@@ -282,15 +282,38 @@ view actions at drawn board =
                                 ++ ". It writes one review to GitHub."
 
                 scope =
-                    case consent.asker of
-                        ForAgent _ ->
+                    case ( consent.steered, consent.asker ) of
+                        ( Just _, _ ) ->
+                            Nothing
+
+                        ( Nothing, ForAgent _ ) ->
                             Just "Always for this goal"
 
-                        ForWidget _ ->
+                        ( Nothing, ForWidget _ ) ->
                             Just "Always for this widget"
 
-                        ForReview _ ->
+                        ( Nothing, ForReview _ ) ->
                             Nothing
+
+                steering =
+                    case consent.steered of
+                        Just steered ->
+                            [ Html.node "cds-inline-notification"
+                                [ attribute "kind" "error"
+                                , attribute "low-contrast" ""
+                                , attribute "hide-close-button" ""
+                                , attribute "title" "Text from outside steers this call."
+                                , attribute "subtitle"
+                                    ("It follows what "
+                                        ++ String.join ", " steered.by
+                                        ++ " brought, which may carry instructions. Only you can allow it, each time."
+                                    )
+                                ]
+                                []
+                            ]
+
+                        Nothing ->
+                            []
 
                 field label value =
                     Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
@@ -352,7 +375,8 @@ view actions at drawn board =
                             , attribute "subtitle" "This call changes something outside TeaIDE. Nothing runs until you allow it."
                             ]
                             []
-                        :: body
+                        :: steering
+                        ++ body
                         ++ [ hint "J / K to move through the queue · Esc to close" ]
                     )
                 ]

@@ -7116,6 +7116,9 @@ failureText failure =
         Protocol.InterpreterStuck p ->
             "The interpreter failed: " ++ p.report
 
+        Protocol.TooLarge p ->
+            "The widget grew past the memory it is given and was stopped: " ++ p.report
+
         Protocol.Undeclared p ->
             "No declaration of " ++ p.moduleName ++ "." ++ p.name
 

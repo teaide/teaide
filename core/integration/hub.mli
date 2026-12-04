@@ -1,5 +1,8 @@
 (** The integrations the core runs: their connections and logins, the data widgets read from
-    them, the call modules widgets act through, and the [Integration] module that turns them on. *)
+    them, the call modules widgets act through, and the [Integration] module that turns them on.
+    [untrusted] names the calls whose answers are text from outside, which may carry instructions
+    (R-T142): every integration's, by its call module ([github], [api.Github]), but TeaIDE's own
+    and those that answer from this machine. *)
 
 type t
 
@@ -71,6 +74,8 @@ val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing 
 val changing : t -> string -> reach list
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val apis : t -> Api.t list
+
+val untrusted : t -> string list
 val bound : t -> name:string -> Value.t -> bound option
 val host :
   t ->

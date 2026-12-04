@@ -21,7 +21,7 @@ let project script =
   folder
 
 let history turn =
-  List.concat (List.init turn (fun _ -> [ { Llm.role = User; text = "go on" }; { Llm.role = Assistant; text = "a reply" } ])) @ [ { Llm.role = User; text = "the task" } ]
+  List.concat (List.init turn (fun _ -> [ { Llm.role = User; parts = [ Text "go on" ] }; { Llm.role = Assistant; parts = [ Text "a reply" ] } ])) @ [ { Llm.role = User; parts = [ Text "the task" ] } ]
 
 let reply = Gen.(map (String.concat "") (list_size (int_range 1 12) (oneof_list [ "a"; "b"; " "; "\n"; "```elm"; "ж"; "\""; "\\"; "{}" ])))
 let usage = Gen.(map (fun (input, output, cached, written) -> { Llm.input; output; cached; written }) (quad (int_range 0 90000) (int_range 0 9000) (int_range 0 5000) (int_range 0 5000)))

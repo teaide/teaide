@@ -10,7 +10,7 @@ type view =
   | Behind of drawn  (** The model moved on since; drawn again once a compositor shows the widget. *)
 
 (** A widget whose file compiled, with a digest of what each source last fed it. *)
-type running = { program : Interp.t; live : Live.t; fed : (string * string) list; view : view }
+type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed : (string * string) list; view : view }
 
 (** What became of a widget file the last time it was built. *)
 type built = Running of running | Broken
@@ -60,7 +60,7 @@ type stacked = {
 }
 
 (** A build of the stack that drew a desktop, not yet running. *)
-type candidate = { compiled : Interp.t; started : Live.t; fed_with : (string * string) list }
+type candidate = { compiled : Interp.t; manifest : Manifest.t; started : Live.t; fed_with : (string * string) list }
 
 type t = {
   log : Log.t;
@@ -95,7 +95,7 @@ type t = {
 type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
 
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
-type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id }
+type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id; manifest : Manifest.t }
 
 let starter_module pack = String.concat "" (List.map String.capitalize_ascii (String.split_on_char '-' pack))
 
@@ -200,7 +200,7 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     viewer =
       lazy
         (Result.map
-           (Interp.load ~budget:(Each 5_000_000))
+           (Interp.load ~budget:(Each 5_000_000) ~space:(Sessions.Settings.defaults ~project ~person:workspace.config).tuning.space.widget)
            (Result.map_error
               (fun report -> Protocol.Compile_failed { report })
               (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
@@ -234,11 +234,13 @@ main =
   }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
+let space (t : t) = (Sessions.Settings.defaults ~project:t.project ~person:t.workspace.config).tuning.space
 
 let failure : [< Live.error ] -> Protocol.widget_failure = function
   | `Interp Interp.Budget_exhausted -> Budget_exhausted
   | `Interp (Interp.Crashed report) -> Crashed { report }
   | `Interp (Interp.Stuck report) -> Interpreter_stuck { report }
+  | `Interp (Interp.Too_large report) -> Too_large { report }
   | `Undeclared (global : Value.global) -> Undeclared { module_name = global.module_name; name = global.name }
   | `Live report -> Misshaped { report }
 
@@ -279,7 +281,7 @@ let rows t =
   if fst !(t.rows) <> last then t.rows := (last, Rows.sources (Log.since t.log 0));
   snd !(t.rows)
 
-let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name }
+let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name; manifest }
 
 let role_word : Protocol.team_role -> string = function
   | Role_guest -> "guest"
@@ -340,75 +342,93 @@ let data bus source =
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
-let called log ~session widget (bound : Integration.Hub.bound) =
+let called log ~session widget ~asked (bound : Integration.Hub.bound) =
   match bound.access with
   | Reads -> bound.run ()
   | Changes ->
       Lwt.map
         (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
-        (Consent.gated log ~session (For_widget widget) (Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments }) bound.run)
+        (Consent.gated log ~session (For_widget widget) (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
+  let devices = devices bus.host and untrusted = Integration.Hub.untrusted bus.host.hub in
+  let answered ~name argument sources =
+    let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
+    let asked = Consent.steering ~untrusted sources in
+    if String.starts_with ~prefix:"listen." name then
+      Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
+        (data bus (String.sub name 7 (String.length name - 7)))
+    else if name = "teaide.open_file" then
+      let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
+      let number key = Yojson.Safe.Util.(to_int_option (member key json)) in
+      let changes =
+        match (Yojson.Safe.Util.member "changes" json, Yojson.Safe.Util.member "commit" json) with
+        | `Null, `Null -> Some None
+        | `String "head", `Null -> Some (Some Protocol.Head)
+        | `String "index", `Null -> Some (Some Protocol.Index)
+        | `Null, `String hash -> Some (Some (Protocol.Commit { hash }))
+        | _ -> None
+      in
+      Option.fold
+        ~none:(Lwt.return_error (Value.V_string "malformed"))
+        ~some:(fun (path, changes) ->
+          match bus.audience with
+          | Nobody -> Lwt.return_error (Value.V_string "unattended")
+          | Person reply ->
+              Lwt.map
+                (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
+                (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
+        (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
+    else if name = "teaide.create_widget" then
+      let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
+      Yojson.Safe.Util.(
+          Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
+            ~some:(fun order ->
+              Lwt.map (Result.fold
+                ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
+                ~error:(fun error ->
+                  Error
+                    (Value.V_string
+                       (Protocol.inbound_to_json (Replied (Blueprint.replied (Error error)))
+                       |> member "reply" |> member "payload" |> member "problem" |> member "tag" |> to_string))))
+                (made bus.host order))
+            (Option.bind (to_string_option (member "integration" json)) (fun integration ->
+                 Option.map
+                   (fun tool ->
+                     Blueprint.tool ~name:(to_string_option (member "name" json)) ~integration ~tool (member "arguments" json))
+                   (to_string_option (member "tool" json)))))
+    else
+      match (Integration.Hub.bound bus.host.hub ~name argument, String.split_on_char '.' name) with
+      | Some bound, _ -> called bus.host.log ~session:bus.host.session bus.widget ~asked bound
+      | None, [ "integration"; ("set" | "connect") as tool ] ->
+          Lwt.map
+            (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
+            (Consent.gated bus.host.log ~session:bus.host.session (For_widget bus.widget)
+               (asked (Integration_call { integration = "integration"; tool; arguments = Wire.json (snd (Value.plain argument)) }))
+               (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
+      | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
+  in
   let handler =
-    Handler.booted Handler.Boot.standard
-      ~class_of:(fun tool ->
-        match tool with
-        | Call { name; argument } when Option.is_some (Integration.Hub.bound bus.host.hub ~name argument) -> Value.Pure
-        | _ -> Handler.class_of (devices bus.host) tool)
-      ~rules:(fun _ _ -> Handler.Allow)
-      ~person:(fun question ->
-        if String.starts_with ~prefix:"teaide:" question then Lwt.return Device.Agrees
-        else Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget) (Teagent_question { question }))
-      ~journal:(fun handler -> handler)
-      (Handler.answering (fun ~name argument ->
-           let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
-           if String.starts_with ~prefix:"listen." name then
-             Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
-               (data bus (String.sub name 7 (String.length name - 7)))
-           else if name = "teaide.open_file" then
-             let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
-             let number key = Yojson.Safe.Util.(to_int_option (member key json)) in
-             let changes =
-               match (Yojson.Safe.Util.member "changes" json, Yojson.Safe.Util.member "commit" json) with
-               | `Null, `Null -> Some None
-               | `String "head", `Null -> Some (Some Protocol.Head)
-               | `String "index", `Null -> Some (Some Protocol.Index)
-               | `Null, `String hash -> Some (Some (Protocol.Commit { hash }))
-               | _ -> None
-             in
-             Option.fold
-               ~none:(Lwt.return_error (Value.V_string "malformed"))
-               ~some:(fun (path, changes) ->
-                 match bus.audience with
-                 | Nobody -> Lwt.return_error (Value.V_string "unattended")
-                 | Person reply ->
-                     Lwt.map
-                       (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
-                       (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
-               (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
-           else if name = "teaide.create_widget" then
-             let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
-             Yojson.Safe.Util.(
-                 Option.fold ~none:(Lwt.return_error (Value.V_string "malformed"))
-                   ~some:(fun order ->
-                     Lwt.map (Result.fold
-                       ~ok:(fun (Protocol.Widget_id widget) -> Ok (Value.V_json (`Assoc [ ("widget", `String widget) ])))
-                       ~error:(fun error ->
-                         Error
-                           (Value.V_string
-                              (Protocol.inbound_to_json (Replied (Blueprint.replied (Error error)))
-                              |> member "reply" |> member "payload" |> member "problem" |> member "tag" |> to_string))))
-                       (made bus.host order))
-                   (Option.bind (to_string_option (member "integration" json)) (fun integration ->
-                        Option.map
-                          (fun tool ->
-                            Blueprint.tool ~name:(to_string_option (member "name" json)) ~integration ~tool (member "arguments" json))
-                          (to_string_option (member "tool" json)))))
-           else
-             Option.fold
-               ~none:(Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument))
-               ~some:(called bus.host.log ~session:bus.host.session bus.widget)
-               (Integration.Hub.bound bus.host.hub ~name argument)))
+    Manifest.ceiled bus.manifest devices
+      (Handler.booted ~untrusted Handler.Boot.standard
+         ~class_of:(fun tool ->
+           match tool with
+           | Call { name; argument } when Option.is_some (Integration.Hub.bound bus.host.hub ~name argument) -> Value.Pure
+           | _ -> Handler.class_of devices tool)
+         ~rules:(fun _ _ -> Handler.Allow)
+         ~person:(fun question ->
+           match question with
+           | Plain text when String.starts_with ~prefix:"teaide:" text -> Lwt.return Device.Agrees
+           | Plain _ | Steered _ -> Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget) (Consent.teagent question))
+         ~journal:Fun.id
+         {
+           perform =
+             (fun tool sources () ->
+               match tool with
+               | Call { name; argument } -> Lwt.map (fun result -> Handler.Performed (result, ())) (answered ~name argument sources)
+               | Open _ | Duplicate _ -> Lwt.return (Handler.Performed (Ok Value.V_unit, ()))
+               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
+         })
   in
   Lwt.map
     (fun (outcome, ()) ->
@@ -440,6 +460,7 @@ let failure_code : Protocol.widget_failure -> string = function
   | Budget_exhausted -> "budget_exhausted"
   | Crashed _ -> "crashed"
   | Interpreter_stuck _ -> "interpreter_stuck"
+  | Too_large _ -> "too_large"
   | Undeclared { module_name; name } -> "undeclared " ^ module_name ^ "." ^ name
   | Misshaped _ -> "misshaped"
   | Task_failed -> "task_failed"
@@ -497,9 +518,9 @@ let broken t name failure =
   append t (Widget_failed { widget = Widget_id name; failure });
   Broken
 
-let listened t name program live fed =
+let listened t name manifest program live fed =
   let open Lwt_result.Syntax in
-  let bus = bus t name in
+  let bus = bus t name manifest in
   let digest source json =
     match Hashtbl.find_opt t.digests source with
     | Some (seen, digest) when seen == json -> digest
@@ -557,7 +578,7 @@ let moved t name (running : running) =
              fed;
              view = (match (course, running.view) with Moved, Current drawn -> Behind drawn | Still, view | Moved, (Behind _ as view) -> view);
            }))
-    (listened t name running.program running.live running.fed)
+    (listened t name running.manifest running.program running.live running.fed)
 
 let libraries sources =
   let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ] in
@@ -586,17 +607,19 @@ let build (t : t) name source =
   if List.mem name (taken t) then
     Lwt.return (broken t name Name_taken)
   else
-    match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries [ source ] @ [ (name, source) ]) ~entries:[ main ] with
+    let sources = libraries [ source ] @ [ (name, source) ] in
+    match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ] with
     | Error report -> Lwt.return (broken t name (Compile_failed { report }))
     | Ok modules -> (
-        let program = Interp.load ~budget:(Each 5_000_000) modules in
+        let program = Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget modules
+        and manifest = Manifest.declared (devices t) (List.map snd sources) in
         match Live.started program main with
         | Error error -> Lwt.return (broken t name (failure error))
         | Ok (live, tasks) ->
             let open Lwt_result.Syntax in
             Lwt.map
               (Result.fold ~error:(broken t name) ~ok:(fun running -> Running running))
-              (let* live = settled (bus t name) program live tasks in
+              (let* live = settled (bus t name manifest) program live tasks in
                let sources =
                  Result.fold ~error:(fun _ -> [])
                    ~ok:
@@ -608,25 +631,27 @@ let build (t : t) name source =
                  |> List.sort_uniq compare
                in
                append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources });
-               let* live, fed, _ = listened t name program live [] in
+               let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name live None) in
-               Lwt.return_ok { program; live; fed; view = Current drawn }))
+               Lwt.return_ok { program; manifest; live; fed; view = Current drawn }))
 
 let candidate (t : t) name modules =
   let open Lwt_result.Syntax in
   let main = { Value.module_name = name; name = "main" } in
   let broken result = Result.map_error (fun failure -> Protocol.Layer_broken { failure }) result in
+  let sources = libraries (List.map snd modules) @ modules in
+  let manifest = Manifest.declared (devices t) (List.map snd sources) in
   let* program =
     Lwt.return
       (Result.map
-         (Interp.load ~budget:(Each 5_000_000))
+         (Interp.load ~budget:(Each 5_000_000) ~space:(space t).layer)
          (Result.map_error
             (fun report -> Protocol.Layer_broken { failure = Compile_failed { report } })
-            (Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ main ])))
+            (Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ])))
   in
   let* live, tasks = Lwt.return (broken (Result.map_error failure (Live.started program main))) in
-  let* live = Lwt.map broken (settled (bus t name) program live tasks) in
-  let* live, fed, _ = Lwt.map broken (listened t name program live []) in
+  let* live = Lwt.map broken (settled (bus t name manifest) program live tasks) in
+  let* live, fed, _ = Lwt.map broken (listened t name manifest program live []) in
   let* value = Lwt.return (broken (Result.map_error failure (Live.drawn live))) in
   let* desktop =
     Lwt.return
@@ -635,14 +660,14 @@ let candidate (t : t) name modules =
          (Layers.Desktop.of_wire (Wire.json value)))
   in
   Option.fold
-    ~none:(Lwt.return_ok ({ compiled = program; started = live; fed_with = fed }, desktop))
+    ~none:(Lwt.return_ok ({ compiled = program; manifest; started = live; fed_with = fed }, desktop))
     ~some:(fun chord -> Lwt.return_error (Protocol.Layer_binds_system_key { chord = Layers.Desktop.chord_text chord }))
     (Layers.Desktop.system_binding desktop)
 
 let restack_pack (t : t) ((pack, viewer), stacked) =
   let open Lwt.Syntax in
   let report : Protocol.layer_failure -> string = function
-    | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Misshaped { report } } -> report
+    | Layer_broken { failure = Compile_failed { report } | Crashed { report } | Interpreter_stuck { report } | Too_large { report } | Misshaped { report } } -> report
     | Layer_broken { failure } -> failure_code failure
     | Layer_binds_system_key { chord } -> "It binds " ^ chord ^ ", a key of the system's: the palette, Escape and Space stay the system's."
     | Layer_not_a_desktop { report } -> "It does not draw a desktop: " ^ report
@@ -734,9 +759,9 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; live; fed; view = Current drawn }; doc = None })
+                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None })
                      (drew t name live previous)))
-              (listened t name chosen.compiled chosen.started chosen.fed_with)
+              (listened t name chosen.manifest chosen.compiled chosen.started chosen.fed_with)
           in
           match outcome with
           | Built running | Kept_last_good { running; _ } | Fell_back { running; _ } -> installed running
@@ -986,20 +1011,20 @@ let event t ~widget ~path ~text ~reply =
             tasks)
           (moved t name { running with live; view = Behind drawn })
   in
-  let rec performed program fuel tasks =
+  let rec performed program manifest fuel tasks =
     match tasks with
     | [] -> Lwt.return_unit
     | _ :: _ when fuel = 0 ->
         Lwt_mutex.with_lock t.lock (fun () -> Lwt.map ignore (Option.fold ~none:(Lwt.return []) ~some:(fun found -> advanced found (Error Protocol.Endless_commands)) (still program)))
     | task :: rest ->
-        Lwt.bind (ran bus program task) (fun message ->
+        Lwt.bind (ran { (bus t name manifest) with audience = Person reply } program task) (fun message ->
             Lwt.bind
               (Lwt_mutex.with_lock t.lock (fun () ->
                    Option.fold ~none:(Lwt.return [])
                      ~some:(fun ((_, running) as found) ->
                        advanced found (Result.bind message (fun message -> Result.map_error failure (Live.updated running.live message))))
                      (still program)))
-              (fun more -> performed program (fuel - 1) (rest @ more)))
+              (fun more -> performed program manifest (fuel - 1) (rest @ more)))
   in
   Telemetry.Span.lwt
     ~measure:{ histogram = Widget_update; attributes = [ ("teaide.widget", `String name); ("teaide.cause", `String "event") ] }
@@ -1014,10 +1039,10 @@ let event t ~widget ~path ~text ~reply =
              let (Current drawn | Behind drawn) = running.view in
              match Result.bind (Live.message running.live ~view:drawn.value steps arguments) (Live.updated running.live) with
              | Error error -> Lwt.map (fun () -> None) (problem (Widget_rejected_event { widget; failure = failure error }))
-             | Ok updated -> Lwt.map (fun tasks -> Some (running.program, tasks)) (advanced (entry, running) (Ok updated)))
+             | Ok updated -> Lwt.map (fun tasks -> Some (running.program, running.manifest, tasks)) (advanced (entry, running) (Ok updated)))
          | _, None -> Lwt.map (fun () -> None) (problem (Widget_path_unreadable { widget }))
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
-    (Option.fold ~none:Lwt.return_unit ~some:(fun (program, tasks) -> performed program 64 tasks))
+    (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
 
 let watch t ~sources ~reply =
   let number = !(t.watcher) in
@@ -1053,7 +1078,7 @@ let watch t ~sources ~reply =
 
 let view t ~call ~value ~reply =
   let open Lwt_result.Syntax in
-  let bus = { rows = [ ("teaide.view", value) ]; host = t; audience = Nobody; widget = Protocol.Widget_id "TeaideView" } in
+  let bus = { rows = [ ("teaide.view", value) ]; host = t; audience = Nobody; widget = Protocol.Widget_id "TeaideView"; manifest = Manifest.declared [] [] } in
   Lwt.bind
     (let* program = Lwt.return (Lazy.force t.viewer) in
      let* live, tasks = Lwt.return (Result.map_error failure (Live.started program { Value.module_name = "TeaideView"; name = "main" })) in

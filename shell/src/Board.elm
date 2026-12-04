@@ -37,7 +37,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, Steering, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -91,7 +91,7 @@ type Resolution
 
 
 type alias Consent =
-    { id : ConsentId, asker : Asker, call : ConsentCall, resolution : Resolution }
+    { id : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, resolution : Resolution }
 
 
 type alias Conflict =
@@ -433,7 +433,7 @@ settle body board =
         ConsentAsked asked ->
             let
                 consent =
-                    { id = asked.consent, asker = asked.asker, call = asked.call, resolution = Open }
+                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, resolution = Open }
             in
             { board | consents = Dict.insert (consentIdToString asked.consent) consent board.consents, order = board.order ++ [ Permission consent ] }
 

@@ -28,7 +28,7 @@ let environment =
               "CLAUDE_CODE_DISABLE_CLAUDE_MDS=1";
             ])))
 
-let message = Gen.(map2 (fun role text -> { Llm.role; text }) (oneof_list [ Llm.User; Assistant ]) Pbt.utf8)
+let message = Gen.(map2 (fun role text -> { Llm.role; parts = [ Text text ] }) (oneof_list [ Llm.User; Assistant ]) Pbt.utf8)
 
 let walked argv =
   let bare = [ "-p"; "--safe-mode"; "--strict-mcp-config"; "--disable-slash-commands"; "--no-session-persistence"; "--exclude-dynamic-system-prompt-sections"; "--include-partial-messages"; "--verbose" ]
@@ -51,7 +51,7 @@ let () =
         Gen.(pair arguments environment)
         (fun (args, environment) ->
           let claude = Claude.of_args ~program:"/usr/local/bin/claude" args in
-          let run = Claude.run claude ~folder ~environment ~system:"the system" [ { Llm.role = User; text = "the task" } ] in
+          let run = Claude.run claude ~folder ~environment ~system:"the system" [ { Llm.role = User; parts = [ Text "the task" ] } ] in
           let once flag value pairs = List.length (List.filter (( = ) (flag, value)) pairs) = 1 in
           let model =
             let rec last found = function

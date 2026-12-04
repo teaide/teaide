@@ -88,7 +88,7 @@ let () =
   | Error _ -> check "the replay provider reads its script" (Error "not read")
   | Ok model ->
       let turn cue history = Lwt_main.run (Model.turn model ~cue ~limit:Model.longest ~system:"" history) in
-      let user = { Llm.role = User; text = "task" } and assistant = { Llm.role = Assistant; text = "reply" } in
+      let user = { Llm.role = User; parts = [ Text "task" ] } and assistant = { Llm.role = Assistant; parts = [ Text "reply" ] } in
       check "a replayed turn answers with the recorded text and usage"
         (match turn (Planning { goal = "Fix the posts API crash" }) [ user ] with
         | Ok { reply = { text = "first\nturn"; usage = { input = 10; output = 2; _ } }; _ } -> Ok ()
@@ -116,7 +116,7 @@ let () =
            Lwt_main.run
              (Lwt.pick
                 [
-                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~limit:Model.longest ~system:"" [ { Llm.role = User; text = "task" } ]);
+                  Lwt.map (fun _ -> `Answered) (Model.turn model ~cue:(Planning { goal = "a lost call" }) ~limit:Model.longest ~system:"" [ { Llm.role = User; parts = [ Text "task" ] } ]);
                   Lwt.map (fun () -> `Waiting) (Lwt_unix.sleep 0.3);
                 ])
          with
@@ -132,7 +132,7 @@ let () =
   | Error _ -> check "the command provider reads its setup" (Error "not read")
   | Ok model ->
       check "a model command that exits before it reads a long prompt is a fault of the turn, not a lost call"
-        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~limit:Model.longest ~system:(String.make 400_000 'x') [ { Llm.role = User; text = "task" } ]) with
+        (match Lwt_main.run (Model.turn model ~cue:(Planning { goal = "g" }) ~limit:Model.longest ~system:(String.make 400_000 'x') [ { Llm.role = User; parts = [ Text "task" ] } ]) with
         | Error (`Model (Protocol.Command_exited { code = 3; _ })) -> Ok ()
         | Error (`Model fault) -> Error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
         | Ok _ -> Error "answered"
@@ -197,7 +197,7 @@ let () =
       ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
       ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
       let call = Protocol.Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [] } in
-      let asked = Consent.ask log ~session (For_agent agent) call in
+      let asked = Consent.ask log ~session (For_agent agent) (Plain call) in
       check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");
       let consent =
         List.find_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log 0)
@@ -205,12 +205,12 @@ let () =
       Option.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always }))) consent;
       check "Always lets the call through" (match run asked with Device.Agrees -> Ok () | Declines -> Error "declined");
       check "Always holds for another agent of the goal"
-        (match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a2")) call) with Return Agrees -> Ok () | _ -> Error "asked again");
+        (match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a2")) (Plain call)) with Return Agrees -> Ok () | _ -> Error "asked again");
       check "Always does not hold for another tool"
         (match
            Lwt.state
              (Consent.ask log ~session (For_agent agent)
-                (Integration_call { integration = "slack"; tool = "slack_delete"; arguments = `Assoc [] }))
+                (Plain (Integration_call { integration = "slack"; tool = "slack_delete"; arguments = `Assoc [] })))
          with
         | Sleep -> Ok ()
         | _ -> Error "granted"));

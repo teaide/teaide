@@ -192,28 +192,37 @@ let named t chosen =
   | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
   | Absent -> t
 
+let words (message : Llm.message) = String.concat "" (List.map (function Llm.Text text -> text | Image _ -> "") message.parts)
+
 let content ~project (message : Llm.message) =
-  let pieces = Design.Shot.pieces message.text in
-  match (message.role, List.exists (function Design.Shot.Shown _ -> true | Words _ -> false) pieces) with
-  | Assistant, _ | User, false -> `String message.text
+  let image ~media data =
+    `Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ]
+  in
+  let blocks =
+    List.concat_map
+      (function
+        | Llm.Image { media; data } -> [ `Image (image ~media data) ]
+        | Text text ->
+            List.map
+              (function
+                | Design.Shot.Words text -> `Words text
+                | Shown id -> (
+                    match In_channel.with_open_bin (Design.Shot.path ~project id) In_channel.input_all with
+                    | exception Sys_error _ -> `Gone ("(the shot " ^ Design.Shot.Id.to_string id ^ " is no longer kept)")
+                    | png -> `Image (image ~media:"image/png" (Base64.encode_string png))))
+              (Design.Shot.pieces text))
+      message.parts
+  in
+  match (message.role, List.exists (function `Image _ | `Gone _ -> true | `Words _ -> false) blocks) with
+  | Assistant, _ | User, false -> `String (words message)
   | User, true ->
       `List
         (List.filter_map
            (function
-             | Design.Shot.Words "" -> None
-             | Words text -> Some (`Assoc [ ("type", `String "text"); ("text", `String text) ])
-             | Shown id -> (
-                 match In_channel.with_open_bin (Design.Shot.path ~project id) In_channel.input_all with
-                 | exception Sys_error _ ->
-                     Some (`Assoc [ ("type", `String "text"); ("text", `String ("(the shot " ^ Design.Shot.Id.to_string id ^ " is no longer kept)")) ])
-                 | png ->
-                     Some
-                       (`Assoc
-                         [
-                           ("type", `String "image");
-                           ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String "image/png"); ("data", `String (Base64.encode_string png)) ]);
-                         ])))
-           pieces)
+             | `Words "" -> None
+             | `Words text | `Gone text -> Some (`Assoc [ ("type", `String "text"); ("text", `String text) ])
+             | `Image block -> Some block)
+           blocks)
 
 let longest = 16000
 
@@ -222,7 +231,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
   let told = List.length (List.filter (fun (message : Llm.message) -> message.role = Assistant) history) in
-  let prompted = estimated system + List.fold_left (fun sum (message : Llm.message) -> sum + estimated message.text) 0 history in
+  let prompted = estimated system + List.fold_left (fun sum (message : Llm.message) -> sum + estimated (words message)) 0 history in
   let label =
     match cue with
     | Widget { wish } -> "widget: " ^ wish
@@ -456,11 +465,11 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                        ("system", `String system);
                        ( "prompt",
                          `String
-                           (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
+                           (Option.fold ~none:"" ~some:words
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) history)) );
                        ( "last",
                          `String
-                           (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
+                           (Option.fold ~none:"" ~some:words
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
                        ( "estimated",
                          `Assoc [ ("input", `Int prompted); ("output", `Int (Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered)) ] );
@@ -549,7 +558,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                             [
                               ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
                               ( "content",
-                                match (index = List.length history - 1, index, message.text) with
+                                match (index = List.length history - 1, index, words message) with
                                 | true, _, _ -> content ~project message
                                 | false, 0, text when text <> "" -> `List [ block ~kept:`Cached text ]
                                 | false, _, text -> `String text );

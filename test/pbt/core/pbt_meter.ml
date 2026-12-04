@@ -118,7 +118,7 @@ let () =
                 let before = !charged in
                 let replied =
                   Lwt_main.run
-                    (Servers.Meter.turn meter ~cue:(Critiquing { subject = subject index }) ~system [ { Llm.role = User; text = String.make turn.prompt 'x' } ])
+                    (Servers.Meter.turn meter ~cue:(Critiquing { subject = subject index }) ~system [ { Llm.role = User; parts = [ Text (String.make turn.prompt 'x') ] } ])
                 in
                 match replied with
                 | Ok _ -> `Answered

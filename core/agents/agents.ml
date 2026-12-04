@@ -327,33 +327,36 @@ let host t =
       };
     ]
 
-let answering hub ~apis ~asked question =
-  let marker = " out with " in
-  let called at =
-    match String.sub question at (String.length marker) = marker with
-    | false -> None
-    | true -> (
-        match Yojson.Safe.from_string (String.sub question (at + String.length marker) (String.length question - at - String.length marker)) with
-        | exception Yojson.Json_error _ -> None
-        | json -> Result.to_option (Value.tool_of_json json))
-  in
-  let served =
-    Option.bind
-      (List.find_map called (List.init (max 0 (String.length question - String.length marker + 1)) Fun.id))
-      (function
-        | Value.Call { name; argument } ->
-            Option.bind (Integration.Hub.bound hub ~name argument) (fun (bound : Integration.Hub.bound) ->
-                match bound.answered_by with `Core -> Some bound | `Server -> None)
-        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
-  in
-  let posted =
-    List.find_opt
-      (fun api -> List.exists (fun meth -> String.starts_with ~prefix:(meth ^ " " ^ Api.base api) question) [ "POST"; "PUT"; "PATCH"; "DELETE" ])
-      apis
-  in
-  match (served, posted) with
-  | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
-  | None, None -> asked question
+let answering hub ~apis ~asked (question : Device.question) =
+  match question with
+  | Steered _ -> asked question
+  | Plain text ->
+      let marker = " out with " in
+      let called at =
+        match String.sub text at (String.length marker) = marker with
+        | false -> None
+        | true -> (
+            match Yojson.Safe.from_string (String.sub text (at + String.length marker) (String.length text - at - String.length marker)) with
+            | exception Yojson.Json_error _ -> None
+            | json -> Result.to_option (Value.tool_of_json json))
+      in
+      let served =
+        Option.bind
+          (List.find_map called (List.init (max 0 (String.length text - String.length marker + 1)) Fun.id))
+          (function
+            | Value.Call { name; argument } ->
+                Option.bind (Integration.Hub.bound hub ~name argument) (fun (bound : Integration.Hub.bound) ->
+                    match bound.answered_by with `Core -> Some bound | `Server -> None)
+            | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
+      in
+      let posted =
+        List.find_opt
+          (fun api -> List.exists (fun meth -> String.starts_with ~prefix:(meth ^ " " ^ Api.base api) text) [ "POST"; "PUT"; "PATCH"; "DELETE" ])
+          apis
+      in
+      match (served, posted) with
+      | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
+      | None, None -> asked question
 
 let stepped model chosen = Option.fold ~none:model ~some:(Model.named model) chosen
 
@@ -399,7 +402,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
         append t (Agent_ruled { agent; rules = given }));
     briefing
   in
-  let consent call = waited_on_person t run.goal agent (Consent.ask t.log ~session:t.session (For_agent agent) call) in
+  let consent question = waited_on_person t run.goal agent (Consent.ask t.log ~session:t.session (For_agent agent) question) in
   let awaited pick =
     let from = Log.last t.log in
     fun body ->
@@ -474,7 +477,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                   let* consented =
                     match Yojson.Safe.Util.member "url" arguments with
                     | `Null -> Lwt.return Device.Agrees
-                    | _ -> consent (Integration_call { integration = "design"; tool; arguments })
+                    | _ -> consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "design"; tool; arguments }))
                   in
                   let+ result =
                     match consented with
@@ -531,15 +534,17 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                           Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string (Code.Search.json { searched with hits = List.filter visible searched.hits }))), state))
                         (found t ~root:(Worktree.directory tree) ~staged asked))
               | Some { access; integration; tool; arguments; run = call; _ } ->
+                  let question = Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration; tool; arguments }) in
                   let allowed =
-                    match (integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
-                    | "terminal", Some command -> Sessions.Settings.frees run.settings.autonomy ~command
-                    | _ -> Sessions.Settings.frees_tool run.settings.autonomy ~integration ~tool
+                    match (question, integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
+                    | Steered _, _, _ -> None
+                    | Plain _, "terminal", Some command -> Sessions.Settings.frees run.settings.autonomy ~command
+                    | Plain _, _, _ -> Sessions.Settings.frees_tool run.settings.autonomy ~integration ~tool
                   in
                   let* consented =
                     match (access, allowed) with
                     | Reads, _ | Changes, Some _ -> Lwt.return Device.Agrees
-                    | Changes, None -> consent (Integration_call { integration; tool; arguments })
+                    | Changes, None -> consent question
                   in
                   let+ result =
                     match consented with
@@ -614,7 +619,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
       person =
         (fun question ->
           woken ();
-          answering t.hub ~apis ~asked:(fun question -> consent (Teagent_question { question })) question);
+          answering t.hub ~apis ~asked:(fun question -> consent (Consent.teagent question)) question);
       handler =
         Handler.asking
           (fun ~question answers ->
@@ -853,7 +858,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   and merging = Lwt_mutex.create () in
   let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
-    let granted = Os.granted t.project ~net:[] ~apis:(usable t settings) in
+    let granted = Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub) in
     Job.root ~clock:Lwt_unix.sleep ~journal:turns
       (Result.value ~default:granted (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] granted))
       (Servers.Meter.quota ~tokens:settings.budget)
@@ -1300,7 +1305,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           match Layout.Arranging.read reply.text with
           | Error refusal when number < 2 ->
               attempt (number + 1)
-                (history @ [ { Llm.role = Assistant; text = reply.text }; { Llm.role = User; text = Layout.Arranging.explained refusal ^ " Answer again with one ```json block." } ])
+                (history @ [ { Llm.role = Assistant; parts = [ Text reply.text ] }; { Llm.role = User; parts = [ Text (Layout.Arranging.explained refusal ^ " Answer again with one ```json block.") ] } ])
           | Error refusal ->
               append t (Agent_failed { agent; reason = Layout.Arranging.explained refusal });
               Lwt.return (Some (Protocol.Plan_unreadable { report = Layout.Arranging.explained refusal }))
@@ -1319,7 +1324,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
           | `Stopped cause -> append t (Agent_stopped { agent; cause }));
           None
-      | None -> attempt 1 [ { Llm.role = User; text = task.brief } ]
+      | None -> attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
     in
     released agent;
     ended (Option.value ~default:(ending ()) failed)
@@ -2083,7 +2088,7 @@ let ask t ~thread ~recalled ~context text =
            });
       let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
       let apis = usable t settings in
-      let os = Os.only [ Os.Read; Grep ] (Os.granted t.project ~net:[] ~apis) in
+      let os = Os.only [ Os.Read; Grep ] (Servers.granted ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub)) in
       let workspace = Os.workspace os in
       let job =
         Job.root ~clock:Lwt_unix.sleep ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os

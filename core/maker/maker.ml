@@ -214,6 +214,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     | Budget_exhausted -> "The widget ran out of its step budget and was stopped."
     | Crashed { report } -> "The widget crashed: " ^ report
     | Interpreter_stuck { report } -> "The interpreter failed: " ^ report
+    | Too_large { report } -> "The widget grew past the memory it is given and was stopped: " ^ report
     | Undeclared { module_name; name } -> "There is no declaration of " ^ module_name ^ "." ^ name
     | Task_failed -> "A task of the widget ended in an error."
     | Calls_exhausted -> "The widget ran out of its call budget."

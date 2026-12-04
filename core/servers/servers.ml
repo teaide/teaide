@@ -38,6 +38,18 @@ module Journal = struct
       (Option.bind (Sys.getenv_opt "TEAIDE_REPLAY_GOALS") (function "" -> None | replayed -> Some replayed))
 end
 
+let confined ~opened os =
+  Os.withholding
+    [
+      {
+        Tools.path = Result.get_ok (Tools.Path.of_string ".teaide");
+        except = List.filter_map (fun path -> Result.to_option (Tools.Path.of_string path)) ([ "rules"; "threads"; "workspace"; "brief.md" ] @ opened);
+      };
+    ]
+    os
+
+let granted ~project ~apis ~untrusted = Os.untrusting untrusted (confined ~opened:[] (Os.granted project ~net:[] ~apis))
+
 module Meter = struct
   type heard = Began | Streamed of Streaming.Event.t | Over
   type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
@@ -60,7 +72,7 @@ module Meter = struct
     Result.value ~default:Job.Quota.unlimited (Job.Quota.of_limits ~steps:max_int ~tokens:(max 0 tokens) ~seconds:max_int ~shells:max_int)
 
   let bounded ~project ~journal ~tokens model =
-    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (Os.granted project ~net:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
+    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (granted ~project ~apis:[] ~untrusted:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
 
   let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
@@ -124,8 +136,8 @@ end
 module Turn = struct
   type said = Said of Llm.message [@@unboxed]
 
-  let person text = Said { Llm.role = User; text }
-  let model text = Said { Llm.role = Assistant; text }
+  let person text = Said { Llm.role = User; parts = [ Text text ] }
+  let model text = Said { Llm.role = Assistant; parts = [ Text text ] }
 
   let asked meter ~cue ?stable ~system history =
     Lwt.map
@@ -146,7 +158,11 @@ module Root = struct
   let directory ~project = function Inside names -> List.fold_left Filename.concat project names | Outside folder -> folder
 
   let granted ~project folder =
-    let os = Os.granted project ~net:[] in
+    let os =
+      confined
+        ~opened:(match folder with Inside (".teaide" :: (_ :: _ as names)) -> [ String.concat "/" names ] | Inside _ | Outside _ -> [])
+        (Os.granted project ~net:[])
+    in
     Result.map_error
       (fun report -> `Root report)
       (Result.bind
