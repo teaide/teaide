@@ -109,6 +109,8 @@ Find in files, replace, the Explorer's file operations, the Timeline and the pal
 
 A widget's text fields (`Widget.textInput`, `findInFiles`, `replaceInFiles`) keep their text in the shell (`shell/src/Typing.elm`): the field draws the newest text typed whatever the core echoes and survives being redrawn, the first change goes to the core at once and, while the person types, at most one change per 60 ms tick, always the newest. Its property tests: `cd test/e2e && node typing.mjs` (fast-check on the compiled module); fast typing into Search end to end is in `plain-repo.mjs`.
 
+Where the phone composer's words go (`shell/src/Aim.elm`, D63) has its property test the same way: `cd test/e2e && node aim.mjs` (a Start never becomes a follow-up; a follow-up goes only to the goal the composer shows).
+
 GitHub (every screen and action of the GitHub workspace on the demo server, then a live GitHub entry whose writes ask the consent card; needs the taxonomy submodule, no npm packages): `cd test/e2e && node github.mjs`.
 
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
