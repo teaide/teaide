@@ -192,6 +192,30 @@
   :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
 }
 
+/* Source control's files (D73): one line per file at any width of its own, the badge, the file's name, its folder cut
+   at its start with an ellipsis (the folder gives way before the name, then the name), the actions always at the end;
+   under 20rem of its own the folder goes and the name has the line */
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table { container: scm-files / inline-size; overflow-x: visible; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table :is(cds-table, cds-table-body) { display: block; inline-size: 100%; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table::part(inner-container),
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table::part(content) { display: block; inline-size: 100%; min-inline-size: 0; overflow: visible; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-head { display: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-row { box-sizing: border-box; inline-size: 100%; display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: 2rem; padding-inline: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-row:hover { background: var(--cds-layer-hover-01); }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell { display: block; inline-size: auto; min-inline-size: 0 !important; padding: 0 !important; border: 0; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child { flex: 1 1 auto; overflow: hidden; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:last-child { flex: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell .cds--stack-horizontal { flex-wrap: nowrap !important; align-items: center; min-inline-size: 0; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .cds--stack-horizontal > :not(cds-link, .tone-muted) { flex: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link { flex: 0 1 auto; min-inline-size: 2rem; overflow: hidden; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link::part(link) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted { flex: 0 1000 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: start; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted::before { content: "\200E"; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link .w-clip { display: block; max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+@container scm-files (max-width: 20rem) {
+  :is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted { display: none; }
+}
+
 /* The Integrations panel's tool table under 30rem of its own width (D61): a stacked list, each tool's name and chips on
    a line, what it does under them, then Make widget; words wrap only between words, a long name is clipped at its start */
 :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table { container-type: inline-size; }

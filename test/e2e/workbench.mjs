@@ -421,7 +421,7 @@ check("the editor reloads the reverted file", await settled((selector) => !(docu
 const sourceControl = chrome.packed ? '.wb-view[data-view="scm"]' : "#w-SourceControl";
 const showSourceControl = () => (chrome.packed ? chrome.showView(page, "scm") : chrome.go(page, "Widgets"));
 await showSourceControl();
-await settled((at) => !!document.querySelector(at) && /config\/docs\.ts/.test(document.querySelector(at)?.innerText ?? ""), sourceControl, 60000);
+await settled((at) => !!document.querySelector(at) && /docs\.ts/.test(document.querySelector(at)?.innerText ?? ""), sourceControl, 60000);
 await chrome.go(page, "Widgets");
 writeFileSync(join(project, "config/site.ts"), readFileSync(join(project, "config/site.ts"), "utf8") + "\nexport const fromWidget = 1\n");
 await settled(() => /config\/site\.ts/.test(document.querySelector("#w-Changes")?.innerText ?? ""), null, 30000);
@@ -431,7 +431,7 @@ check("Open changes in the Changes widget opens the diff against HEAD", await se
 check("the widget's diff shows the new line", await settled(() => [...document.querySelectorAll('#code .code-editor[data-key="head:config/site.ts"] .cm-merge-b .cm-changedLine')].some((line) => line.textContent.includes("fromWidget")), null, 20000));
 await showSourceControl();
 await page.locator(sourceControl).scrollIntoViewIfNeeded();
-await page.locator(sourceControl).getByText("config/site.ts", { exact: true }).first().click();
+await page.locator(sourceControl).getByText("site.ts", { exact: true }).first().click();
 if (!chrome.packed) await page.locator(`${sourceControl} cds-button`, { hasText: "Open changes" }).first().click();
 check(chrome.packed ? "picking a file in the Source control dock opens its unstaged diff in the main area" : "Open changes in the Source control widget opens the unstaged diff against the index", await settled(() => !document.querySelector("#code")?.hidden && document.querySelector("#code-tabs")?.getAttribute("value") === "index:config/site.ts", null, 20000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 

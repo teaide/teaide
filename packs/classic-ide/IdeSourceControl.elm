@@ -539,7 +539,16 @@ view (Model model) =
                     , Widget.table [ "File", "" ]
                         (List.map
                             (\(Entry e) ->
-                                [ Widget.line [ badge e.change, Widget.link e.path (OpenChanges e.path side) ]
+                                [ Widget.line
+                                    (badge e.change
+                                        :: (case List.reverse (String.split "/" e.path) of
+                                                file :: (_ :: _ as folders) ->
+                                                    [ Widget.link file (OpenChanges e.path side), Widget.muted (String.join "/" (List.reverse folders)) ]
+
+                                                _ ->
+                                                    [ Widget.link e.path (OpenChanges e.path side) ]
+                                           )
+                                    )
                                 , Widget.line (rowActions (Entry e))
                                 ]
                             )

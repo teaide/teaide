@@ -8,7 +8,8 @@
 //   - an agent's change (replay) is accepted, merged into its goal's branch, then brought into ir2 after a preview;
 //   - the agents' branches are labelled by their goal and grouped apart from the person's;
 //   - every preset shows the same workspace switcher, and the key map scrolls, searches and closes on Esc.
-// Geometry is measured with geometry-probe.mjs at 1440 × 900 and 2000 × 1090.
+// Geometry is measured with geometry-probe.mjs at 1440 × 900 and 2000 × 1090, and the Source control dock at 240, 320,
+// 390 and 1440 px keeps each file on one line (D73).
 // Usage: node plain-repo.mjs [build dir] [screenshots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -76,6 +77,8 @@ writeFileSync(join(plain, "dune-project"), "(lang dune 3.0)\n");
 writeFileSync(join(plain, "lib/dune"), "(library\n (name sqlgg))\n");
 writeFileSync(join(plain, "lib/prelude.ml"), prelude);
 writeFileSync(join(plain, "lib/names.ml"), names);
+mkdirSync(join(plain, "src/some/deeper/folder"), { recursive: true });
+writeFileSync(join(plain, "src/some/deeper/folder/a_rather_long_module_name_of_the_slice.ml"), "let answer = 42\n");
 writeFileSync(join(plain, "README.md"), "# sqlgg slice\n\nA few modules of sqlgg for TeaIDE's plain-repository test.\n");
 writeFileSync(join(plain, ".gitignore"), "_build/\n");
 git(plain, "add", "-A");
@@ -374,6 +377,7 @@ check(
 );
 await shot(page, "plain-source-control-1440-g100");
 // D39: the dock lists files and opens their diff in the main area; an added file's diff is one column
+writeFileSync(join(plain, "src/some/deeper/folder/a_rather_long_module_name_of_the_slice.ml"), "let answer = 43\n");
 writeFileSync(join(plain, "NEW_DESCRIPTION.md"), Array.from({ length: 24 }, (_, at) => `Line ${at + 1} of a description nobody tracks yet.`).join("\n") + "\n");
 writeFileSync(join(plain, "README.md"), "# sqlgg slice\n\nA few modules of sqlgg for TeaIDE's plain-repository test, changed by the person.\n");
 const fitted = (page) => page.evaluate(() => { const shown = document.querySelector(`#code .code-editor[data-key="${CSS.escape(document.querySelector("#code-tabs")?.getAttribute("value") ?? "")}"]`); const bar = shown?.querySelector(".code-diff-layout"); const surface = shown?.querySelector("x-editor"); return { fit: bar?.dataset.fit, value: bar?.getAttribute("value"), disabled: !!bar?.querySelector('cds-content-switcher-item[value="split"][disabled]'), title: bar?.getAttribute("title") ?? "", width: Math.round(surface?.getBoundingClientRect().width ?? 0), merge: !!shown?.querySelector(".cm-mergeView") }; });
@@ -411,6 +415,27 @@ for (const [width, height] of [[1440, 900], [2000, 1090]]) {
   check(`D39 at ${width} × ${height}: the dock holds no diff and no full-width button`, await sized.evaluate(() => { const view = document.querySelector('.wb-view[data-view="scm"]'); return !view.querySelector("x-diff, .cm-editor") && ![...view.querySelectorAll("cds-button")].some((button) => /Open changes/.test(button.textContent)); }));
   await geometry(sized, dock, `D39: the Source control dock at ${width} × ${height}`);
   await geometry(sized, "#code", `D39: the diff in the main area at ${width} × ${height}`);
+  if (width === 1440) {
+    const kept = await sized.evaluate(() => { const { width, maxWidth, minWidth } = document.querySelector('.wb-view[data-view="scm"]').style; return { width, maxWidth, minWidth }; });
+    for (const docked of [240, 320, 390, 1440]) {
+      await sized.evaluate((docked) => Object.assign(document.querySelector('.wb-view[data-view="scm"]').style, { width: `${docked}px`, maxWidth: "none", minWidth: "0" }), docked);
+      await sized.waitForTimeout(150);
+      const rows = await sized.evaluate(() => {
+        const view = document.querySelector('.wb-view[data-view="scm"]');
+        const edge = view.getBoundingClientRect().right;
+        return [...view.querySelectorAll(".w-table cds-table-row")].filter((row) => row.checkVisibility()).map((row) => {
+          const parts = [row.querySelector("cds-tag, .w-badge, cds-table-cell:first-child .cds--stack-horizontal > :first-child"), row.querySelector("cds-table-cell:first-child cds-link")].filter(Boolean).map((part) => part.getBoundingClientRect());
+          const box = row.getBoundingClientRect();
+          return { text: row.innerText.replace(/\s+/g, " ").slice(0, 60), oneLine: parts.length === 2 && parts.every((part) => part.top < box.bottom && part.bottom > box.top && Math.abs(part.top + part.height / 2 - (parts[0].top + parts[0].height / 2)) < 4), inside: box.right <= edge + 1 && parts.every((part) => part.right <= edge + 1), tall: box.height <= 40 };
+        });
+      });
+      const broken = rows.filter((row) => !row.oneLine || !row.inside || !row.tall);
+      check(`D73: in a ${docked} px Source control dock each file row is one line, badge and name side by side, inside the dock (${rows.length} rows)`, rows.length >= 3 && broken.length === 0, JSON.stringify(broken.slice(0, 3)));
+      await geometry(sized, dock, `D73: the Source control dock ${docked} px wide`);
+      if (shots) await sized.locator(dock).screenshot({ path: join(shots, `d73-source-control-${docked}@2x.png`) }).catch(() => null);
+    }
+    await sized.evaluate((style) => Object.assign(document.querySelector('.wb-view[data-view="scm"]').style, style), kept);
+  }
   if (shots) {
     await sized.locator(dock).screenshot({ path: join(shots, `d39-source-control-${width}@2x.png`) }).catch(() => null);
     await sized.locator("#code .wb-editors").first().screenshot({ path: join(shots, `d39-added-file-diff-${width}@2x.png`) }).catch(() => null);
