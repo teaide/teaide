@@ -1,6 +1,6 @@
 # Software for TeaIDE
 
-Design, 2026-12-04. Steps 1 and 2 of the order (below) are built; the rest is design. It builds on `docs/os.md` (TeaIDE as an operating system), `docs/kernel.md` (teagent as its kernel) and `docs/self.md` (TeaIDE knows itself).
+Design, 2026-12-04. Steps 1 and 2 of the order (below) are built, and so are servers, mounts and the network for apps (teagent 66be9d6, below); the rest is design. It builds on `docs/os.md` (TeaIDE as an operating system), `docs/kernel.md` (teagent as its kernel) and `docs/self.md` (TeaIDE knows itself).
 
 The maintainer's words: TeaIDE should be like a real operating system, one that people write software for and ask their own LLMs to write software for. Anything can run in it, because almost everything in it is interpreted:
 - a canvas drawn with GLSL shaders;
@@ -52,7 +52,7 @@ TeaIDE publishes:
   "entries": [ "StarField" ] }
 ```
 
-`kinds` and `entries` are never empty (`'a * 'a list`), `rights.files` is none/reads/acts, `rights.commands` none/run, `rights.network` none or `{ "hosts": [...] }`. The rights become the ceiling's grants (`Module {name; access}`, `Call`, `Files`, `Commands`).
+`kinds` and `entries` are never empty (`'a * 'a list`), `rights.files` is none/reads/acts, `rights.commands` none/run, `rights.network` none or `{ "hosts": [...] }`. `scheme` (lowercase letters and digits, such as `recipes`) is there exactly when `kinds` holds `server` or `filesystem`. The rights become the ceiling's grants (`Module {name; access}`, `Call`, `Files`, `Commands`, `Hosts`).
 
 **The ceiling.** `Widgets.Manifest.within` meets what the imports need (each imported integration module, plus `listen`) with what app.json grants: a call passes only when both let it. An imported module that app.json grants nothing of fails the load as `right_missing`, and the widget's card says "It imports jira, which app.json does not grant: add "jira": "reads" (or "acts") in rights.modules." A misshaped app.json fails as `app_unreadable` with the parser's sentence.
 
@@ -70,13 +70,36 @@ TeaIDE publishes:
 
 Tests: `test/pbt/apps/test_examples.ml` (every example parses, loads within its own rights, passes its replay and appears whole in llms.txt; `teaide new app` of every kind gives an app whose replay passes); `test/pbt/apps/pbt_apps.ml` (app.json prints and parses back equal; the ceiling never lets through a call that app.json does not grant or the imports do not need, a withheld app no changing call, and a module granted nothing fails the load; words for a new app in English and Russian); `test/pbt/node` (`teaide new app` prints and parses back); `test/e2e/new-app.mjs` (a canvas app made by `teaide new app` loads live, draws, and its one consent card lists its rights).
 
-What is left of step 1:
-- **Servers are not routed (R-T166).** `Scheme.Server` is the protocol, and the server and filesystem examples answer it, but only from their own view: the host does not route `recipes:` or `scratch:` to an app's Elm server, because teagent host servers run OCaml handlers and cannot yet hold an interpreted program's `answer` and its model between requests.
-- **Filesystems are not mounted (R-T168).** No namespace takes a mount from an app's manifest, so an agent's file tools do not see `scratch:` as a folder, and no write to it goes through review.
-- **Network.** `rights.network` is parsed, shown on the card and kept, but no widget has a fetch device, so every app has no network whatever it declares.
+What is left of step 1 (servers, mounts and the network are built since, below):
 - **Installing.** The card comes on an app's first run; there is no install step, catalog or signature yet, and "known author" is only `teaide` and the owner.
 - **Words** reach the composer's path only; a voice or roster summon does not make apps yet, and the self map does not yet list an app's entries apart from its widgets.
 - The app-building MCP server (`app.new`, `app.check`, `app.run`, `app.shot`) is step 4.
+
+## Servers, mounts and the network (built 2026-12-04, teagent 66be9d6)
+
+teagent 29c20ad, 4416e24, 09f4e0e and 66be9d6 hold a program's `answer` and its model between requests, mount a scheme as a root, and give programs fetch to listed hosts. TeaIDE builds on them:
+- **The protocol is teagent's.** `Scheme` is a module of teagent's now (TeaIDE's `core/widgets/lib/Scheme.elm` is gone), so the name is reserved. A server is `Scheme.server { scheme, init, answer }` with `answer : Scheme.Request -> model -> ( Scheme.Response, model, Cmd msg )`; an answer with commands is refused for now. The two examples moved to it; their views call their own `answer` on a copy, which their replays check.
+- **An app's server runs on its own.** When an app whose `kinds` hold `server` or `filesystem` loads, and the person's standing for it is granted, the host compiles its first entry's `server` apart from its view and starts it with `Server.Program.started` under a job of its own, a child of the core's root (`app <name>, serving <scheme>:`). Each request's steps are charged to that job and bounded by 5,000,000 (the widget budget). The server's `scheme` must be app.json's. A new load of the app kills the old job and starts again, so the served model starts from `init` (the filesystem example's files are in memory and go with it).
+- **Mounted for the person and every agent.** `Servers.Mounts` holds every mount by name. `Servers.Mounts.granted` is the OS that goals, questions and the core's root (`Agents.widest`) start from: the project with each mount served by `Os.serving <scheme>` and a handle of that name, `Under /<scheme>`, with `Read` for a `server` app and `Read` and `Write` for a `filesystem` app. An agent reads and greps it like a folder (`readIn recipes "tea.md"`, `grepIn recipes { pattern, glob = "**" }`); an ambient `read "/recipes/tea.md"` is refused, and the contained shell does not see it. Writes and edits are staged in the overlay; the app's server sees `Write` or `Remove` only when the person accepts the diff and the agent's commit runs `Tools.commit`. A returned diff never reaches it.
+- **One root, shared.** teagent tells two served roots apart by the identity of what `Tools.served` built, and a goal's OS must hold the same roots as the core's root. `Servers.Mounts.granted` therefore builds the mounted OS once per project and set of APIs and keeps it until the mounts change, and each mount answers through the registry, so a restarted server keeps its root. When a person skips an API for a goal, that goal's OS is a different build, so it runs under a job of its own rather than under the core's root (requested of teagent as `Os.serving` taking a root built once).
+- **Another widget reads it.** The `Schemes` module (`core/widgets/lib/Schemes.elm`, a hosted device) has `Schemes.list scheme folder` and `Schemes.read scheme path`, both reading calls; a failure is `missing: …`, `refused: …` or `offline: …`. An app needs `"schemes": "reads"` for it.
+- **Offline.** A mount answers `Unavailable` while its server is not running: its app waits for the person to allow its rights, it does not load, or its server does not build, start or answer the scheme app.json names. The registry remembers how each mount last answered and tells whoever mounted it when that changes: the host journals `mount.offline { mount, widget, why }` and `mount.online`, and the app's card shows "offline: <why>" over its view. When an agent's read, write, edit or grep under an offline mount fails, its step line says "offline: /<scheme>: <why>"; the program itself reads teagent's "the mount is offline: …; try again later". An SSH machine will be one more mount in the same registry, with a closure over its connection as the answer and no widget.
+- **The network.** `Fetch` is plugged into every widget and layer. An app that imports it needs `rights.network` (else it does not load, and the card names `"network": { "hosts": [ ... ] }`). The ceiling grants `Handler.Ceiling.Hosts` with app.json's hosts, and the host answers `fetch.get` and `fetch.post` with `Device.fetched ~hosts` from the same grant, so a host outside the list is refused before any consent card, and so is every host while an unknown author's rights wait for the person. A plain widget has no hosts. What fetch answers counts as text from outside (R-T142).
+- **A fix on the way.** The scan offered an app's consent card again on every scan (an eager `Option.fold ~none:`), which a log that grows with mount events turned into a loop; it now offers once.
+
+Tests:
+- `test/pbt/apps/pbt_mounts.ml`: an agent's writes to the filesystem example's mounted folder never reach its server before the diff is approved, all of them do after, and none when it is returned.
+- `test/pbt/apps/pbt_apps.ml`: a widget's fetch reaches only app.json's hosts and only once granted; any other host is refused by the ceiling before the person, and by the fetch device too.
+- `test/pbt/apps/test_examples.ml`: the examples' replays on the new API.
+- `test/e2e/apps-served.mjs` (10 checks, recorded model): another widget reads `recipes:tea.md`; an agent's grep through the `recipes` handle finds it; the `/notes` mount of an app by an unknown author is offline on its card and in the agent's step line; the agent's write to `/scratch/plan.txt` waits in review, is not on the server before Accept, and is there after.
+
+What is left:
+- A server's commands are refused; running them under the app's ceiling and journal is what an S3 or SQLite server needs (teagent).
+- A server's model is lost when its app reloads; nothing persists a filesystem app's files.
+- Text an app's server answers is not yet marked as from outside (R-T142): a read through a mount is a plain `read`, and the untrusted marks name calls. Only granted apps are mounted meanwhile.
+- `Schemes` reads only; a widget writing to another app's filesystem would need a consent card per write.
+- The person's own file views do not list mounts yet, and an app's mount is shown only on its card.
+- The shared root holds for one set of APIs at a time (above).
 
 ## Canvas and GLSL
 
@@ -118,7 +141,7 @@ An app can serve a folder: S3, a Notion workspace, a database's tables, a game's
 - Writes go through review like any other change (`docs/os.md` §2.6).
 - "IDE AirDrop" (`docs/collaboration.md`, "Sharing anything") is a drop onto another person's mounted folder.
 
-Today an app can only answer the `Scheme` protocol from its own view (`examples/apps/filesystem`, in memory); routing a scheme to it and mounting it are what is left of step 1, above.
+An app of the kind `filesystem` is mounted this way today (`examples/apps/filesystem`, in memory, writable through review); see "Servers, mounts and the network" above.
 
 ## Games and gamification
 
