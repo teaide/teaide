@@ -72,6 +72,7 @@ type t = {
   active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
   focused : unit Lwt_condition.t;  (** Signalled when [active] or [people] changes. *)
   people : Yojson.Safe.t ref;  (** Who is in the session now, as the [people] source answers it. *)
+  thoughts : Thoughts.t;  (** The model turns agents are in the middle of, as the [thinking] source answers them. *)
   display : Display.t;
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
@@ -180,6 +181,7 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     active = ref (`Assoc [ ("path", `Null) ]);
     focused = Lwt_condition.create ();
     people = ref (`List []);
+    thoughts = Thoughts.create ();
     entries = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     watchers = Hashtbl.create 4;
@@ -275,6 +277,7 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
   | _ when source = "people" -> Some !(bus.host.people)
+  | _ when source = "thinking" -> Some (Thoughts.to_json bus.host.thoughts)
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in
       Option.map
@@ -845,6 +848,7 @@ let run (t : t) =
            Lwt.map ignore (Log.after t.log seen);
            Integration.Hub.changed t.hub;
            Lwt_condition.wait t.focused;
+           Thoughts.changed t.thoughts;
            Lwt_condition.wait t.woken;
            Display.sighted t.display;
            Lwt_unix.sleep 0.7;
@@ -1030,6 +1034,7 @@ let present t people =
   end
 
 let poke t = Lwt_condition.broadcast t.poked ()
+let thoughts t = t.thoughts
 
 let programs t =
   Hashtbl.fold

@@ -115,7 +115,8 @@ let () =
           List.for_all2
             (fun (_, _, (text, spent)) (live, replay) ->
               match (live, replay) with
-              | Ok (live : Llm.reply), Ok (replay : Llm.reply) -> live.text = text && replay.text = text && live.usage = spent && replay.usage = spent
+              | Ok ({ reply = live; _ } : Model.answer), Ok ({ reply = replay; _ } : Model.answer) ->
+                  live.text = text && replay.text = text && live.usage = spent && replay.usage = spent
               | _ -> false)
             turns (List.combine first second));
       Test.make ~name:"tape: a turn heard again replaces the one it heard before, and nothing else" ~count:(Pbt.count 60)
@@ -142,6 +143,6 @@ let () =
           ignore (replayed (heard [ planner second spent_again ]) (cue, 0));
           let replay = Result.get_ok (Model.read ~project:(project tape)) in
           match (replayed replay (cue, 0), replayed replay (cue, 1)) with
-          | Ok again, Ok kept -> again.text = second && again.usage = spent_again && kept.text = "second turn"
+          | Ok { reply = again; _ }, Ok { reply = kept; _ } -> again.text = second && again.usage = spent_again && kept.text = "second turn"
           | _ -> false);
     ]

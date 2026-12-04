@@ -1,0 +1,207 @@
+open QCheck2
+
+(** A reply to put on the wire: the pieces of thinking and of text as they stream, the tokens the provider reports, and
+    events of kinds no parser knows, each with where in the stream it goes. *)
+type reply = { thinking : string list; text : string list; usage : Llm.usage; unknown : (int * Yojson.Safe.t) list }
+
+(** How the Messages API ends its lines. *)
+type ending = Lf | Crlf
+
+let cut bytes cuts =
+  let at = List.sort_uniq compare (List.map (fun cut -> cut mod (String.length bytes + 1)) cuts) in
+  let bounds = (0 :: at) @ [ String.length bytes ] in
+  List.filter_map
+    (fun (from, upto) -> match upto > from with true -> Some (String.sub bytes from (upto - from)) | false -> None)
+    (List.combine (List.filteri (fun index _ -> index < List.length bounds - 1) bounds) (List.tl bounds))
+
+let parsed parse chunks =
+  let lines, rest =
+    List.fold_left
+      (fun (lines, pending) chunk ->
+        let whole, pending = Streaming.Lines.fed pending chunk in
+        (lines @ whole, pending))
+      ([], Streaming.Lines.empty) chunks
+  in
+  List.concat_map parse (lines @ Option.to_list (Streaming.Lines.rest rest))
+
+let joined pick events = String.concat "" (List.filter_map pick events)
+let thought = function Streaming.Event.Thinking piece -> Some piece | _ -> None
+let written = function Streaming.Event.Text piece -> Some piece | _ -> None
+let assembled events = List.fold_left Streaming.Reply.heard Streaming.Reply.empty events
+
+let usage_json (usage : Llm.usage) =
+  `Assoc
+    [
+      ("input_tokens", `Int usage.input);
+      ("cache_creation_input_tokens", `Int usage.written);
+      ("cache_read_input_tokens", `Int usage.cached);
+      ("output_tokens", `Int usage.output);
+    ]
+
+let api_events reply =
+  let delta kind key piece index = `Assoc [ ("type", `String "content_block_delta"); ("index", `Int index); ("delta", `Assoc [ ("type", `String kind); (key, `String piece) ]) ] in
+  let block index kind = `Assoc [ ("type", `String "content_block_start"); ("index", `Int index); ("content_block", `Assoc [ ("type", `String kind); (kind, `String "") ]) ] in
+  let stop index = `Assoc [ ("type", `String "content_block_stop"); ("index", `Int index) ] in
+  let known =
+    [ `Assoc [ ("type", `String "message_start"); ("message", `Assoc [ ("id", `String "msg_1"); ("usage", usage_json { reply.usage with output = 1 }) ]) ]; block 0 "thinking" ]
+    @ List.map (fun piece -> delta "thinking_delta" "thinking" piece 0) reply.thinking
+    @ [ delta "signature_delta" "signature" "c2lnbmVk" 0; stop 0; block 1 "text" ]
+    @ List.map (fun piece -> delta "text_delta" "text" piece 1) reply.text
+    @ [
+        stop 1;
+        `Assoc [ ("type", `String "message_delta"); ("delta", `Assoc [ ("stop_reason", `String "end_turn") ]); ("usage", usage_json reply.usage) ];
+        `Assoc [ ("type", `String "message_stop") ];
+      ]
+  in
+  List.fold_left
+    (fun events (at, json) ->
+      let at = at mod (List.length events + 1) in
+      List.filteri (fun index _ -> index < at) events @ [ `Assoc [ ("type", `String "unknown_event"); ("value", json) ] ] @ List.filteri (fun index _ -> index >= at) events)
+    known reply.unknown
+
+let claude_p reply =
+  let line json = Yojson.Safe.to_string json ^ "\n" in
+  String.concat ""
+    (line (`Assoc [ ("type", `String "system"); ("subtype", `String "init"); ("session_id", `String "s") ])
+     :: List.map
+          (fun event ->
+            match event with
+            | `Assoc (("type", `String "unknown_event") :: _) -> line event
+            | event -> line (`Assoc [ ("type", `String "stream_event"); ("event", event); ("session_id", `String "s"); ("parent_tool_use_id", `Null) ]))
+          (api_events reply)
+    @ [
+        line
+          (`Assoc
+            [
+              ("type", `String "result");
+              ("subtype", `String "success");
+              ("is_error", `Bool false);
+              ("result", `String (String.concat "" reply.text));
+              ("usage", usage_json reply.usage);
+            ]);
+      ])
+
+let server_sent ending reply =
+  let eol = match ending with Lf -> "\n" | Crlf -> "\r\n" in
+  String.concat ""
+    (List.map
+       (fun event ->
+         let kind = Yojson.Safe.Util.(to_string (member "type" event)) in
+         "event: " ^ kind ^ eol ^ "data: " ^ Yojson.Safe.to_string event ^ eol ^ eol)
+       (api_events reply))
+
+let reply =
+  let open Gen in
+  map
+    (fun (((thinking, text), (input, output, cached, written)), unknown) -> { thinking; text; usage = { Llm.input; output; cached; written }; unknown })
+    (pair
+       (pair
+          (pair (list_size (int_range 0 12) Pbt.utf8) (list_size (int_range 1 12) Pbt.utf8))
+          (quad (int_range 0 90_000) (int_range 1 30_000) (int_range 0 200_000) (int_range 0 40_000)))
+       (list_size (int_range 0 4) (pair nat Pbt.json)))
+
+let cuts = Gen.(list_size (int_range 0 40) nat)
+let print_reply reply = Printf.sprintf "thinking %S, text %S" (String.concat "|" reply.thinking) (String.concat "|" reply.text)
+
+let unknown_kept reply events =
+  List.for_all
+    (fun (_, json) ->
+      List.exists
+        (function Streaming.Event.Other (`Assoc (("type", `String "unknown_event") :: ("value", kept) :: _)) -> Yojson.Safe.equal kept json | _ -> false)
+        events)
+    reply.unknown
+
+let project ~command ~args ~output =
+  let folder = Filename.temp_dir "teaide-pbt-streaming" "" in
+  Sys.mkdir (Filename.concat folder ".teaide") 0o755;
+  Yojson.Safe.to_file
+    (List.fold_left Filename.concat folder [ ".teaide"; "model.json" ])
+    (`Assoc
+      ([ ("provider", `String "command"); ("command", `String command); ("args", `List (List.map (fun arg -> `String arg) args)) ]
+      @ Option.fold ~none:[] ~some:(fun output -> [ ("output", `String output) ]) output));
+  (match Trust.grant ~project:folder with Ok () -> () | Error (`Trust (Trust.Unwritable { report; _ })) -> failwith report);
+  folder
+
+let metered folder =
+  let model = match Model.read ~project:folder with Ok model -> model | Error _ -> failwith "the command model did not load" in
+  let quota = 10_000_000 in
+  let job =
+    Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [ Os.Model ] (Os.granted folder ~net:[]))
+      (Result.get_ok (Job.Quota.of_limits ~steps:max_int ~tokens:quota ~seconds:max_int ~shells:max_int))
+  in
+  let spent = ref [] and heard = ref [] in
+  let meter = Servers.Meter.metered model job ~charged:(fun spending -> spent := spending :: !spent) ~heard:(fun event -> heard := event :: !heard) in
+  let replied = Lwt_main.run (Servers.Meter.turn meter ~cue:(Critiquing { subject = "a widget" }) ~system:"You judge." [ { Llm.role = User; text = "Look." } ]) in
+  (replied, List.rev !spent, List.rev !heard, quota - Job.left job Tokens)
+
+let () =
+  Unix.putenv "TEAIDE_CONFIG" (Filename.temp_dir "teaide-pbt-streaming-config" "");
+  let total (usage : Llm.usage) = usage.input + usage.cached + usage.written + usage.output in
+  Pbt.run
+    [
+      Test.make ~name:"claude -p: on any chunking the text deltas add up to the result, the thinking is whole, the usage is the result's"
+        ~count:(Pbt.count 300) ~print:(fun (reply, _) -> print_reply reply) (Gen.pair reply cuts) (fun (reply, cuts) ->
+          let events = parsed Streaming.Claude_code.parsed (cut (claude_p reply) cuts) in
+          let whole = assembled events in
+          (joined written events = String.concat "" reply.text || Test.fail_reportf "the deltas say %S" (joined written events))
+          && joined thought events = String.concat "" reply.thinking
+          && Streaming.Reply.text whole = String.concat "" reply.text
+          && Streaming.Reply.thinking whole = String.concat "" reply.thinking
+          && Streaming.Reply.usage whole = reply.usage
+          && Streaming.Reply.ending whole = Answered
+          && (unknown_kept reply events || Test.fail_report "an unknown event was not kept whole"));
+      Test.make ~name:"Messages API: on any chunking and line ending the deltas add up to the reply, the usage is the last count"
+        ~count:(Pbt.count 300) ~print:(fun (reply, _, _) -> print_reply reply)
+        (Gen.triple reply cuts (Gen.oneof_list [ Lf; Crlf ]))
+        (fun (reply, cuts, ending) ->
+          let events = parsed Streaming.Messages.parsed (cut (server_sent ending reply) cuts) in
+          let whole = assembled events in
+          joined written events = String.concat "" reply.text
+          && Streaming.Reply.text whole = String.concat "" reply.text
+          && Streaming.Reply.thinking whole = String.concat "" reply.thinking
+          && Streaming.Reply.usage whole = reply.usage
+          && Streaming.Reply.ending whole = Answered
+          && unknown_kept reply events);
+      Test.make ~name:"the recorded streams parse whole on any chunking" ~count:(Pbt.count 200) cuts (fun cuts ->
+          let read name =
+            In_channel.with_open_bin
+              (List.fold_left Filename.concat (Filename.dirname Sys.executable_name) [ ".."; ".."; "fixtures"; "streaming"; name ])
+              In_channel.input_all
+          in
+          let claude = assembled (parsed Streaming.Claude_code.parsed (cut (read "claude-p.jsonl") cuts)) in
+          let api = parsed Streaming.Messages.parsed (cut (read "messages.sse") cuts) in
+          Streaming.Reply.text claude = "```elm\nmain =\n    read \"lib/dialect.ml\"\n```"
+          && Streaming.Reply.thinking claude = "The person wants a test for `Dialect.of_string`. I should read\nlib/dialect.ml first — the « unknown » case matters."
+          && Streaming.Reply.usage claude = { Llm.input = 6; output = 187; cached = 18452; written = 2310 }
+          && joined written api = "I will keep the column and drop only `legacy`.\n"
+          && Streaming.Reply.thinking (assembled api) = "Two returned diffs say the migration is wrong: keep the ✓ column, drop \"legacy\"."
+          && Streaming.Reply.usage (assembled api) = { Llm.input = 412; output = 96; cached = 20114; written = 0 });
+      Test.make ~name:"a streaming command's turn is charged exactly the usage it reports, and what streamed is the reply" ~count:(Pbt.count 25)
+        ~print:print_reply reply (fun reply ->
+          let file = Filename.temp_file "teaide-stream" ".jsonl" in
+          Out_channel.with_open_bin file (fun channel -> Out_channel.output_string channel (claude_p reply));
+          let folder = project ~command:"/bin/sh" ~args:[ "-c"; "cat > /dev/null; cat \"$0\""; file ] ~output:(Some "stream-json") in
+          match metered folder with
+          | Ok text, [ (spent : Servers.Meter.spent) ], heard, charged ->
+              let streamed pick = String.concat "" (List.filter_map (function Servers.Meter.Streamed event -> pick event | Began | Over -> None) heard) in
+              (text.text = String.concat "" reply.text || Test.fail_reportf "the reply is %S" text.text)
+              && (spent.usage = reply.usage || Test.fail_report "the spent usage is not the reported one")
+              && (charged = total reply.usage || Test.fail_reportf "the job was charged %d for %d reported" charged (total reply.usage))
+              && spent.counted = Reported
+              && spent.thinking = String.concat "" reply.thinking
+              && streamed written = text.text
+              && streamed thought = spent.thinking
+              && (match heard with Began :: _ -> true | _ -> false)
+              && List.nth heard (List.length heard - 1) = Over
+          | Ok _, spent, _, _ -> Test.fail_reportf "%d charges for one turn" (List.length spent)
+          | Error _, _, _, _ -> Test.fail_report "the turn failed");
+      Test.make ~name:"a command that prints plain text is charged an estimate, and says so" ~count:(Pbt.count 10) Pbt.utf8 (fun said ->
+          let file = Filename.temp_file "teaide-plain" ".txt" in
+          Out_channel.with_open_bin file (fun channel -> Out_channel.output_string channel said);
+          let folder = project ~command:"/bin/sh" ~args:[ "-c"; "cat > /dev/null; cat \"$0\""; file ] ~output:None in
+          match metered folder with
+          | Ok text, spent, _, charged ->
+              text.text = said
+              && List.for_all (fun (spent : Servers.Meter.spent) -> spent.counted = Estimated && total spent.usage = charged) spent
+          | Error _, _, _, _ -> Test.fail_report "the turn failed");
+    ]

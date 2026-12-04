@@ -39,25 +39,30 @@ module Journal = struct
 end
 
 module Meter = struct
-  (** One conversation: teagent's server for it, and the host's fault behind its last failed turn. *)
-  type conversation = { served : Server.Model.t; fault : Protocol.model_fault option ref }
+  type heard = Began | Streamed of Streaming.Event.t | Over
+  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float }
+
+  (** One conversation: teagent's server for it, the host's fault behind its last failed turn, and the answer of its
+      last turn the model gave. *)
+  type conversation = { served : Server.Model.t; fault : Protocol.model_fault option ref; answer : Model.answer option ref }
 
   type t = {
     model : Model.t;
     job : Job.t;
-    charged : Llm.usage -> unit;
+    charged : spent -> unit;
+    heard : heard -> unit;
     mutable conversations : ((Model.cue * string option) * conversation) list;
   }
 
-  let metered model job ~charged = { model; job; charged; conversations = [] }
+  let metered model job ~charged ~heard = { model; job; charged; heard; conversations = [] }
 
   let quota ~tokens =
     Result.value ~default:Job.Quota.unlimited (Job.Quota.of_limits ~steps:max_int ~tokens:(max 0 tokens) ~seconds:max_int ~shells:max_int)
 
   let bounded ~project ~journal ~tokens model =
-    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (Os.granted project ~net:[])) (quota ~tokens)) ~charged:ignore
+    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (Os.granted project ~net:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
 
-  let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged
+  let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
   let turn meter ~cue ?stable ~system history =
     let opening = Option.fold ~none:"" ~some:(fun stable -> stable ^ "\n\n") stable in
@@ -65,17 +70,24 @@ module Meter = struct
       match List.assoc_opt (cue, stable) meter.conversations with
       | Some conversation -> conversation
       | None ->
-          let fault = ref None in
+          let fault = ref None and answer = ref None in
           let conversation =
             {
               fault;
+              answer;
               served =
                 Server.Model.served ~longest:Model.longest (fun ~system ~limit messages ->
                     Lwt.map
-                      (Result.map_error (fun (`Model problem) ->
-                           fault := Some problem;
-                           `Llm (Llm.Transport "model")))
-                      (Model.turn meter.model ~cue ?stable ~limit
+                      (function
+                        | Ok (answered : Model.answer) ->
+                            answer := Some answered;
+                            Ok answered.reply
+                        | Error (`Model problem) ->
+                            fault := Some problem;
+                            Error (`Llm (Llm.Transport "model")))
+                      (Model.turn meter.model ~cue ?stable
+                         ~heard:(fun event -> meter.heard (Streamed event))
+                         ~limit
                          ~system:(String.sub system (String.length opening) (String.length system - String.length opening))
                          messages));
             }
@@ -84,16 +96,29 @@ module Meter = struct
           conversation
     in
     conversation.fault := None;
-    Lwt.map
-      (function
-        | Ok (reply : Llm.reply) ->
-            (match Lwt.state (Job.ended meter.job) with Sleep -> meter.charged reply.usage | Return _ | Fail _ -> ());
-            Ok reply
-        | Error (`Killed reason) -> Error (`Killed reason)
-        | Error (`Exhausted counted) -> Error (`Killed (Job.explained (Exhausted counted)))
-        | Error (`Llm problem) ->
-            Error (`Model (Option.value !(conversation.fault) ~default:(Protocol.Request_failed { report = Llm.explained problem }))))
-      (Server.Model.turn conversation.served meter.job ~system:(opening ^ system) history)
+    conversation.answer := None;
+    let began = Unix.gettimeofday () in
+    meter.heard Began;
+    Lwt.finalize
+      (fun () ->
+        Lwt.map
+          (function
+            | Ok (reply : Llm.reply) ->
+                let counted, thinking =
+                  Option.fold ~none:(Model.Reported, "") ~some:(fun (answer : Model.answer) -> (answer.counted, answer.thinking)) !(conversation.answer)
+                in
+                (match Lwt.state (Job.ended meter.job) with
+                | Sleep -> meter.charged { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began }
+                | Return _ | Fail _ -> ());
+                Ok reply
+            | Error (`Killed reason) -> Error (`Killed reason)
+            | Error (`Exhausted counted) -> Error (`Killed (Job.explained (Exhausted counted)))
+            | Error (`Llm problem) ->
+                Error (`Model (Option.value !(conversation.fault) ~default:(Protocol.Request_failed { report = Llm.explained problem }))))
+          (Server.Model.turn conversation.served meter.job ~system:(opening ^ system) history))
+      (fun () ->
+        meter.heard Over;
+        Lwt.return_unit)
 end
 
 module Turn = struct

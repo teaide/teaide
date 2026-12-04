@@ -68,6 +68,9 @@ val programs : t -> Self.Catalogue.program list
 
 val desktop : t -> Layers.Desktop.t option
 
+(** Where agents' meters report the turns they are in the middle of, for the [thinking] source. *)
+val thoughts : t -> Thoughts.t
+
 (** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's
     own, up to its decoders and encoders. *)
 val outlines : t -> string list

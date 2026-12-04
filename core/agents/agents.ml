@@ -72,6 +72,7 @@ type t = {
   studio : Studio.t;
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
   outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
+  thoughts : Widgets.Thoughts.t;  (** Where each agent's model turn streams while it runs. *)
   person : string;  (** The person's own TeaIDE folder, where their widgets live. *)
   arranged : arranging Lwt.t;
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
@@ -107,7 +108,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outlines ~person ~arranged =
+let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outlines ~thoughts ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -133,7 +134,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outline
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -767,10 +768,23 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
         own
   in
   let metered agent own model =
-    Servers.Meter.metered model own ~charged:(fun (usage : Llm.usage) ->
+    Servers.Meter.metered model own
+      ~charged:(fun ({ usage; counted; thinking; seconds } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written in
         spent := !spent + input + usage.output;
-        match input + usage.output with 0 -> () | _ -> append t (Budget_tick { agent; input_tokens = input; output_tokens = usage.output }))
+        (match input + usage.output with
+        | 0 -> ()
+        | _ ->
+            append t
+              (Budget_tick
+                 {
+                   agent;
+                   input_tokens = input;
+                   output_tokens = usage.output;
+                   counted = Some (match counted with Reported -> Tokens_reported | Estimated -> Tokens_estimated);
+                 }));
+        append t (Agent_thought { agent; thinking; seconds }))
+      ~heard:(Widgets.Thoughts.heard t.thoughts agent)
   in
   let ending () : Protocol.goal_ending =
     match Lwt.state halt.cause with
@@ -1902,7 +1916,7 @@ let ask t ~thread ~recalled ~context text =
         Job.root ~clock:Lwt_unix.sleep ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
           (Servers.Meter.quota ~tokens:settings.budget)
       in
-      let meter = Servers.Meter.metered model job ~charged:ignore in
+      let meter = Servers.Meter.metered model job ~charged:ignore ~heard:ignore in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
       let on (event : Session.event) =
         spent := event.spent.input + event.spent.cached + event.spent.written + event.spent.output;

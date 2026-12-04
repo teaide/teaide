@@ -91,7 +91,7 @@ let () =
       let user = { Llm.role = User; text = "task" } and assistant = { Llm.role = Assistant; text = "reply" } in
       check "a replayed turn answers with the recorded text and usage"
         (match turn (Planning { goal = "Fix the posts API crash" }) [ user ] with
-        | Ok { text = "first\nturn"; usage = { input = 10; output = 2; _ } } -> Ok ()
+        | Ok { reply = { text = "first\nturn"; usage = { input = 10; output = 2; _ } }; _ } -> Ok ()
         | _ -> Error "wrong turn");
       check "a session past its recorded turns is exhausted"
         (match turn (Planning { goal = "posts api" }) [ user; assistant; user ] with
@@ -99,7 +99,7 @@ let () =
         | _ -> Error "not exhausted");
       check "a reworked part answers from again"
         (match turn (Doing { goal = "the posts API"; part = "fix app/api/posts/route.ts"; round = 1 }) [ user ] with
-        | Ok { text = "again"; _ } -> Ok ()
+        | Ok { reply = { text = "again"; _ }; _ } -> Ok ()
         | _ -> Error "not again");
       check "an unrecorded goal is unmatched"
         (match turn (Planning { goal = "something else" }) [ user ] with

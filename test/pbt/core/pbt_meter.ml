@@ -33,7 +33,7 @@ let agents_in dir =
   let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir in
   ( log,
     Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none)
-      ~outlines:(fun () -> [])
+      ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ())
       ~person:dir
       ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents"; seen = (fun () -> Self.Catalogue.unseen) }) )
 
@@ -108,7 +108,9 @@ let () =
           in
           let charged = ref 0 in
           let meter =
-            Servers.Meter.metered model job ~charged:(fun (usage : Llm.usage) -> charged := !charged + usage.input + usage.cached + usage.written + usage.output)
+            Servers.Meter.metered model job
+              ~charged:(fun ({ usage; _ } : Servers.Meter.spent) -> charged := !charged + usage.input + usage.cached + usage.written + usage.output)
+              ~heard:ignore
           in
           let ended =
             List.mapi

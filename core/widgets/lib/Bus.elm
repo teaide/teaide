@@ -19,6 +19,9 @@ module Bus exposing
     , StagedFile
     , State(..)
     , Trail
+    , Thought
+    , Thinking
+    , Counted(..)
     , Verdict(..)
     , Waiting(..)
     , Present
@@ -45,6 +48,7 @@ module Bus exposing
     , sessions
     , staged
     , trails
+    , thinking
     , widgets
     )
 
@@ -68,10 +72,17 @@ type State
     | NotResponding String
 
 
-{-| An agent; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
+{-| How an agent's tokens were counted: as the provider reported them, or some of them estimated from the length of the text (a provider that reports no usage).
+-}
+type Counted
+    = Reported
+    | Estimated
+
+
+{-| An agent; `counted` says whether its `tokens` are reported or partly estimated; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
 -}
 type alias Agent =
-    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, since : Float, turns : Int, reading : List String, turn : Int, fault : Maybe Fault }
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, counted : Counted, since : Float, turns : Int, reading : List String, turn : Int, fault : Maybe Fault }
 
 
 {-| What failed an agent, in plain words, and the step that can mend it.
@@ -125,10 +136,22 @@ type alias Goal =
     { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String, notes : List Note, why : String }
 
 
-{-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, and the person's answers to its questions.
+{-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, the person's answers to its questions, and the thinking of each of its model turns, oldest first.
 -}
 type alias Trail =
-    { agent : String, steps : List String, summary : String, rules : List String, changed : List String, answers : List Answer }
+    { agent : String, steps : List String, summary : String, rules : List String, changed : List String, answers : List Answer, thoughts : List Thought }
+
+
+{-| One finished model turn: the thinking the model showed ("" when it showed none) and how long the turn took, in seconds.
+-}
+type alias Thought =
+    { thinking : String, seconds : Float }
+
+
+{-| A model turn an agent is in the middle of, as it streams: the thinking and the text so far (the newest end of long text), and when it began (seconds of the core's clock).
+-}
+type alias Thinking =
+    { agent : String, thinking : String, said : String, since : Float }
 
 
 type alias Answer =
@@ -277,7 +300,7 @@ agents : Source (List Agent)
 agents =
     Source "agents"
         (Decode.list
-            (Decode.map8 (\id ( title, task ) goal parent state step doing ( tokens, since, ( turns, reading, ( turn, fault ) ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, since = since, turns = turns, reading = reading, turn = turn, fault = fault })
+            (Decode.map8 (\id ( title, task ) goal parent state step doing ( ( tokens, counted ), since, ( turns, reading, ( turn, fault ) ) ) -> { id = id, title = title, task = task, goal = goal, parent = parent, state = state, step = step, doing = doing, tokens = tokens, counted = counted, since = since, turns = turns, reading = reading, turn = turn, fault = fault })
                 (Decode.field "id" Decode.string)
                 (Decode.field "task" Decode.string
                     |> Decode.andThen (\task -> Decode.map (\title -> ( title, task )) (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed task ]))
@@ -299,7 +322,22 @@ agents =
                 (Decode.field "step" Decode.int)
                 (Decode.field "doing" Decode.string)
                 (Decode.map3 (\tokens since turned -> ( tokens, since, turned ))
-                    (Decode.field "tokens" Decode.int)
+                    (Decode.map2 Tuple.pair
+                        (Decode.field "tokens" Decode.int)
+                        (Decode.oneOf
+                            [ Decode.field "counted" Decode.string
+                                |> Decode.map
+                                    (\counted ->
+                                        if counted == "estimated" then
+                                            Estimated
+
+                                        else
+                                            Reported
+                                    )
+                            , Decode.succeed Reported
+                            ]
+                        )
+                    )
                     (Decode.oneOf [ Decode.field "since" Decode.float, Decode.succeed 0 ])
                     (Decode.map3 (\turns reading turn -> ( turns, reading, turn ))
                         (Decode.oneOf [ Decode.field "turns" Decode.int, Decode.succeed 0 ])
@@ -451,13 +489,30 @@ trails : Source (List Trail)
 trails =
     Source "trails"
         (Decode.list
-            (Decode.map6 Trail
+            (Decode.map7 Trail
                 (Decode.field "agent" Decode.string)
                 (Decode.field "steps" (Decode.list Decode.string))
                 (Decode.field "summary" Decode.string)
                 (Decode.field "rules" (Decode.list Decode.string))
                 (Decode.field "changed" (Decode.list Decode.string))
                 (Decode.field "answers" (Decode.list (Decode.map2 Answer (Decode.field "question" Decode.string) (Decode.field "choice" Decode.string))))
+                (Decode.oneOf [ Decode.field "thoughts" (Decode.list (Decode.map2 Thought (Decode.field "thinking" Decode.string) (Decode.field "seconds" Decode.float))), Decode.succeed [] ])
+            )
+        )
+        []
+
+
+{-| The model turns agents are in the middle of, streaming; a turn leaves it when it is over and its thinking moves to the agent's trail.
+-}
+thinking : Source (List Thinking)
+thinking =
+    Source "thinking"
+        (Decode.list
+            (Decode.map4 Thinking
+                (Decode.field "agent" Decode.string)
+                (Decode.field "thinking" Decode.string)
+                (Decode.field "said" Decode.string)
+                (Decode.field "since" Decode.float)
             )
         )
         []

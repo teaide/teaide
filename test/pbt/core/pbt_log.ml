@@ -203,7 +203,7 @@ let () =
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
           let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
-          ignore (Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~person:dir ~arranged:(fst (Lwt.wait ())));
+          ignore (Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())));
           let after = Log.since log 0 in
           let begun key =
             List.fold_left
@@ -239,7 +239,7 @@ let () =
               after
           in
           let reopened = Result.get_ok (Log.open_ ~dir) in
-          ignore (Agents.create reopened ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~person:dir ~arranged:(fst (Lwt.wait ())));
+          ignore (Agents.create reopened ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())));
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all
                (fun (agent, goal) ->

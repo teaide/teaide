@@ -742,6 +742,9 @@ settle body board =
             in
             { charged | tokens = board.tokens + spent }
 
+        AgentThought _ ->
+            board
+
         DiffStaged staged ->
             let
                 diff =

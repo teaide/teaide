@@ -311,6 +311,7 @@ let protocol =
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
+        { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
         { name = "agent_wait"; cases = [ case "awaiting_model" []; case "awaiting_tool" [ field "tool" String ]; case "own_work" [] ] };
         {
           name = "agent_fault";
@@ -834,7 +835,7 @@ let protocol =
         {
           kind = "budget.tick";
           fields =
-            [ field "agent" (Id "agent"); field "input_tokens" Int; field "output_tokens" Int ];
+            [ field "agent" (Id "agent"); field "input_tokens" Int; field "output_tokens" Int; field "counted" (Option (Variant "token_count")) ];
         };
         {
           kind = "diff.staged";
@@ -910,6 +911,7 @@ let protocol =
           fields = [ field "goal" (Id "goal"); field "previous" Int; field "budget" Int; field "by" String ];
         };
         { kind = "agent.resumed"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        { kind = "agent.thought"; fields = [ field "agent" (Id "agent"); field "thinking" String; field "seconds" Float ] };
         {
           kind = "goal.routed";
           fields = [ field "goal" (Id "goal"); field "target" (Variant "goal_target"); field "by" (Variant "routing") ];

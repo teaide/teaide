@@ -19,6 +19,7 @@ val create :
   studio:Studio.t ->
   sight:(Protocol.widget_id -> Widgets.Host.sighting option Lwt.t) ->
   outlines:(unit -> string list) ->
+  thoughts:Widgets.Thoughts.t ->
   person:string ->
   arranged:arranging Lwt.t ->
   t

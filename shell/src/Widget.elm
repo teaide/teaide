@@ -500,6 +500,8 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
     | Since { text : String, since : Float }
+    | Thinking { thinking : String, said : String, since : Float }
+    | Thought { thinking : String, seconds : Float }
     | Ago { text : String, at : Float }
     | Markdown { source : String, embeds : List ( String, Widget msg ) }
     | ReviewDiff { path : String, patch : String, threads : List { side : String, line : Int, body : Widget msg }, onLine : String -> msg }
@@ -2060,6 +2062,48 @@ view widget =
                 , Html.span [ class "w-since-time" ] [ Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat since.since) ] [] ]
                 ]
 
+        Thinking turn ->
+            Html.node "details"
+                [ class "w-thought", attribute "open" "", attribute "data-thought" "live" ]
+                [ Html.node "summary" [ class "w-thought-summary cds--type-label-01" ] [ Html.text "Thinking · ", Html.node "x-since" [ attribute "start" (String.fromFloat turn.since) ] [] ]
+                , Html.div [ class "w-thought-stream" ]
+                    [ Html.div [ class "w-thought-body" ]
+                        (List.filterMap
+                            (\( kind, words ) ->
+                                if String.isEmpty (String.trim words) then
+                                    Nothing
+
+                                else
+                                    Just (Html.p [ class ("w-thought-" ++ kind ++ " cds--type-body-compact-01") ] [ Html.text words ])
+                            )
+                            [ ( "thinking", turn.thinking ), ( "said", turn.said ) ]
+                        )
+                    ]
+                ]
+
+        Thought turn ->
+            let
+                took =
+                    let
+                        whole =
+                            max 1 (round turn.seconds)
+                    in
+                    if whole < 60 then
+                        String.fromInt whole ++ " s"
+
+                    else
+                        String.fromInt (whole // 60) ++ " min " ++ String.fromInt (modBy 60 whole) ++ " s"
+            in
+            if String.isEmpty (String.trim turn.thinking) then
+                Html.p [ class "w-thought w-thought-quiet cds--type-helper-text-01", attribute "data-thought" "done" ] [ Html.text ("Answered in " ++ took) ]
+
+            else
+                Html.node "details"
+                    [ class "w-thought", attribute "data-thought" "done" ]
+                    [ Html.node "summary" [ class "w-thought-summary cds--type-label-01" ] [ Html.text ("Thought for " ++ took) ]
+                    , Html.div [ class "w-thought-body" ] [ Html.p [ class "w-thought-thinking cds--type-body-compact-01" ] [ Html.text turn.thinking ] ]
+                    ]
+
         Ago ago ->
             Html.p [ class "w-ago cds--type-helper-text-01" ] [ Html.text (ago.text ++ " "), Html.node "x-since" [ attribute "start" (String.fromFloat ago.at), attribute "kind" "ago" ] [] ]
 
@@ -3412,6 +3456,12 @@ decoded depth wiring path =
 
                     "Since" ->
                         at 1 (Decode.map2 (\label moment -> Since { text = label, since = moment }) (text "text") (Decode.field "since" Decode.float))
+
+                    "Thinking" ->
+                        at 1 (Decode.map3 (\thought said moment -> Thinking { thinking = thought, said = said, since = moment }) (text "thinking") (text "said") (float "since"))
+
+                    "Thought" ->
+                        at 1 (Decode.map2 (\thought seconds -> Thought { thinking = thought, seconds = seconds }) (text "thinking") (float "seconds"))
 
                     "Ago" ->
                         at 1 (Decode.map2 (\label moment -> Ago { text = label, at = moment }) (text "text") (Decode.field "at" Decode.float))

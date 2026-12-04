@@ -18,6 +18,7 @@ type alias Model =
     , sessions : List Bus.Session
     , query : String
     , people : List Bus.Present
+    , thinking : List Bus.Thinking
     }
 
 
@@ -30,12 +31,13 @@ type Msg
     | GotSessions (List Bus.Session)
     | Searched String
     | GotPeople (List Bus.Present)
+    | GotThinking (List Bus.Thinking)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], sessions = [], query = "", people = [] }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], sessions = [], query = "", people = [], thinking = [] }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
@@ -48,6 +50,7 @@ main =
                     , Bus.on Bus.staged GotStaged
                     , Bus.on Bus.sessions GotSessions
                     , Bus.on Bus.people GotPeople
+                    , Bus.on Bus.thinking GotThinking
                     ]
         }
 
@@ -79,6 +82,9 @@ update msg model =
         GotPeople people ->
             ( { model | people = people }, Cmd.none )
 
+        GotThinking thinking ->
+            ( { model | thinking = thinking }, Cmd.none )
+
 
 view : Model -> Widget.Widget Msg
 view model =
@@ -100,6 +106,17 @@ view model =
 
                     else
                         String.fromInt count
+
+                estimated =
+                    List.any (\agent -> agent.counted == Bus.Estimated) mine
+
+                tokensOf agent =
+                    case agent.counted of
+                        Bus.Estimated ->
+                            "≈" ++ compact agent.tokens
+
+                        Bus.Reported ->
+                            compact agent.tokens
 
                 standing =
                     if goal.ended == "no-toolchain" then
@@ -420,7 +437,7 @@ view model =
                         , state = stateIcon agent.state
                         , detail = String.join " · " (List.filter (not << String.isEmpty) [ word agent, activity agent ])
                         , meta =
-                            Maybe.withDefault (compact agent.tokens)
+                            Maybe.withDefault (tokensOf agent)
                                 (Maybe.map
                                     (\change ->
                                         let
@@ -469,9 +486,21 @@ view model =
                             else
                                 Nothing
 
+                        thoughts =
+                            List.map Widget.thought (Maybe.withDefault [] (Maybe.map .thoughts trail))
+                                ++ List.filterMap
+                                    (\turn ->
+                                        if turn.agent == agent.id then
+                                            Just (Widget.thinking { thinking = turn.thinking, said = turn.said, since = turn.since })
+
+                                        else
+                                            Nothing
+                                    )
+                                    model.thinking
                     in
                     Widget.column
                         ([ live agent ]
+                            ++ thoughts
                             ++ (if List.isEmpty rules then
                                     []
 
@@ -647,7 +676,16 @@ view model =
                             )
                          ]
                             ++ (if goal.budget > 0 then
-                                    [ Widget.progress (compact spentNow ++ " of " ++ compact goal.budget) spentNow goal.budget ]
+                                    [ Widget.progress
+                                        (if estimated then
+                                            "≈" ++ compact spentNow ++ " of " ++ compact goal.budget ++ " · estimated"
+
+                                         else
+                                            compact spentNow ++ " of " ++ compact goal.budget
+                                        )
+                                        spentNow
+                                        goal.budget
+                                    ]
 
                                 else
                                     []

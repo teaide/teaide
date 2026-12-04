@@ -4,6 +4,9 @@ type phase = Spawned | Working of { step : int; doing : string } | Finished | Br
 (** Whether an agent is heard from, as the watchdog journaled it: heard, or not responding while it waited on something. *)
 type silence = Heard | Unheard of Protocol.agent_wait
 
+(** How an agent's tokens were counted: all as the provider reported them, or some estimated from the text's length. *)
+type tally = Reported | Partly_estimated
+
 type agent = {
   id : string;
   title : string;
@@ -12,6 +15,7 @@ type agent = {
   parent : string;  (** The agent that planned this one, or "" for a goal's planner. *)
   phase : phase;
   tokens : int;
+  tally : tally;
   since : float;  (** When it last started something: spawned, a step, a model turn, a resume. *)
   turns : int;  (** The model turns it took. *)
   reading : string list;  (** The files it read last. *)
@@ -63,6 +67,7 @@ type trail = {
   rules : string list;
   changed : string list;
   answers : (string * string) list;  (** Newest first: the question and the choice. *)
+  thoughts : (string * float) list;  (** Newest first: each model turn's thinking and how long the turn took. *)
 }
 
 (** What became of a staged diff. *)
@@ -99,7 +104,7 @@ let fold events =
     in
     let traced id change trails =
       (if List.exists (fun (t : trail) -> t.agent = id) trails then trails
-       else trails @ [ { agent = id; steps = []; summary = ""; rules = []; changed = []; answers = [] } ])
+       else trails @ [ { agent = id; steps = []; summary = ""; rules = []; changed = []; answers = []; thoughts = [] } ])
       |> List.map (fun (t : trail) -> if t.agent = id then change t else t)
     in
     let settled key = { folded with waiting = List.filter (fun (w : waiting) -> w.key <> key) folded.waiting } in
@@ -116,7 +121,7 @@ let fold events =
         | Goal_budget_raised { goal; _ } | Widget_made { goal; _ } | Diff_merged { goal; _ } | Goal_arranged { goal; _ } ->
             Some goal
         | Agent_spawned { goal; _ } -> Some goal
-        | Agent_step { agent = Agent_id key; _ } | Agent_finished { agent = Agent_id key; _ } | Budget_tick { agent = Agent_id key; _ } | Decision_asked { agent = Agent_id key; _ } ->
+        | Agent_step { agent = Agent_id key; _ } | Agent_finished { agent = Agent_id key; _ } | Budget_tick { agent = Agent_id key; _ } | Agent_thought { agent = Agent_id key; _ } | Decision_asked { agent = Agent_id key; _ } ->
             Option.map (fun (a : agent) -> Protocol.Goal_id a.goal) (List.find_opt (fun (a : agent) -> a.id = key) folded.agents)
         | _ -> None
       in
@@ -209,7 +214,7 @@ let fold events =
         let title = Option.value ~default:(Plan.Task.title_of task) title in
         {
           folded with
-          agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; since = event.ts; turns = 0; reading = []; turn = latest_turn goal; silence = Heard } ];
+          agents = folded.agents @ [ { id; title; task; goal; parent; phase = Spawned; tokens = 0; tally = Reported; since = event.ts; turns = 0; reading = []; turn = latest_turn goal; silence = Heard } ];
         }
     | Agent_step { agent = Agent_id key as id; step; description } ->
         let working = agent id (fun a -> { a with phase = Working { step; doing = description }; since = event.ts; reading = []; silence = Heard }) in
@@ -245,8 +250,10 @@ let fold events =
           staged = judged key Conflicted;
         }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
-    | Budget_tick { agent = id; input_tokens; output_tokens } ->
-        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; turns = a.turns + 1; since = event.ts; silence = Heard })
+    | Budget_tick { agent = id; input_tokens; output_tokens; counted } ->
+        let tally (a : agent) = match counted with Some Tokens_estimated -> Partly_estimated | Some Tokens_reported | None -> a.tally in
+        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; tally = tally a; turns = a.turns + 1; since = event.ts; silence = Heard })
+    | Agent_thought { agent = Agent_id key; thinking; seconds } -> { folded with trails = traced key (fun t -> { t with thoughts = (thinking, seconds) :: t.thoughts }) folded.trails }
     | Agent_unresponsive { agent = id; waiting; _ } -> agent id (fun a -> { a with silence = Unheard waiting })
     | Agent_responding { agent = id } -> agent id (fun a -> { a with silence = Heard })
     | Agent_retried { agent = id; _ } -> agent id (fun a -> { a with silence = Heard; since = event.ts })
@@ -323,6 +330,7 @@ let sources events =
             ("step", `Int step);
             ("doing", `String doing);
             ("tokens", `Int a.tokens);
+            ("counted", `String (match a.tally with Reported -> "reported" | Partly_estimated -> "estimated"));
             ("since", `Float a.since);
             ("turns", `Int a.turns);
             ("reading", strings a.reading);
@@ -495,6 +503,7 @@ let sources events =
                  ( "answers",
                    `List
                      (List.rev_map (fun (question, choice) -> `Assoc [ ("question", `String question); ("choice", `String choice) ]) t.answers) );
+                 ("thoughts", `List (List.rev_map (fun (thinking, seconds) -> `Assoc [ ("thinking", `String thinking); ("seconds", `Float seconds) ]) t.thoughts));
                ])
            folded.trails) );
     ("evidence", `List (List.map Evidence.to_json (Evidence.of_events events)));

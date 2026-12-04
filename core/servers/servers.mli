@@ -19,8 +19,15 @@ end
 module Meter : sig
   type t
 
+  (** What a meter hears of a turn while it runs: that it began, each piece the model streams, that it is over. *)
+  type heard = Began | Streamed of Streaming.Event.t | Over
+
+  (** What a turn the job is charged for took: the tokens, how they were counted, the thinking the model showed and how
+      long the turn ran. *)
+  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float }
+
   val quota : tokens:int -> Job.Quota.t
-  val metered : Model.t -> Job.t -> charged:(Llm.usage -> unit) -> t
+  val metered : Model.t -> Job.t -> charged:(spent -> unit) -> heard:(heard -> unit) -> t
   val bounded : project:string -> journal:Job.Journal.t -> tokens:int -> Model.t -> t
   val named : t -> string -> t
 

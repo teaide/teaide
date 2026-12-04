@@ -1238,6 +1238,26 @@ stopCauseDecoder =
                         Decode.fail ("unknown stop_cause " ++ tag)
             )
 
+type TokenCount
+    = TokensReported
+    | TokensEstimated
+
+tokenCountDecoder : Decode.Decoder TokenCount
+tokenCountDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "reported" ->
+                        Decode.succeed TokensReported
+
+                    "estimated" ->
+                        Decode.succeed TokensEstimated
+
+                    _ ->
+                        Decode.fail ("unknown token_count " ++ tag)
+            )
+
 type AgentWait
     = AwaitingModel
     | AwaitingTool { tool : String }
@@ -4097,7 +4117,7 @@ type Body
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
-    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int }
+    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount }
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
@@ -4119,6 +4139,7 @@ type Body
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
     | AgentResumed { agent : AgentId, replayed : Int }
+    | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
@@ -4312,11 +4333,12 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "reason" Decode.string)
         "budget.tick" ->
-            Decode.map3
-                (\agent inputTokens outputTokens -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens })
+            Decode.map4
+                (\agent inputTokens outputTokens counted -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "input_tokens" Decode.int)
                 (Decode.field "output_tokens" Decode.int)
+                (Decode.oneOf [ Decode.field "counted" (Decode.nullable tokenCountDecoder), Decode.succeed Nothing ])
         "diff.staged" ->
             Decode.map4
                 (\diff author claim hunks -> DiffStaged { diff = diff, author = author, claim = claim, hunks = hunks })
@@ -4437,6 +4459,12 @@ bodyDecoder kind =
                 (\agent replayed -> AgentResumed { agent = agent, replayed = replayed })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "replayed" Decode.int)
+        "agent.thought" ->
+            Decode.map3
+                (\agent thinking seconds -> AgentThought { agent = agent, thinking = thinking, seconds = seconds })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "thinking" Decode.string)
+                (Decode.field "seconds" Decode.float)
         "goal.routed" ->
             Decode.map3
                 (\goal target by -> GoalRouted { goal = goal, target = target, by = by })

@@ -24,8 +24,22 @@ val named : t -> string -> t
 
 val longest : int
 
-(** One turn, its reply cut at [limit] tokens written. [stable] is the start of the system prompt that stays the same
-    from one ask to the next, before [system]: the API caches it and the conversation after it. *)
+(** Whether a turn's tokens are what the provider reported, or an estimate from the length of the text. *)
+type counted = Reported | Estimated
+
+(** A turn's reply, how its tokens were counted, and the thinking the model showed before it. *)
+type answer = { reply : Llm.reply; counted : counted; thinking : string }
+
+(** One turn, its reply cut at [limit] tokens written; [heard] gets its thinking and text as they stream. [stable] is
+    the start of the system prompt that stays the same from one ask to the next, before [system]: the API caches it,
+    the conversation's first message and the conversation after it. *)
 val turn :
-  t -> cue:cue -> ?stable:string -> limit:int -> system:string -> Llm.message list -> (Llm.reply, [> `Model of Protocol.model_fault ]) result Lwt.t
+  t ->
+  cue:cue ->
+  ?stable:string ->
+  ?heard:(Streaming.Event.t -> unit) ->
+  limit:int ->
+  system:string ->
+  Llm.message list ->
+  (answer, [> `Model of Protocol.model_fault ]) result Lwt.t
 val content : project:string -> Llm.message -> Yojson.Safe.t

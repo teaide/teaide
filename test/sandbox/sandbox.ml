@@ -76,7 +76,7 @@ let () =
       in
       let tick agent =
         append
-          (Budget_tick { agent; input_tokens = 300 + Random.int 2500; output_tokens = 50 + Random.int 900 })
+          (Budget_tick { agent; input_tokens = 300 + Random.int 2500; output_tokens = 50 + Random.int 900; counted = None })
       in
       let pick_hunks () =
         List.init (1 + Random.int 2) (fun _ -> hunks.(Random.int (Array.length hunks)))
@@ -189,7 +189,7 @@ let () =
       in
       let studio = Studio.create log ~session ~project ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
-      let agents = Agents.create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in
+      let agents = Agents.create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in
       Result.iter
         (fun converse ->
           ignore

@@ -674,6 +674,19 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .w-since-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-since-time { flex: none; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
+/* A model turn's thinking: streaming, open, the newest line kept in view; once over, one closed line to reopen. */
+.w-thought { min-width: 0; margin: 0; border-left: 2px solid var(--cds-border-subtle-01); padding-left: var(--cds-spacing-04); }
+.w-thought[data-thought="live"] { border-left-color: var(--cds-border-interactive); }
+.w-thought-quiet { color: var(--cds-text-secondary); }
+.w-thought-summary { cursor: pointer; min-height: 1.5rem; display: list-item; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+.w-thought-summary:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 2px; }
+.w-thought-stream { display: flex; flex-direction: column-reverse; max-height: 14rem; overflow-y: auto; overscroll-behavior: contain; }
+.w-thought-body { display: flex; flex-direction: column; gap: var(--cds-spacing-03); min-width: 0; padding-top: var(--cds-spacing-02); }
+.w-thought[data-thought="done"] > .w-thought-body { max-height: 20rem; overflow-y: auto; overscroll-behavior: contain; }
+.w-thought-body > p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.w-thought-thinking { color: var(--cds-text-secondary); font-style: italic; }
+.w-thought-said { color: var(--cds-text-primary); font-family: var(--cds-code-01-font-family, monospace); }
+
 /* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
 .w-bounded { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-width: 0; }
 .w-bounded-details > summary { cursor: pointer; color: var(--cds-link-primary); }

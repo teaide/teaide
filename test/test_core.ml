@@ -24,7 +24,7 @@ let bodies =
     Agent_step { agent; step = 3; description = "reads main.ml" };
     Agent_finished { agent; summary = "done" };
     Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };
-    Budget_tick { agent; input_tokens = 1200; output_tokens = 340 };
+    Budget_tick { agent; input_tokens = 1200; output_tokens = 340; counted = None };
   ]
 
 let live_bodies : Protocol.body list =

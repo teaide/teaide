@@ -1,7 +1,15 @@
 (** How long a recorded turn takes: at once, some seconds as a slow model would, or forever as a lost call does. *)
 type pace = At_once | After of float | Never
 
-type turn = { reply : string; usage : Llm.usage; pace : pace }
+type counted = Reported | Estimated
+
+(** A recorded turn: its reply, the thinking shown before it, its tokens and how they were counted, and its pace. *)
+type turn = { reply : string; thinking : string; usage : Llm.usage; counted : counted; pace : pace }
+
+type answer = { reply : Llm.reply; counted : counted; thinking : string }
+
+(** What a command prints: the answer as plain text, or [claude -p]'s stream of JSON events. *)
+type speech = Plain | Streamed
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -22,7 +30,7 @@ type arranged = { words : string; replies : turn list }
 type critiqued = { subject : string; answers : turn list }
 
 type provider =
-  | Command of { command : string; args : string list }  (** A program that reads the prompt on stdin and prints the answer. *)
+  | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Replay of {
@@ -68,7 +76,19 @@ let read ~project =
       | Some "command", Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
-               (fun command -> Command { command; args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) })
+               (fun command ->
+                 let args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) in
+                 let rec unflagged = function
+                   | "--output-format" :: _ :: rest -> unflagged rest
+                   | ("--include-partial-messages" | "--verbose") :: rest -> unflagged rest
+                   | flag :: rest when String.starts_with ~prefix:"--output-format=" flag -> unflagged rest
+                   | arg :: rest -> arg :: unflagged rest
+                   | [] -> []
+                 in
+                 match (Filename.basename command, text "output") with
+                 | "claude", _ -> Command { command; args = unflagged args @ Streaming.Claude_code.flags; speaks = Streamed }
+                 | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
+                 | _, (Some _ | None) -> Command { command; args; speaks = Plain })
                (text "command"))
       | Some "anthropic", (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
@@ -85,12 +105,16 @@ let read ~project =
             List.map
               (fun turn ->
                 let count key = Option.value ~default:0 (to_int_option (member key turn)) in
+                let lines key =
+                  match member key turn with
+                  | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
+                  | other -> Option.value ~default:"" (to_string_option other)
+                in
                 {
-                  reply =
-                    (match member "reply" turn with
-                    | `List lines -> String.concat "\n" (List.filter_map to_string_option lines)
-                    | other -> Option.value ~default:"" (to_string_option other));
+                  reply = lines "reply";
+                  thinking = lines "thinking";
                   usage = { Llm.input = count "input"; output = count "output"; cached = count "cached"; written = count "written" };
+                  counted = (match member "counted" turn with `String "estimated" -> Estimated | _ -> Reported);
                   pace =
                     (match member "wait" turn with
                     | `String "never" -> Never
@@ -148,7 +172,7 @@ let read ~project =
 
 let name t =
   match t.provider with
-  | Command { command; args } -> String.concat " " (command :: args)
+  | Command { command; args; _ } -> String.concat " " (command :: args)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
   | Absent -> "none"
@@ -158,14 +182,14 @@ let absent = { provider = Absent; tape = None }
 let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
-  | Command { command; args } ->
+  | Command { command; args; speaks } ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
       let args =
         Option.value
           ~default:(match Filename.basename command with "claude" -> args @ [ "--model"; chosen ] | _ -> args)
           (swapped args)
       in
-      { t with provider = Command { command; args } }
+      { t with provider = Command { command; args; speaks } }
   | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
   | Absent -> t
 
@@ -194,7 +218,7 @@ let content ~project (message : Llm.message) =
 
 let longest = 16000
 
-let turn t ~cue ?stable ~limit ~system history =
+let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
@@ -209,7 +233,8 @@ let turn t ~cue ?stable ~limit ~system history =
     | Arranging { words } -> "arrangement: " ^ words
     | Critiquing { subject } -> "critic: " ^ subject
   in
-  let taped tape (reply : Llm.reply) =
+  let lined text = `List (List.map (fun line -> `String line) (String.split_on_char '\n' text)) in
+  let taped tape (answer : answer) =
     let steps =
       match cue with
       | Planning { goal } -> [ Entry { collection = "goals"; field = "goal"; name = goal }; Turns { list = "planner"; index = told } ]
@@ -230,15 +255,16 @@ let turn t ~cue ?stable ~limit ~system history =
     in
     let recorded =
       `Assoc
-        [
-          ("reply", `List (List.map (fun line -> `String line) (String.split_on_char '\n' reply.text)));
-          ("input", `Int reply.usage.input);
-          ("output", `Int reply.usage.output);
-          ("cached", `Int reply.usage.cached);
-          ("written", `Int reply.usage.written);
-          ("estimated", `Assoc [ ("input", `Int prompted); ("output", `Int (estimated reply.text)) ]);
-          ("model", `String (name t));
-        ]
+        ([ ("reply", lined answer.reply.text) ]
+        @ (match answer.thinking with "" -> [] | thinking -> [ ("thinking", lined thinking) ])
+        @ [
+            ("input", `Int answer.reply.usage.input);
+            ("output", `Int answer.reply.usage.output);
+            ("cached", `Int answer.reply.usage.cached);
+            ("written", `Int answer.reply.usage.written);
+          ]
+        @ (match answer.counted with Reported -> [] | Estimated -> [ ("counted", `String "estimated") ])
+        @ [ ("estimated", `Assoc [ ("input", `Int prompted); ("output", `Int (estimated answer.reply.text)) ]); ("model", `String (name t)) ])
     in
     let field key json = match json with `Assoc fields -> List.assoc_opt key fields | _ -> None in
     let assigned key value json =
@@ -276,15 +302,29 @@ let turn t ~cue ?stable ~limit ~system history =
       Sys.rename fresh tape
     with Sys_error problem -> prerr_endline ("teaide: the turn is not recorded, " ^ problem)
   in
+  let streamed reply =
+    match (Streaming.Reply.ending reply, Streaming.Reply.counted reply) with
+    | Answered, `Reported -> Ok { reply = { Llm.text = Streaming.Reply.text reply; usage = Streaming.Reply.usage reply }; counted = Reported; thinking = Streaming.Reply.thinking reply }
+    | Answered, `Unreported ->
+        Ok
+          {
+            reply = { Llm.text = Streaming.Reply.text reply; usage = { Llm.unused with input = prompted; output = estimated (Streaming.Reply.text reply) } };
+            counted = Estimated;
+            thinking = Streaming.Reply.thinking reply;
+          }
+    | Refused category, _ -> Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
+    | Failed { code; message }, _ -> Error (`Model (Protocol.Api_refused { code; message }))
+    | Coming, _ -> Error (`Model (Protocol.Answer_garbled { report = "the reply ended before the model finished" }))
+  in
   Telemetry.Span.lwt Nested "model.turn"
     [ ("teaide.model", `String (name t)); ("teaide.turn", `Int (List.length history)) ]
   @@ fun span ->
   Lwt.map
     (fun result ->
       Result.iter
-        (fun (reply : Llm.reply) ->
-          Telemetry.Span.set span [ ("teaide.tokens.input", `Int reply.usage.input); ("teaide.tokens.output", `Int reply.usage.output) ];
-          Option.iter (fun tape -> taped tape reply) t.tape)
+        (fun (answer : answer) ->
+          Telemetry.Span.set span [ ("teaide.tokens.input", `Int answer.reply.usage.input); ("teaide.tokens.output", `Int answer.reply.usage.output) ];
+          Option.iter (fun tape -> taped tape answer) t.tape)
         result;
       Telemetry.Span.outcome span
         (function
@@ -302,7 +342,7 @@ let turn t ~cue ?stable ~limit ~system history =
         result)
   @@
   match t.provider with
-  | Replay { goals; questions; widgets; arrangements; critiques; received; stepped; _ } ->
+  | Replay { goals; questions; widgets; arrangements; critiques; received; stepped; _ } -> (
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -319,10 +359,7 @@ let turn t ~cue ?stable ~limit ~system history =
       let found turns =
         Option.fold
           ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
-          ~some:(fun turns ->
-            Option.to_result
-              ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 }))
-              (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt turns told)))
+          ~some:(fun turns -> Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = told + 1 })) (List.nth_opt turns told))
           turns
       in
       let recorded text = picked (fun (goal : goal) -> goal.goal) text goals in
@@ -333,9 +370,7 @@ let turn t ~cue ?stable ~limit ~system history =
             Option.fold
               ~none:(Error (`Model (Protocol.Replay_unmatched { cue = label })))
               ~some:(fun (made : made) ->
-                Option.to_result
-                  ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked }))
-                  (Option.map (fun turn -> ({ Llm.text = turn.reply; usage = turn.usage }, turn.pace)) (List.nth_opt made.attempts (asked - 1))))
+                Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked })) (List.nth_opt made.attempts (asked - 1)))
               (picked (fun (made : made) -> made.wish) wish widgets)
         | Asking { question } ->
             found (Option.map (fun (recorded : question) -> recorded.replies) (picked (fun (recorded : question) -> recorded.question) question questions))
@@ -372,21 +407,47 @@ let turn t ~cue ?stable ~limit ~system history =
                            (Option.fold ~none:"" ~some:(fun (message : Llm.message) -> message.text)
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
                        ( "estimated",
-                         `Assoc
-                           [
-                             ("input", `Int prompted);
-                             ("output", `Int (Result.fold ~ok:(fun ((reply : Llm.reply), _) -> estimated reply.text) ~error:(fun _ -> 0) answered));
-                           ] );
+                         `Assoc [ ("input", `Int prompted); ("output", `Int (Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered)) ] );
                      ])
                ^ "\n"))
        with Sys_error _ -> ());
-      (match Result.map (fun ((reply : Llm.reply), pace) -> ({ reply with usage = { reply.usage with output = min reply.usage.output limit } }, pace)) answered with
-      | Ok (reply, At_once) -> Lwt.return_ok reply
-      | Ok (reply, After seconds) -> Lwt.map (fun () -> Ok reply) (Lwt_unix.sleep seconds)
-      | Ok (_, Never) -> fst (Lwt.task ())
-      | Error fault -> Lwt.return_error fault)
+      match answered with
+      | Error fault -> Lwt.return_error fault
+      | Ok (recorded : turn) -> (
+          let answer =
+            {
+              reply = { Llm.text = recorded.reply; usage = { recorded.usage with output = min recorded.usage.output limit } };
+              counted = recorded.counted;
+              thinking = recorded.thinking;
+            }
+          in
+          let pieces text =
+            let words = String.split_on_char ' ' text in
+            let spaced = List.mapi (fun index word -> if index < List.length words - 1 then word ^ " " else word) words in
+            let size = max 1 ((List.length spaced + 23) / 24) in
+            List.filter
+              (fun piece -> piece <> "")
+              (List.rev
+                 (fst
+                    (List.fold_left
+                       (fun (grouped, count) word ->
+                         match grouped with current :: earlier when count < size -> ((current ^ word) :: earlier, count + 1) | _ -> (word :: grouped, 1))
+                       ([], 0) spaced)))
+          in
+          let events =
+            List.map (fun piece -> Streaming.Event.Thinking piece) (pieces recorded.thinking) @ List.map (fun piece -> Streaming.Event.Text piece) (pieces recorded.reply)
+          in
+          match recorded.pace with
+          | At_once ->
+              List.iter heard events;
+              Lwt.return_ok answer
+          | After seconds ->
+              let step = seconds /. float_of_int (List.length events + 1) in
+              Lwt.bind (Lwt_list.iter_s (fun event -> Lwt.map (fun () -> heard event) (Lwt_unix.sleep step)) events) (fun () ->
+                  Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
+          | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
-  | Command { command; args } ->
+  | Command { command; args; speaks } ->
       let prompt =
         match history with
         | [ { Llm.role = User; text } ] -> system ^ "\n\n" ^ text
@@ -402,20 +463,51 @@ let turn t ~cue ?stable ~limit ~system history =
       Lwt.catch
         (fun () ->
           let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
+          let listened reply line =
+            List.fold_left
+              (fun reply event ->
+                heard event;
+                Streaming.Reply.heard reply event)
+              reply (Streaming.Claude_code.parsed line)
+          in
+          let rec read lines reply =
+            Lwt.bind (Lwt_io.read ~count:65536 process#stdout) (function
+              | "" -> Lwt.return (List.fold_left listened reply (Option.to_list (Streaming.Lines.rest lines)))
+              | chunk ->
+                  let whole, lines = Streaming.Lines.fed lines chunk in
+                  read lines (List.fold_left listened reply whole))
+          in
+          let printed =
+            match speaks with
+            | Plain ->
+                Lwt.map
+                  (fun output ->
+                    (match output with "" -> () | said -> heard (Streaming.Event.Text said));
+                    `Plain output)
+                  (Lwt_io.read process#stdout)
+            | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Lines.empty Streaming.Reply.empty)
+          in
           let answered =
             Lwt.bind
               (Lwt.both
                  (Lwt.finalize
                     (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
                     (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
-                 (Lwt_io.read process#stdout))
-              (fun ((), output) ->
+                 printed)
+              (fun ((), printed) ->
                 Lwt.map
-                  (function
-                    | Unix.WEXITED 0 ->
-                        Ok { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }
-                    | Unix.WEXITED code -> Error (`Model (Protocol.Command_exited { command; code }))
-                    | Unix.WSIGNALED signal | Unix.WSTOPPED signal -> Error (`Model (Protocol.Command_killed { command; signal })))
+                  (fun status ->
+                    match (status, printed) with
+                    | Unix.WEXITED 0, `Plain output ->
+                        Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = "" }
+                    | Unix.WEXITED 0, `Streamed reply -> (
+                        match streamed reply with
+                        | Error (`Model (Protocol.Api_refused { code; message })) when code <> "refusal" ->
+                            Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
+                        | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
+                        | other -> other)
+                    | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
+                    | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
                   process#close)
           in
           Lwt.on_cancel answered (fun () -> process#terminate);
@@ -424,90 +516,95 @@ let turn t ~cue ?stable ~limit ~system history =
           | Lwt.Canceled -> Lwt.fail Lwt.Canceled
           | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
   | Anthropic { model; key; project } ->
-      Lwt_preemptive.detach
-        (fun () ->
-          let body = Buffer.create 16384 in
-          let curl = Curl.init () in
-          Fun.protect
-            ~finally:(fun () -> Curl.cleanup curl)
-            (fun () ->
-              Curl.set_url curl "https://api.anthropic.com/v1/messages";
-              Curl.set_post curl true;
-              Curl.set_timeout curl 600;
-              Curl.set_httpheader curl
-                [
-                  "content-type: application/json";
-                  "anthropic-version: 2023-06-01";
-                  "anthropic-beta: server-side-fallback-2026-07-01";
-                  "x-api-key: " ^ key;
-                ];
-              Curl.set_postfields curl
-                (Yojson.Safe.to_string
-                   (`Assoc
-                      ([
-                         ("model", `String model);
-                         ("max_tokens", `Int (max 1 (min longest limit)));
-                         ("thinking", `Assoc [ ("type", `String "adaptive") ]);
-                         ( "output_config",
-                           `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
-                       ]
-                      @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
-                      @ Option.fold ~none:[] ~some:(fun _ -> [ ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ]) stable
-                      @ [
-                        ( "system",
-                          Option.fold ~none:(`String system)
-                            ~some:(fun stable ->
-                              `List
-                                [
-                                  `Assoc [ ("type", `String "text"); ("text", `String stable); ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) ];
-                                  `Assoc [ ("type", `String "text"); ("text", `String varying) ];
-                                ])
-                            stable );
-                        ( "messages",
-                          `List
-                            (List.mapi
-                               (fun index (message : Llm.message) ->
-                                 `Assoc
-                                   [
-                                     ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
-                                     ( "content",
-                                       match index = List.length history - 1 with
-                                       | true -> content ~project message
-                                       | false -> `String message.text );
-                                   ])
-                               history) );
-                      ])));
-              Curl.set_writefunction curl (fun chunk -> Buffer.add_string body chunk; String.length chunk);
-              match Curl.perform curl with
-              | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
-              | () -> (
-                  let open Yojson.Safe.Util in
-                  match Yojson.Safe.from_string (Buffer.contents body) with
-                  | exception Yojson.Json_error report -> Error (`Model (Protocol.Answer_garbled { report }))
-                  | json -> (
-                      let count key = Option.value ~default:0 (to_int_option (member key (member "usage" json))) in
-                      match (member "error" json, member "stop_reason" json) with
-                      | `Null, `String "refusal" ->
-                          let category = Option.value ~default:"" (to_string_option (member "category" (member "stop_details" json))) in
-                          Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
-                      | `Null, _ ->
-                          Ok
-                            {
-                              Llm.text =
-                                String.concat ""
-                                  (List.filter_map
-                                     (fun block -> if member "type" block = `String "text" then to_string_option (member "text" block) else None)
-                                     (Option.value ~default:[] (to_option to_list (member "content" json))));
-                              usage =
-                                {
-                                  input = count "input_tokens";
-                                  output = count "output_tokens";
-                                  cached = count "cache_read_input_tokens";
-                                  written = count "cache_creation_input_tokens";
-                                };
-                            }
-                      | error, _ ->
-                          let text key = Option.value ~default:"" (to_string_option (member key error)) in
-                          Error (`Model (Protocol.Api_refused { code = text "type"; message = text "message" }))))))
-        ()
-
+      let stopped = Atomic.make false in
+      let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
+      let block ~kept text = `Assoc ([ ("type", `String "text"); ("text", `String text) ] @ match kept with `Cached -> [ cached ] | `Passing -> []) in
+      let request =
+        Yojson.Safe.to_string
+          (`Assoc
+             ([
+                ("model", `String model);
+                ("max_tokens", `Int (max 1 (min longest limit)));
+                ("stream", `Bool true);
+                ("thinking", `Assoc [ ("type", `String "adaptive"); ("display", `String "summarized") ]);
+                ( "output_config",
+                  `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
+              ]
+             @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
+             @ [
+                 cached;
+                 ( "system",
+                   `List
+                     (List.filter_map
+                        (fun (text, kept) -> match text with "" -> None | text -> Some (block ~kept text))
+                        (Option.fold ~none:[ (varying, `Cached) ] ~some:(fun stable -> [ (stable, `Cached); (varying, `Passing) ]) stable)) );
+                 ( "messages",
+                   `List
+                     (List.mapi
+                        (fun index (message : Llm.message) ->
+                          `Assoc
+                            [
+                              ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
+                              ( "content",
+                                match (index = List.length history - 1, index, message.text) with
+                                | true, _, _ -> content ~project message
+                                | false, 0, text when text <> "" -> `List [ block ~kept:`Cached text ]
+                                | false, _, text -> `String text );
+                            ])
+                        history) );
+               ]))
+      in
+      let worked =
+        Lwt_preemptive.detach
+          (fun () ->
+            let raw = Buffer.create 2048 in
+            let lines = ref Streaming.Lines.empty and reply = ref Streaming.Reply.empty in
+            let listened line =
+              List.iter
+                (fun event ->
+                  reply := Streaming.Reply.heard !reply event;
+                  Lwt_preemptive.run_in_main (fun () ->
+                      heard event;
+                      Lwt.return_unit))
+                (Streaming.Messages.parsed line)
+            in
+            let curl = Curl.init () in
+            Fun.protect
+              ~finally:(fun () -> Curl.cleanup curl)
+              (fun () ->
+                Curl.set_url curl "https://api.anthropic.com/v1/messages";
+                Curl.set_post curl true;
+                Curl.set_timeout curl 1800;
+                Curl.set_httpheader curl
+                  [
+                    "content-type: application/json";
+                    "anthropic-version: 2023-06-01";
+                    "anthropic-beta: server-side-fallback-2026-07-01";
+                    "x-api-key: " ^ key;
+                  ];
+                Curl.set_postfields curl request;
+                Curl.set_writefunction curl (fun chunk ->
+                    match Atomic.get stopped with
+                    | true -> 0
+                    | false ->
+                        Buffer.add_string raw (String.sub chunk 0 (min (String.length chunk) (max 0 (2000 - Buffer.length raw))));
+                        let whole, rest = Streaming.Lines.fed !lines chunk in
+                        lines := rest;
+                        List.iter listened whole;
+                        String.length chunk);
+                match Curl.perform curl with
+                | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
+                | () -> (
+                    Option.iter listened (Streaming.Lines.rest !lines);
+                    match streamed !reply with
+                    | Error (`Model (Protocol.Answer_garbled _)) ->
+                        Error (`Model (Protocol.Answer_garbled { report = Printf.sprintf "HTTP %d: %s" (Curl.get_responsecode curl) (Buffer.contents raw) }))
+                    | other -> other)))
+          ()
+      in
+      let waiter, wakener = Lwt.task () in
+      Lwt.on_cancel waiter (fun () -> Atomic.set stopped true);
+      Lwt.on_any worked
+        (fun result -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later wakener result | Return _ | Fail _ -> ())
+        (fun problem -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later_exn wakener problem | Return _ | Fail _ -> ());
+      waiter

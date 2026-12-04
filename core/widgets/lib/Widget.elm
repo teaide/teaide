@@ -62,6 +62,8 @@ module Widget exposing
     , copy
     , since
     , ago
+    , thinking
+    , thought
     , dashboard
     , date
     , details
@@ -666,6 +668,10 @@ type Widget msg
     | Copy { label : String, text : String }
       -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
     | Since { text : String, since : Float }
+      -- A model turn as it streams: its thinking and what it wrote so far, open, with how long it has thought (seconds of the core's clock).
+    | Thinking { thinking : String, said : String, since : Float }
+      -- A model turn's thinking once the turn is over, closed under how long it thought; the person opens it.
+    | Thought { thinking : String, seconds : Float }
       -- What happened and how long ago, coarsely, as a chat says it: "Asked 31 min ago" (seconds of the core's clock).
     | Ago { text : String, at : Float }
       -- Markdown as GitHub writes it; raw HTML stays text and images show their alt text.
@@ -1083,6 +1089,20 @@ copy name value =
 since : String -> Float -> Widget msg
 since text moment =
     Since { text = text, since = moment }
+
+
+{-| A model turn as it streams: its thinking and what it wrote so far, open under "Thinking" and how long it has thought; `since` is the core's clock in seconds, as the Bus gives it.
+-}
+thinking : { thinking : String, said : String, since : Float } -> Widget msg
+thinking turn =
+    Thinking turn
+
+
+{-| A model turn's thinking once the turn is over, closed under "Thought for 40 s"; the person opens it to read it again.
+-}
+thought : { thinking : String, seconds : Float } -> Widget msg
+thought turn =
+    Thought turn
 
 
 {-| What happened and how long ago, such as "Asked 31 min ago"; the time is the core's clock in seconds, and the shell keeps it current.
