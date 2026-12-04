@@ -55,10 +55,22 @@ What is built (2026-12-04, teagent 74826b7):
 - On the host, `Widgets.Host.displayed` turns a view into what the display channel carries: each `Drawing` is parsed with teagent's `Canvas.of_value`, which checks the meshes and runs the shaders through Dartea's `Glsl` (parse, link, every attribute and uniform given with its type), and travels as `["Drawing", Canvas.to_json canvas]`. A canvas that does not pass fails the widget as `misshaped`, with the checker's report (a `SHADER PROBLEM` for a shader that does not parse). The same applies to Auto views, the self map's trees and a widget's sighting.
 - `test/pbt/core/pbt_canvas.ml`: a `Canvas.gl` in a widget's view reaches the display channel as teagent's canvas, unchanged, and a broken shader becomes a `misshaped` failure with Dartea's own report.
 
+The shell draws it (2026-12-04):
+- `shell/src/Drawing.elm` parses `["Drawing", …]` into a typed canvas (WebGL shaders, meshes and uniforms, or Canvas 2D paths, text and images, with the path to its pointer handler) and gives it, re-encoded, to `<x-drawing>` (`shell/www/drawing.js`), a plain custom element beside `layer.js`. It sits in the widget's view, which is a surface of the layer (`docs/os.md` §4.5), so moving the view keeps the element, its GL context, its compiled shaders and its clock.
+- **WebGL.** Each shader pair is compiled once per context, cached by a digest of its sources; meshes are uploaded when they change; a frame only sets the uniforms and draws. `Time` is the shell's clock (seconds since the element first drew), and only a picture that reads it asks for frames, and only while it is on screen. A lost context is restored and redrawn.
+- **Canvas 2D.** Paths (move, line, quadratic, cubic, arc, close; fill and stroke), text in the shell's font, and images from `data:` URLs only, so a picture cannot reach the network.
+- **Size.** As wide as its slot and as tall as the canvas says; the backing store is that times `devicePixelRatio`, resized with the slot and when the ratio changes. WebGL draws clip space over the whole box; Canvas 2D draws its coordinates at the one scale that fits.
+- **Limits.** A side over 16384 (as the host's `Canvas.of_value`) or meshes over 4,194,304 numbers (a widget's 32 MiB of space at 8 bytes a number) is not drawn; a notice says why.
+- **Pointer.** A press, a release and the moves while pressed (at most one a frame) go to the core as `widget.pointer` and reach the widget's `Canvas.onPointer` handler as `Canvas.pointer`, in the canvas's coordinates. `Canvas` declares no key handler, so keys are not sent.
+- **Reduced motion.** Under `prefers-reduced-motion` the clock stands still until the person presses Play on the canvas.
+- **Showcase.** The Classic IDE's Agents' work view (`packs/classic-ide/IdeWork.elm`, a tab of the bottom panel): one ribbon per agent over time from the Bus `agents` rows, blue at work, magenta waiting for you, green done, red broken, in Carbon's palette; a ribbon at work shimmers and one that waits breathes; a press on a ribbon names its agent (`docs/design/drawing-work-1440.png`, `drawing-work-390.png`).
+- Tests: `test/e2e/drawing-json.mjs` (any canvas decodes in the shell and re-encodes equal), `test/e2e/drawing.mjs` (pixels read back at 1440 and 390, the geometry probe, the pointer, the same element after a move, a restored context, reduced motion).
+
 What is left:
-- The shell draws nothing yet: its decoder does not know `Drawing` (`shell/src/Widget.elm` fails the widget's tree with "unknown widget Drawing"). It needs the WebGL and Canvas 2D elements in `layer.js`, the shader cache, the frame loop that sets `Time`, and pointer events sent to the canvas's `pointer` path (with `Canvas.pointer` as the argument).
 - The widget maker's prompt and the catalog do not offer `Widget.drawing` yet.
-- One showcase: a live chart of agents' work drawn with shaders.
+- The rows give only when an agent last started something, so a ribbon starts where the chart first saw the agent; a chart of a past goal needs each agent's start and end in the `agents` rows.
+- The 16384 and 32 MiB caps follow the stock widget space; a person's tuned `widget_space` does not reach the shell.
+- Textures, keys and a resolution uniform need `Canvas` to declare them (teagent).
 
 ## Filesystems
 
@@ -84,7 +96,7 @@ TeaIDE's journal already records everything that happens to the work: goals, tur
 ## Order
 
 1. **The app manifest and `teaide new app`.** The manifest is enforced as a ceiling (needs R-T141). `llms.txt` and the app skill, with five examples.
-2. **The canvas primitive.** Canvas 2D first, then WebGL with GLSL. One showcase: a live chart of agents' work drawn with shaders.
+2. **The canvas primitive.** Canvas 2D and WebGL with GLSL, drawn by the shell; the showcase is the Classic IDE's Agents' work view (built 2026-12-04).
 3. **Filesystem servers.** One example (an S3-compatible bucket or a SQLite database as a folder), mountable by an agent.
 4. **The app-building MCP server**, so outside LLMs write, check, run and look at apps.
 5. **A game and a gamification pack.** A codebase-as-world view of the agents' work, plus quests and a team board, off by default.
