@@ -31,6 +31,7 @@ type critiqued = { subject : string; answers : turn list }
 
 type provider =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
+  | Claude of Claude.t  (** [claude -p], apart from the person's own Claude Code. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Replay of {
@@ -78,15 +79,8 @@ let read ~project =
             (Option.map
                (fun command ->
                  let args = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "args" json))) in
-                 let rec unflagged = function
-                   | "--output-format" :: _ :: rest -> unflagged rest
-                   | ("--include-partial-messages" | "--verbose") :: rest -> unflagged rest
-                   | flag :: rest when String.starts_with ~prefix:"--output-format=" flag -> unflagged rest
-                   | arg :: rest -> arg :: unflagged rest
-                   | [] -> []
-                 in
                  match (Filename.basename command, text "output") with
-                 | "claude", _ -> Command { command; args = unflagged args @ Streaming.Claude_code.flags; speaks = Streamed }
+                 | "claude", _ -> Claude (Claude.of_args ~program:command args)
                  | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
                  | _, (Some _ | None) -> Command { command; args; speaks = Plain })
                (text "command"))
@@ -172,9 +166,18 @@ let read ~project =
 
 let name t =
   match t.provider with
-  | Command { command; args; _ } -> String.concat " " (command :: args)
+  | Command { command; args; _ } -> Trust.shown (command :: args)
+  | Claude claude -> Trust.shown (Claude.shown claude)
   | Anthropic { model; _ } -> model
   | Replay { script; _ } -> "replay " ^ Filename.basename script
+  | Absent -> "none"
+
+let chosen t =
+  match t.provider with
+  | Command { command; _ } -> Filename.basename command
+  | Claude claude -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
+  | Anthropic { model; _ } -> model
+  | Replay { stepped; script; _ } -> Option.value ~default:("replay " ^ Filename.basename script) stepped
   | Absent -> "none"
 
 let absent = { provider = Absent; tape = None }
@@ -184,12 +187,8 @@ let named t chosen =
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
   | Command { command; args; speaks } ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
-      let args =
-        Option.value
-          ~default:(match Filename.basename command with "claude" -> args @ [ "--model"; chosen ] | _ -> args)
-          (swapped args)
-      in
-      { t with provider = Command { command; args; speaks } }
+      { t with provider = Command { command; args = Option.value ~default:args (swapped args); speaks } }
+  | Claude claude -> { t with provider = Claude (Claude.named claude chosen) }
   | Replay replay -> { t with provider = Replay { replay with stepped = Some chosen } }
   | Absent -> t
 
@@ -315,6 +314,63 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
     | Refused category, _ -> Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
     | Failed { code; message }, _ -> Error (`Model (Protocol.Api_refused { code; message }))
     | Coming, _ -> Error (`Model (Protocol.Answer_garbled { report = "the reply ended before the model finished" }))
+  in
+  let spoken ~command ~argv ~environment ~prompt speaks =
+    Lwt.catch
+      (fun () ->
+        let process = Lwt_process.open_process ~env:environment (command, Array.of_list argv) in
+        let listened reply line =
+          List.fold_left
+            (fun reply event ->
+              heard event;
+              Streaming.Reply.heard reply event)
+            reply (Streaming.Claude_code.parsed line)
+        in
+        let rec read lines reply =
+          Lwt.bind (Lwt_io.read ~count:65536 process#stdout) (function
+            | "" -> Lwt.return (List.fold_left listened reply (Option.to_list (Streaming.Lines.rest lines)))
+            | chunk ->
+                let whole, lines = Streaming.Lines.fed lines chunk in
+                read lines (List.fold_left listened reply whole))
+        in
+        let printed =
+          match speaks with
+          | Plain ->
+              Lwt.map
+                (fun output ->
+                  (match output with "" -> () | said -> heard (Streaming.Event.Text said));
+                  `Plain output)
+                (Lwt_io.read process#stdout)
+          | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Lines.empty Streaming.Reply.empty)
+        in
+        let answered =
+          Lwt.bind
+            (Lwt.both
+               (Lwt.finalize
+                  (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
+                  (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
+               printed)
+            (fun ((), printed) ->
+              Lwt.map
+                (fun status ->
+                  match (status, printed) with
+                  | Unix.WEXITED 0, `Plain output ->
+                      Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = "" }
+                  | Unix.WEXITED 0, `Streamed reply -> (
+                      match streamed reply with
+                      | Error (`Model (Protocol.Api_refused { code; message })) when code <> "refusal" ->
+                          Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
+                      | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
+                      | other -> other)
+                  | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
+                  | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
+                process#close)
+        in
+        Lwt.on_cancel answered (fun () -> process#terminate);
+        answered)
+      (function
+        | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+        | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
   in
   Telemetry.Span.lwt Nested "model.turn"
     [ ("teaide.model", `String (name t)); ("teaide.turn", `Int (List.length history)) ]
@@ -448,73 +504,20 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
           | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
   | Command { command; args; speaks } ->
-      let prompt =
-        match history with
-        | [ { Llm.role = User; text } ] -> system ^ "\n\n" ^ text
-        | _ ->
-            String.concat "\n\n"
-              (system
-              :: List.map
-                   (fun (message : Llm.message) ->
-                     (match message.role with User -> "## The harness\n\n" | Assistant -> "## You\n\n") ^ message.text)
-                   history
-              @ [ "## You" ])
-      in
-      Lwt.catch
-        (fun () ->
-          let process = Lwt_process.open_process (command, Array.of_list (command :: args)) in
-          let listened reply line =
-            List.fold_left
-              (fun reply event ->
-                heard event;
-                Streaming.Reply.heard reply event)
-              reply (Streaming.Claude_code.parsed line)
-          in
-          let rec read lines reply =
-            Lwt.bind (Lwt_io.read ~count:65536 process#stdout) (function
-              | "" -> Lwt.return (List.fold_left listened reply (Option.to_list (Streaming.Lines.rest lines)))
-              | chunk ->
-                  let whole, lines = Streaming.Lines.fed lines chunk in
-                  read lines (List.fold_left listened reply whole))
-          in
-          let printed =
-            match speaks with
-            | Plain ->
-                Lwt.map
-                  (fun output ->
-                    (match output with "" -> () | said -> heard (Streaming.Event.Text said));
-                    `Plain output)
-                  (Lwt_io.read process#stdout)
-            | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Lines.empty Streaming.Reply.empty)
-          in
-          let answered =
-            Lwt.bind
-              (Lwt.both
-                 (Lwt.finalize
-                    (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
-                    (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
-                 printed)
-              (fun ((), printed) ->
-                Lwt.map
-                  (fun status ->
-                    match (status, printed) with
-                    | Unix.WEXITED 0, `Plain output ->
-                        Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = "" }
-                    | Unix.WEXITED 0, `Streamed reply -> (
-                        match streamed reply with
-                        | Error (`Model (Protocol.Api_refused { code; message })) when code <> "refusal" ->
-                            Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
-                        | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
-                        | other -> other)
-                    | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
-                    | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
-                  process#close)
-          in
-          Lwt.on_cancel answered (fun () -> process#terminate);
-          answered)
-        (function
-          | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-          | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
+      spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
+  | Claude claude ->
+      let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-prompts" in
+      let run = Claude.run claude ~folder ~environment:(Unix.environment ()) ?stable ~system:varying history in
+      (match Sys.file_exists run.prefix.file with
+      | true -> ()
+      | false -> (
+          try
+            (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
+            let fresh = Printf.sprintf "%s.%d.part" run.prefix.file (Unix.getpid ()) in
+            Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel -> Out_channel.output_string channel run.prefix.text);
+            Sys.rename fresh run.prefix.file
+          with Sys_error _ -> ()));
+      spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed
   | Anthropic { model; key; project } ->
       let stopped = Atomic.make false in
       let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in

@@ -6,6 +6,15 @@ type entry = { path : string; root : string; fingerprint : string }
 
 let inert = [ "workspace"; "git" ]
 
+let shown words =
+  String.concat " "
+    (List.map
+       (function
+         | "" -> Filename.quote ""
+         | word when String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' | '.' | '/' | ':' | '=' | ',' | '+' | '@' | '%' -> true | _ -> false) word -> word
+         | word -> Filename.quote word)
+       words)
+
 let record () =
   let home = Option.value (Sys.getenv_opt "HOME") ~default:"." in
   let config =
@@ -55,7 +64,7 @@ let runs project =
   let text key json = match member key json with `String text -> Some text | _ -> None | exception Type_error _ -> None in
   let line json =
     Option.map
-      (fun command -> String.concat " " (command :: List.filter_map (function `String arg -> Some arg | _ -> None) (match member "args" json with `List args -> args | _ -> [] | exception Type_error _ -> [])))
+      (fun command -> shown (command :: List.filter_map (function `String arg -> Some arg | _ -> None) (match member "args" json with `List args -> args | _ -> [] | exception Type_error _ -> [])))
       (text "command" json)
   in
   let programs =

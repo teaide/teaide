@@ -1,0 +1,4 @@
+(library
+ (name claude)
+ (public_name teaide.claude)
+ (libraries streaming teagent.llm))
