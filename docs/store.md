@@ -15,7 +15,8 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   - The folder is resolved without following links, so neither `..` nor a symlink reaches another app's data. The
     property in `test/pbt/store` checks this, with a link into the other app's folder.
 - **Filesystem apps persist.** A filesystem app's server is fed its files back from `data/<scheme>/` when TeaIDE
-  starts, and every write it takes is written there first. A refused write answers the agent `Refused`.
+  starts, and every write it takes is written there first. Requests wait until the files are restored. A refused
+  write answers the agent `Refused`. `apps-served.mjs` restarts the core and reads the agent's write back.
 - **Quota.** 64 MiB per app by default. The setting `store.quota` (MiB) changes it for every app, and
   `store.quotas.<name>` for one. A write past the quota is refused, never truncated.
 - **Removal asks about data.** `teaide app remove NAME --keep-data|--delete-data`, or the Store's Remove, which asks
@@ -136,6 +137,9 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   "install X" is read only when a store lists X or the words name the store, so "install the dependencies" stays a
   goal.
 - **The self map** has the kind `store` (`teaide:store/<name>`), so "the snake app in the store" resolves to its page.
+  - Its `where` is a document: closed when the app is not installed, open as "installed, <version>" when it is.
+  - Its `can` holds the words' Show and Focus. Its messages are `install` for an app that is not installed, and
+    `open`, `remove` and `update` for one that is (`update` only when the store has a newer version).
 - **Agents.** The core-hosted `store` integration has the tools `search`, `app`, `installed`, `install`, `update` and
   `remove`.
   - `install` and a growing `update` only propose. The person gets the same consent card, and nothing is installed

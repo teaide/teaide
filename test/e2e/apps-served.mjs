@@ -1,11 +1,11 @@
 // Apps step 2 end to end (docs/apps.md): the server example answers `recipes:` to another widget and to an agent's
 // grep through its handle, the filesystem example takes an agent's write only once the person approves the diff, and
-// an app whose rights wait for the person is an offline mount, on its card and in the agent's step line. The model is a
-// recorded script. Usage: node apps-served.mjs [build dir].
+// an app whose rights wait for the person is an offline mount, on its card and in the agent's step line. The write is
+// kept in the app's own storage and is served again after the core restarts. The model is a recorded script. Usage: node apps-served.mjs [build dir].
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -143,8 +143,13 @@ writeFileSync(join(project, ".teaide/turns.json"), JSON.stringify(script));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
 
 const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev" };
-const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"], env });
-const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+const core = async () => {
+  const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"], env });
+  const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+  return { child, url };
+};
+const first = await core();
+const url = first.url;
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const errors = [];
 const opened = async (address) => {
@@ -197,6 +202,25 @@ const taken = async () => {
 let approved = false;
 for (let attempt = 0; attempt < 30 && !approved; attempt++) approved = await taken();
 check("once the person approves, the filesystem app's server holds the agent's write", approved, await card(widgets, "Cookbook"));
+
+const kept = join(config, "apps/scratch-folder/data/scratch/plan.txt");
+check("the write is kept in the app's own storage", existsSync(kept) && readFileSync(kept, "utf8") === "Brew the tea first.", existsSync(kept) ? readFileSync(kept, "utf8") : "no " + kept);
+await widgets.context().close();
+await agents.context().close();
+await new Promise((ended) => {
+  first.child.once("exit", ended);
+  process.kill(-first.child.pid, "SIGTERM");
+});
+const again = await core();
+const restarted = await opened(builtinOnly(again.url));
+await restarted.locator("cds-side-nav-link", { hasText: "Widgets" }).click();
+const served = async () => {
+  await restarted.locator("#w-Cookbook cds-button, #w-Cookbook button", { hasText: "Look" }).first().click({ timeout: 60000 });
+  return settled(restarted, () => /plan: Brew the tea first\./.test(document.querySelector("#w-Cookbook")?.innerText ?? ""), null, 2000);
+};
+let survived = false;
+for (let attempt = 0; attempt < 30 && !survived; attempt++) survived = await served();
+check("after the core restarts, the filesystem app serves the file it was given", survived, await card(restarted, "Cookbook"));
 check("no page errors", errors.length === 0, errors.join("; "));
 
 await browser.close();
