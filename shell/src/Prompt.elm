@@ -55,13 +55,10 @@ view config =
         optionId at =
             "sp-option-" ++ String.fromInt at
 
-        pointed =
-            Maybe.withDefault -1 config.completions.active
-
         option numbered =
             Html.div
                 [ class
-                    (if numbered.at == pointed then
+                    (if config.completions.active == Just numbered.at then
                         "sp-option sp-option--active"
 
                      else
@@ -71,7 +68,7 @@ view config =
                 , attribute "role" "option"
                 , attribute "data-key" numbered.row.key
                 , attribute "aria-selected"
-                    (if numbered.at == pointed then
+                    (if config.completions.active == Just numbered.at then
                         "true"
 
                      else
