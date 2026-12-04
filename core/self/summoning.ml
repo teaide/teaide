@@ -71,6 +71,7 @@ let resolve map ~within action phrase =
       ([ "evidence"; "card"; "cards"; "карточка"; "карточку"; "доказательства" ], [ Evidence ]);
     ]
   in
+  let kind_named word = List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words in
   let kind_of word =
     Option.fold
       ~none:
@@ -78,8 +79,7 @@ let resolve map ~within action phrase =
            (fun (said, kinds) ->
              match Names.bound word > 1 && List.exists (fun known -> Names.bound known > 1 && Names.distance word known = 1) said with true -> Some kinds | false -> None)
            kind_words)
-      ~some:Option.some
-      (List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words)
+      ~some:Option.some (kind_named word)
   in
   let pointed () =
     match List.mem key (Catalogue.pointing map) with
@@ -90,7 +90,7 @@ let resolve map ~within action phrase =
              ~some:(fun entry -> Found entry)
              (List.find_map
                 (fun ref -> Option.bind ref usable)
-                ([ Catalogue.focus map; Catalogue.named_last map ~within; Catalogue.named_last map ~within:None ]
+                ((Catalogue.focus map :: List.map Option.some (Catalogue.named map ~within))
                 @ List.map
                     (fun (presence : Catalogue.presence) ->
                       Option.fold ~none:(Option.bind presence.item (fun item -> Result.to_option (Ref.of_uri item))) ~some:(Ref.make File) presence.file)
@@ -145,6 +145,7 @@ let resolve map ~within action phrase =
                  pointed;
                  someones;
                  (fun () -> counted (named key able));
+                 (fun () -> match words with [ word ] -> Option.map (fun _ -> Unknown) (kind_named word) | _ -> None);
                  kinded;
                  (fun () -> counted ~most:4 (misspelt key able @ begun key able));
                  (fun () -> counted ~most:4 (described words able));
@@ -195,11 +196,13 @@ let read map ~within text =
             ops = [ (match entry.ref.kind with Pack -> Protocol.Switch_workspace { pack = entry.ref.id } | _ -> Switch_layout { layout = entry.ref.id }) ];
           }
     | Show, Runnable -> Some { said = "Ran " ^ entry.title ^ "."; ops = opened }
-    | Hide, (Conversation _ | Document | Presence | Arrangement | Runnable)
-    | Move, (Conversation _ | Document | Presence | Arrangement | Runnable)
-    | Chat, (Panel _ | Document | Presence | Arrangement | Runnable)
-    | Follow, (Panel _ | Conversation _ | Document | Arrangement | Runnable)
-    | Switch, (Panel _ | Conversation _ | Document | Presence | Runnable)
+    | (Show | Focus), Inside container ->
+        Some { said = entry.title ^ " is open."; ops = Protocol.Open_object { ref = Ref.to_uri container } :: opened }
+    | Hide, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
+    | Move, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
+    | Chat, (Panel _ | Document | Presence | Arrangement | Runnable | Inside _)
+    | Follow, (Panel _ | Conversation _ | Document | Arrangement | Runnable | Inside _)
+    | Switch, (Panel _ | Conversation _ | Document | Presence | Runnable | Inside _)
     | Focus, (Arrangement | Runnable) ->
         None
   in

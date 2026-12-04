@@ -15,7 +15,7 @@ let word = function
   | Person -> "person"
   | File -> "file"
   | Diff -> "diff"
-  | Comment -> "thread"
+  | Comment -> "comment"
   | Integration -> "integration"
   | Setting -> "setting"
   | Command -> "command"

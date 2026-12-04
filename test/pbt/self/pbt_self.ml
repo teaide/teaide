@@ -173,13 +173,14 @@ let () =
           match found with
           | Found found when found.ref = entry.ref -> true
           | other -> Test.fail_reportf "%S (from %S of %s) resolves to %s" typo key (Self.Ref.to_uri entry.ref) (resolved_as other));
-      Test.make ~name:"a pointing word resolves to the focus, else to the last thing named in this conversation, else to the last named anywhere"
+      Test.make
+        ~name:"a pointing word resolves to the focus, else to the last thing named in this conversation, else to the last named anywhere: the first of them the verb can act on"
         ~count:(Pbt.count 500)
         Gen.(
           triple live
             (pair (option nat) (list_size (int_range 0 5) (pair (int_range 1 3) nat)))
-            (oneof_list [ "this"; "that"; "it"; "here"; "это"; "его"; "сюда"; "то" ]))
-        (fun (live, (focused, named), word) ->
+            (pair (oneof_list [ "this"; "that"; "it"; "here"; "это"; "его"; "сюда"; "то" ]) (oneof_list Self.Catalogue.[ Show; Move; Hide ])))
+        (fun (live, (focused, named), (word, action)) ->
           let entries = Self.Catalogue.entries (mapped live) in
           let pick at = List.nth entries (at mod List.length entries) in
           let focus = Option.map (fun at -> (pick at).ref) focused in
@@ -198,13 +199,11 @@ let () =
               { live.seen with focus }
           in
           let within = Protocol.Goal_id "r1" in
-          let last among = Option.map (fun (_, ref, _) -> ref) (List.nth_opt (List.rev among) 0) in
-          let wanted =
-            Option.fold
-              ~none:(Option.fold ~none:(last arranged) ~some:Option.some (last (List.filter (fun (goal, _, _) -> goal = within) arranged)))
-              ~some:Option.some focus
-          in
-          match (wanted, Self.Summoning.resolve map ~within:(Some within) Show word) with
+          let newest among = List.rev_map (fun (_, ref, _) -> ref) among in
+          let ours, others = List.partition (fun (goal, _, _) -> goal = within) arranged in
+          let acts ref = List.exists (fun (entry : Self.Catalogue.entry) -> entry.ref = ref && List.mem action (Self.Catalogue.can entry)) (Self.Catalogue.entries map) in
+          let wanted = List.find_opt acts (Option.to_list focus @ newest ours @ newest others) in
+          match (wanted, Self.Summoning.resolve map ~within:(Some within) action word) with
           | Some ref, Found found -> found.ref = ref || Test.fail_reportf "%s, not %s" (Self.Ref.to_uri found.ref) (Self.Ref.to_uri ref)
           | None, Unknown -> true
           | wanted, found -> Test.fail_reportf "wanted %s, %s" (Option.fold ~none:"nothing" ~some:Self.Ref.to_uri wanted) (resolved_as found));
@@ -269,6 +268,28 @@ let () =
              | _ -> false)
           && (match Self.Summoning.read bare ~within:None "show test" with Some (Asked { choices = [ _; _ ]; _ }) -> true | _ -> false)
           && Self.Summoning.read named ~within:(Some goal) work = None);
+      Test.make ~name:"the person's layer names an entry anew, hides one, and adds a pointing word, read from its settings" ~count:(Pbt.count 200)
+        ~print:(fun (live, (aliased, hidden)) -> Printf.sprintf "%s; alias %d, hide %d" (shown (mapped live)) aliased hidden)
+        Gen.(pair live (pair nat nat))
+        (fun (live, (aliased, hidden)) ->
+          let entries = Self.Catalogue.entries (mapped live) in
+          let aliased = (List.nth entries (aliased mod List.length entries)).ref and hidden = (List.nth entries (hidden mod List.length entries)).ref in
+          assume (aliased <> hidden);
+          match
+            Self.Catalogue.custom_of_json
+              (`Assoc
+                [
+                  ("aliases", `Assoc [ (Self.Ref.to_uri aliased, `List [ `String "Zebra Garden" ]) ]);
+                  ("hidden", `List [ `String (Self.Ref.to_uri hidden) ]);
+                  ("pointing", `List [ `String "Вот" ]);
+                ])
+          with
+          | Error (`Custom problem) -> Test.fail_reportf "the settings do not read: %s" problem
+          | Ok custom ->
+              let map = Self.Catalogue.of_live (logged live.bodies) { live.seen with custom; focus = Some aliased } in
+              (match Self.Summoning.resolve map ~within:None Show "zebra garden" with Found found -> found.ref = aliased | _ -> false)
+              && not (List.exists (fun (entry : Self.Catalogue.entry) -> entry.ref = hidden) (Self.Catalogue.entries map))
+              && (match Self.Summoning.resolve map ~within:None Show "вот" with Found found -> found.ref = aliased | _ -> false));
       Test.make ~name:"D32: a misspelt word still reaches what it names, and making a widget with one is still the maker's" ~count:1 Gen.unit (fun () ->
           let map = mapped { bodies = []; seen = Self.Catalogue.unseen } in
           (match Self.Summoning.read map ~within:None "покажи видже" with Some (Summoned { ops = [ Place_view { view = "widgets"; _ } ]; _ }) -> true | _ -> false)
@@ -296,6 +317,6 @@ let () =
           | _ -> false)
           && (match Self.Summoning.read map ~within:None "открой сессию posts" with Some (Summoned { ops = [ Open_object { ref = "teaide:goal/g1" } ]; _ }) -> true | _ -> false)
           && match Self.Summoning.read map ~within:None "show Mira's comment" with
-             | Some (Summoned { ops = [ Place_view { view = "threads"; _ }; Open_object { ref = "teaide:thread/c1" } ]; _ }) -> true
+             | Some (Summoned { ops = [ Open_object { ref = "teaide:file/README.md" }; Open_object { ref = "teaide:comment/c1" } ]; _ }) -> true
              | _ -> false);
     ]

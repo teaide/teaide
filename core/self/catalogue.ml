@@ -5,6 +5,7 @@ type place =
   | Presence
   | Arrangement
   | Runnable
+  | Inside of Ref.t
 
 type where = { place : place; seen_by : string list }
 type entry = { ref : Ref.t; title : string; names : string list; about : string; where : where }
@@ -277,7 +278,10 @@ let of_live events (seen : seen) =
             let on = match target with In_file { path; _ } -> path | On_widget { widget = Widget_id widget } -> "the widget " ^ widget | On_node { node } -> node in
             drafted Comment id ~title:(short text) ~own:[] ~derived:[ short text ]
               ~about:(joined [ Option.value ~default:author (List.assoc_opt author people) ^ " on " ^ on ^ ": " ^ text; (match resolved comment with true -> "resolved" | false -> "open") ])
-              (Panel { view = "threads"; dock = Bottom_dock })
+              (match target with
+              | In_file { path; _ } -> Option.fold ~none:Document ~some:(fun file -> Inside file) (Ref.make File path)
+              | On_widget { widget = Widget_id widget } -> Option.fold ~none:Document ~some:(fun shown -> Inside shown) (Ref.make Widget widget)
+              | On_node _ -> Document)
         | _ -> None)
       bodies
   in
@@ -401,9 +405,9 @@ let find t (ref : Ref.t) =
 
 let focus t = t.focus
 
-let named_last t ~within =
-  let latest = Option.map snd (List.nth_opt t.named 0) in
-  Option.fold ~none:latest ~some:(fun goal -> Option.fold ~none:latest ~some:(fun (_, ref) -> Some ref) (List.find_opt (fun (named, _) -> named = goal) t.named)) within
+let named t ~within =
+  let ours, others = List.partition (fun (goal, _) -> Some goal = within) t.named in
+  List.map snd (ours @ others)
 
 let present t = t.present
 let pointing t = t.pointing
@@ -416,3 +420,4 @@ let can entry =
   | Presence -> [ Show; Focus; Follow ]
   | Arrangement -> [ Show; Switch ]
   | Runnable -> [ Show ]
+  | Inside _ -> [ Show; Focus ]

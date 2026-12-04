@@ -16,6 +16,7 @@ type place =
   | Presence  (** A person, followed. *)
   | Arrangement  (** A layout or a pack, switched to. *)
   | Runnable  (** A command, run. *)
+  | Inside of Ref.t  (** Drawn inside another thing, opened with it: a comment in its file. *)
 
 (** Where it is and who has it open now. *)
 type where = { place : place; seen_by : string list }
@@ -67,7 +68,7 @@ val of_live : Protocol.event list -> seen -> t
 val entries : t -> entry list
 val find : t -> Ref.t -> entry option
 val focus : t -> Ref.t option
-val named_last : t -> within:Protocol.goal_id option -> Ref.t option
+val named : t -> within:Protocol.goal_id option -> Ref.t list
 val present : t -> presence list
 val pointing : t -> string list
 val can : entry -> action list
