@@ -98,7 +98,7 @@ let () =
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
           let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
           let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
-          let agents = Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())) in
+          let agents = Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core)) in
           let before = Log.last log in
           let summoned = Self.Summoning.read (Self.Catalogue.of_live (widgets_live ()) Self.Catalogue.unseen) ~within:None words in
           let arranges goal =
@@ -121,7 +121,7 @@ let () =
                 | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _) as other -> Ok (`Other other)
                 | Error problem -> Error problem)
           in
-          match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ -> None), composer, reached) with
+          match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ | Connecting _ -> None), composer, reached) with
           | None, _, _ -> Test.fail_report "the words are not read as a summon of one panel"
           | Some placed, _, _ when placed <> view -> Test.fail_reportf "the words summon %s, not %s" placed view
           | Some _, Start_prompt, Ok (`Arranged goal) -> arranges goal || Test.fail_report "the new goal is not routed as an arrangement"

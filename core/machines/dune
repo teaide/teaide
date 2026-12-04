@@ -1,0 +1,14 @@
+(library
+ (name machines)
+ (public_name teaide.machines)
+ (libraries
+  protocol
+  log
+  node
+  servers
+  integration
+  teagent.scheme
+  lwt
+  lwt.unix
+  unix
+  yojson))

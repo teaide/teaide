@@ -1,8 +1,8 @@
-type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence
+type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine
 type t = { kind : kind; id : string }
 type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
 
-let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence ]
+let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine ]
 
 let word = function
   | View -> "view"
@@ -20,6 +20,7 @@ let word = function
   | Setting -> "setting"
   | Command -> "command"
   | Evidence -> "evidence"
+  | Machine -> "machine"
 
 let make kind id = match id with "" -> None | _ -> Some { kind; id }
 

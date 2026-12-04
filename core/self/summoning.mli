@@ -15,8 +15,16 @@ type reach = Speaker | Everyone
 (** What words came to: what to tell the person, the operations, and whose shells open what they name. *)
 type summoned = { said : string; ops : Protocol.arrangement_op list; reach : reach }
 
-(** One thing done, or one question between the things the words may mean, each answer with what it does. *)
-type reading = Summoned of summoned | Asked of { question : string; choices : (string * summoned) list }
+(** Which machine words that connect name: none, so the person is asked where, or one by its alias or as ssh is given it. *)
+type machine = Unnamed | Named of string
+
+(** One thing done, one question between the things the words may mean, each answer with what it does, or a machine
+    to connect to over ssh ("подключи меня к work по ssh", "connect to build-box"), with the folder the words name and
+    whether agents may write there. *)
+type reading =
+  | Summoned of summoned
+  | Asked of { question : string; choices : (string * summoned) list }
+  | Connecting of { machine : machine; path : string option; access : Protocol.machine_access }
 
 (** Which things a phrase names: one, several (at least two), or none the words can tell. *)
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown

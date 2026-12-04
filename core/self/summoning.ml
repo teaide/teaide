@@ -1,6 +1,11 @@
 type reach = Speaker | Everyone
 type summoned = { said : string; ops : Protocol.arrangement_op list; reach : reach }
-type reading = Summoned of summoned | Asked of { question : string; choices : (string * summoned) list }
+type machine = Unnamed | Named of string
+
+type reading =
+  | Summoned of summoned
+  | Asked of { question : string; choices : (string * summoned) list }
+  | Connecting of { machine : machine; path : string option; access : Protocol.machine_access }
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
 let resolve map ~within action phrase =
@@ -70,6 +75,7 @@ let resolve map ~within action phrase =
       ([ "setting"; "settings"; "настройка"; "настройку"; "настройки" ], [ Setting ]);
       ([ "command"; "commands"; "команда"; "команду"; "команды" ], [ Command ]);
       ([ "evidence"; "card"; "cards"; "карточка"; "карточку"; "доказательства" ], [ Evidence ]);
+      ([ "machine"; "machines"; "host"; "hosts"; "server"; "машина"; "машину"; "машине"; "машины"; "сервер"; "компьютер" ], [ Machine ]);
     ]
   in
   let kind_named word = List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words in
@@ -221,9 +227,52 @@ let read map ~within text =
     | Focus, (Arrangement | Runnable) ->
         None
   in
-  match words with
-  | [] | [ _ ] -> None
-  | verb :: rest ->
+  let machine phrase = match resolve map ~within Show ("machine " ^ phrase) with Found ({ ref = { kind = Machine; _ }; _ } as entry) -> Some entry | Found _ | Between _ | Unknown -> None in
+  let connecting () =
+    let verbs = [ "connect"; "подключи"; "подключись"; "подключиться"; "подключите"; "подключимся" ] in
+    let opening = [ "open"; "открой"; "откройте" ] in
+    let path = List.find_opt (fun token -> String.starts_with ~prefix:"~" token || String.starts_with ~prefix:"/" token) (String.split_on_char ' ' (String.trim text)) in
+    let how =
+      match (List.exists (fun word -> List.mem word verbs) words, List.mem "ssh" words, path, List.exists (fun word -> List.mem word opening) words) with
+      | true, true, _, _ -> Some `Over_ssh
+      | true, false, _, _ -> Some `Connect
+      | false, _, Some _, true -> Some `Folder
+      | false, _, (Some _ | None), _ -> None
+    in
+    Option.bind how (fun how ->
+        let writes = [ "write"; "writes"; "writing"; "edit"; "запись"; "записью"; "писать"; "редактировать" ] in
+        let dropped =
+          verbs @ opening @ writes
+          @ [ "меня"; "к"; "ко"; "по"; "ssh"; "over"; "via"; "using"; "and"; "read"; "access"; "и"; "чтение"; "доступ"; "доступом" ]
+          @ [ "machine"; "машине"; "машину"; "машина"; "host"; "хосту"; "server"; "серверу" ]
+        in
+        let rest = List.filter (fun word -> not (List.mem word dropped) && not (String.starts_with ~prefix:"~" word || String.starts_with ~prefix:"/" word)) words in
+        let access = match List.exists (fun word -> List.mem word writes) words with true -> Protocol.Machine_writes | false -> Machine_reads in
+        let named =
+          match (rest, how) with
+          | [], (`Over_ssh | `Connect) -> Some Unnamed
+          | [], `Folder -> None
+          | _ :: _, _ -> (
+              match (machine (String.concat " " rest), rest, how) with
+              | Some { ref = { id = "local"; _ }; _ }, _, _ -> None
+              | Some entry, _, _ -> Some (Named entry.ref.id)
+              | None, [ token ], (`Over_ssh | `Connect) when String.exists (fun c -> c = '@' || c = '.' || c = ':') token -> Some (Named token)
+              | None, [ token ], `Over_ssh -> Some (Named token)
+              | None, _, `Over_ssh -> Some Unnamed
+              | None, _, (`Connect | `Folder) -> None)
+        in
+        Option.map (fun machine -> Connecting { machine; path; access }) named)
+  in
+  let looked () =
+    Option.bind
+      (match words with "что" :: "открыто" :: (_ :: _ as rest) | "what" :: "is" :: "open" :: (_ :: _ as rest) | "what" :: "open" :: (_ :: _ as rest) -> Some rest | _ -> None)
+      (fun rest ->
+        Option.bind (machine (String.concat " " rest)) (fun entry -> Option.map (fun summoned -> Summoned summoned) (acted entry Show None)))
+  in
+  match (connecting (), looked (), words) with
+  | Some reading, _, _ | None, Some reading, _ -> Some reading
+  | None, None, ([] | [ _ ]) -> None
+  | None, None, verb :: rest ->
       Option.bind (List.assoc_opt verb gestures) (fun action ->
           let side, target =
             match List.rev rest with last :: before when List.mem_assoc last sides -> (List.assoc_opt last sides, List.rev before) | _ -> (None, rest)
@@ -250,6 +299,7 @@ let read map ~within text =
                 | Setting -> "setting"
                 | Command -> "command"
                 | Evidence -> "evidence"
+                | Machine -> "machine"
               in
               let labelled =
                 List.filter_map (fun (entry : Catalogue.entry) -> Option.map (fun summoned -> (entry, summoned)) (acted entry action side)) (first :: second :: rest)

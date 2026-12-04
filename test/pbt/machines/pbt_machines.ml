@@ -1,0 +1,120 @@
+open QCheck2
+
+(** One block of a generated ssh config. *)
+type block =
+  | Host of { aliases : string list; patterns : string list; hostname : string option; user : string option; port : int option }
+  | Match of { hostname : string }
+  | Included of { file : string; aliases : string list }
+
+let lower = Gen.string_size ~gen:(Gen.char_range 'a' 'z') (Gen.int_range 2 8)
+let secret = Gen.map (fun digits -> "Sx" ^ String.concat "" (List.map string_of_int digits)) (Gen.list_size (Gen.int_range 6 10) (Gen.int_range 0 9))
+
+let block =
+  Gen.oneof
+    [
+      Gen.map
+        (fun (aliases, patterns, hostname, user, port) -> Host { aliases; patterns; hostname; user; port })
+        (Gen.tup5 (Gen.list_size (Gen.int_range 1 3) lower)
+           (Gen.list_size (Gen.int_range 0 2) (Gen.map (fun name -> name ^ "*") lower))
+           (Gen.option (Gen.map (fun name -> name ^ ".example.org") lower))
+           (Gen.option lower) (Gen.option (Gen.int_range 1 65535)));
+      Gen.map (fun hostname -> Match { hostname }) lower;
+      Gen.map (fun (file, aliases) -> Included { file; aliases }) (Gen.pair lower (Gen.list_size (Gen.int_range 1 2) lower));
+    ]
+
+let written blocks ~secrets =
+  let secretly index = List.nth secrets (index mod List.length secrets) in
+  let main, included =
+    List.fold_left
+      (fun (main, included) (index, block) ->
+        match block with
+        | Host { aliases; patterns; hostname; user; port } ->
+            ( main
+              @ [ "Host " ^ String.concat " " (aliases @ patterns) ]
+              @ Option.fold ~none:[] ~some:(fun name -> [ "  HostName " ^ name ]) hostname
+              @ Option.fold ~none:[] ~some:(fun name -> [ "  User=" ^ name ]) user
+              @ Option.fold ~none:[] ~some:(fun port -> [ "  Port " ^ string_of_int port ]) port
+              @ [
+                  "  IdentityFile ~/.ssh/" ^ secretly index;
+                  "  CertificateFile \"/keys/" ^ secretly (index + 1) ^ "-cert.pub\"";
+                  "  IdentityAgent " ^ secretly (index + 2);
+                ],
+              included )
+        | Match { hostname } -> (main @ [ "Match host " ^ hostname; "  HostName " ^ secretly index; "  User " ^ secretly (index + 1) ], included)
+        | Included { file; aliases } ->
+            ( main @ [ "Include conf.d/" ^ file ],
+              included @ [ ("conf.d/" ^ file, String.concat "\n" (List.concat_map (fun alias -> [ "Host " ^ alias; "  IdentityFile /root/.ssh/" ^ secretly index ]) aliases)) ] ))
+      ([ "IdentityFile ~/.ssh/" ^ List.hd secrets ], [])
+      (List.mapi (fun index block -> (index, block)) blocks)
+  in
+  (String.concat "\n" main, included)
+
+let () =
+  Pbt.run
+    [
+      Test.make ~name:"an ssh config yields each plain Host alias once, in order, through Includes, never a pattern or a Match block's"
+        ~count:(Pbt.count 300)
+        (Gen.pair (Gen.list_size (Gen.int_range 0 8) block) (Gen.list_size (Gen.int_range 1 4) secret))
+        (fun (blocks, secrets) ->
+          let expected =
+            let first earlier later = Option.fold ~none:later ~some:Option.some earlier in
+            let fresh found aliases = List.fold_left (fun found alias -> found @ (match List.mem_assoc alias found with true -> [] | false -> [ (alias, (None, None, None)) ])) found aliases in
+            fst
+              (List.fold_left
+                 (fun (found, within) block ->
+                   match (block, within) with
+                   | Host { aliases; hostname; user; port; _ }, (`Hosts | `Match) ->
+                       ( List.map
+                           (fun (alias, (was_host, was_user, was_port)) ->
+                             match List.mem alias aliases with
+                             | true -> (alias, (first was_host hostname, first was_user user, first was_port port))
+                             | false -> (alias, (was_host, was_user, was_port)))
+                           (fresh found (List.sort_uniq compare aliases)),
+                         `Hosts )
+                   | Included { aliases; _ }, `Hosts -> (fresh found aliases, `Hosts)
+                   | Included _, `Match | Match _, (`Hosts | `Match) -> (found, `Match))
+                 ([], `Hosts) blocks)
+          in
+          let config, included = written blocks ~secrets in
+          let files =
+            {
+              Machines.Ssh_config.read =
+                (fun path ->
+                  match path = "/home/.ssh/config" with
+                  | true -> Some config
+                  | false -> List.find_map (fun (name, text) -> match "/home/.ssh/" ^ name = path with true -> Some text | false -> None) included);
+              matching = (fun pattern -> [ pattern ]);
+            }
+          in
+          let entries = Machines.Ssh_config.parsed ~home:"/home" files "/home/.ssh/config" in
+          List.map (fun (entry : Machines.Ssh_config.entry) -> (entry.alias, (entry.hostname, entry.user, entry.port))) entries = expected
+          || Test.fail_reportf "config:\n%s\nread: %s" config (String.concat ", " (List.map (fun (entry : Machines.Ssh_config.entry) -> entry.alias) entries)));
+      Test.make ~name:"no place proposed ever holds an IdentityFile, CertificateFile or IdentityAgent value, a hashed host or a path under ~/.ssh"
+        ~count:(Pbt.count 100)
+        (Gen.triple (Gen.list_size (Gen.int_range 0 6) block) (Gen.list_size (Gen.int_range 1 4) secret) (Gen.list_size (Gen.int_range 0 4) lower))
+        (fun (blocks, secrets, known) ->
+          let home = Filename.temp_dir "teaide-machines" "" in
+          Sys.mkdir (Filename.concat home ".ssh") 0o700;
+          Sys.mkdir (List.fold_left Filename.concat home [ ".ssh"; "conf.d" ]) 0o700;
+          let saved path text = Out_channel.with_open_bin path (fun channel -> Out_channel.output_string channel text) in
+          let config, included = written blocks ~secrets in
+          saved (List.fold_left Filename.concat home [ ".ssh"; "config" ]) config;
+          List.iter (fun (name, text) -> saved (List.fold_left Filename.concat home [ ".ssh"; name ]) text) included;
+          saved
+            (List.fold_left Filename.concat home [ ".ssh"; "known_hosts" ])
+            (String.concat "\n"
+               (List.map (fun name -> name ^ ".lan ssh-ed25519 AAAAC3Nza" ^ List.hd secrets) known
+               @ List.map (fun secret -> "|1|" ^ secret ^ "=|c2VjcmV0= ssh-ed25519 AAAA") secrets
+               @ [ "@cert-authority *.lan ssh-ed25519 AAAA" ^ List.hd secrets ]));
+          let proposed =
+            Yojson.Safe.to_string
+              (`List (List.map Machines.Known.to_json (Machines.Known.gathered ~home ~project:home ~connected:[ ("old", "old.lan") ])))
+          in
+          let contains needle =
+            let rec from at = at + String.length needle <= String.length proposed && (String.sub proposed at (String.length needle) = needle || from (at + 1)) in
+            from 0
+          in
+          match (List.find_opt contains secrets, List.find_opt contains [ ".ssh"; "/keys/"; "ssh-ed25519"; "AAAA"; home ]) with
+          | None, None -> true
+          | Some found, _ | None, Some found -> Test.fail_reportf "%S leaked into %s" found proposed);
+    ]

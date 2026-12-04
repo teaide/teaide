@@ -81,6 +81,7 @@ let kind_word : Self.Ref.kind -> string = function
   | Setting -> "setting"
   | Command -> "command"
   | Evidence -> "evidence"
+  | Machine -> "machine"
 
 let named_by (entry : Self.Catalogue.entry) key = List.exists (fun name -> Self.Names.key name = key) entry.names
 
@@ -236,7 +237,7 @@ let () =
           | `Move, Some (Summoned { ops = [ Place_view { view = placed; dock = into; _ } ]; _ }) -> placed = view && into = wanted
           | _, found ->
               Test.fail_reportf "%s read as %s" said
-                (match found with None -> "nothing" | Some (Summoned { said; _ }) -> said | Some (Asked { question; _ }) -> question));
+                (match found with None -> "nothing" | Some (Summoned { said; _ }) -> said | Some (Asked { question; _ }) -> question | Some (Connecting _) -> "connecting"));
       Test.make ~name:"“hide it” and “put it on the left” name the panel named last, and nothing without one; a name two panels begin with asks; work is never a summoning"
         ~count:(Pbt.count 200)
         Gen.(
@@ -319,4 +320,44 @@ let () =
           && match Self.Summoning.read map ~within:None "show Mira's comment" with
              | Some (Summoned { ops = [ Open_object { ref = "teaide:file/README.md" }; Open_object { ref = "teaide:comment/c1" } ]; _ }) -> true
              | _ -> false);
+      Test.make ~name:"words name a machine with no model: connect to it, open it, ask what is open on it; this machine is never connected to"
+        ~count:(Pbt.count 200)
+        Gen.(
+          pair
+            (map2 (fun head tail -> head ^ tail) (string_size ~gen:(char_range 'a' 'z') (int_range 3 7)) (oneof_list [ ""; "-box"; "2" ]))
+            (oneof_list [ `Connect; `Connect_ru; `Ask; `Open; `Open_ru; `Looked; `Looked_ru; `Path; `Here; `Raw; `Folder ]))
+        (fun (alias, said) ->
+          let map =
+            mapped
+              {
+                bodies = [];
+                seen = { Self.Catalogue.unseen with machines = [ { alias = "laptop"; reach = Here }; { alias; reach = Known (Some (alias ^ ".lan")) } ] };
+              }
+          in
+          let words, wanted =
+            match said with
+            | `Connect -> ("connect to " ^ alias, `Connects (Self.Summoning.Named alias, None, Protocol.Machine_reads))
+            | `Connect_ru -> ("подключись к " ^ alias ^ " по ssh", `Connects (Named alias, None, Machine_reads))
+            | `Ask -> ("подключи меня по ssh", `Connects (Unnamed, None, Machine_reads))
+            | `Path -> ("connect to " ^ alias ^ " ~/api with write access", `Connects (Named alias, Some "~/api", Machine_writes))
+            | `Raw -> ("connect to deploy@" ^ alias ^ ".example.org over ssh", `Connects (Named ("deploy@" ^ alias ^ ".example.org"), None, Machine_reads))
+            | `Open -> ("open the " ^ alias ^ " machine", `Opens ("teaide:machine/" ^ alias))
+            | `Open_ru -> ("открой машину " ^ alias, `Opens ("teaide:machine/" ^ alias))
+            | `Looked -> ("what is open on " ^ alias, `Opens ("teaide:machine/" ^ alias))
+            | `Looked_ru -> ("что открыто на " ^ alias, `Opens ("teaide:machine/" ^ alias))
+            | `Here -> ("connect to this machine", `Nothing)
+            | `Folder -> ("open ~/api on the " ^ alias ^ " machine", `Connects (Named alias, Some "~/api", Machine_reads))
+          in
+          match (Self.Summoning.read map ~within:None words, wanted) with
+          | Some (Connecting { machine; path; access }), `Connects (named, at, granted) when machine = named && path = at && access = granted -> true
+          | Some (Summoned { ops = [ Open_object { ref } ]; _ }), `Opens wanted when ref = wanted -> true
+          | None, `Nothing -> true
+          | found, _ ->
+              Test.fail_reportf "%S read as %s" words
+                (match found with
+                | None -> "nothing"
+                | Some (Summoned { said; _ }) -> "summoned " ^ said
+                | Some (Asked { question; _ }) -> "asked " ^ question
+                | Some (Connecting { machine = Named named; path; _ }) -> "connecting to " ^ named ^ " at " ^ Option.value ~default:"-" path
+                | Some (Connecting { machine = Unnamed; _ }) -> "connecting to an unnamed machine"));
     ]

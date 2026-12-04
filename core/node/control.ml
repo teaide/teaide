@@ -9,6 +9,7 @@ type request =
   | Connect of Cli.remote
   | Disconnect of { host : string }
   | Stop of Cli.cores
+  | Files of { folder : string; asked : Scheme.request }
 
 type envelope = { id : string; host : string option; request : request }
 type answer = { answered : string; outcome : (Yojson.Safe.t, Yojson.Safe.t) result }
@@ -42,6 +43,7 @@ let envelope_to_json { id; host; request } =
         ]
   | Disconnect { host = which } -> op "disconnect" [ ("which", `String which) ]
   | Stop cores -> op "stop" [ ("cores", `String (match cores with End_cores -> "end" | Keep_cores -> "keep")) ]
+  | Files { folder; asked } -> op "files" [ ("folder", `String folder); ("asked", Files.request_to_json asked) ]
 
 let envelope_of_json json =
   let open Yojson.Safe.Util in
@@ -78,6 +80,12 @@ let envelope_of_json json =
             }
       | "disconnect" -> Disconnect { host = text "which" }
       | "stop" -> Stop (match text "cores" with "keep" -> Keep_cores | _ -> End_cores)
+      | "files" ->
+          Files
+            {
+              folder = text "folder";
+              asked = Result.fold ~ok:Fun.id ~error:(fun (`Files report) -> raise (Type_error (report, `Null))) (Files.request_of_json (member "asked" json));
+            }
       | other -> raise (Type_error ("unknown op " ^ other, `Null))
     in
     { id = text "id"; host = to_string_option (member "host" json); request }

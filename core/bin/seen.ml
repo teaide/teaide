@@ -27,7 +27,7 @@ let focused_file t path =
 
 let focused_ref t uri = t.focus := Option.bind uri (fun uri -> Result.to_option (Self.Ref.of_uri uri))
 
-let read t ~host ~hub ~layouts =
+let read t ~host ~hub ~machines ~layouts =
   let now = Unix.gettimeofday () in
   let files =
     match now -. fst !(t.changed) < 2. with
@@ -87,6 +87,29 @@ let read t ~host ~hub ~layouts =
       | Some _ | None -> []);
     files;
     present = !(t.present);
+    machines =
+      (let reached = Machines.Registry.machines machines in
+       { Self.Catalogue.alias = Unix.gethostname (); reach = Here }
+       :: List.map
+            (fun (machine : Machines.Registry.machine) ->
+              {
+                Self.Catalogue.alias = machine.alias;
+                reach =
+                  Reached
+                    (String.concat " · "
+                       (match machine.state with
+                       | Connecting -> [ "connecting"; machine.path ]
+                       | Connected { mount } -> [ "connected"; machine.path ^ " mounted as " ^ mount ]
+                       | Offline { mount; why } -> [ "offline: " ^ why; machine.path ^ " mounted as " ^ mount ]
+                       | Failed failure -> [ "not connected: " ^ Machines.Failure.explained failure ]));
+              })
+            reached
+       @ List.filter_map
+           (fun (place : Machines.Known.t) ->
+             match List.exists (fun (machine : Machines.Registry.machine) -> machine.alias = place.alias) reached with
+             | true -> None
+             | false -> Some { Self.Catalogue.alias = place.alias; reach = Known place.host })
+           (Machines.Registry.known machines));
     focus = !(t.focus);
     custom =
       Result.fold ~error:(fun _ -> Self.Catalogue.no_custom)

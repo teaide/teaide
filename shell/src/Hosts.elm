@@ -1,4 +1,4 @@
-module Hosts exposing (Model, Msg, Order(..), answered, empty, opened, skeleton, update, view)
+module Hosts exposing (Model, Msg, Order(..), Showing(..), answered, empty, opened, refreshed, shown, skeleton, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -60,6 +60,48 @@ type Trust
     | AcceptNew
 
 
+{-| What agents may do in a machine's folder: read it, or write it too, through the person's review.
+-}
+type Access
+    = ReadsOnly
+    | WritesReviewed
+
+
+{-| A machine connected from this project's core (`machines.list`): where it stands, its folder and its mount.
+-}
+type alias Machine =
+    { called : String, host : String, standing : Standing, mount : Maybe String, path : String, access : Access }
+
+
+{-| How a machine's link stands, with why when it is down or never came up.
+-}
+type Standing
+    = Joining
+    | Joined
+    | Dropped String
+    | Refused String Remedy
+
+
+{-| What the card may offer for a refused connection: only an unknown host key is trusted, and only on purpose.
+-}
+type Remedy
+    = TrustNewKey
+    | NoRemedy
+
+
+{-| A place the person's own ssh knows (`machines.known`): an called, how it reads, and the host it jumps through.
+-}
+type alias Place =
+    { called : String, label : String, jump : Maybe String }
+
+
+{-| What the Projects view is opened on: the form that connects a machine, or one machine's card.
+-}
+type Showing
+    = ConnectForm
+    | MachineCard String
+
+
 type alias Model =
     { here : Maybe { project : String, path : String }
     , hosts : Load (List Host)
@@ -67,7 +109,12 @@ type alias Model =
     , worktrees : Dict String (Load (List Worktree))
     , selected : Selection
     , target : String
+    , path : String
+    , jump : String
     , trust : Trust
+    , access : Access
+    , machines : List Machine
+    , known : List Place
     , notice : Maybe String
     , terminals : Dict String String
     }
@@ -77,9 +124,15 @@ type Msg
     = Refresh
     | Pick Selection
     | Typed String
+    | TypedPath String
+    | TypedJump String
+    | Chose Place
     | Trusted Trust
+    | Granted Access
     | Connect
     | Disconnect String
+    | Unmount String
+    | TrustNew Machine
     | OpenProject String String
     | OpenTerminal String
     | Edit String
@@ -100,7 +153,12 @@ empty =
     , worktrees = Dict.empty
     , selected = Nowhere
     , target = ""
+    , path = ""
+    , jump = ""
     , trust = KnownHosts
+    , access = ReadsOnly
+    , machines = []
+    , known = []
     , notice = Nothing
     , terminals = Dict.empty
     }
@@ -125,9 +183,72 @@ worktreesOf host project =
     call ("worktrees:" ++ host ++ ":" ++ project) "worktrees" (( "project", Encode.string project ) :: on host)
 
 
+machinesCall : String -> String -> String -> List ( String, Encode.Value ) -> Command
+machinesCall integration key tool fields =
+    ToolCall { call = "hosts:" ++ key, integration = integration, tool = tool, arguments = Encode.object fields }
+
+
 opened : Model -> ( Model, List Command )
 opened model =
-    ( model, [ call "here" "here" [], call "hosts" "hosts" [] ] )
+    ( model, [ call "here" "here" [], call "hosts" "hosts" [], machinesCall "machines" "machines" "list" [], machinesCall "machines" "known" "known" [] ] )
+
+
+refreshed : List Command
+refreshed =
+    [ call "hosts" "hosts" [], machinesCall "machines" "machines" "list" [] ]
+
+
+shown : Showing -> Model -> ( Model, List Command )
+shown showing model =
+    let
+        ( fresh, commands ) =
+            opened model
+    in
+    case showing of
+        ConnectForm ->
+            ( { fresh | selected = Nowhere, notice = Just "Pick a place your ssh knows, or type a host." }, commands )
+
+        MachineCard called ->
+            ( { fresh | selected = OnHost called, notice = Nothing }, commands ++ [ call ("projects:" ++ called) "projects" (on called) ] )
+
+
+connecting : String -> Trust -> Model -> Command
+connecting host trust model =
+    machinesCall "machine"
+        "mconnect"
+        "connect"
+        ([ ( "host", Encode.string host )
+         , ( "accept_new"
+           , Encode.string
+                (case trust of
+                    AcceptNew ->
+                        "yes"
+
+                    KnownHosts ->
+                        "no"
+                )
+           )
+         , ( "access"
+           , Encode.string
+                (case model.access of
+                    ReadsOnly ->
+                        "reads"
+
+                    WritesReviewed ->
+                        "writes"
+                )
+           )
+         ]
+            ++ List.filterMap
+                (\( key, value ) ->
+                    if String.isEmpty (String.trim value) then
+                        Nothing
+
+                    else
+                        Just ( key, Encode.string (String.trim value) )
+                )
+                [ ( "path", model.path ), ( "jump", model.jump ) ]
+        )
 
 
 update : Msg -> Model -> ( Model, List Command, Maybe Order )
@@ -165,32 +286,39 @@ update msg model =
         Typed text ->
             ( { model | target = text }, [], Nothing )
 
+        TypedPath text ->
+            ( { model | path = text }, [], Nothing )
+
+        TypedJump text ->
+            ( { model | jump = text }, [], Nothing )
+
+        Chose place ->
+            ( { model | target = place.called, jump = Maybe.withDefault "" place.jump }, [], Nothing )
+
         Trusted trust ->
             ( { model | trust = trust }, [], Nothing )
 
+        Granted access ->
+            ( { model | access = access }, [], Nothing )
+
         Connect ->
             if String.isEmpty (String.trim model.target) then
-                ( { model | notice = Just "Type a host: user@host, user@host:port or an alias from your ssh config." }, [], Nothing )
+                ( { model | notice = Just "Type a host: user@host, user@host:port or an called from your ssh config." }, [], Nothing )
 
             else
                 ( { model | notice = Just ("Connecting to " ++ String.trim model.target ++ "…") }
-                , [ call "connect"
-                        "connect"
-                        [ ( "target", Encode.string (String.trim model.target) )
-                        , ( "accept_new"
-                          , Encode.string
-                                (case model.trust of
-                                    AcceptNew ->
-                                        "yes"
-
-                                    KnownHosts ->
-                                        "no"
-                                )
-                          )
-                        ]
-                  ]
+                , [ connecting (String.trim model.target) model.trust model ]
                 , Nothing
                 )
+
+        TrustNew machine ->
+            ( { model | notice = Just ("Trusting " ++ machine.called ++ "'s new host key and connecting…"), target = machine.called, path = machine.path }
+            , [ connecting machine.called AcceptNew { model | path = machine.path, access = machine.access } ]
+            , Nothing
+            )
+
+        Unmount called ->
+            ( { model | notice = Just ("Disconnecting " ++ called ++ "…") }, [ machinesCall "machine" ("mdisconnect:" ++ called) "disconnect" [ ( "machine", Encode.string called ) ] ], Nothing )
 
         Disconnect host ->
             ( { model | notice = Just ("Disconnecting " ++ host ++ "…") }, [ call ("disconnect:" ++ host) "disconnect" [ ( "host", Encode.string host ) ] ], Nothing )
@@ -254,6 +382,60 @@ hostDecoder =
         (Decode.oneOf [ Decode.field "name" Decode.string, Decode.field "id" Decode.string ])
         (field "state")
         (Decode.maybe (Decode.field "error" (Decode.oneOf [ Decode.field "code" Decode.string, Decode.map (Encode.encode 0) Decode.value ])))
+
+
+machineDecoder : Decode.Decoder Machine
+machineDecoder =
+    let
+        why =
+            Decode.oneOf [ Decode.field "why" Decode.string, Decode.succeed "" ]
+
+        standing state =
+            case state of
+                "connecting" ->
+                    Decode.succeed Joining
+
+                "connected" ->
+                    Decode.succeed Joined
+
+                "offline" ->
+                    Decode.map Dropped why
+
+                _ ->
+                    Decode.map2 Refused
+                        why
+                        (Decode.map
+                            (\code ->
+                                if code == Just "host_key_unknown" then
+                                    TrustNewKey
+
+                                else
+                                    NoRemedy
+                            )
+                            (Decode.maybe (Decode.at [ "failure", "code" ] Decode.string))
+                        )
+    in
+    Decode.map6 Machine
+        (field "alias")
+        (field "host")
+        (Decode.andThen standing (field "state"))
+        (Decode.maybe (Decode.field "mount" Decode.string))
+        (field "path")
+        (Decode.map
+            (\access ->
+                if access == "writes" then
+                    WritesReviewed
+
+                else
+                    ReadsOnly
+            )
+            (field "access")
+        )
+
+
+placeDecoder : Decode.Decoder Place
+placeDecoder =
+    Decode.map3 Place (field "alias") (field "label") (Decode.maybe (Decode.field "jump" Decode.string))
 
 
 projectDecoder : Decode.Decoder Project
@@ -407,6 +589,27 @@ answered key outcome model =
 
                 Err text ->
                     problem text
+
+        [ "machines" ] ->
+            decoded (Decode.field "machines" (Decode.list machineDecoder)) (\machines -> ( { model | machines = machines }, [], Nothing ))
+
+        [ "known" ] ->
+            decoded (Decode.field "known" (Decode.list placeDecoder)) (\known -> ( { model | known = known }, [], Nothing ))
+
+        [ "mconnect" ] ->
+            case outcome of
+                Ok value ->
+                    let
+                        called =
+                            Result.withDefault (String.trim model.target) (Decode.decodeValue (Decode.field "alias" Decode.string) value)
+                    in
+                    ( { model | notice = Nothing, target = "", path = "", jump = "", selected = OnHost called }, refreshed ++ [ call ("projects:" ++ called) "projects" (on called) ], Nothing )
+
+                Err text ->
+                    ( { model | notice = Just text }, refreshed, Nothing )
+
+        [ "mdisconnect", called ] ->
+            ( { model | notice = Just ("Disconnected " ++ called ++ ". Its daemon and agents keep running there."), selected = Nowhere }, refreshed, Nothing )
 
         [ "disconnect", host ] ->
             ( { model | notice = Just ("Disconnected " ++ host ++ ". Its daemon and agents keep running there.") }, [ call "hosts" "hosts" [] ], Nothing )
@@ -687,19 +890,65 @@ view model =
         mine host project =
             host == "local" && Maybe.map .project model.here == Just project
 
+        input identity label placeholder value typed =
+            Html.node "cds-text-input"
+                [ id identity
+                , attribute "label" label
+                , attribute "placeholder" placeholder
+                , property "value" (Encode.string value)
+                , Html.Events.on "input" (Decode.map typed (Decode.at [ "target", "value" ] Decode.string))
+                ]
+                []
+
         connectForm =
             Html.div [ class "cds--stack-vertical cds--stack-scale-5", id "hosts-connect" ]
-                [ heading "Connect a host"
+                [ heading "Connect to a machine over SSH"
                 , Html.p [ class "cds--type-body-compact-01 tone-muted" ]
-                    [ Html.text "TeaIDE runs your own ssh: your keys, agent, config and known_hosts. It installs or updates TeaIDE there, starts its daemon, and agents keep running when the connection drops." ]
-                , Html.node "cds-text-input"
-                    [ id "hosts-target"
-                    , attribute "label" "Host"
-                    , attribute "placeholder" "user@host, user@host:2222 or an ssh config alias"
-                    , property "value" (Encode.string model.target)
-                    , Html.Events.on "input" (Decode.map Typed (Decode.at [ "target", "value" ] Decode.string))
-                    ]
-                    []
+                    [ Html.text "TeaIDE runs your own ssh: your keys, agent, config and known_hosts, never a password. It installs or updates TeaIDE there, mounts the folder for agents, and they keep running when the connection drops." ]
+                , if List.isEmpty model.known then
+                    Html.text ""
+
+                  else
+                    Html.div [ class "cds--stack-vertical cds--stack-scale-3", id "hosts-known" ]
+                        [ Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "Places your ssh knows" ]
+                        , Html.div [ style "display" "flex", style "flex-wrap" "wrap", style "gap" "var(--cds-spacing-03)" ]
+                            (List.map
+                                (\place ->
+                                    Html.node "cds-button"
+                                        [ attribute "kind" "tertiary", attribute "size" "sm", attribute "data-alias" place.called, Html.Events.onClick (Chose place) ]
+                                        [ Html.text place.label ]
+                                )
+                                model.known
+                            )
+                        ]
+                , input "hosts-target" "Host or ssh alias" "user@host, user@host:2222 or an ssh config alias" model.target Typed
+                , input "hosts-path" "Folder there" "~/api; the home folder when left empty" model.path TypedPath
+                , input "hosts-jump" "Jump host (optional)" "bastion, or user@bastion:2222" model.jump TypedJump
+                , Html.node "cds-checkbox"
+                    ([ id "hosts-writes"
+                     , Html.Events.on "cds-checkbox-changed"
+                        (Decode.map
+                            (\checked ->
+                                Granted
+                                    (if checked then
+                                        WritesReviewed
+
+                                     else
+                                        ReadsOnly
+                                    )
+                            )
+                            (Decode.at [ "detail", "checked" ] Decode.bool)
+                        )
+                     ]
+                        ++ (case model.access of
+                                WritesReviewed ->
+                                    [ attribute "checked" "" ]
+
+                                ReadsOnly ->
+                                    []
+                           )
+                    )
+                    [ Html.text "Agents may change files there, each change through your review" ]
                 , Html.node "cds-checkbox"
                     ([ id "hosts-accept-new"
                      , Html.Events.on "cds-checkbox-changed"
@@ -728,30 +977,103 @@ view model =
                 , button "primary" "Connect" "hosts-connect-button" Connect
                 ]
 
+        hostDetail host found =
+            Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                (heading found.name
+                    :: facts
+                        ([ ( "State", Widget.statusTag (stateOf found.state) found.state ), ( "Id", Html.text found.id ) ]
+                            ++ Maybe.withDefault [] (Maybe.map (\text -> [ ( "Error", Html.text text ) ]) found.problem)
+                        )
+                    :: (if host == "local" then
+                            [ connectForm ]
+
+                        else
+                            [ button "danger--tertiary" "Disconnect" "hosts-disconnect" (Disconnect host) ]
+                       )
+                )
+
+        machineCard machine =
+            let
+                ( word, status, said ) =
+                    case machine.standing of
+                        Joining ->
+                            ( "connecting", Widget.Running, "connecting" )
+
+                        Joined ->
+                            ( "connected", Widget.Done, "connected" )
+
+                        Dropped why ->
+                            ( "offline", Widget.NeedsYou, "offline: " ++ why )
+
+                        Refused why _ ->
+                            ( "failed", Widget.Failed, "not connected: " ++ why )
+            in
+            Html.div [ class "cds--stack-vertical cds--stack-scale-5", id "machine-card", attribute "data-machine" machine.called, attribute "data-state" word ]
+                [ heading machine.called
+                , facts
+                    ([ ( "State", Html.span [ id "machine-state" ] [ Widget.statusTag status word, Html.text (" " ++ said) ] )
+                     , ( "Folder", Html.code [] [ Html.text machine.path ] )
+                     ]
+                        ++ Maybe.withDefault []
+                            (Maybe.map
+                                (\mount ->
+                                    [ ( "Mounted as"
+                                      , Html.span []
+                                            [ Html.code [] [ Html.text mount ]
+                                            , Html.text
+                                                (case machine.access of
+                                                    WritesReviewed ->
+                                                        " · agents read it and change it through your review"
+
+                                                    ReadsOnly ->
+                                                        " · agents read it"
+                                                )
+                                            ]
+                                      )
+                                    ]
+                                )
+                                machine.mount
+                            )
+                        ++ [ ( "Projects there"
+                             , case Maybe.withDefault (Dict.get machine.host model.projects) (Maybe.map Just (Dict.get machine.called model.projects)) of
+                                Just (Loaded (first :: rest)) ->
+                                    Html.ul [] (List.map (\project -> Html.li [] [ Html.code [] [ Html.text project.path ] ]) (first :: rest))
+
+                                Just (Loaded []) ->
+                                    Html.text "none open"
+
+                                _ ->
+                                    Html.text "…"
+                             )
+                           ]
+                    )
+                , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                    ((case machine.standing of
+                        Refused _ TrustNewKey ->
+                            [ button "primary" "Trust the new key and connect" "machine-trust-new" (TrustNew machine) ]
+
+                        _ ->
+                            []
+                     )
+                        ++ [ button "danger--tertiary" "Disconnect" "machine-disconnect" (Unmount machine.called) ]
+                    )
+                ]
+
         detail =
             case model.selected of
                 Nowhere ->
                     connectForm
 
                 OnHost host ->
-                    case findHost host of
-                        Nothing ->
+                    case ( List.head (List.filter (\machine -> machine.called == host || machine.host == host) model.machines), findHost host ) of
+                        ( Just machine, _ ) ->
+                            machineCard machine
+
+                        ( Nothing, Just found ) ->
+                            hostDetail host found
+
+                        ( Nothing, Nothing ) ->
                             connectForm
-
-                        Just found ->
-                            Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                                (heading found.name
-                                    :: facts
-                                        ([ ( "State", Widget.statusTag (stateOf found.state) found.state ), ( "Id", Html.text found.id ) ]
-                                            ++ Maybe.withDefault [] (Maybe.map (\text -> [ ( "Error", Html.text text ) ]) found.problem)
-                                        )
-                                    :: (if host == "local" then
-                                            [ connectForm ]
-
-                                        else
-                                            [ button "danger--tertiary" "Disconnect" "hosts-disconnect" (Disconnect host) ]
-                                       )
-                                )
 
                 OnProject host project ->
                     Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]

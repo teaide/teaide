@@ -29,6 +29,7 @@
   unix
   yojson
   servers
+  machines
   staging
   code
   teagent.session

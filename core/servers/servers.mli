@@ -36,6 +36,7 @@ module Mounts : sig
   val unmounted : t -> name:string -> unit
   val answered : t -> name:string -> Scheme.request -> Scheme.response Lwt.t
   val offline : t -> string -> (string * string) option
+  val named : t -> string list
 
   val granted : t -> project:string -> apis:Api.t list -> untrusted:string list -> Os.t
 end

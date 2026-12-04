@@ -1339,6 +1339,26 @@ callReachDecoder =
                         Decode.fail ("unknown call_reach " ++ tag)
             )
 
+type MachineAccess
+    = MachineReads
+    | MachineWrites
+
+machineAccessDecoder : Decode.Decoder MachineAccess
+machineAccessDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "reads" ->
+                        Decode.succeed MachineReads
+
+                    "writes" ->
+                        Decode.succeed MachineWrites
+
+                    _ ->
+                        Decode.fail ("unknown machine_access " ++ tag)
+            )
+
 type Side
     = Theirs
     | Ours
@@ -4484,6 +4504,8 @@ type Body
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
     | MountOnline { mount : String, widget : Maybe WidgetId }
     | MountOffline { mount : String, widget : Maybe WidgetId, why : String }
+    | MachineConnected { machine : String, target : String, path : String, mount : String, access : MachineAccess }
+    | MachineDisconnected { machine : String }
     | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
@@ -4771,6 +4793,18 @@ bodyDecoder kind =
                 (Decode.field "mount" Decode.string)
                 (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
                 (Decode.field "why" Decode.string)
+        "machine.connected" ->
+            Decode.map5
+                (\machine target path mount access -> MachineConnected { machine = machine, target = target, path = path, mount = mount, access = access })
+                (Decode.field "machine" Decode.string)
+                (Decode.field "target" Decode.string)
+                (Decode.field "path" Decode.string)
+                (Decode.field "mount" Decode.string)
+                (Decode.field "access" machineAccessDecoder)
+        "machine.disconnected" ->
+            Decode.map
+                (\machine -> MachineDisconnected { machine = machine })
+                (Decode.field "machine" Decode.string)
         "widget.live" ->
             Decode.map3
                 (\widget shape parts -> WidgetLive { widget = widget, shape = shape, parts = parts })

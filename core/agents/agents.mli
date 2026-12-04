@@ -25,6 +25,7 @@ val create :
   thoughts:Widgets.Thoughts.t ->
   person:string ->
   arranged:arranging Lwt.t ->
+  machines:Machines.Registry.t ->
   t
 
 (** Hosts [code.search] as the core's [code] integration, over the project. An agent's own call searches its worktree

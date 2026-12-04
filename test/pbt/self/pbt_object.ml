@@ -34,6 +34,9 @@ let harness =
       "        Just (WidgetObject id) ->";
       "            \"widget \" ++ id";
       "";
+      "        Just (MachineObject id) ->";
+      "            \"machine \" ++ id";
+      "";
       "        Just (CoreObject whole) ->";
       "            \"core \" ++ whole";
       "";
@@ -108,6 +111,7 @@ let () =
             | Command -> "command " ^ id
             | View -> "view " ^ id
             | Widget -> "widget " ^ id
+            | Machine -> "machine " ^ id
             | Layout | Layer | Pack | Session | Agent | Comment | Integration | Setting | Evidence -> "core " ^ uri
           in
           match read uri with
@@ -170,7 +174,7 @@ let () =
               || Test.fail_reportf "%S (audience %s) opened in %s, wanted %s" words told
                    (String.concat ", " (List.map (fun shell -> shell.person) opened))
                    (String.concat ", " (List.map (fun shell -> shell.person) wanted))
-          | Some (Asked _) | None -> Test.fail_reportf "%S did not read as one thing to open" words);
+          | Some (Asked _ | Connecting _) | None -> Test.fail_reportf "%S did not read as one thing to open" words);
       Test.make ~name:"words that are not a ref URI are nothing to the shell" ~count:(Pbt.count 300) Pbt.utf8 (fun text ->
           assume (not (String.starts_with ~prefix:"teaide:" text));
           read text = Ok (`String "nothing"));

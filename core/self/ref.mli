@@ -20,6 +20,7 @@ type kind =
   | Setting
   | Command  (** A command of the workspace program, by its id. *)
   | Evidence  (** The evidence card of a staged change, by the change's id. *)
+  | Machine  (** A machine, by its ssh alias; [local] is this one. *)
 
 type t = private { kind : kind; id : string }
 

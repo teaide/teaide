@@ -45,6 +45,13 @@ type presence = { person : string; name : string; file : string option; item : s
 (** The person's layer: more names for things, things hidden from the map, and more pointing words. *)
 type custom = { aliases : (Ref.t * string list) list; hidden : Ref.t list; pointing : string list }
 
+(** How far a machine is: this one, connected or being connected over ssh as the line says, or one the person's ssh
+    knows, with the host it reaches. *)
+type reach = Here | Reached of string | Known of string option
+
+(** A machine TeaIDE can name, by its alias. *)
+type machine = { alias : string; reach : reach }
+
 (** What the core sees now besides the journal. *)
 type seen = {
   views : view list;
@@ -55,6 +62,7 @@ type seen = {
   integrations : integration list;
   files : string list;  (** Changed in the git working tree. *)
   present : presence list;
+  machines : machine list;  (** This one first, then the ones connected, then the ones the person's ssh knows. *)
   focus : Ref.t option;  (** What the person has in focus: an object a view presents, or the active file. *)
   custom : custom;
 }

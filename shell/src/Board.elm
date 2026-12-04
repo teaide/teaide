@@ -903,6 +903,12 @@ settle body board =
         MountOffline offline ->
             mounted offline.widget (\known -> List.filter (\( mount, _ ) -> mount /= offline.mount) known ++ [ ( offline.mount, offline.why ) ])
 
+        MachineConnected _ ->
+            board
+
+        MachineDisconnected _ ->
+            board
+
         WidgetKept kept ->
             let
                 key =

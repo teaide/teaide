@@ -105,7 +105,7 @@ let changes sheets ~fallback ops =
               match ref.kind with
               | Session -> [ ("", [ Protocol.Layout_picked { host = "layout"; item = "Agents" }; Layout_picked { host = "IdeAgents/goal"; item = ref.id } ]) ]
               | Agent -> [ ("", [ Protocol.Layout_picked { host = "IdeAgents/agent"; item = ref.id } ]) ]
-              | View | Widget | Layout | Layer | Pack | Person | File | Diff | Comment | Integration | Setting | Command | Evidence -> [])
+              | View | Widget | Layout | Layer | Pack | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine -> [])
             (Self.Ref.of_uri ref)
     in
     (List.fold_left applied sheets more, groups @ more)

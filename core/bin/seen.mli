@@ -10,4 +10,4 @@ val create : project:string -> config:string -> packs:string list -> t
 val presence : t -> Collab.Room.presence list -> unit
 val focused_file : t -> string option -> unit
 val focused_ref : t -> string option -> unit
-val read : t -> host:Widgets.Host.t -> hub:Integration.Hub.t -> layouts:string list -> Self.Catalogue.seen
+val read : t -> host:Widgets.Host.t -> hub:Integration.Hub.t -> machines:Machines.Registry.t -> layouts:string list -> Self.Catalogue.seen

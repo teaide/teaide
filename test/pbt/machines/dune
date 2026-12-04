@@ -1,0 +1,12 @@
+(test
+ (name pbt_machines)
+ (modules pbt_machines)
+ (libraries pbt machines yojson qcheck-core))
+
+(test
+ (name pbt_ranking)
+ (modules pbt_ranking)
+ (deps ../../../shell/src/Ranking.elm)
+ (action
+  (run %{test} ../../../shell/src/Ranking.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

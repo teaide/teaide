@@ -340,6 +340,7 @@ let protocol =
             ];
         };
         { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
+        { name = "machine_access"; cases = [ named "reads" "machine_reads" []; named "writes" "machine_writes" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
         { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
@@ -952,6 +953,11 @@ let protocol =
         { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
         { kind = "mount.online"; fields = [ field "mount" String; field "widget" (Option (Id "widget")) ] };
         { kind = "mount.offline"; fields = [ field "mount" String; field "widget" (Option (Id "widget")); field "why" String ] };
+        {
+          kind = "machine.connected";
+          fields = [ field "machine" String; field "target" String; field "path" String; field "mount" String; field "access" (Variant "machine_access") ];
+        };
+        { kind = "machine.disconnected"; fields = [ field "machine" String ] };
         {
           kind = "widget.live";
           fields = [ field "widget" (Id "widget"); field "shape" (Variant "widget_shape"); field "parts" (List (Variant "widget_part")) ];

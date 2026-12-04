@@ -723,6 +723,7 @@ let rec handle t (request : Control.request) =
           let* () = Lwt.join (Hashtbl.fold (fun _ proxied stops -> proxied.proxy.stop () :: stops) host.proxies []) in
           Hashtbl.reset host.proxies;
           Lwt.return_ok (described host))
+  | Files { folder; asked } -> Lwt.map (fun response -> Ok (Files.response_to_json response)) (Files.answered ~folder asked)
   | Stop cores ->
       Lwt.async (fun () ->
           let* () = Lwt_unix.sleep 0.05 in
@@ -791,6 +792,8 @@ let run home ~executable =
         | Some text -> (
             match host_of t text with
             | None -> Lwt.return_error (Control.failure "unknown_host" [ ("host", `String text) ])
+            | Some host when (match request with Files _ -> Option.map Link.state host.link <> Some Link.Up | _ -> false) ->
+                Lwt.return_error (Control.failure "host_offline" [ ("host", described host) ])
             | Some host -> (
                 let* answer = ask t host request in
                 let open Yojson.Safe.Util in

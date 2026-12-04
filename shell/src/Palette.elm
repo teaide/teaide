@@ -10,6 +10,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Modal
+import Ranking
 import Protocol
 import Skeleton
 
@@ -291,59 +292,9 @@ asked query =
             []
 
 
-{-| Whether the letter before a match matched too.
--}
-type Streak
-    = Adjacent
-    | Apart
-
-
 entries : Context action -> Model -> List (Entry action)
 entries context model =
     let
-        fuzzy wanted text =
-            let
-                starts previous current =
-                    List.member previous [ '/', '.', '_', '-', ' ', ':', '(' ] || (Char.isLower previous && Char.isUpper current)
-
-                go streak needles previous hay =
-                    case ( needles, hay ) of
-                        ( [], _ ) ->
-                            Just 0
-
-                        ( _, [] ) ->
-                            Nothing
-
-                        ( needle :: rest, current :: more ) ->
-                            if Char.toLower needle == Char.toLower current then
-                                Maybe.map
-                                    (\after ->
-                                        after
-                                            + (case streak of
-                                                Adjacent ->
-                                                    5
-
-                                                Apart ->
-                                                    1
-                                              )
-                                            + (if starts previous current then
-                                                6
-
-                                               else
-                                                0
-                                              )
-                                    )
-                                    (go Adjacent rest current more)
-
-                            else
-                                Maybe.map (\after -> after - 1) (go Apart needles current more)
-            in
-            if String.isEmpty wanted then
-                Just 0
-
-            else
-                go Adjacent (String.toList (String.replace " " "" wanted)) '/' (String.toList text)
-
         ranked recent key text wanted items =
             let
                 recency item =
@@ -364,9 +315,9 @@ entries context model =
                         )
             in
             items
-                |> List.filterMap (\item -> Maybe.map (\points -> ( item, points )) (fuzzy wanted (text item)))
-                |> List.sortBy (\( item, points ) -> ( recency item, negate points ))
-                |> List.map Tuple.first
+                |> List.filterMap (\item -> Maybe.map (\( tier, points ) -> ( item, Ranking.order tier, points )) (Ranking.matched wanted (text item)))
+                |> List.sortBy (\( item, tier, points ) -> ( tier, recency item, negate points ))
+                |> List.map (\( item, _, _ ) -> item)
     in
     case mode model.query of
         Files wanted ->

@@ -16,6 +16,8 @@ type command = { id : string; title : string }
 type integration = { name : string; title : string }
 type presence = { person : string; name : string; file : string option; item : string option }
 type custom = { aliases : (Ref.t * string list) list; hidden : Ref.t list; pointing : string list }
+type reach = Here | Reached of string | Known of string option
+type machine = { alias : string; reach : reach }
 
 type seen = {
   views : view list;
@@ -26,6 +28,7 @@ type seen = {
   integrations : integration list;
   files : string list;
   present : presence list;
+  machines : machine list;
   focus : Ref.t option;
   custom : custom;
 }
@@ -33,7 +36,7 @@ type seen = {
 type t = { entries : entry list; focus : Ref.t option; named : (Protocol.goal_id * Ref.t) list; present : presence list; pointing : string list }
 
 let no_custom = { aliases = []; hidden = []; pointing = [] }
-let unseen = { views = []; commands = []; layouts = []; packs = []; programs = []; integrations = []; files = []; present = []; focus = None; custom = no_custom }
+let unseen = { views = []; commands = []; layouts = []; packs = []; programs = []; integrations = []; files = []; present = []; machines = []; focus = None; custom = no_custom }
 
 let custom_of_json json =
   let refs what items =
@@ -334,10 +337,27 @@ let of_live events (seen : seen) =
   let commands =
     List.filter_map (fun (command : command) -> drafted Command command.id ~title:command.title ~own:[] ~derived:[ command.title ] ~about:command.title Runnable) seen.commands
   in
+  let machines =
+    List.filter_map
+      (fun (machine : machine) ->
+        match machine.reach with
+        | Here ->
+            drafted Machine "local" ~title:("This machine (" ^ machine.alias ^ ")")
+              ~own:[ "this machine"; "this computer"; "local machine"; "эта машина"; "этот компьютер"; "локальная машина" ]
+              ~derived:[ machine.alias; "local" ] ~about:("this machine, " ^ machine.alias) Document
+        | Reached about ->
+            drafted Machine machine.alias ~title:machine.alias ~own:[] ~derived:[ machine.alias; machine.alias ^ " machine" ]
+              ~about:(joined [ "the machine " ^ machine.alias; about ]) Document
+        | Known host ->
+            drafted Machine machine.alias ~title:machine.alias ~own:[]
+              ~derived:([ machine.alias; machine.alias ^ " machine" ] @ Option.to_list host)
+              ~about:(joined [ "the machine " ^ machine.alias; "not connected"; Option.value ~default:"" host ]) Document)
+      seen.machines
+  in
   let pointing = [ "this"; "that"; "here"; "it"; "это"; "то"; "его"; "её"; "ее"; "сюда"; "эту"; "этот" ] @ seen.custom.pointing in
   let drafts =
     views @ widgets @ layouts @ packs @ layers @ sessions @ agents @ persons @ List.filter_map Fun.id diffs @ List.filter_map Fun.id evidence @ comments @ files
-    @ integrations @ settings @ commands
+    @ integrations @ settings @ commands @ machines
     |> List.filter (fun (ref, _, _, _, _, _) -> not (List.mem ref seen.custom.hidden))
     |> List.fold_left (fun kept ((ref, _, _, _, _, _) as draft) -> match List.exists (fun (other, _, _, _, _, _) -> other = ref) kept with true -> kept | false -> draft :: kept) []
     |> List.rev

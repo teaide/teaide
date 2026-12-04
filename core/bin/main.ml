@@ -167,7 +167,15 @@ let () =
           in
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
-          let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged in
+          let machines =
+            Machines.Registry.create log ~session ~project:root_dir
+              ~socket:
+                (match room with
+                | Node.Served.Project -> Option.bind (Sys.getenv_opt "TEAIDE_DAEMON_SOCKET") (function "" -> None | path -> Some path)
+                | Launcher _ -> Some (Node.Home.socket (Node.Home.resolve ())))
+              (Servers.Core.mounts core)
+          in
+          let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged ~machines in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
@@ -239,7 +247,7 @@ let () =
               first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents");
               seen =
                 (fun () ->
-                  Seen.read seen ~host ~hub
+                  Seen.read seen ~host ~hub ~machines
                     ~layouts:
                       (List.map fst
                          (Layout.Arranging.named (Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }))));
@@ -263,6 +271,10 @@ let () =
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Node.Served.host hub ~project:root_dir ~room);
+          Result.iter_error
+            (fun (`Hub problem) ->
+              prerr_endline ("teaide: the machines integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Machines.Registry.host machines hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the layout integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))

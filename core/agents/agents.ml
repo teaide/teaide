@@ -97,11 +97,20 @@ type t = {
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
   code : code;
   waits : (string, waiting) Hashtbl.t;  (** Each running goal's waits on the person, by goal. *)
+  machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
     exception, with its report. *)
 type outcome = Reported of { report : Driver.report; fault : Protocol.model_fault option } | Broke of string
+
+(** How connecting a machine for words or an agent ended. *)
+type reached =
+  | Reached of Machines.Registry.machine
+  | Unnamed_by_person  (** The person picked "another…" among the places proposed. *)
+  | Declined
+  | Unreached of Machines.Failure.t
+  | Interrupted of Protocol.stop_cause
 
 let halted () =
   let cause, stop = Lwt.wait () in
@@ -127,7 +136,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~outlines ~thoughts ~person ~arranged =
+let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~outlines ~thoughts ~person ~arranged ~machines =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -153,7 +162,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 }; waits = Hashtbl.create 4 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 }; waits = Hashtbl.create 4; machines }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -366,6 +375,45 @@ let answering hub ~apis ~asked (question : Device.question) =
       | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
       | None, None -> asked question
 
+let reached t ~ask ~allow ~step ~host ~path ~access =
+  let another = "another…" in
+  let connected host =
+    let rec attempt (trust : Node.Cli.trust) =
+      step ("Connecting to " ^ host ^ " over your ssh");
+      let* connected = Machines.Registry.connect t.machines { host; path; jump = None; trust; access } in
+      match (connected, trust) with
+      | Ok machine, _ -> Lwt.return (Reached machine)
+      | Error (`Machine (Machines.Failure.Key_unknown _ as failure)), Known_hosts -> (
+          let trusting = "Trust the new key and connect" in
+          let* chosen = ask (Machines.Failure.explained failure) [ trusting; "Do not connect" ] in
+          match chosen with
+          | `Chose answer when answer = trusting -> attempt Accept_new
+          | `Chose _ -> Lwt.return (Unreached failure)
+          | `Stopped cause -> Lwt.return (Interrupted cause))
+      | Error (`Machine failure), (Known_hosts | Accept_new) -> Lwt.return (Unreached failure)
+    in
+    step ("Waiting for your yes to connect to " ^ host);
+    let* allowed =
+      allow
+        (`Assoc
+          [
+            ("host", `String host);
+            ("path", `String (Option.value ~default:"~ (the home folder there)" path));
+            ("agents may", `String (match (access : Protocol.machine_access) with Machine_reads -> "read" | Machine_writes -> "read, and write through review"));
+          ])
+    in
+    match (allowed : Device.consent) with Agrees -> attempt Known_hosts | Declines -> Lwt.return Declined
+  in
+  match host with
+  | Some host -> connected host
+  | None -> (
+      step "Reading the places your ssh knows";
+      let places = List.map (fun (place : Machines.Known.t) -> (Machines.Known.label place, place.alias)) (Machines.Registry.known t.machines) in
+      let* chosen = ask "Which machine should I connect you to over ssh?" (List.map fst places @ [ another ]) in
+      match chosen with
+      | `Chose answer -> Option.fold ~none:(Lwt.return Unnamed_by_person) ~some:connected (List.assoc_opt answer places)
+      | `Stopped cause -> Lwt.return (Interrupted cause))
+
 let stepped model chosen = Option.fold ~none:model ~some:(Model.named model) chosen
 
 let usable t (settings : Sessions.Settings.t) =
@@ -550,6 +598,30 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         (fun (searched : Code.Search.t) ->
                           Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string (Code.Search.json { searched with hits = List.filter visible searched.hits }))), state))
                         (found t ~root:(Worktree.directory tree) ~staged asked))
+              | Some { integration = "machine"; tool = "connect"; arguments; _ } ->
+                  let text key = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
+                  let+ ended_as =
+                    reached t
+                      ~ask:(fun question options ->
+                        let decision = Protocol.Decision_id (fresh t "q") in
+                        Lwt.map
+                          (fun choice -> `Chose choice)
+                          (awaited
+                             (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                             (Decision_asked { decision; agent; question; options })))
+                      ~allow:(fun arguments ->
+                        consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
+                      ~step:ignore ~host:(text "host") ~path:(text "path")
+                      ~access:(match text "access" with Some "writes" -> Machine_writes | Some _ | None -> Machine_reads)
+                  in
+                  Handler.Performed
+                    ( (match ended_as with
+                      | Reached machine -> Ok (Value.V_json (Machines.Registry.to_json machine))
+                      | Unnamed_by_person -> Error (Value.V_string "the person will name the machine: ask them for an ssh alias or user@host")
+                      | Declined -> Error (Device.refused ~name "the person did not allow this call")
+                      | Unreached failure -> Error (Value.V_string (Machines.Failure.explained failure))
+                      | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
+                      state )
               | Some { access; integration; tool; arguments; run = call; _ } ->
                   let question = Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration; tool; arguments }) in
                   let allowed =
@@ -1390,6 +1462,39 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           (match choice with
           | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
           | `Stopped cause -> append t (Agent_stopped { agent; cause }));
+          None
+      | Some (Connecting { machine; path; access }) ->
+          let steps = ref 1 in
+          let+ ended_as =
+            reached t
+              ~ask:(fun question options -> decided agent cancelled question options)
+              ~allow:(fun arguments ->
+                waited_on_person t goal agent
+                  (Consent.ask t.log ~session:t.session (For_agent agent) (Plain (Integration_call { integration = "machine"; tool = "connect"; arguments }))))
+              ~step:(fun description ->
+                incr steps;
+                append t (Agent_step { agent; step = !steps; description }))
+              ~host:(match machine with Named host -> Some host | Unnamed -> None)
+              ~path ~access
+          in
+          append t
+            (match ended_as with
+            | Reached machine ->
+                let mount = match machine.state with Connected { mount } | Offline { mount; _ } -> mount | Connecting | Failed _ -> "/" ^ machine.alias in
+                Agent_finished
+                  {
+                    agent;
+                    summary =
+                      "Connected to " ^ machine.alias ^ ": its " ^ machine.path ^ " is mounted as " ^ mount ^ ", "
+                      ^ (match machine.access with Machine_reads -> "for agents to read" | Machine_writes -> "for agents to read and to change through your review")
+                      ^ ". Your keys and passwords stay with your ssh.";
+                  }
+            | Unnamed_by_person ->
+                Agent_finished
+                  { agent; summary = "Tell me where: say “connect to user@host” or an alias from your ssh config, or use “Connect to a machine over SSH” in the palette." }
+            | Declined -> Agent_finished { agent; summary = "Not connected: you did not allow it." }
+            | Unreached failure -> Agent_failed { agent; reason = Machines.Failure.explained failure }
+            | Interrupted cause -> Agent_stopped { agent; cause });
           None
       | None -> attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
     in

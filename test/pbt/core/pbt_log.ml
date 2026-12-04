@@ -204,7 +204,7 @@ let () =
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
           let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
           let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
-          ignore (Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())));
+          ignore (Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create log ~session ~project:"." ~socket:None (Servers.Core.mounts core)));
           let after = Log.since log 0 in
           let begun key =
             List.fold_left
@@ -240,7 +240,7 @@ let () =
               after
           in
           let reopened = Result.get_ok (Log.open_ ~dir) in
-          ignore (Agents.create reopened ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())));
+          ignore (Agents.create reopened ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())) ~machines:(Machines.Registry.create reopened ~session ~project:"." ~socket:None (Servers.Core.mounts core)));
           List.for_all (fun goal -> List.length (ends_of (`Goal goal)) = 1) launched
           && List.for_all
                (fun (agent, goal) ->

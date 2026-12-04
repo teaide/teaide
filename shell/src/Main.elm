@@ -589,6 +589,7 @@ type Msg
     | Contexted Composer.Item
     | Sent
     | FromHosts Hosts.Msg
+    | ShowMachine Hosts.Showing
     | FromHome Home.Msg
     | FromFirstRun FirstRun.Msg
     | PointSuggestion Int
@@ -1545,6 +1546,18 @@ update msg model =
 
                         Protocol.AppRights _ ->
                             Cmd.none
+
+                Protocol.MountOnline _ ->
+                    Cmd.batch (List.map send Hosts.refreshed)
+
+                Protocol.MountOffline _ ->
+                    Cmd.batch (List.map send Hosts.refreshed)
+
+                Protocol.MachineConnected _ ->
+                    Cmd.batch (List.map send Hosts.refreshed)
+
+                Protocol.MachineDisconnected _ ->
+                    Cmd.batch (List.map send Hosts.refreshed)
 
                 _ ->
                     Cmd.none
@@ -3522,6 +3535,21 @@ update msg model =
         FromHosts sub ->
             hostsDid (Hosts.update sub model.hosts) model
 
+        ShowMachine showing ->
+            let
+                ( hosts, commands ) =
+                    Hosts.shown showing model.hosts
+
+                sent =
+                    Cmd.batch (List.map send commands)
+            in
+            case model.workspace of
+                Builtin ->
+                    ( { model | place = OnHosts, hosts = hosts }, sent )
+
+                Packed _ ->
+                    revealCode ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, sent )
+
         Revealed widget ->
             ( { model | revealed = widget :: List.filter (\seen -> seen /= widget) model.revealed }, Cmd.none )
 
@@ -5209,6 +5237,9 @@ objectOpened object model =
                     (Maybe.andThen (\name -> desktopOf name model) (packName model))
                 )
 
+        MachineObject called ->
+            update (ShowMachine (Hosts.MachineCard called)) model
+
         CoreObject _ ->
             ( model, Cmd.none )
 
@@ -6816,6 +6847,7 @@ paletteContext model =
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
+        , command "machine-connect" "Connect to a machine over SSH" "" (Running (ShowMachine Hosts.ConnectForm))
         , command "phones" "Pair a phone or a tablet" "" PairPhones
         , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)
         , command "evidence-last-month" "Export evidence for last month" "" (Exporting Protocol.EvidenceLastMonth)

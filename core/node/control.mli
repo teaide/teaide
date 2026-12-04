@@ -11,6 +11,7 @@ type request =
   | Connect of Cli.remote
   | Disconnect of { host : string }
   | Stop of Cli.cores
+  | Files of { folder : string; asked : Scheme.request }  (** A request of the scheme protocol, answered from a folder of the machine. *)
 
 type envelope = { id : string; host : string option; request : request }
 

@@ -104,6 +104,8 @@ module Mounts = struct
         | (Online | Offline _), _ -> None)
       t.mounts
 
+  let named t = List.map fst t.mounts
+
   let granted t ~project ~apis ~untrusted =
     let key = (project, List.map Api.name apis) in
     let mounted =
