@@ -118,6 +118,10 @@ let () =
               ("Widget: todomvc", "workspace widget");
               ("build the dialect parser", "project");
               ("fix the build of the widget", "unclear");
+              ( "A widget that connects to a local SQLite database and shows its tables. The database is /private/tmp/acc/shop.db",
+                "workspace widget" );
+              ("make me a widget that runs the tests of lib/sql.ml", "workspace widget");
+              ("fix the widget that shows the tests", "unclear");
             ]
           in
           List.for_all (fun (text, wanted) -> route text = wanted || Test.fail_reportf "%s routes %s, not %s" text (route text) wanted) cases);
@@ -194,6 +198,26 @@ let () =
               ]
           in
           map2 (fun cased asked -> cased (String.concat " " asked)) cased asked)
+        (fun text -> route text = "workspace widget" || Test.fail_reportf "routed %s" (route text));
+      Test.make ~name:"a widget asked as \"a widget that ...\" or made with a verb is a widget, whatever data, paths or code words follow" ~count
+        ~print:Fun.id
+        Gen.(
+          let tail =
+            map (String.concat " ")
+              (list_size (int_range 1 8)
+                 (oneof_list
+                    [
+                      "connects"; "to"; "a"; "local"; "SQLite"; "database"; "Postgres"; "shows"; "its"; "tables"; "/tmp/shop.db"; "lib/sql.ml"; "test"; "tests";
+                      "fix"; "build"; "migration"; "the"; "rows"; "бд"; "таблицы"; "подключается"; "к"; "базе";
+                    ]))
+          and opening =
+            oneof
+              [
+                oneof_list [ "a widget that"; "A widget which"; "widget that"; "my widget showing"; "виджет который"; "Виджет, который"; "новый виджет чтобы" ];
+                map2 (fun verb whom -> String.concat " " (List.filter (( <> ) "") [ verb; whom; "a widget that" ])) (oneof_list [ "make"; "build"; "Create"; "сделай" ]) (oneof_list [ ""; "me"; "мне" ]);
+              ]
+          in
+          map2 (fun opening tail -> opening ^ " " ^ tail) opening tail)
         (fun text -> route text = "workspace widget" || Test.fail_reportf "routed %s" (route text));
       Test.make ~name:"routing ignores letter case, Latin and Cyrillic" ~count ~print:Fun.id
         Gen.(oneof [ sentence ~with_:[ surfaces ]; sentence ~with_:[ codes ]; sentence ~with_:[ surfaces; codes ] ])

@@ -128,6 +128,21 @@ let hinted hints text =
       ]
     in
     let widget = named surfaces
+    and described =
+      let noun word = List.exists (fits word) [ ("widget", Near); ("виджет", Near) ]
+      and relative word =
+        List.mem word [ "that"; "which"; "showing"; "listing"; "displaying"; "где"; "чтобы"; "показывающий" ]
+        || List.exists (fun stem -> String.starts_with ~prefix:stem word) [ "котор" ]
+      and article word = List.mem word [ "a"; "an"; "one"; "my"; "new"; "мой"; "новый" ] in
+      let rec after = function
+        | word :: (next :: _ as rest) -> (noun word && relative next) || after rest
+        | [ _ ] | [] -> false
+      in
+      match (words, named verbs) with
+      | first :: next :: _, _ when noun first && relative next -> Some Protocol.Widget
+      | first :: second :: next :: _, _ when article first && noun second && relative next -> Some Protocol.Widget
+      | _ :: _, Some _ when after words -> Some Protocol.Widget
+      | _, (Some _ | None) -> None
     and labelled =
       Option.bind (String.index_opt lowered ':') (fun colon ->
           match String.split_on_char ' ' (String.trim (String.sub lowered 0 colon)) with
@@ -200,8 +215,8 @@ let hinted hints text =
               ]
              @ List.map (fun word -> (word, Prefix)) project_words))
     in
-    Option.fold labelled
-      ~some:(fun _ -> Workspace { place; surface = Widget })
+    Option.fold (match labelled with Some _ -> Some Protocol.Widget | None -> described)
+      ~some:(fun surface -> Workspace { place; surface })
       ~none:
         (match (surface, code, app, ide) with
         | Some Arrangement, _, _, _ when Option.is_some laid_out -> Workspace { place; surface = Arrangement }
