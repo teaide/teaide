@@ -39,6 +39,12 @@ type missing = No_integration of string | Not_connected of string | No_tool of {
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }
 
+(** How the integration behind a call module stands while it does not answer. *)
+type absent =
+  | Connecting of string  (** Starting, restarting, or waiting for a login or secrets; its title. *)
+  | Switched_off of string  (** Off; its title. *)
+  | Unlinked of { title : string; report : string }  (** It failed to connect. *)
+
 (** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
 type bound = {
   integration : string;
@@ -66,6 +72,7 @@ val clipped : string -> int -> string
 val serving : t -> origin:string -> unit
 val callback : t -> (string * string) list -> string Lwt.t
 val devices : t -> Device.t list
+val absent : t -> module_name:string -> absent option
 val generation : t -> int
 val read : t -> string list -> (string * Yojson.Safe.t) list
 val keep : t -> string list -> unit

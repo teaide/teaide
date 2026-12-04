@@ -172,6 +172,7 @@ type Pending
 -}
 type Shown
     = Building
+    | Waiting String
     | Live
     | Broken WidgetFailure
     | Kept WidgetFailure
@@ -895,6 +896,24 @@ settle body board =
 
                     else
                         board.hostedOrder ++ [ failed.widget ]
+            }
+
+        WidgetWaiting waiting ->
+            let
+                key =
+                    widgetIdToString waiting.widget
+
+                previous =
+                    Maybe.withDefault (unknown waiting.widget) (Dict.get key board.hosted)
+            in
+            { board
+                | hosted = Dict.insert key { previous | shown = Waiting waiting.integration } board.hosted
+                , hostedOrder =
+                    if Dict.member key board.hosted then
+                        board.hostedOrder
+
+                    else
+                        board.hostedOrder ++ [ waiting.widget ]
             }
 
         MountOnline online ->

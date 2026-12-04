@@ -7489,6 +7489,12 @@ failureText failure =
         Protocol.RightMissing p ->
             "It imports " ++ p.moduleName ++ ", which app.json does not grant: add " ++ p.right ++ "."
 
+        Protocol.IntegrationOff p ->
+            "It needs " ++ p.integration ++ ", which is off. Turn it on in Integrations."
+
+        Protocol.IntegrationFailed p ->
+            "It needs " ++ p.integration ++ ", which did not connect: " ++ p.report
+
 
 send : Command -> Cmd Msg
 send command =
@@ -8133,6 +8139,9 @@ workbench model =
                             ( live, failed + 1 )
 
                         Building ->
+                            ( live, failed )
+
+                        Board.Waiting _ ->
                             ( live, failed )
                 )
                 ( 0, 0 )
@@ -9402,6 +9411,9 @@ drawn drawing scope hosted =
 
                 ( Kept _, Nothing ) ->
                     Skeleton 4
+
+                ( Board.Waiting integration, _ ) ->
+                    Status Widget.Queued ("Waiting for " ++ integration ++ " to connect")
 
                 ( Kept failure, Just tree ) ->
                     Stack Column

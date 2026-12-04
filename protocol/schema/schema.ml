@@ -272,6 +272,8 @@ let protocol =
               case "restless_subscriptions" [];
               case "app_unreadable" [ field "report" String ];
               case "right_missing" [ field "module_name" String; field "right" String ];
+              case "integration_off" [ field "module_name" String; field "integration" String ];
+              case "integration_failed" [ field "module_name" String; field "integration" String; field "report" String ];
             ];
         };
         {
@@ -951,6 +953,7 @@ let protocol =
           fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
         };
         { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
+        { kind = "widget.waiting"; fields = [ field "widget" (Id "widget"); field "integration" String ] };
         { kind = "mount.online"; fields = [ field "mount" String; field "widget" (Option (Id "widget")) ] };
         { kind = "mount.offline"; fields = [ field "mount" String; field "widget" (Option (Id "widget")); field "why" String ] };
         {

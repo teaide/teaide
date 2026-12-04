@@ -298,6 +298,7 @@ let fold events =
     | Widget_installed { widget = Widget_id name; _ } ->
         { folded with hosted = hosting name (fun h -> { h with built = (match h.built with `Live -> `Live | `Building | `Failed -> `Building) }) }
     | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Failed }) }
+    | Widget_waiting { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Building }) }
     | Widget_live { widget = Widget_id name; shape; _ } ->
         {
           folded with

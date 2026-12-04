@@ -1,4 +1,11 @@
 (test
  (name pbt_hub)
+ (modules pbt_hub)
  (deps ../../../integrations/teaide_mcp.exe)
  (libraries pbt integration trust teagent.device lwt lwt.unix unix yojson qcheck-core))
+
+(test
+ (name test_waiting)
+ (modules test_waiting)
+ (deps ../../../integrations/teaide_mcp.exe)
+ (libraries integration trust widgets servers display log protocol lwt lwt.unix unix yojson))

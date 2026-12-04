@@ -45,6 +45,8 @@ type link =
 (** One integration: its configuration, its link, the attempt that may change it, and its restarts in a row. *)
 type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int; mutable tries : int }
 
+type absent = Connecting of string | Switched_off of string | Unlinked of { title : string; report : string }
+
 (** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)
 type bound = {
   integration : string;
@@ -688,6 +690,17 @@ let callback t query =
 
 let devices t =
   t.control @ List.filter_map (fun entry -> match entry.link with Ready { device; _ } -> Some device | _ -> None) t.entries
+
+let absent t ~module_name:imported =
+  Option.bind
+    (List.find_opt (fun entry -> String.equal (module_name entry.config.name) imported) t.entries)
+    (fun entry ->
+      let title = entry.config.title in
+      match entry.link with
+      | Ready _ -> None
+      | Starting | Restarting _ | Needs_secrets _ | Needs_auth _ | Authorizing _ -> Some (Connecting title)
+      | Off -> Some (Switched_off title)
+      | Failed error -> Some (Unlinked { title; report = Yojson.Safe.to_string (json_of_error error) }))
 
 let generation t = !(t.generation)
 

@@ -13,7 +13,10 @@ type view =
 type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed : (string * string) list; view : view }
 
 (** What became of a widget file the last time it was built. *)
-type built = Running of running | Broken
+type built =
+  | Running of running
+  | Waiting of string  (** Not built: an integration it imports is still connecting; its title. *)
+  | Broken
 
 (** A widget file as last built, with the digest of its source and of the integrations it imports, and its module's doc comment. *)
 type entry = { stamp : string; generation : int; key : Digest.t; built : built; doc : string option }
@@ -512,6 +515,8 @@ let failure_code : Protocol.widget_failure -> string = function
   | Restless_subscriptions -> "restless_subscriptions"
   | App_unreadable _ -> "app_unreadable"
   | Right_missing { module_name; _ } -> "right_missing " ^ module_name
+  | Integration_off { module_name; _ } -> "integration_off " ^ module_name
+  | Integration_failed { module_name; _ } -> "integration_failed " ^ module_name
 
 let displayed value =
   let all carried items = List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (carried item))) items (Ok []) in
@@ -812,7 +817,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
             end;
             let previous =
               Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
-                  match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some drawn.looks | Broken -> None)
+                  match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some drawn.looks | Waiting _ | Broken -> None)
             in
             Lwt.map
               (Result.iter (fun (live, fed, _) ->
@@ -992,11 +997,35 @@ let run (t : t) =
                           imported)))
             in
             let doc = Option.bind (List.assoc_opt name modules) Self.Names.doc_of_source in
-            match known with
-            | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
+            match
+              ( known,
+                List.find_map
+                  (fun module_name -> Option.map (fun absent -> (module_name, absent)) (Integration.Hub.absent t.hub ~module_name))
+                  imported )
+            with
+            | Some ({ built = Running _; _ } as entry), _ when Digest.equal entry.key key ->
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
-            | Some _ | None ->
+            | Some ({ built = Running _; _ } as entry), Some (_, Connecting _) ->
+                Hashtbl.replace t.entries name { entry with stamp; generation };
+                Lwt.return_unit
+            | Some ({ built = Waiting waited; _ } as entry), Some (_, Connecting title) when String.equal waited title ->
+                Hashtbl.replace t.entries name { entry with stamp; generation; key; doc };
+                Lwt.return_unit
+            | _, Some (_, Connecting title) ->
+                append t (Widget_waiting { widget = Widget_id name; integration = title });
+                Hashtbl.replace t.entries name { stamp; generation; key; built = Waiting title; doc };
+                Lwt.return_unit
+            | Some ({ built = Broken; _ } as entry), Some (_, (Switched_off _ | Unlinked _)) when Digest.equal entry.key key ->
+                Hashtbl.replace t.entries name { entry with stamp; generation };
+                Lwt.return_unit
+            | _, Some (module_name, Switched_off integration) ->
+                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_off { module_name; integration }); doc };
+                Lwt.return_unit
+            | _, Some (module_name, Unlinked { title; report }) ->
+                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc };
+                Lwt.return_unit
+            | (Some _ | None), None ->
                 let ceiling sources =
                   match making with
                   | Entry { app; _ } ->
@@ -1028,7 +1057,7 @@ let run (t : t) =
                             match (standing name app, built, known) with
                             | Withheld, _, _ -> mounted (Stopped (app.title ^ " waits for you to allow the rights it asks for"))
                             | Granted, Error _, Some { built = Running _; _ } -> ()
-                            | Granted, Error failure, (Some { built = Broken; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
+                            | Granted, Error failure, (Some { built = Waiting _ | Broken; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
                             | Granted, Ok _, _ -> (
                                 let global = { Value.module_name = name; name = "server" } in
                                 match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
@@ -1067,7 +1096,7 @@ let run (t : t) =
     Hashtbl.fold (fun name entry acc -> (name, entry) :: acc) t.entries []
     |> Lwt_list.iter_s (fun (name, entry) ->
            match entry.built with
-           | Broken -> Lwt.return_unit
+           | Waiting _ | Broken -> Lwt.return_unit
            | Running running -> Lwt.map (fun built -> Hashtbl.replace t.entries name { entry with built }) (moved t name running))
   in
   let briefed generation =
@@ -1146,7 +1175,7 @@ let run (t : t) =
                              Result.fold ~error:(fun _ -> sources)
                                ~ok:(List.fold_left (fun sources (l : Live.listening) -> l.source :: sources) sources)
                                (Live.listening running.live)
-                         | Broken -> sources)
+                         | Waiting _ | Broken -> sources)
                        t.entries
                        (List.concat (List.of_seq (Hashtbl.to_seq_values t.watchers)))
                    in
@@ -1328,7 +1357,7 @@ let programs t =
       {
         Self.Catalogue.module_name = name;
         doc = entry.doc;
-        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Broken -> None);
+        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Waiting _ | Broken -> None);
       }
       :: programs)
     t.entries []
@@ -1339,7 +1368,7 @@ let desktop t =
           Option.bind (Hashtbl.find_opt t.entries (Layers.Stack.surface stack)) (fun entry ->
               match entry.built with
               | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
-              | Broken -> None)))
+              | Waiting _ | Broken -> None)))
 
 let preview (t : t) ~scope ~source =
   Lwt_mutex.with_lock t.lock (fun () ->
@@ -1369,7 +1398,7 @@ let preview (t : t) ~scope ~source =
                   (Option.bind (Hashtbl.find_opt t.entries name) (fun entry ->
                        match entry.built with
                        | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
-                       | Broken -> None))
+                       | Waiting _ | Broken -> None))
               in
               let earlier =
                 Option.fold ~none:"" ~some:(fun (layer : Layers.Stack.layer) -> layer.source) (List.find_opt (fun (layer : Layers.Stack.layer) -> layer.path = path) stack.layers)
@@ -1419,7 +1448,7 @@ let sighted t (Protocol.Widget_id name) ~patience =
   let rec look () =
     let late = Unix.gettimeofday () > deadline in
     match Hashtbl.find_opt t.entries name with
-    | Some { built = Broken; _ } -> Lwt.return_none
+    | Some { built = Waiting _ | Broken; _ } -> Lwt.return_none
     | None when late -> Lwt.return_none
     | Some { built = Running running; _ } -> (
         let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in

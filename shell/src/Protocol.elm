@@ -994,6 +994,8 @@ type WidgetFailure
     | RestlessSubscriptions
     | AppUnreadable { report : String }
     | RightMissing { moduleName : String, right : String }
+    | IntegrationOff { moduleName : String, integration : String }
+    | IntegrationFailed { moduleName : String, integration : String, report : String }
 
 widgetFailureDecoder : Decode.Decoder WidgetFailure
 widgetFailureDecoder =
@@ -1066,6 +1068,19 @@ widgetFailureDecoder =
                             (\moduleName right -> RightMissing { moduleName = moduleName, right = right })
                             (Decode.field "module_name" Decode.string)
                             (Decode.field "right" Decode.string)
+
+                    "integration_off" ->
+                        Decode.map2
+                            (\moduleName integration -> IntegrationOff { moduleName = moduleName, integration = integration })
+                            (Decode.field "module_name" Decode.string)
+                            (Decode.field "integration" Decode.string)
+
+                    "integration_failed" ->
+                        Decode.map3
+                            (\moduleName integration report -> IntegrationFailed { moduleName = moduleName, integration = integration, report = report })
+                            (Decode.field "module_name" Decode.string)
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "report" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown widget_failure " ++ tag)
@@ -4502,6 +4517,7 @@ type Body
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
+    | WidgetWaiting { widget : WidgetId, integration : String }
     | MountOnline { mount : String, widget : Maybe WidgetId }
     | MountOffline { mount : String, widget : Maybe WidgetId, why : String }
     | MachineConnected { machine : String, target : String, path : String, mount : String, access : MachineAccess }
@@ -4782,6 +4798,11 @@ bodyDecoder kind =
                 (\widget failure -> WidgetKept { widget = widget, failure = failure })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "failure" widgetFailureDecoder)
+        "widget.waiting" ->
+            Decode.map2
+                (\widget integration -> WidgetWaiting { widget = widget, integration = integration })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "integration" Decode.string)
         "mount.online" ->
             Decode.map2
                 (\mount widget -> MountOnline { mount = mount, widget = widget })
