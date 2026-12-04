@@ -57,6 +57,11 @@ let protocol =
     records =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
+        { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
+        {
+          name = "unshown_file";
+          fields = [ field "file" String; field "reason" (Variant "unshown"); field "before" (Option (Record "blob")); field "after" (Option (Record "blob")) ];
+        };
         { name = "steerer"; fields = [ field "person" String; field "name" String ] };
         { name = "steering"; fields = [ field "by" (List String) ] };
         {
@@ -423,12 +428,24 @@ let protocol =
             ];
         };
         { name = "routing"; cases = [ case "hints" []; case "planner" []; case "person" [] ] };
+        { name = "unshown"; cases = [ named "binary" "unshown_binary" []; named "too_large" "unshown_too_large" [] ] };
+        {
+          name = "set_aside";
+          cases =
+            [
+              named "too_large" "set_aside_too_large" [];
+              named "not_utf8" "set_aside_not_utf8" [];
+              named "not_json" "set_aside_not_json" [ field "report" String ];
+              named "not_event" "set_aside_not_event" [ field "report" String ];
+            ];
+        };
         {
           name = "problem";
           cases =
             [
               case "command_not_json" [ field "report" String ];
               case "command_unreadable" [ field "fault" (Variant "fault") ];
+              case "frame_unsendable" [ field "kind" String; field "seq" (Option Int); field "bytes" Int ];
               case "router_not_connected" [];
               case "diff_not_found" [ field "diff" (Id "diff") ];
               case "diff_settled" [ field "diff" (Id "diff") ];
@@ -877,6 +894,7 @@ let protocol =
               field "author" (Variant "author");
               field "claim" String;
               field "hunks" (List (Record "hunk"));
+              field "unshown" (Option (List (Record "unshown_file")));
             ];
         };
         { kind = "diff.accepted"; fields = [ field "diff" (Id "diff") ] };
@@ -1135,6 +1153,10 @@ let protocol =
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
         { kind = "session.marked"; fields = [ field "session" (Variant "session_ref"); field "pin" (Variant "session_pin") ] };
         { kind = "log.repaired"; fields = [ field "backup" String; field "lines" (List Int) ] };
+        {
+          kind = "log.set_aside";
+          fields = [ field "kind" (Option String); field "reason" (Variant "set_aside"); field "bytes" Int; field "file" String ];
+        };
         {
           kind = "widget.made";
           fields = [ field "goal" (Id "goal"); field "widget" (Id "widget"); field "path" String; field "previous" (Option String) ];

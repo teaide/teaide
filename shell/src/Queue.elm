@@ -703,6 +703,7 @@ view actions at drawn board =
                         :: reviewLine (ItemDiff { diff = diff.id })
                         :: readOnly
                         :: List.map (\hunk -> Widget.view (Diff { file = hunk.file, language = "", before = hunk.before, after = hunk.after })) diff.hunks
+                        ++ List.map (\file -> Widget.view (Text Muted (file.file ++ ": " ++ Board.unshownText file))) diff.unshown
                         ++ [ Widget.view
                                 (Input
                                     { name = "return-note"

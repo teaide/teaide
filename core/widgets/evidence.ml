@@ -48,7 +48,7 @@ let of_events events =
     | Agent_spawned { agent = Agent_id agent; goal = Goal_id id; task; title; _ } ->
         let model = Option.bind (List.assoc_opt id folded.goals) (fun (known : goal) -> known.model) in
         { folded with agents = folded.agents @ [ (agent, (id, { agent; title = Option.value ~default:(Plan.Task.title_of task) title; model })) ] }
-    | Diff_staged { diff = Diff_id diff; author = By_agent (Agent_id author); claim; hunks } ->
+    | Diff_staged { diff = Diff_id diff; author = By_agent (Agent_id author); claim; hunks; _ } ->
         { folded with staged = folded.staged @ [ { diff; author; said = claim; hunks; approvers = []; settled = Draft } ] }
     | Review_ruled { item = Item_diff { diff = Diff_id key }; by; name; verdict; _ } ->
         change key (fun s ->

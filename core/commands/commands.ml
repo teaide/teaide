@@ -210,6 +210,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
                           author = By_person;
                           claim = relative;
                           hunks = [ { file = relative; before = current; after = edited } ];
+                          unshown = None;
                         }))
                   (fun () -> reply (Info { info = Edit_staged { diff; path = relative } }))))
   | File_external { path = text } ->

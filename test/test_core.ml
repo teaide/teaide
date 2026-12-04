@@ -51,7 +51,7 @@ let opened dir =
   Result.map_error
     (function
       | `Log (Log.Unreadable reason) -> "unreadable: " ^ reason
-      | `Log (Log.Corrupt { line; _ }) -> Printf.sprintf "corrupt line %d" line)
+      | `Log (Log.Out_of_order { line; _ }) -> Printf.sprintf "corrupt line %d" line)
     (Log.open_ ~dir)
 
 let () =
@@ -133,11 +133,13 @@ let () =
   let broken_path = List.fold_left Filename.concat broken [ ".teaide"; "log"; "events.jsonl" ] in
   ignore (opened broken);
   Out_channel.with_open_bin broken_path (fun channel -> output_string channel "not json\n{}\n");
-  check "a corrupt complete line stops the open"
+  check "a corrupt complete line is set aside and the log opens"
     (match Log.open_ ~dir:broken with
-    | Error (`Log (Log.Corrupt { line = 1; damage = Log.Not_json _ })) -> Ok ()
-    | Error _ -> Error "other error"
-    | Ok _ -> Error "opened");
+    | Ok log -> (
+        match Log.since log 0 with
+        | [ { seq = 1; body = Log_set_aside { reason = Set_aside_not_json _; _ }; _ }; { seq = 2; body = Log_set_aside { reason = Set_aside_not_event _; _ }; _ } ] -> Ok ()
+        | _ -> Error "not set aside")
+    | Error _ -> Error "not opened");
   check "after waits for the next append"
     (Result.bind (opened (fresh_dir ())) (fun log ->
          let waiting = Log.after log 0 in

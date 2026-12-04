@@ -257,7 +257,7 @@ let of_live events (seen : seen) =
     List.split
       (List.filter_map
          (function
-           | Protocol.Diff_staged { diff = Diff_id id as diff; author; claim; hunks } ->
+           | Protocol.Diff_staged { diff = Diff_id id as diff; author; claim; hunks; _ } ->
                let files = String.concat ", " (List.sort_uniq compare (List.map (fun (hunk : Protocol.hunk) -> hunk.file) hunks)) in
                Some
                  ( drafted Diff id ~title:(short claim) ~own:[] ~derived:[ short claim; id ] ~about:(joined [ claim; files; standing diff ]) Document,

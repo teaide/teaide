@@ -65,14 +65,8 @@ let () =
       | Error (`Log (Log.Unreadable report)) ->
           prerr_endline ("teaide: cannot open the log: " ^ report);
           exit 1
-      | Error (`Log (Log.Corrupt { line; damage })) ->
-          Printf.eprintf "teaide: log line %d is corrupt: %s\n" line
-            (match damage with
-            | Log.Not_json report -> "not JSON: " ^ report
-            | Log.Out_of_order seq -> Printf.sprintf "seq %d is out of order" seq
-            | Log.Not_event (Unknown_kind { kind }) -> "unknown event kind " ^ kind
-            | Log.Not_event (Mismatch { expected; got }) -> Printf.sprintf "expected %s, got %s" expected got
-            | Log.Not_event (Unknown_tag { variant; given }) -> Printf.sprintf "unknown %s tag %s" variant given);
+      | Error (`Log (Log.Out_of_order { line; seq })) ->
+          Printf.eprintf "teaide: log line %d is corrupt: seq %d is out of order\n" line seq;
           exit 1
       | Ok log ->
           Sys.set_signal Sys.sigpipe Sys.Signal_ignore;

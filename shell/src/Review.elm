@@ -100,6 +100,7 @@ document handlers layout arrangement board key =
                         )
                         []
                         diff.hunks
+                        ++ List.map (\file -> { path = file.file, hunks = [], status = Changed, added = 0, removed = 0 }) diff.unshown
 
                 returned =
                     List.filterMap
@@ -117,8 +118,17 @@ document handlers layout arrangement board key =
                         )
                         (Dict.values board.diffs)
 
-                threads index _ =
-                    if index == 0 then
+                threads index path =
+                    List.filterMap
+                        (\file ->
+                            if file.file == path then
+                                Just (Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text (Board.unshownText file) ])
+
+                            else
+                                Nothing
+                        )
+                        diff.unshown
+                        ++ (if index == 0 then
                         List.map
                             (\note ->
                                 Html.div [ class "wb-thread" ]
@@ -135,8 +145,9 @@ document handlers layout arrangement board key =
                             )
                             returned
 
-                    else
-                        []
+                            else
+                                []
+                           )
             in
             page handlers layout arrangement key changed threads [ Return key, Accept key ]
 

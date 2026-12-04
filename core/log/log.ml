@@ -3,16 +3,24 @@ type mend = { backup : string; lines : int list }
 type t = {
   events : Protocol.event Dynarray.t;
   channel : Out_channel.t;
+  aside : string;
   grown : unit Lwt_condition.t;
   mended : mend option;
 }
 
-type damage = Not_json of string | Not_event of Protocol.fault | Out_of_order of int
-type error = Unreadable of string | Corrupt of { line : int; damage : damage }
+type error = Unreadable of string | Out_of_order of { line : int; seq : int }
+
+let cap = 8 * 1024 * 1024
+
+let set_aside ~aside ~seq ~ts ~session ~kind ~reason text =
+  let file = Filename.concat aside (Printf.sprintf "%d.line" seq) in
+  (match Sys.file_exists aside with true -> () | false -> Sys.mkdir aside 0o700);
+  Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 file (fun channel -> Out_channel.output_string channel text);
+  { Protocol.seq; ts; session; body = Log_set_aside { kind; reason; bytes = String.length text; file } }
 
 let open_ ~dir =
   let folder = Filename.concat (Filename.concat dir ".teaide") "log" in
-  let path = Filename.concat folder "events.jsonl" in
+  let path = Filename.concat folder "events.jsonl" and aside = Filename.concat folder "set-aside" in
   let rec made dir =
     if not (Sys.file_exists dir) then (
       made (Filename.dirname dir);
@@ -36,44 +44,111 @@ let open_ ~dir =
         |> List.mapi (fun at line -> (at + 1, line))
         |> List.fold_left
              (fun loaded (line, text) ->
-               Result.bind loaded (fun (kept, strays) ->
-                   match Protocol.event_of_json (Yojson.Safe.from_string text) with
-                   | Ok event when event.seq = Dynarray.length events + 1 ->
+               Result.bind loaded (fun (kept, strays, mended) ->
+                   let expected = Dynarray.length events + 1 in
+                   let parsed =
+                     match (String.length text > cap, String.is_valid_utf_8 text) with
+                     | true, _ -> Error (Protocol.Set_aside_too_large, None)
+                     | false, false -> Error (Set_aside_not_utf8, None)
+                     | false, true -> (
+                         match Yojson.Safe.from_string text with
+                         | exception Yojson.Json_error report -> Error (Set_aside_not_json { report }, None)
+                         | json -> (
+                             match Protocol.event_of_json json with
+                             | Ok event -> Ok event
+                             | Error (`Protocol fault) ->
+                                 Error
+                                   ( Set_aside_not_event { report = Yojson.Safe.to_string (Protocol.fault_to_json fault) },
+                                     Some json )))
+                   in
+                   let field json name = Option.bind json (function `Assoc fields -> List.assoc_opt name fields | _ -> None) in
+                   let named json name = Option.bind (field json name) (function `String text -> Some text | _ -> None) in
+                   match parsed with
+                   | Ok event when event.seq = expected ->
                        Dynarray.add_last events event;
-                       Ok (text :: kept, strays)
-                   | Ok event when event.seq >= 1 && event.seq <= Dynarray.length events -> Ok (kept, line :: strays)
-                   | Ok event -> Error (`Log (Corrupt { line; damage = Out_of_order event.seq }))
-                   | Error (`Protocol fault) -> Error (`Log (Corrupt { line; damage = Not_event fault }))
-                   | exception Yojson.Json_error report -> Error (`Log (Corrupt { line; damage = Not_json report }))))
-             (Ok ([], []))
+                       Ok (text :: kept, strays, mended)
+                   | Ok event when event.seq >= 1 && event.seq < expected -> Ok (kept, line :: strays, mended)
+                   | Ok event -> Error (`Log (Out_of_order { line; seq = event.seq }))
+                   | Error (_, json) when Option.fold ~none:false ~some:(fun seq -> seq >= 1 && seq < expected) (Option.bind (field json "seq") (function `Int seq -> Some seq | _ -> None)) ->
+                       Ok (kept, line :: strays, mended)
+                   | Error (reason, json) ->
+                       let event =
+                         set_aside ~aside ~seq:expected
+                           ~ts:
+                             (Option.value
+                                ~default:(Option.fold ~none:0. ~some:(fun (last : Protocol.event) -> last.ts) (Dynarray.find_last events))
+                                (Option.bind (field json "ts") (function `Float ts -> Some ts | `Int ts -> Some (float_of_int ts) | _ -> None)))
+                           ~session:(Protocol.Session_id (Option.value ~default:"log" (named json "session")))
+                           ~kind:(named json "kind")
+                           ~reason text
+                       in
+                       Dynarray.add_last events event;
+                       Ok (Yojson.Safe.to_string (Protocol.event_to_json event) :: kept, strays, `Rewritten)))
+             (Ok ([], [], `Kept))
       in
-      Result.bind loaded (fun (kept, strays) ->
+      Result.bind loaded (fun (kept, strays, rewritten) ->
           match
+            let rewrite () =
+              let fresh = path ^ ".part" in
+              Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel ->
+                  List.iter (fun line -> Out_channel.output_string channel (line ^ "\n")) (List.rev kept));
+              Sys.rename fresh path
+            in
             let mended =
-              match strays with
-              | [] ->
+              match (strays, rewritten) with
+              | [], `Kept ->
                   if String.length complete < String.length text then Unix.truncate path (String.length complete);
                   None
-              | _ :: _ ->
+              | [], `Rewritten ->
+                  rewrite ();
+                  None
+              | _ :: _, (`Kept | `Rewritten) ->
                   let backup = Printf.sprintf "%s.%d.bak" path (int_of_float (Unix.gettimeofday () *. 1000.)) in
-                  let fresh = path ^ ".part" in
                   Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_excl; Open_binary ] 0o600 backup (fun channel -> Out_channel.output_string channel text);
-                  Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel ->
-                      List.iter (fun line -> Out_channel.output_string channel (line ^ "\n")) (List.rev kept));
-                  Sys.rename fresh path;
+                  rewrite ();
                   Some { backup; lines = List.rev strays }
             in
             (mended, Out_channel.open_gen [ Open_wronly; Open_append; Open_creat; Open_binary ] 0o600 path)
           with
-          | exception (Sys_error reason | Unix.Unix_error (_, _, reason)) ->
-              Error (`Log (Unreadable reason))
-          | mended, channel -> Ok { events; channel; grown = Lwt_condition.create (); mended }))
+          | exception (Sys_error reason | Unix.Unix_error (_, _, reason)) -> Error (`Log (Unreadable reason))
+          | mended, channel -> Ok { events; channel; aside; grown = Lwt_condition.create (); mended }))
 
 let mended t = t.mended
 
 let append t ~session body =
+  let rec written json =
+    let utf8 text =
+      match String.is_valid_utf_8 text with
+      | true -> text
+      | false ->
+          let buffer = Buffer.create (String.length text) in
+          let rec copied at =
+            match at < String.length text with
+            | false -> Buffer.contents buffer
+            | true ->
+                let decoded = String.get_utf_8_uchar text at in
+                (match Uchar.utf_decode_is_valid decoded with
+                | true -> Buffer.add_utf_8_uchar buffer (Uchar.utf_decode_uchar decoded)
+                | false -> Buffer.add_utf_8_uchar buffer Uchar.rep);
+                copied (at + Uchar.utf_decode_length decoded)
+          in
+          copied 0
+    in
+    match json with
+    | `String text -> `String (utf8 text)
+    | `Assoc fields -> `Assoc (List.map (fun (name, value) -> (utf8 name, written value)) fields)
+    | `List items -> `List (List.map written items)
+    | (`Null | `Bool _ | `Int _ | `Intlit _ | `Float _) as plain -> plain
+  in
+  let given = { Protocol.seq = Dynarray.length t.events + 1; ts = Unix.gettimeofday (); session; body } in
+  let json = written (Protocol.event_to_json given) in
+  let line = Yojson.Safe.to_string json in
   let event =
-    { Protocol.seq = Dynarray.length t.events + 1; ts = Unix.gettimeofday (); session; body }
+    match String.length line > cap with
+    | true ->
+        set_aside ~aside:t.aside ~seq:given.seq ~ts:given.ts ~session ~kind:Yojson.Safe.Util.(to_string_option (member "kind" json)) ~reason:Set_aside_too_large
+          line
+    | false -> Result.value ~default:given (Protocol.event_of_json json)
   in
   Out_channel.output_string t.channel (Yojson.Safe.to_string (Protocol.event_to_json event) ^ "\n");
   Out_channel.flush t.channel;

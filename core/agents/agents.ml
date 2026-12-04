@@ -561,7 +561,19 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                   steer.unread := max 0 (!(steer.unread) - 1);
                   performed)
                 (inner.perform tool sources state)
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
+          | Shell _ ->
+              Lwt.bind (inner.perform tool sources state) (function
+                | Handler.Performed (result, after) ->
+                    let fresh = Handler.Overlay.since state after in
+                    let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
+                    Lwt.map
+                      (fun kept ->
+                        match List.filter (fun change -> not (among kept change)) fresh with
+                        | [] -> Handler.Performed (result, after)
+                        | ignored -> Handler.Performed (result, Handler.Overlay.after after tool (List.filter (among ignored) (Handler.Overlay.since after state))))
+                      (Staging.trackable ~root:(Worktree.directory tree) fresh)
+                | (Blocked | Exhausted) as step -> Lwt.return step)
+          | Read _ | Write _ | Edit _ | Grep _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
             (fun () ->
               noticed t agent Heard;
               Lwt.return_unit));
@@ -611,20 +623,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                   returned := Some note;
                   Some Driver.Discard
               | _ -> None)
-            (Diff_staged
+            (let staging = Staging.of_changes changes in
+             Diff_staged
                {
                  diff;
                  author = By_agent agent;
                  claim = Option.value ~default:task !step;
-                 hunks =
-                   List.map
-                     (fun (change : Tools.change) ->
-                       {
-                         Protocol.file = (change.path :> string);
-                         before = Option.value ~default:"" change.before;
-                         after = Option.value ~default:"" change.after;
-                       })
-                     changes;
+                 hunks = staging.hunks;
+                 unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
                }));
       person =
         (fun question ->

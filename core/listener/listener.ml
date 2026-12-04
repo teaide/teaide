@@ -490,7 +490,22 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
           Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output
         in
-        let inbound frame = send (Yojson.Safe.to_string (Protocol.inbound_to_json frame)) in
+        let inbound frame =
+          let json = Protocol.inbound_to_json frame in
+          let text = Yojson.Safe.to_string json in
+          match String.length text <= Log.cap && String.is_valid_utf_8 text with
+          | true -> send text
+          | false ->
+              let kind, seq =
+                match frame with
+                | Protocol.Logged event -> (Option.bind (Yojson.Safe.Util.path [ "event"; "kind" ] json) Yojson.Safe.Util.to_string_option, Some event.seq)
+                | Replied _ -> (Option.bind (Yojson.Safe.Util.path [ "reply"; "kind" ] json) Yojson.Safe.Util.to_string_option, None)
+              in
+              send
+                (Yojson.Safe.to_string
+                   (Protocol.inbound_to_json
+                      (Replied (Problem { problem = Frame_unsendable { kind = Option.value ~default:"" kind; seq; bytes = String.length text } }))))
+        in
         let say reply = inbound (Protocol.Replied reply) in
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in

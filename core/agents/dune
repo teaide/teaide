@@ -29,6 +29,7 @@
   unix
   yojson
   servers
+  staging
   code
   teagent.session
   teagent.driver

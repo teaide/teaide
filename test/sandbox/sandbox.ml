@@ -91,7 +91,7 @@ let () =
         | Stage { claim; hunks } :: rest ->
             let diff = Protocol.Diff_id (fresh "d") in
             let from = Log.last log in
-            append (Diff_staged { diff; author = By_agent agent; claim; hunks });
+            append (Diff_staged { diff; author = By_agent agent; claim; hunks; unshown = None });
             Lwt.bind
               (awaited
                  (function

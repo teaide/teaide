@@ -1434,8 +1434,37 @@ update msg model =
                             _ ->
                                 []
                         )
+                setAside next =
+                    case event.body of
+                        Protocol.LogSetAside aside ->
+                            notice Fault
+                                ("One event could not be read, seq "
+                                    ++ String.fromInt event.seq
+                                    ++ " ("
+                                    ++ (case aside.reason of
+                                            Protocol.SetAsideTooLarge ->
+                                                String.fromInt aside.bytes ++ " bytes, over the log's limit"
+
+                                            Protocol.SetAsideNotUtf8 ->
+                                                "not UTF-8"
+
+                                            Protocol.SetAsideNotJson _ ->
+                                                "not JSON"
+
+                                            Protocol.SetAsideNotEvent _ ->
+                                                "not an event"
+                                       )
+                                    ++ "). It is kept at "
+                                    ++ aside.file
+                                    ++ "."
+                                )
+                                next
+
+                        _ ->
+                            next
             in
             opened <|
+            Tuple.mapFirst setAside <|
             ( { model
                 | board = board
                 , devices =
@@ -6784,6 +6813,14 @@ problemText problem =
 
         Protocol.CommandUnreadable _ ->
             "The core did not understand the command."
+
+        Protocol.FrameUnsendable p ->
+            case p.seq of
+                Just seq ->
+                    "One event could not be read, seq " ++ String.fromInt seq ++ " (" ++ p.kind ++ ", " ++ String.fromInt p.bytes ++ " bytes). The rest of the log goes on."
+
+                Nothing ->
+                    "One answer from the core could not be sent (" ++ p.kind ++ ", " ++ String.fromInt p.bytes ++ " bytes)."
 
         Protocol.RouterNotConnected ->
             "The router is not connected yet."

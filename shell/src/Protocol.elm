@@ -142,6 +142,28 @@ hunkDecoder =
         (Decode.field "before" Decode.string)
         (Decode.field "after" Decode.string)
 
+type alias Blob =
+    { bytes : Int, digest : String }
+
+blobDecoder : Decode.Decoder Blob
+blobDecoder =
+    Decode.map2
+        (\bytes digest ->  { bytes = bytes, digest = digest })
+        (Decode.field "bytes" Decode.int)
+        (Decode.field "digest" Decode.string)
+
+type alias UnshownFile =
+    { file : String, reason : Unshown, before : Maybe Blob, after : Maybe Blob }
+
+unshownFileDecoder : Decode.Decoder UnshownFile
+unshownFileDecoder =
+    Decode.map4
+        (\file reason before after ->  { file = file, reason = reason, before = before, after = after })
+        (Decode.field "file" Decode.string)
+        (Decode.field "reason" unshownDecoder)
+        (Decode.oneOf [ Decode.field "before" (Decode.nullable blobDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "after" (Decode.nullable blobDecoder), Decode.succeed Nothing ])
+
 type alias Steerer =
     { person : String, name : String }
 
@@ -1830,9 +1852,62 @@ routingDecoder =
                         Decode.fail ("unknown routing " ++ tag)
             )
 
+type Unshown
+    = UnshownBinary
+    | UnshownTooLarge
+
+unshownDecoder : Decode.Decoder Unshown
+unshownDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "binary" ->
+                        Decode.succeed UnshownBinary
+
+                    "too_large" ->
+                        Decode.succeed UnshownTooLarge
+
+                    _ ->
+                        Decode.fail ("unknown unshown " ++ tag)
+            )
+
+type SetAside
+    = SetAsideTooLarge
+    | SetAsideNotUtf8
+    | SetAsideNotJson { report : String }
+    | SetAsideNotEvent { report : String }
+
+setAsideDecoder : Decode.Decoder SetAside
+setAsideDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "too_large" ->
+                        Decode.succeed SetAsideTooLarge
+
+                    "not_utf8" ->
+                        Decode.succeed SetAsideNotUtf8
+
+                    "not_json" ->
+                        Decode.map
+                            (\report -> SetAsideNotJson { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "not_event" ->
+                        Decode.map
+                            (\report -> SetAsideNotEvent { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown set_aside " ++ tag)
+            )
+
 type Problem
     = CommandNotJson { report : String }
     | CommandUnreadable { fault : Fault }
+    | FrameUnsendable { kind : String, seq : Maybe Int, bytes : Int }
     | RouterNotConnected
     | DiffNotFound { diff : DiffId }
     | DiffSettled { diff : DiffId }
@@ -1960,6 +2035,13 @@ problemDecoder =
                         Decode.map
                             (\fault -> CommandUnreadable { fault = fault })
                             (Decode.field "fault" faultDecoder)
+
+                    "frame_unsendable" ->
+                        Decode.map3
+                            (\kind seq bytes -> FrameUnsendable { kind = kind, seq = seq, bytes = bytes })
+                            (Decode.field "kind" Decode.string)
+                            (Decode.oneOf [ Decode.field "seq" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            (Decode.field "bytes" Decode.int)
 
                     "router_not_connected" ->
                         Decode.succeed RouterNotConnected
@@ -4261,7 +4343,7 @@ type Body
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
     | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep }
-    | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk }
+    | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : Maybe (List UnshownFile) }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String }
@@ -4342,6 +4424,7 @@ type Body
     | SessionUndone { goal : GoalId, by : String }
     | SessionMarked { session : SessionRef, pin : SessionPin }
     | LogRepaired { backup : String, lines : List Int }
+    | LogSetAside { kind : Maybe String, reason : SetAside, bytes : Int, file : String }
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
@@ -4490,12 +4573,13 @@ bodyDecoder kind =
                 (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "step" (Decode.nullable turnStepDecoder), Decode.succeed Nothing ])
         "diff.staged" ->
-            Decode.map4
-                (\diff author claim hunks -> DiffStaged { diff = diff, author = author, claim = claim, hunks = hunks })
+            Decode.map5
+                (\diff author claim hunks unshown -> DiffStaged { diff = diff, author = author, claim = claim, hunks = hunks, unshown = unshown })
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
                 (Decode.field "author" authorDecoder)
                 (Decode.field "claim" Decode.string)
                 (Decode.field "hunks" (Decode.list hunkDecoder))
+                (Decode.oneOf [ Decode.field "unshown" (Decode.nullable (Decode.list unshownFileDecoder)), Decode.succeed Nothing ])
         "diff.accepted" ->
             Decode.map
                 (\diff -> DiffAccepted { diff = diff })
@@ -4973,6 +5057,13 @@ bodyDecoder kind =
                 (\backup lines -> LogRepaired { backup = backup, lines = lines })
                 (Decode.field "backup" Decode.string)
                 (Decode.field "lines" (Decode.list Decode.int))
+        "log.set_aside" ->
+            Decode.map4
+                (\kind reason bytes file -> LogSetAside { kind = kind, reason = reason, bytes = bytes, file = file })
+                (Decode.oneOf [ Decode.field "kind" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.field "reason" setAsideDecoder)
+                (Decode.field "bytes" Decode.int)
+                (Decode.field "file" Decode.string)
         "widget.made" ->
             Decode.map4
                 (\goal widget path previous -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous })

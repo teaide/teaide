@@ -25,6 +25,7 @@ module Board exposing
     , Wheel
     , agentsOf
     , apply
+    , unshownText
     , titleOf
     , displayed
     , empty
@@ -37,7 +38,7 @@ module Board exposing
 
 import Dict exposing (Dict)
 import Json.Decode as Decode
-import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, Steering, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, UnshownFile, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, Steering, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 
 
 type Phase
@@ -99,7 +100,7 @@ type alias Conflict =
 
 
 type alias Diff =
-    { id : DiffId, author : Author, claim : String, hunks : List Hunk, resolution : Resolution }
+    { id : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : List UnshownFile, resolution : Resolution }
 
 
 type alias Decision =
@@ -204,6 +205,33 @@ type alias Board =
 empty : Board
 empty =
     { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty }
+
+
+{-| A file a diff carries without its bytes, said in words: what it is, its size and digest.
+-}
+unshownText : UnshownFile -> String
+unshownText file =
+    let
+        side blob =
+            case blob of
+                Just found ->
+                    String.fromInt found.bytes ++ " bytes, " ++ found.digest
+
+                Nothing ->
+                    "none"
+    in
+    (case file.reason of
+        Protocol.UnshownBinary ->
+            "Binary file, not shown"
+
+        Protocol.UnshownTooLarge ->
+            "Too large to show"
+    )
+        ++ ": before "
+        ++ side file.before
+        ++ "; after "
+        ++ side file.after
+        ++ "."
 
 
 apply : Event -> Board -> Board
@@ -637,6 +665,9 @@ settle body board =
         LogRepaired _ ->
             board
 
+        LogSetAside _ ->
+            board
+
         IntegrationCalled _ ->
             board
 
@@ -757,7 +788,7 @@ settle body board =
         DiffStaged staged ->
             let
                 diff =
-                    { id = staged.diff, author = staged.author, claim = staged.claim, hunks = staged.hunks, resolution = Open }
+                    { id = staged.diff, author = staged.author, claim = staged.claim, hunks = staged.hunks, unshown = Maybe.withDefault [] staged.unshown, resolution = Open }
             in
             { board | diffs = Dict.insert (diffIdToString staged.diff) diff board.diffs, order = board.order ++ [ Review diff ] }
 
