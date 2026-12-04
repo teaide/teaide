@@ -155,6 +155,8 @@
    on its text edge, where the steps' icons and the actions' labels sit */
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { --wb-gutter: 0px; }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-markdown { padding-inline: var(--cds-spacing-05); }
+/* The thread's thought lines put their rule on its text edge, with its steps and replies, 16 px in. */
+.wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical > .w-thought { margin-inline-start: var(--cds-spacing-05); }
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical { margin: 0 0 0 calc(var(--cds-spacing-05) + var(--cds-spacing-03) - 1px); padding: var(--cds-spacing-02) 0 var(--cds-spacing-05); border-inline-start: 1px solid var(--cds-border-subtle-01); }
 /* An agent is a participant: its row leads with its face, and its thread's guide, on its title's edge, takes the
    agent's colour, so who said what reads at a glance. Its steps are sentences and wrap whole. */

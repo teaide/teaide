@@ -307,6 +307,7 @@ export const probe = ({ pane: selector, inset, top }) => {
         const inner = Math.min(
           ...texts.filter((text) => within(text.owner, scope)).flatMap((text) => text.rects.map((rect) => rect.left)),
           ...icons.filter((icon) => within(icon, scope)).map((icon) => icon.getBoundingClientRect().left),
+          ...boxes.filter((mark) => mark.painted && mark.element !== element && within(mark.element, scope)).map((mark) => mark.element.getBoundingClientRect().left),
         );
         const hangs = (painted || field) && Math.abs(inner - own.left - inset) <= 1 && element.matches(".w-row, button, .cds--btn, cds-button, cds-icon-button, [role=button]");
         const left = visible(element, own);

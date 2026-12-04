@@ -320,12 +320,15 @@ let () =
           && match Self.Summoning.read map ~within:None "show Mira's comment" with
              | Some (Summoned { ops = [ Open_object { ref = "teaide:file/README.md" }; Open_object { ref = "teaide:comment/c1" } ]; _ }) -> true
              | _ -> false);
-      Test.make ~name:"words name a machine with no model: connect to it, open it, ask what is open on it; this machine is never connected to"
+      Test.make
+        ~name:
+          "words name a machine with no model: connect to it, open it, ask what is open on it; this machine is never connected \
+           to; words about the toolchain ask which it is or name a switch to use"
         ~count:(Pbt.count 200)
         Gen.(
           pair
             (map2 (fun head tail -> head ^ tail) (string_size ~gen:(char_range 'a' 'z') (int_range 3 7)) (oneof_list [ ""; "-box"; "2" ]))
-            (oneof_list [ `Connect; `Connect_ru; `Ask; `Open; `Open_ru; `Looked; `Looked_ru; `Path; `Here; `Raw; `Folder ]))
+            (oneof_list [ `Connect; `Connect_ru; `Ask; `Open; `Open_ru; `Looked; `Looked_ru; `Path; `Here; `Raw; `Folder; `Which; `Which_ru; `Use; `Use_ru ]))
         (fun (alias, said) ->
           let map =
             mapped
@@ -347,11 +350,16 @@ let () =
             | `Looked_ru -> ("что открыто на " ^ alias, `Opens ("teaide:machine/" ^ alias))
             | `Here -> ("connect to this machine", `Nothing)
             | `Folder -> ("open ~/api on the " ^ alias ^ " machine", `Connects (Named alias, Some "~/api", Machine_reads))
+            | `Which -> ("which toolchain does this project use?", `Toolchain Self.Summoning.Which_toolchain)
+            | `Which_ru -> ("какой тулчейн?", `Toolchain Which_toolchain)
+            | `Use -> ("use opam switch " ^ alias, `Toolchain (Use_switch alias))
+            | `Use_ru -> ("используй свитч " ^ alias, `Toolchain (Use_switch alias))
           in
           match (Self.Summoning.read map ~within:None words, wanted) with
           | Some (Connecting { machine; path; access }), `Connects (named, at, granted) when machine = named && path = at && access = granted -> true
           | Some (Summoned { ops = [ Open_object { ref } ]; _ }), `Opens wanted when ref = wanted -> true
           | None, `Nothing -> true
+          | Some (Toolchain toolchain), `Toolchain wanted when toolchain = wanted -> true
           | found, _ ->
               Test.fail_reportf "%S read as %s" words
                 (match found with

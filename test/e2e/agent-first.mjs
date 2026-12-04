@@ -11,8 +11,8 @@
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, symlinkSync, rmdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, symlinkSync, rmdirSync, readFileSync, readdirSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
@@ -146,6 +146,12 @@ const ocaml = mkdtempSync(join(tmpdir(), "teaide-agent-first-ocaml-"));
   writeFileSync(join(ocaml, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(ocaml, ".teaide/turns.json") }));
   writeFileSync(join(ocaml, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
 }
+// The OCaml repository builds in an opam switch that has ocamllsp, named in its .teaide/toolchain.json as a person
+// would after D93's offer (test54 first, else the first such switch); with none on this machine its journey is skipped.
+const opamRoot = process.env.OPAMROOT ?? join(homedir(), ".opam");
+const lspSwitches = (existsSync(opamRoot) ? readdirSync(opamRoot) : []).filter((name) => ["ocamllsp", "dune", "ocamlc"].every((tool) => existsSync(join(opamRoot, name, "bin", tool))));
+const lspSwitch = lspSwitches.includes("test54") ? "test54" : lspSwitches[0];
+if (lspSwitch) writeFileSync(join(ocaml, ".teaide/toolchain.json"), JSON.stringify({ opam_switch: lspSwitch }));
 
 const core = (project, env = {}) =>
   start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
@@ -254,6 +260,8 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   check(`${name}: a change waits on Diff, counted in the header`, await settled(page, () => Number(document.querySelector(".wb-mode-count")?.textContent ?? "0") > 0, null, 120000));
   await shot(page, `${name}-agents-1440-g100`);
 
+  // A waiting change turns the Stage into the review Room, whose composer draws a beat after it
+  check(`${name}: the Room keeps the composer on the canvas`, await settled(page, () => !!document.querySelector("#canvas .wb-composer-field"), null, 30000));
   // Keystrokes in the canvas's composer: each one's frame comes within 16 ms at p95
   const latencies = await page.evaluate(
     () =>
@@ -641,8 +649,9 @@ check("and that device stays on Agents with no offer after a reload", await sett
 await fresh.page.context().close();
 inheritedCore.kill("SIGTERM");
 
-// OCaml through ocamllsp
-await journey({
+// OCaml through ocamllsp, from the switch toolchain.json names
+if (!lspSwitch) console.log(`skip  the OCaml journey: no opam switch under ${opamRoot} has ocamllsp (opam install ocaml-lsp-server)`);
+else await journey({
   name: "ocaml",
   project: ocaml,
   env: {},
