@@ -69,9 +69,10 @@ type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first 
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
 
-(** What briefs agents on code: how [code.search] reads files, and the index of each folder a session was mapped in,
-    refreshed for the next. *)
-type code = { engine : Code.Search.engine Lazy.t; indexes : (string, Code.Index.t) Hashtbl.t }
+(** What briefs agents on code: how [code.search] reads files, the index of the project and of each folder a session
+    was mapped in, refreshed for the next, one pass at a time, and the project's root hash and symbol count last written
+    to disk. *)
+type code = { engine : Code.Search.engine Lazy.t; indexes : (string, Code.Index.t) Hashtbl.t; passes : Lwt_mutex.t; written : (string * int) option ref }
 
 (** A running goal's time waiting on the person: closed waits, and open ones since the first began. *)
 type waiting = Idle of float | Waiting of { open_ : int; since : float; waited : float }
@@ -162,7 +163,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 }; waits = Hashtbl.create 4; machines }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -302,45 +303,97 @@ let briefed t ~context ~task ~touching ~(caps : Tuning.Caps.t) =
            Assist.Context.prompt context;
          ]) )
 
+let indexed t ~root =
+  Lwt_mutex.with_lock t.code.passes (fun () ->
+      let kept = Hashtbl.find_opt t.code.indexes root and project = Hashtbl.find_opt t.code.indexes t.project in
+      let+ index =
+        Lwt_preemptive.detach
+          (fun () ->
+            match (kept, root = t.project, project) with
+            | Some index, _, _ -> Code.Index.refreshed index
+            | None, true, _ -> Code.Index.loaded root
+            | None, false, Some project -> Code.Index.grafted project ~onto:root
+            | None, false, None -> Code.Index.built root)
+          ()
+      in
+      (match Hashtbl.length t.code.indexes >= 8 with
+      | true -> Hashtbl.filter_map_inplace (fun root index -> match root = t.project with true -> Some index | false -> None) t.code.indexes
+      | false -> ());
+      Hashtbl.replace t.code.indexes root index;
+      index)
+
+let symbolized t =
+  let* index = indexed t ~root:t.project in
+  Lwt_mutex.with_lock t.code.passes (fun () ->
+      let+ index, written =
+        Lwt_preemptive.detach
+          (fun () ->
+            let index =
+              Code.Symbols.collected index ~ask:(fun ~tool arguments ->
+                  Lwt_preemptive.run_in_main (fun () ->
+                      Lwt.map
+                        (Result.map_error (fun error -> Yojson.Safe.to_string (Integration.Hub.json_of_error error)))
+                        (Integration.Hub.call t.hub ~integration:"lsp" ~tool arguments)))
+            in
+            let now = (Code.Index.hash index, List.length (List.filter (fun (entry : Code.Index.entry) -> Option.is_some entry.served) (Code.Index.entries index))) in
+            match !(t.code.written) = Some now with
+            | true -> (index, `Unchanged)
+            | false -> (index, Result.fold ~ok:(fun () -> `Written now) ~error:(fun (`Index (Code.Index.Unwritable report)) -> `Unwritten report) (Code.Index.saved index)))
+          ()
+      in
+      Hashtbl.replace t.code.indexes t.project index;
+      (match written with
+      | `Written now -> t.code.written := Some now
+      | `Unchanged -> ()
+      | `Unwritten report -> prerr_endline ("teaide: the code index is not written: " ^ report));
+      index)
+
 let found t ~root ~staged (asked : Code.Tool.asked) =
   let engine = Lazy.force t.code.engine in
-  Lwt_preemptive.detach (fun () -> Code.Search.run engine ~root ~staged ~glob:asked.glob ~limit:asked.limit asked.query) ()
+  let* index = indexed t ~root in
+  Lwt_preemptive.detach (fun () -> Code.Search.run engine ~index ~staged ~glob:asked.glob ~limit:asked.limit asked.query) ()
+
+let defined t ~root ~shown (named : Code.Tool.named) =
+  Lwt.map (fun index -> Code.Tool.defined (List.filter shown (Code.Index.definitions index named.name)) named) (indexed t ~root)
 
 let mapped t ~root ~task ~budget ~apis =
-  let kept = Hashtbl.find_opt t.code.indexes root in
   let guidance =
     match List.exists (fun api -> Api.name api = "Code") apis with
     | true ->
-        "The map above is the project as it stands. Find where a name is defined and used with `Code.search { query = \
-         \"name\" } Code.searchOptions` (it answers JSON: hits with file, line, snippet and kind, definitions first) \
-         instead of reading whole files to look, and read only the files your task needs."
+        "The map above is the project as it stands. Find where a name is defined with `Code.symbol { name = \"name\" } \
+         Code.symbolOptions` (from the index: kind, file, line and type, no files read), and where it is used with \
+         `Code.search { query = \"name\" } Code.searchOptions` (it answers JSON: hits with file, line, snippet and \
+         kind, definitions first), instead of reading whole files to look, and read only the files your task needs."
     | false -> "The map above is the project as it stands; read only the files your task needs."
   in
   Lwt.catch
     (fun () ->
-      let+ index, map =
-        Lwt_preemptive.detach
-          (fun () ->
-            let index = match kept with Some index -> Code.Index.refreshed index | None -> Code.Index.built root in
-            (index, Code.Repo_map.drawn index (Code.History.read root) ~goal:task ~budget))
-          ()
-      in
-      (match Hashtbl.length t.code.indexes >= 8 with true -> Hashtbl.reset t.code.indexes | false -> ());
-      Hashtbl.replace t.code.indexes root index;
+      let* index = indexed t ~root in
+      let+ map = Lwt_preemptive.detach (fun () -> Code.Repo_map.drawn index (Code.History.read root) ~goal:task ~budget) () in
       match map.text with "" -> None | text -> Some (text ^ "\n\n" ^ guidance))
     (fun _ -> Lwt.return_none)
 
 let host t =
+  let rec indexing () =
+    let* () = Lwt.catch (fun () -> Lwt.map ignore (symbolized t)) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem))) in
+    let* () = Lwt_unix.sleep 20. in
+    indexing ()
+  in
+  Lwt.async (fun () -> Lwt.bind (Integration.Hub.connected t.hub) indexing);
   Integration.Hub.host t.hub ~name:"code" ~title:"Code" ~category:"TeaIDE"
     ~changed:(fun () -> fst (Lwt.wait ()))
     [
       {
-        tool = Code.Tool.tool;
+        tool = Code.Tool.search;
         serve =
           (fun arguments ->
             Result.fold ~error:Lwt.return_error
               ~ok:(fun asked -> Lwt.map (fun searched -> Ok (Code.Search.json searched)) (found t ~root:t.project ~staged:[] asked))
               (Code.Tool.asked arguments));
+      };
+      {
+        tool = Code.Tool.symbol;
+        serve = (fun arguments -> Result.fold ~error:Lwt.return_error ~ok:(fun named -> Lwt.map Result.ok (defined t ~root:t.project ~shown:(fun _ -> true) named)) (Code.Tool.named arguments));
       };
     ]
 
@@ -572,6 +625,25 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                              ~tool arguments)
                   in
                   Handler.Performed (result, state)
+              | Some { integration = "code"; tool = "symbol"; arguments; _ } -> (
+                  let os = Job.os own in
+                  match (List.filter (fun call -> call = Os.Read || call = Os.Grep) (Os.view os).offers, Code.Tool.named arguments) with
+                  | [], _ -> Lwt.return (Handler.Performed (Error (Device.refused ~name "code.symbol reads the project's index, which this session is not given"), state))
+                  | _ :: _, Error json ->
+                      Lwt.return
+                        (Handler.Performed
+                           ( Error (Value.V_constr { constructor = { module_name = "Code"; name = "Failed" }; arguments = [ V_number 422.; V_string (Yojson.Safe.to_string json) ] }),
+                             state ))
+                  | _ :: _, Ok named ->
+                      let workspace = Os.workspace os in
+                      let shown (definition : Code.Index.definition) =
+                        match Result.map (Tools.mounted workspace) (Tools.Path.of_string definition.path) with
+                        | Ok (Some Hidden) | Error _ -> false
+                        | Ok (Some (Readonly | Scratch) | None) -> true
+                      in
+                      Lwt.map
+                        (fun answer -> Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string answer)), state))
+                        (defined t ~root:(Worktree.directory tree) ~shown named))
               | Some { integration = "code"; tool = "search"; arguments; _ } -> (
                   let os = Job.os own in
                   match (List.filter (fun call -> call = Os.Read || call = Os.Grep) (Os.view os).offers, Code.Tool.asked arguments) with
@@ -1452,17 +1524,40 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               applied (said, ops, Self.Summoning.reach task.brief);
               Lwt.return None)
     in
+    let chosen question choices =
+      let+ choice = decided agent cancelled question (List.map fst choices) in
+      (match choice with
+      | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
+      | `Stopped cause -> append t (Agent_stopped { agent; cause }));
+      None
+    in
     let* failed =
       match summoned t events ~within:(Some goal) task.brief with
       | Some (Summoned { said; ops; reach }) ->
           applied (said, ops, reach);
           Lwt.return None
-      | Some (Asked { question; choices }) ->
-          let+ choice = decided agent cancelled question (List.map fst choices) in
-          (match choice with
-          | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
-          | `Stopped cause -> append t (Agent_stopped { agent; cause }));
-          None
+      | Some (Asked { question; choices }) -> chosen question choices
+      | Some (Defining name) -> (
+          let reach = Self.Summoning.reach task.brief in
+          let* index = indexed t ~root:t.project in
+          let opened (definition : Code.Index.definition) : Self.Summoning.summoned =
+            {
+              reach;
+              said = Printf.sprintf "%s is defined in %s:%d (%s)." name definition.path definition.line definition.kind;
+              ops = Option.to_list (Option.map (fun ref -> Protocol.Open_object { ref = Self.Ref.to_uri_at ref ~line:definition.line }) (Self.Ref.make File definition.path));
+            }
+          in
+          match List.filteri (fun at _ -> at < 4) (Code.Index.definitions index name) with
+          | [] ->
+              applied ("No definition of " ^ name ^ " in the project's index.", [], reach);
+              Lwt.return None
+          | [ only ] ->
+              let { Self.Summoning.said; ops; reach } = opened only in
+              applied (said, ops, reach);
+              Lwt.return None
+          | several ->
+              chosen ("Which " ^ name ^ " do you mean?")
+                (List.map (fun (definition : Code.Index.definition) -> (Printf.sprintf "%s:%d (%s)" definition.path definition.line definition.kind, opened definition)) several))
       | Some (Connecting { machine; path; access }) ->
           let steps = ref 1 in
           let+ ended_as =

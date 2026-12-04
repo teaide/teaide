@@ -1,0 +1,8 @@
+; The code index on a small OCaml project with ocamllsp: symbols from the server, the map's header, a definition by a
+; dotted name, a restart that asks nothing, a change that asks about one file. Skips when no switch has ocamllsp.
+; test_index.exe TEAIDE_MCP FOLDER measures the index of FOLDER instead (cold, warm, size on disk, the map's bytes).
+
+(test
+ (name test_index)
+ (deps ../../integrations/teaide_mcp.exe)
+ (libraries code unix yojson))

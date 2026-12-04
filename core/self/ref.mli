@@ -31,3 +31,6 @@ val kinds : kind list
 val make : kind -> string -> t option
 val of_uri : string -> (t, [> `Ref of error ]) result
 val to_uri : t -> string
+
+(** The URI with the line a file opens at, as [#L<line>] after it; [of_uri] leaves such a part out of the id. *)
+val to_uri_at : t -> line:int -> string

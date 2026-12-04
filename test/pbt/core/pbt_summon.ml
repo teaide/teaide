@@ -121,7 +121,7 @@ let () =
                 | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _) as other -> Ok (`Other other)
                 | Error problem -> Error problem)
           in
-          match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ | Connecting _ -> None), composer, reached) with
+          match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ | Connecting _ | Defining _ -> None), composer, reached) with
           | None, _, _ -> Test.fail_report "the words are not read as a summon of one panel"
           | Some placed, _, _ when placed <> view -> Test.fail_reportf "the words summon %s, not %s" placed view
           | Some _, Start_prompt, Ok (`Arranged goal) -> arranges goal || Test.fail_report "the new goal is not routed as an arrangement"

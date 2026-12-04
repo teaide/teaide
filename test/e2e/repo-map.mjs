@@ -110,7 +110,7 @@ const [first, second] = received();
 const system = first?.system ?? "";
 check(
   "the planner's brief opens with the repository map: the named file first, with its interface's definitions",
-  system.startsWith("Repository map: ") &&
+  /^Repository map \((lexical|symbols from [^)]*)\): /.test(system) &&
     /\nsrc\/parser\.ml \(\+ \.mli\)\n  val parse_select : string list -> string\n/.test(system) &&
     system.indexOf("src/parser.ml") < system.indexOf("src/lexer.ml") &&
     system.includes("Code.search"),

@@ -5215,6 +5215,9 @@ objectOpened object model =
         FileObject path ->
             acted (Widget.OpenRef (Widget.FileRef path)) model
 
+        LineObject path line ->
+            acted (Widget.OpenRef (Widget.LineRef path line)) model
+
         DiffObject diff ->
             acted (Widget.OpenRef (Widget.ReviewRef diff)) model
 

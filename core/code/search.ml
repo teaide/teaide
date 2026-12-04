@@ -16,7 +16,8 @@ let query text =
 let engine () =
   Option.fold ~none:Scan ~some:(fun (ran : Program.t) -> match ran.code with 0 -> Ripgrep "rg" | _ -> Scan) (Program.run "rg" [ "--version" ])
 
-let run engine ~root ~staged ~glob ~limit query =
+let run engine ~index ~staged ~glob ~limit query =
+  let root = Index.root index in
   let per_file = 20 in
   let needle = match query with Name name | Words name -> name in
   let sensitive = match query with Name _ -> `Sensitive | Words text -> ( match String.exists (function 'A' .. 'Z' -> true | _ -> false) text with true -> `Sensitive | false -> `Insensitive) in
@@ -81,6 +82,18 @@ let run engine ~root ~staged ~glob ~limit query =
       ~some:Fun.id
       (List.find_map (function Written { path = written; text } when written = path -> Some text | Written _ | Deleted _ -> None) staged)
   in
+  let last = match String.rindex_opt needle '.' with Some dot -> String.sub needle (dot + 1) (String.length needle - dot - 1) | None -> needle in
+  let indexed =
+    match query with
+    | Words _ -> []
+    | Name _ ->
+        List.filter_map
+          (fun (definition : Index.definition) ->
+            match List.exists (fun change -> staged_path change = definition.path) staged with true -> None | false -> Some (definition.path, definition.line))
+          (Index.definitions index needle)
+  in
+  let relevant = Hashtbl.create 64 in
+  List.iter (fun (path, score) -> Hashtbl.replace relevant path score) (Index.relevance index (match query with Name _ -> last | Words text -> text));
   let defined = Hashtbl.create 16 in
   let definitions path =
     match Hashtbl.find_opt defined path with
@@ -89,7 +102,6 @@ let run engine ~root ~staged ~glob ~limit query =
         let lines =
           Option.fold ~none:[]
             ~some:(fun language ->
-              let last = match String.rindex_opt needle '.' with Some dot -> String.sub needle (dot + 1) (String.length needle - dot - 1) | None -> needle in
               List.filter_map
                 (fun (definition : Outline.definition) -> match definition.name = last with true -> Some definition.line | false -> None)
                 (Outline.read language (text_of path)).definitions)
@@ -113,12 +125,16 @@ let run engine ~root ~staged ~glob ~limit query =
           path;
           line;
           snippet = snippet text;
-          kind = (match query with Words _ -> Text | Name _ -> ( match List.mem line (definitions path) with true -> Definition | false -> Use));
+          kind =
+            (match query with
+            | Words _ -> Text
+            | Name _ -> ( match List.mem (path, line) indexed || List.mem line (definitions path) with true -> Definition | false -> Use));
         })
       (List.filteri (fun at _ -> at < 2000) found)
   in
   let rank = function Definition -> 0 | Use | Text -> 1 in
-  let sorted = List.sort_uniq (fun one other -> compare (rank one.kind, one.path, one.line) (rank other.kind, other.path, other.line)) hits in
+  let weight path = - Option.value ~default:0 (Hashtbl.find_opt relevant path) in
+  let sorted = List.sort_uniq (fun one other -> compare (rank one.kind, weight one.path, one.path, one.line) (rank other.kind, weight other.path, other.path, other.line)) hits in
   let shown = List.filteri (fun at _ -> at < max 0 limit) sorted in
   { hits = shown; more = max 0 (List.length found - List.length shown) }
 

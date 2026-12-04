@@ -6,6 +6,8 @@ type reading =
   | Summoned of summoned
   | Asked of { question : string; choices : (string * summoned) list }
   | Connecting of { machine : machine; path : string option; access : Protocol.machine_access }
+  | Defining of string
+
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
 let resolve map ~within action phrase =
@@ -269,10 +271,47 @@ let read map ~within text =
       (fun rest ->
         Option.bind (machine (String.concat " " rest)) (fun entry -> Option.map (fun summoned -> Summoned summoned) (acted entry Show None)))
   in
-  match (connecting (), looked (), words) with
-  | Some reading, _, _ | None, Some reading, _ -> Some reading
-  | None, None, ([] | [ _ ]) -> None
-  | None, None, verb :: rest ->
+  let defining () =
+    let defined = [ "defined"; "declared"; "определён"; "определен"; "определена"; "определено"; "определяется"; "объявлен"; "объявлена" ] in
+    let asked =
+      match Names.words text with
+      | "where" :: "is" :: name :: last :: _ when List.mem last defined -> Some name
+      | "where" :: name :: last :: _ when List.mem last defined -> Some name
+      | ("find" | "show" | "open") :: ("the" | "a") :: "definition" :: "of" :: name :: _
+      | ("find" | "show" | "open") :: "definition" :: "of" :: name :: _
+      | "go" :: "to" :: "definition" :: "of" :: name :: _
+      | "go" :: "to" :: "the" :: "definition" :: "of" :: name :: _
+      | ("найди" | "покажи" | "открой") :: "определение" :: name :: _ ->
+          Some name
+      | "где" :: last :: name :: _ when List.mem last defined -> Some name
+      | "где" :: name :: last :: _ when List.mem last defined -> Some name
+      | _ -> None
+    in
+    let named token =
+      match String.length token > 0 && not (String.contains "0123456789." token.[0]) with
+      | true -> String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' | '\'' | '$' -> true | _ -> false) token
+      | false -> false
+    in
+    Option.bind asked (fun lowered ->
+        Option.map
+          (fun name -> Defining name)
+          (List.find_opt
+             (fun token -> named token && String.lowercase_ascii token = lowered)
+             (List.map
+                (fun token ->
+                  let rec trimmed token =
+                    let n = String.length token in
+                    match n > 0 && String.contains "`'\"?!,;:.()" token.[n - 1] with
+                    | true -> trimmed (String.sub token 0 (n - 1))
+                    | false -> ( match n > 0 && String.contains "`'\"(" token.[0] with true -> trimmed (String.sub token 1 (n - 1)) | false -> token)
+                  in
+                  trimmed token)
+                (String.split_on_char ' ' (String.trim text)))))
+  in
+  match (defining (), connecting (), looked (), words) with
+  | Some reading, _, _, _ | None, Some reading, _, _ | None, None, Some reading, _ -> Some reading
+  | None, None, None, ([] | [ _ ]) -> None
+  | None, None, None, verb :: rest ->
       Option.bind (List.assoc_opt verb gestures) (fun action ->
           let side, target =
             match List.rev rest with last :: before when List.mem_assoc last sides -> (List.assoc_opt last sides, List.rev before) | _ -> (None, rest)

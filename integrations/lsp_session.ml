@@ -424,6 +424,14 @@ let release t ~uri ~stamp =
           notify t "textDocument/didClose" (`Assoc [ ("textDocument", `Assoc [ ("uri", `String uri) ]) ])
       | Untouched -> Ok ())
 
+let forget t ~uri =
+  Mutex.protect t.writing (fun () ->
+      match Mutex.protect t.lock (fun () -> Hashtbl.find_opt t.documents uri) with
+      | Some { holder = Disk; _ } ->
+          Mutex.protect t.lock (fun () -> Hashtbl.remove t.documents uri);
+          notify t "textDocument/didClose" (`Assoc [ ("textDocument", `Assoc [ ("uri", `String uri) ]) ])
+      | Some { holder = Editor _; _ } | None -> Ok ())
+
 let text t uri = Mutex.protect t.lock (fun () -> Option.map (fun held -> held.Lsp_document.text) (Hashtbl.find_opt t.documents uri))
 
 let timings t = Mutex.protect t.lock (fun () -> Hashtbl.fold (fun meth taken found -> (meth, taken) :: found) t.timings [])

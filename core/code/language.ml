@@ -11,3 +11,10 @@ let of_path path =
   | ".go" -> Some Go
   | ".rs" -> Some Rust
   | _ -> None
+
+let server = function
+  | Ocaml | Ocaml_interface -> Some "ocaml"
+  | Javascript | Typescript -> Some "typescript"
+  | Python -> Some "python"
+  | Elm -> Some "elm"
+  | Go | Rust -> None

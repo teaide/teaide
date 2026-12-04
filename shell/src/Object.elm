@@ -1,11 +1,12 @@
 module Object exposing (Audience(..), Object(..), Viewer(..), parse, reaching)
 
-{-| A thing of TeaIDE by its ref URI (`teaide:<kind>/<percent-encoded id>`, docs/self.md): what the shell opens itself, or a kind only the core opens.
+{-| A thing of TeaIDE by its ref URI (`teaide:<kind>/<percent-encoded id>`, docs/self.md): what the shell opens itself, or a kind only the core opens. A file's URI may end in `#L<line>`, the line it opens at.
 -}
 
 
 type Object
     = FileObject String
+    | LineObject String Int
     | DiffObject String
     | ThreadObject String
     | PersonObject String
@@ -63,6 +64,18 @@ parse uri =
     if String.startsWith "teaide:" uri then
         case String.indexes "/" uri of
             slash :: _ ->
+                let
+                    rest =
+                        String.dropLeft (slash + 1) uri
+
+                    ( encoded, line ) =
+                        case String.indexes "#L" rest of
+                            at :: _ ->
+                                ( String.left at rest, String.toInt (String.dropLeft (at + 2) rest) )
+
+                            [] ->
+                                ( rest, Nothing )
+                in
                 Maybe.andThen
                     (\id ->
                         if String.isEmpty id then
@@ -70,36 +83,39 @@ parse uri =
 
                         else
                             Just
-                                (case String.slice 7 slash uri of
-                                    "file" ->
+                                (case ( String.slice 7 slash uri, line ) of
+                                    ( "file", Just at ) ->
+                                        LineObject id at
+
+                                    ( "file", Nothing ) ->
                                         FileObject id
 
-                                    "diff" ->
+                                    ( "diff", _ ) ->
                                         DiffObject id
 
-                                    "thread" ->
+                                    ( "thread", _ ) ->
                                         ThreadObject id
 
-                                    "person" ->
+                                    ( "person", _ ) ->
                                         PersonObject id
 
-                                    "command" ->
+                                    ( "command", _ ) ->
                                         CommandObject id
 
-                                    "view" ->
+                                    ( "view", _ ) ->
                                         ViewObject id
 
-                                    "widget" ->
+                                    ( "widget", _ ) ->
                                         WidgetObject id
 
-                                    "machine" ->
+                                    ( "machine", _ ) ->
                                         MachineObject id
 
                                     _ ->
                                         CoreObject uri
                                 )
                     )
-                    (decoded (String.dropLeft (slash + 1) uri))
+                    (decoded encoded)
 
             [] ->
                 Nothing

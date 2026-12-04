@@ -230,6 +230,39 @@ let lsp () =
       ("column", `Int start.column);
     ]
   in
+  let outlined document reply =
+    let rec flatten depth symbol =
+      if String.starts_with ~prefix:"__ppx" (Lsp_json.text (Lsp_json.member "name" symbol)) then []
+      else
+      let start =
+        Lsp_text.place document
+          (Lsp_json.member "start"
+             (Option.value
+                ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
+                (Lsp_json.present (Lsp_json.member "selectionRange" symbol))))
+      in
+      let finish =
+        Lsp_text.place document
+          (Lsp_json.member "end"
+             (Option.value
+                ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
+                (Lsp_json.present (Lsp_json.member "range" symbol))))
+      in
+      `Assoc
+        [
+          ("name", `String (Lsp_json.text (Lsp_json.member "name" symbol)));
+          ("kind", `String (named symbol_kinds (Lsp_json.member "kind" symbol)));
+          ("detail", `String (Lsp_json.text (Lsp_json.member "detail" symbol)));
+          ("line", `Int start.line);
+          ("column", `Int start.column);
+          ("endLine", `Int finish.line);
+          ("endColumn", `Int finish.column);
+          ("depth", `Int depth);
+        ]
+      :: List.concat_map (flatten (depth + 1)) (Lsp_json.items (Lsp_json.member "children" symbol))
+    in
+    List.concat_map (flatten 0) (Lsp_json.items reply)
+  in
   let rec failure = function
     | (`Tool _ | `Files _) as wrong -> Files.failure wrong
     | `Language error -> Lsp_language.failure error
@@ -445,38 +478,57 @@ let lsp () =
           (fun arguments -> Result.map_error failure (
             Result.bind (touch arguments) (fun opened ->
                 Result.map
-                  (fun reply ->
-                    let rec flatten depth symbol =
-                      if String.starts_with ~prefix:"__ppx" (Lsp_json.text (Lsp_json.member "name" symbol)) then []
-                      else
-                      let start =
-                        Lsp_text.place opened.document
-                          (Lsp_json.member "start"
-                             (Option.value
-                                ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
-                                (Lsp_json.present (Lsp_json.member "selectionRange" symbol))))
-                      in
-                      let finish =
-                        Lsp_text.place opened.document
-                          (Lsp_json.member "end"
-                             (Option.value
-                                ~default:(Lsp_json.member "range" (Lsp_json.member "location" symbol))
-                                (Lsp_json.present (Lsp_json.member "range" symbol))))
-                      in
-                      `Assoc
-                        [
-                          ("name", `String (Lsp_json.text (Lsp_json.member "name" symbol)));
-                          ("kind", `String (named symbol_kinds (Lsp_json.member "kind" symbol)));
-                          ("line", `Int start.line);
-                          ("column", `Int start.column);
-                          ("endLine", `Int finish.line);
-                          ("endColumn", `Int finish.column);
-                          ("depth", `Int depth);
-                        ]
-                      :: List.concat_map (flatten (depth + 1)) (Lsp_json.items (Lsp_json.member "children" symbol))
-                    in
-                    `Assoc [ ("symbols", `List (List.concat_map (flatten 0) (Lsp_json.items reply))) ])
+                  (fun reply -> `Assoc [ ("symbols", `List (outlined opened.document reply)) ])
                   (ask opened.session "documentSymbolProvider" "textDocument/documentSymbol" [ identified opened ]))));
+      };
+      {
+        name = "lsp_file_symbols";
+        about =
+          "The definitions of up to 100 files at once, for the code index: each file's symbols (name, kind, detail, line, \
+           depth) and the server that read them, or why none did. Only a server that runs, or one installed for its \
+           language (not through npx), reads a file; a file this call opened is closed again.";
+        access = Tool.Reads;
+        fields = [ Tool.required "paths" `Strings "Paths from the project root, at most 100" ];
+        run =
+          (fun arguments ->
+            let skipped path code = `Assoc [ ("path", `String path); ("skipped", `String code) ] in
+            let read path =
+              match Lsp_language.of_path path with
+              | Error _ -> skipped path "no_language"
+              | Ok (language, _) -> (
+                  let state = List.assoc language states in
+                  let startable =
+                    match (!state, Lsp_language.command language) with
+                    | Running _, _ -> `Serves
+                    | Idle, Lsp_language.Found { program; _ } when Filename.basename program <> "npx" -> `Serves
+                    | Idle, (Lsp_language.Found _ | Lsp_language.Absent _) | Broken _, _ -> `Declines
+                  in
+                  match (startable, located path) with
+                  | `Declines, _ -> skipped path "no_server"
+                  | `Serves, Error _ -> skipped path "outside"
+                  | `Serves, Ok file -> (
+                      let uri = Lsp_uri.of_path file in
+                      let held = match !state with Running running -> Lsp_session.text running uri | Idle | Broken _ -> None in
+                      match touch (`Assoc [ ("path", `String path) ]) with
+                      | Error wrong -> skipped path (failure wrong).code
+                      | Ok opened ->
+                          let answer = ask opened.session "documentSymbolProvider" "textDocument/documentSymbol" [ identified opened ] in
+                          ignore (Option.fold ~none:(Lsp_session.forget opened.session ~uri:opened.uri) ~some:(fun _ -> Ok ()) held);
+                          let server = Option.fold ~none:(Lsp_language.name language) ~some:(fun named -> List.hd (String.split_on_char ' ' named)) opened.session.server in
+                          Result.fold
+                            ~ok:(fun reply ->
+                              `Assoc [ ("path", `String path); ("server", `String server); ("symbols", `List (outlined opened.document reply)) ])
+                            ~error:(fun wrong -> skipped path (failure wrong).code)
+                            answer))
+            in
+            Ok
+              (`Assoc
+                 [
+                   ( "files",
+                     `List
+                       (List.map read
+                          (List.filteri (fun at _ -> at < 100) (List.filter_map (function `String path -> Some path | _ -> None) (Lsp_json.items (Lsp_json.member "paths" arguments))))) );
+                 ]));
       };
       {
         name = "lsp_workspace_symbols";

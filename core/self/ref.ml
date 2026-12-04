@@ -35,7 +35,10 @@ let to_uri { kind; id } =
     id;
   Buffer.contents buffer
 
+let to_uri_at t ~line = to_uri t ^ "#L" ^ string_of_int line
+
 let of_uri text =
+  let text = Option.fold ~none:text ~some:(fun hash -> String.sub text 0 hash) (String.index_opt text '#') in
   let prefix = "teaide:" in
   let decoded encoded =
     let buffer = Buffer.create (String.length encoded) in

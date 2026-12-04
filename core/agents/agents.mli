@@ -28,8 +28,10 @@ val create :
   machines:Machines.Registry.t ->
   t
 
-(** Hosts [code.search] as the core's [code] integration, over the project. An agent's own call searches its worktree
-    with the changes it staged, and only when its OS offers reading or searching the project, never in a hidden mount. *)
+(** Hosts [code.search] and [code.symbol] as the core's [code] integration, over the project, and keeps the project's
+    code index: loaded from [.teaide/index/] once the integrations connect, given the language servers' symbols, and
+    refreshed and written back every 20 s when it changed. An agent's own call searches its worktree with the changes
+    it staged, and only when its OS offers reading or searching the project, never in a hidden mount. *)
 val host : t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
 (** The thread a question belongs to, and the turn that asks it. *)

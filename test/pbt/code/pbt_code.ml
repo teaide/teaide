@@ -63,6 +63,62 @@ let words = [ "fix"; "the"; "parser"; "so"; "that"; "every"; "query"; "lexer"; "
 
 let git root arguments = ignore (Unix.system (Filename.quote_command "git" ("-C" :: root :: arguments) ^ " >/dev/null 2>&1"))
 
+let symbols_of root path =
+  let stem = String.sub (Digest.to_hex (Digest.string (In_channel.with_open_bin (Filename.concat root path) In_channel.input_all))) 0 8 in
+  [
+    { Code.Symbol.name = "made_" ^ stem; kind = "function"; detail = "int -> int"; line = 1; depth = 0 };
+    { name = "shared"; kind = "value"; detail = ""; line = 2; depth = 0 };
+    { name = "inner_" ^ stem; kind = "field"; detail = ""; line = 3; depth = 1 };
+  ]
+
+let asking root asked ~tool arguments =
+  match tool with
+  | "lsp_status" ->
+      Ok
+        (`Assoc
+           [
+             ( "servers",
+               `List
+                 (List.map
+                    (fun language -> `Assoc [ ("language", `String language); ("state", `String "running"); ("path", `String ("/bin/" ^ language ^ "-server")) ])
+                    [ "ocaml"; "typescript"; "python"; "elm" ]) );
+           ])
+  | "lsp_file_symbols" ->
+      let paths = List.filter_map (function `String path -> Some path | _ -> None) (match Yojson.Safe.Util.member "paths" arguments with `List paths -> paths | _ -> []) in
+      asked := !asked @ paths;
+      Ok
+        (`Assoc
+           [
+             ( "files",
+               `List
+                 (List.map
+                    (fun path ->
+                      `Assoc
+                        [
+                          ("path", `String path);
+                          ("server", `String "fakelsp");
+                          ( "symbols",
+                            `List
+                              (List.map
+                                 (fun (symbol : Code.Symbol.t) ->
+                                   `Assoc [ ("name", `String symbol.name); ("kind", `String symbol.kind); ("detail", `String symbol.detail); ("line", `Int symbol.line); ("depth", `Int symbol.depth) ])
+                                 (symbols_of root path)) );
+                        ])
+                    paths) );
+           ])
+  | _ -> Error "unknown tool"
+
+let served_in order index =
+  List.fold_left
+    (fun index (path, hash) -> Code.Index.served index ~hash { Code.Symbol.path; server = "fakelsp"; symbols = symbols_of (Code.Index.root index) path })
+    index (order (Code.Index.unserved index))
+
+let defined_everywhere index =
+  List.concat_map
+    (fun (entry : Code.Index.entry) ->
+      List.concat_map (fun name -> Code.Index.definitions index name) ("shared" :: Option.fold ~none:[] ~some:(fun (served : Code.Index.served) -> List.map (fun (symbol : Code.Symbol.t) -> symbol.name) served.symbols) entry.served))
+    (Code.Index.entries index)
+
 let () =
   Pbt.run
     [
@@ -114,7 +170,7 @@ let () =
               let engines = Code.Search.Scan :: (match Code.Search.engine () with Ripgrep _ as rg -> [ rg ] | Scan -> []) in
               List.for_all
                 (fun engine ->
-                  let found = Code.Search.run engine ~root ~staged:changes ~glob:None ~limit:200 (Option.get (Code.Search.query plant)) in
+                  let found = Code.Search.run engine ~index:(Code.Index.built root) ~staged:changes ~glob:None ~limit:200 (Option.get (Code.Search.query plant)) in
                   List.sort compare (List.map (fun (hit : Code.Search.hit) -> (hit.path, hit.line)) found.hits) = expected
                   && List.for_all
                        (fun (hit : Code.Search.hit) -> hit.kind = (match hit.path with "src/defines.ml" -> Code.Search.Definition | _ -> Use))
@@ -135,4 +191,54 @@ let () =
                   | `Same -> Option.iter (fun (_, text) -> written root (path, String.map (function 'a' -> 'b' | c -> c) text)) (List.nth_opt files at))
                 edits;
               Code.Index.entries (Code.Index.refreshed index) = Code.Index.entries (Code.Index.built root)));
+      Test.make ~name:"code: the index on disk round-trips, symbols and all" ~count:(Pbt.count 40) ~print:(fun (files, _) -> print_files files)
+        Gen.(pair files bool)
+        (fun (files, half) ->
+          within (fixture files) (fun root ->
+              let index = served_in (fun wanted -> List.filteri (fun at _ -> half || at mod 2 = 0) wanted) (Code.Index.built root) in
+              Result.is_ok (Code.Index.saved index)
+              &&
+              let back = Code.Index.loaded root in
+              Code.Index.entries back = Code.Index.entries index
+              && Code.Index.hash back = Code.Index.hash index
+              && Code.Index.unserved back = Code.Index.unserved index
+              && defined_everywhere back = defined_everywhere index));
+      Test.make ~name:"code: after a restart, the changed file and only it is indexed again" ~count:(Pbt.count 40)
+        ~print:(fun (files, at) -> Printf.sprintf "changed %d\n%s" at (print_files files))
+        Gen.(pair files (int_range 0 13))
+        (fun (files, at) ->
+          let changed, text = List.nth files (at mod List.length files) in
+          within (fixture files) (fun root ->
+              let index = served_in Fun.id (Code.Index.built root) in
+              Result.is_ok (Code.Index.saved index)
+              &&
+              (written root (changed, text ^ "\nlet zz_changed_once = 1\n");
+               let asked = ref [] in
+               let back = Code.Symbols.collected (Code.Index.loaded root) ~ask:(asking root asked) in
+               let others (entries : Code.Index.entry list) = List.filter (fun (entry : Code.Index.entry) -> entry.path <> changed) entries in
+               !asked = (match Option.bind (Code.Language.of_path changed) Code.Language.server with Some _ -> [ changed ] | None -> [])
+               && others (Code.Index.entries back) = others (Code.Index.entries index))));
+      Test.make ~name:"code: the same tree draws the same map, byte for byte" ~count:(Pbt.count 40)
+        ~print:(fun (files, budget, _) -> Printf.sprintf "budget %d\n%s" budget (print_files files))
+        Gen.(triple files (int_range 0 3000) (list_size (int_range 0 6) (oneof_list words)))
+        (fun (files, budget, goal) ->
+          within (fixture files) (fun root ->
+              let goal = String.concat " " goal in
+              let one = served_in Fun.id (Code.Index.built root) and other = served_in List.rev (Code.Index.built root) in
+              let drawn index = (Code.Repo_map.drawn index Code.History.empty ~goal ~budget).text in
+              Result.is_ok (Code.Index.saved one)
+              && drawn one = drawn other
+              && drawn one = drawn (Code.Index.loaded root)
+              && drawn (Code.Index.built root) = drawn (Code.Index.built root)));
+      Test.make ~name:"code: symbols never come from files git ignores or from .teaide" ~count:(Pbt.count 25) ~print:print_files files (fun files ->
+          let hidden = [ ("ignored/a.ml", "let made_a = 1\n"); ("trace.log", "made_trace\n"); ("deep/ignored/b.ts", "export const made_b = 1;\n"); (".teaide/index/x.ml", "let made_x = 1\n"); (".teaide/worktrees/a1/src/y.ml", "let made_y = 1\n") ] in
+          within (fixture ((".gitignore", "ignored/\n*.log\n") :: hidden @ files)) (fun root ->
+              git root [ "init"; "-q" ];
+              let asked = ref [] in
+              let index = Code.Symbols.collected (Code.Index.built root) ~ask:(asking root asked) in
+              let outside path = List.mem_assoc path hidden in
+              (not (List.exists outside !asked))
+              && (not (List.exists (fun (entry : Code.Index.entry) -> outside entry.path) (Code.Index.entries index)))
+              && List.for_all (fun name -> Code.Index.definitions index name = []) [ "made_a"; "made_b"; "made_x"; "made_y"; "made_trace" ]
+              && List.for_all (fun (path, _) -> List.mem path !asked || Option.bind (Code.Language.of_path path) Code.Language.server = None) files));
     ]
