@@ -37,6 +37,9 @@ let harness =
       "        Just (MachineObject id) ->";
       "            \"machine \" ++ id";
       "";
+      "        Just (TerminalObject id) ->";
+      "            \"terminal \" ++ id";
+      "";
       "        Just (CoreObject whole) ->";
       "            \"core \" ++ whole";
       "";
@@ -112,7 +115,9 @@ let () =
             | View -> "view " ^ id
             | Widget -> "widget " ^ id
             | Machine -> "machine " ^ id
-            | Layout | Layer | Pack | Session | Agent | Comment | Integration | Setting | Evidence -> "core " ^ uri
+            | Terminal -> "terminal " ^ id
+            | Thread -> "thread " ^ id
+            | Layout | Layer | Pack | Session | Agent | Comment | Integration | Setting | Evidence | Budget -> "core " ^ uri
           in
           match read uri with
           | Ok (`String said) -> said = wanted || Test.fail_reportf "%S read as %S" uri said

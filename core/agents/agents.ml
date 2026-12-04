@@ -264,9 +264,34 @@ let widgets_of events =
   List.sort_uniq compare
     (List.filter_map (fun (event : Protocol.event) -> match event.body with Widget_live { widget = Widget_id name; _ } when not (packed name) -> Some name | _ -> None) events)
 
-let summoned t events ~within text =
-  let seen = match Lwt.state t.arranged with Lwt.Return arranging -> arranging.seen () | Lwt.Fail _ | Lwt.Sleep -> Self.Catalogue.unseen in
-  Self.Summoning.read (Self.Catalogue.of_live events seen) ~within text
+let catalogue t events =
+  Self.Catalogue.of_live events (match Lwt.state t.arranged with Lwt.Return arranging -> arranging.seen () | Lwt.Fail _ | Lwt.Sleep -> Self.Catalogue.unseen)
+
+let summoned t events ~within text = Self.Summoning.read (catalogue t events) ~within text
+
+let pack_layouts = [ "Agents"; "Diff"; "Code"; "Review"; "Screens"; "Chat only"; "Projects"; "Setup" ]
+
+let arrange t (arranging : arranging) ~goal ~audience (said, ops) =
+  let viewer : Layout.Store.viewer = { person = arranging.person; device = "agents"; form = Desktop_form } in
+  let sheets = Layout.Store.sheets arranging.layouts viewer in
+  let shown = Option.value ~default:arranging.first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
+  List.iter
+    (fun (layout, changes) -> match changes with [] -> () | _ :: _ -> Layout.Store.commit arranging.layouts viewer ~by:0 ~layout changes)
+    (Layout.Arranging.changes sheets ~fallback:shown ops);
+  let listed =
+    List.find_map
+      (function
+        | Protocol.List_layouts ->
+            Some
+              ("The pack's layouts: " ^ String.concat ", " pack_layouts ^ ". Yours: "
+              ^ (match Layout.Arranging.named (Layout.Store.sheets arranging.layouts viewer) with [] -> "none yet" | named -> String.concat ", " (List.map fst named))
+              ^ ".")
+        | _ -> None)
+      ops
+  in
+  let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
+  append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets; audience });
+  summary
 
 let configured t goal = Sessions.Settings.of_events (Sessions.Settings.defaults ~project:t.project ~person:t.person) goal (Log.since t.log 0)
 
@@ -380,22 +405,69 @@ let host t =
     indexing ()
   in
   Lwt.async (fun () -> Lwt.bind (Integration.Hub.connected t.hub) indexing);
-  Integration.Hub.host t.hub ~name:"code" ~title:"Code" ~category:"TeaIDE"
-    ~changed:(fun () -> fst (Lwt.wait ()))
-    [
-      {
-        tool = Code.Tool.search;
-        serve =
-          (fun arguments ->
-            Result.fold ~error:Lwt.return_error
-              ~ok:(fun asked -> Lwt.map (fun searched -> Ok (Code.Search.json searched)) (found t ~root:t.project ~staged:[] asked))
-              (Code.Tool.asked arguments));
-      };
-      {
-        tool = Code.Tool.symbol;
-        serve = (fun arguments -> Result.fold ~error:Lwt.return_error ~ok:(fun named -> Lwt.map Result.ok (defined t ~root:t.project ~shown:(fun _ -> true) named)) (Code.Tool.named arguments));
-      };
-    ]
+  Result.bind
+    (Integration.Hub.host t.hub ~name:"code" ~title:"Code" ~category:"TeaIDE"
+       ~changed:(fun () -> fst (Lwt.wait ()))
+       [
+         {
+           tool = Code.Tool.search;
+           serve =
+             (fun arguments ->
+               Result.fold ~error:Lwt.return_error
+                 ~ok:(fun asked -> Lwt.map (fun searched -> Ok (Code.Search.json searched)) (found t ~root:t.project ~staged:[] asked))
+                 (Code.Tool.asked arguments));
+         };
+         {
+           tool = Code.Tool.symbol;
+           serve = (fun arguments -> Result.fold ~error:Lwt.return_error ~ok:(fun named -> Lwt.map Result.ok (defined t ~root:t.project ~shown:(fun _ -> true) named)) (Code.Tool.named arguments));
+         };
+       ])
+    (fun () ->
+      let tool name about (access : Integration.Client.access) properties required : Integration.Hub.served =
+        {
+          tool =
+            {
+              name;
+              about;
+              access;
+              schema =
+                `Assoc
+                  [
+                    ("type", `String "object");
+                    ("properties", `Assoc (List.map (fun (key, said) -> (key, `Assoc [ ("type", `String "string"); ("description", `String said) ])) properties));
+                    ("required", `List (List.map (fun key -> `String key) required));
+                  ];
+              answer = None;
+            };
+          serve =
+            (fun arguments ->
+              Lwt.return
+                (Option.fold
+                   ~none:(Error (`Assoc [ ("code", `String "agents_only"); ("detail", `String "ui.open opens for the person from an agent's call, through the consent card; the person opens by words") ]))
+                   ~some:(fun read -> Self.Directory.answered (catalogue t (Log.since t.log 0)) read arguments)
+                   (Self.Directory.read_of_tool name)));
+        }
+      in
+      let ref_ = ("ref", "A ref of the self map, such as teaide:file/README.md or teaide:widget/SentryIssues.") in
+      Integration.Hub.host t.hub ~name:"ui" ~title:"TeaIDE's self map" ~category:"TeaIDE"
+        ~changed:(fun () -> fst (Lwt.wait ()))
+        [
+          tool "list"
+            "The things TeaIDE can name that you may see, of one kind or all: each with its ref, kind, title, names, what it shows now (about), \
+             what can be done to it (acts, the messages its program accepts, the commands that take it) and where it is (open or closed, and who has it open)."
+            Reads
+            [ ("kind", "Only this kind: view, widget, layout, layer, pack, goal, agent, person, file, diff, comment, integration, setting, command, evidence, machine, terminal, thread or budget.") ]
+            [];
+          tool "resolve" "What words name in the self map, with no model: {found: entry}, {between: [two to four entries]} or {unknown}." Reads
+            [ ("words", "The words, as a person would say them: \"the review room\", \"Mira's comment\", \"терминал с тестами\".") ]
+            [ "words" ];
+          tool "entry" "One thing of the self map by its ref, as list gives it." Reads [ ref_ ] [ "ref" ];
+          tool "open"
+            "Opens a thing of the self map for the person (or for everyone), after the person allows it: a file in the editor, a view in its dock, a session's chat, a thread. Never silent."
+            Changes
+            [ ref_; ("for", "person (the default) or everyone.") ]
+            [ "ref" ];
+        ])
 
 let answering hub ~apis ~asked (question : Device.question) =
   match question with
@@ -488,7 +560,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       | Model.Planning _ -> run.settings.tuning.steps.planner
       | Doing _ -> run.settings.tuning.steps.part
       | Widget _ -> run.settings.tuning.steps.maker
-      | Arranging _ -> run.settings.tuning.steps.arranger
+      | Arranging _ | Resolving _ -> run.settings.tuning.steps.arranger
       | Asking _ | Critiquing _ -> None)
   in
   let seen = ref [] and ruled = ref [] in
@@ -625,6 +697,51 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                              ~tool arguments)
                   in
                   Handler.Performed (result, state)
+              | Some { integration = "ui"; tool; arguments; _ } -> (
+                  let workspace = Os.workspace (Job.os own) in
+                  let map =
+                    Self.Catalogue.for_agents
+                      (catalogue t (Log.since t.log 0))
+                      ~shown:(fun (ref : Self.Ref.t) ->
+                        match ref.kind with
+                        | File -> (
+                            match Result.map (Tools.mounted workspace) (Tools.Path.of_string ref.id) with
+                            | Ok (Some Hidden) | Error _ -> false
+                            | Ok (Some (Readonly | Scratch) | None) -> true)
+                        | _ -> true)
+                  in
+                  let told json = Value.V_string (Yojson.Safe.to_string json) in
+                  match (Self.Directory.read_of_tool tool, tool) with
+                  | Some read, _ -> Lwt.return (Handler.Performed (Result.map told (Result.map_error told (Self.Directory.answered map read arguments)), state))
+                  | None, "open" -> (
+                      match Self.Directory.opened map arguments with
+                      | Error json -> Lwt.return (Handler.Performed (Error (told json), state))
+                      | Ok (entry, reach) -> (
+                          let* consented =
+                            match Sessions.Settings.frees_tool run.settings.autonomy ~integration:"ui" ~tool:"open" with
+                            | Some _ -> Lwt.return Device.Agrees
+                            | None -> consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "ui"; tool = "open"; arguments }))
+                          in
+                          match (consented, Self.Summoning.acting reach entry Show None) with
+                          | Declines, _ -> Lwt.return (Handler.Performed (Error (Device.refused ~name "the person did not allow this call"), state))
+                          | Agrees, None -> Lwt.return (Handler.Performed (Error (Value.V_string ("nothing opens " ^ Self.Ref.to_uri entry.ref)), state))
+                          | Agrees, Some { said; ops; reach } ->
+                              let* arranging = t.arranged in
+                              let (Protocol.Person_id owner) = arranging.person in
+                              let asker =
+                                List.find_map
+                                  (fun (event : Protocol.event) -> match event.body with Goal_asked { goal = asked; by; name; _ } when asked = run.goal -> Some { Protocol.person = by; name } | _ -> None)
+                                  (Log.since t.log 0)
+                              in
+                              Lwt.return
+                                (Handler.Performed
+                                   ( Ok
+                                       (Value.V_string
+                                          (arrange t arranging ~goal:run.goal
+                                             ~audience:(Self.Summoning.audience reach (Some (Option.value ~default:{ Protocol.person = owner; name = "" } asker)))
+                                             (said, ops))),
+                                     state ))))
+                  | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string ("ui has no call " ^ tool)), state)))
               | Some { integration = "code"; tool = "symbol"; arguments; _ } -> (
                   let os = Job.os own in
                   match (List.filter (fun call -> call = Os.Read || call = Os.Grep) (Os.view os).offers, Code.Tool.named arguments) with
@@ -869,6 +986,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         | Doing { round; _ } -> Printf.sprintf "part, round %d" (round + 1)
         | Widget _ -> "widget maker"
         | Arranging _ -> "arranger"
+        | Resolving _ -> "resolver"
         | Asking _ -> "question"
         | Critiquing _ -> "critic")
     in
@@ -1125,7 +1243,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                        | Doing _ -> Part_turn
                        | Widget _ -> Maker_turn
                        | Critiquing _ -> Critic_turn
-                       | Arranging _ -> Arranger_turn
+                       | Arranging _ | Resolving _ -> Arranger_turn
                        | Asking _ -> Question_turn);
                    over = (match !spent - settings.budget with over when over > 0 && before <= settings.budget -> Some over | _ -> None);
                  }));
@@ -1451,12 +1569,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     let own = child ~name:("agent " ^ agent_key ^ ", arranger") Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
-    let* { layouts; person; first; _ } = t.arranged in
-    let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
-    let sheets = Layout.Store.sheets layouts viewer in
-    let shown = Option.value ~default:first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
+    let* arranging = t.arranged in
+    let sheets = Layout.Store.sheets arranging.layouts { person = arranging.person; device = "agents"; form = Desktop_form } in
+    let shown = Option.value ~default:arranging.first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
     let named = Layout.Arranging.named sheets in
-    let pack = [ "Agents"; "Diff"; "Code"; "Review"; "Screens"; "Chat only"; "Projects"; "Setup" ] in
     let events = Log.since t.log 0 in
     let widgets = widgets_of events in
     let yours = match named with [] -> "none yet" | named -> String.concat ", " (List.map (fun (name, base) -> name ^ " (from " ^ base ^ ")") named) in
@@ -1473,7 +1589,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           "{\"op\": \"delete\", \"name\": \"<one of the person's layouts>\"} deletes it.";
           "{\"op\": \"list\"} when they ask which layouts there are.";
           "{\"op\": \"workspace\", \"pack\": \"classic-ide\" | \"tiled\" | \"tiles\"} switches the whole workspace: the Classic IDE, the Tiling WM or Live tiles.";
-          "The layout shown now: " ^ shown ^ ". The pack's layouts: " ^ String.concat ", " pack ^ ". The person's own: " ^ yours ^ ".";
+          "The layout shown now: " ^ shown ^ ". The pack's layouts: " ^ String.concat ", " pack_layouts ^ ". The person's own: " ^ yours ^ ".";
           "Views: explorer (the files), search, scm (source control), outline, terminal, problems, project-problems, test-runs (the latest tests), output, \
            timeline, threads (Ask threads), agent (the agents' conversation), evidence (an agent's evidence), diff (the change to review), widgets, \
            integrations, settings, workspace, board (the agents board)"
@@ -1481,25 +1597,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           "When no operation does what they ask, answer with no operations and say so in one sentence.";
         ]
     in
-    let applied (said, ops, reach) =
-      List.iter
-        (fun (layout, changes) -> match changes with [] -> () | _ :: _ -> Layout.Store.commit layouts viewer ~by:0 ~layout changes)
-        (Layout.Arranging.changes sheets ~fallback:shown ops);
-      let listed =
-        List.find_map
-          (function
-            | Protocol.List_layouts ->
-                Some
-                  ("The pack's layouts: " ^ String.concat ", " pack ^ ". Yours: "
-                  ^ (match Layout.Arranging.named (Layout.Store.sheets layouts viewer) with [] -> "none yet" | named -> String.concat ", " (List.map fst named))
-                  ^ ".")
-            | _ -> None)
-          ops
-      in
-      let summary = String.concat " " (List.filter (fun part -> part <> "") [ String.trim said; Option.value ~default:"" listed ]) in
-      append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets; audience = Self.Summoning.audience reach by });
-      append t (Agent_finished { agent; summary })
-    in
+    let applied (said, ops, reach) = append t (Agent_finished { agent; summary = arrange t arranging ~goal ~audience:(Self.Summoning.audience reach by) (said, ops) }) in
     let meter = metered agent own (stepped model settings.tuning.steps.arranger) in
     let rec attempt number history =
       noticed t agent (Began Awaiting_model);
@@ -1607,7 +1705,38 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   }
             | Error (`Offer error) -> Agent_failed { agent; reason = Switches.Offer.explained error });
           Lwt.return None
-      | None -> attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
+      | None -> (
+          let slice = Self.Slice.chosen (catalogue t events) task.brief in
+          let handed why =
+            append t (Agent_step { agent; step = 3; description = why });
+            attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
+          in
+          match Self.Slice.refs slice with
+          | [] -> attempt 1 [ { Llm.role = User; parts = [ Text task.brief ] } ]
+          | refs -> (
+              append t
+                (Agent_step
+                   { agent; step = 2; description = Printf.sprintf "Looking it up in %d things of the self map (%d bytes)" (List.length refs) (String.length (Self.Slice.text slice)) });
+              noticed t agent (Began Awaiting_model);
+              let* reply =
+                Servers.Meter.turn meter ~cue:(Resolving { words = task.brief }) ~system:Self.Slice.instructions
+                  [ { Llm.role = User; parts = [ Text ("Words: " ^ task.brief ^ "\n\nSlice:\n" ^ Self.Slice.text slice) ] } ]
+              in
+              noticed t agent Heard;
+              match reply with
+              | Error (`Killed _) ->
+                  append t (Agent_stopped { agent; cause = cause_of cancelled });
+                  Lwt.return_none
+              | Error (`Model _) -> handed "The self map's turn did not answer; the arranger takes the words."
+              | Ok reply -> (
+                  match Self.Slice.read slice ~said:task.brief reply.text with
+                  | Ok (Named { said; ops; reach }) ->
+                      append t (Agent_step { agent; step = 3; description = "Named in the self map: " ^ String.concat ", " (List.filter_map (function Protocol.Open_object { ref } -> Some ref | Place_view { view; _ } -> Some view | _ -> None) ops) });
+                      applied (said, ops, reach);
+                      Lwt.return_none
+                  | Ok (Asked { question; choices }) -> chosen question choices
+                  | Ok (Passed why) -> handed ("The self map names nothing here (" ^ why ^ "); the arranger takes the words.")
+                  | Error (`Slice refusal) -> handed (Self.Slice.explained refusal ^ " The arranger takes the words."))))
     in
     released agent;
     ended (Option.value ~default:(ending ()) failed)

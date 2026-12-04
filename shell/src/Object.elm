@@ -14,6 +14,7 @@ type Object
     | ViewObject String
     | WidgetObject String
     | MachineObject String
+    | TerminalObject String
     | CoreObject String
 
 
@@ -110,6 +111,9 @@ parse uri =
 
                                     ( "machine", _ ) ->
                                         MachineObject id
+
+                                    ( "terminal", _ ) ->
+                                        TerminalObject id
 
                                     _ ->
                                         CoreObject uri

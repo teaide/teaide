@@ -394,6 +394,7 @@ let terminal () =
          ("id", `String view.id);
          ("title", `String view.title);
          ("command", match view.program with Session.Shell -> `Null | Session.Command command -> `String command);
+         ("cwd", `String (match String.starts_with ~prefix:(root ^ "/") view.cwd with true -> String.sub view.cwd (String.length root + 1) (String.length view.cwd - String.length root - 1) | false -> if view.cwd = root then "." else view.cwd));
          ("pid", `Int view.pid);
          ("cols", `Int view.size.cols);
          ("rows", `Int view.size.rows);
@@ -564,7 +565,7 @@ let terminal () =
     };
     {
       name = "pty_list";
-      about = "Terminal sessions: id, title, command, pid, size, state, exit code and the process each belongs to.";
+      about = "Terminal sessions: id, title, command, folder (relative to the project), pid, size, state, exit code and the process each belongs to.";
       access = Tool.Reads;
       fields = [];
       run = (fun _ -> Ok (`Assoc [ ("sessions", `List (List.map (fun (_, session) -> described session) (Mutex.protect lock (fun () -> !sessions)))) ]));

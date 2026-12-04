@@ -1,5 +1,5 @@
 (** What a socket asks for: a fresh session of a size, or one that already runs. *)
-type target = Fresh of { cols : int; rows : int } | Existing of string
+type target = Fresh of { cols : int; rows : int; cwd : string option } | Existing of string
 
 (** Why there is no session to relay: the terminal integration's error code, or why it could not be reached. *)
 type refusal = Refused of string | Unreachable of Yojson.Safe.t
@@ -93,7 +93,7 @@ let route hub ~path ~query =
     let opened =
       match target with
       | Existing id -> Lwt.return (Ok id)
-      | Fresh { cols; rows } ->
+      | Fresh { cols; rows; cwd } ->
           Lwt.map
             (fun answered ->
               Result.bind answered (fun answer ->
@@ -101,7 +101,7 @@ let route hub ~path ~query =
                   | `Assoc fields -> (
                       match List.assoc_opt "id" fields with Some (`String id) -> Ok id | Some _ | None -> Error (Unreachable answer))
                   | _ -> Error (Unreachable answer)))
-            (call "pty_open" (`Assoc [ ("cols", `Int cols); ("rows", `Int rows) ]))
+            (call "pty_open" (`Assoc ([ ("cols", `Int cols); ("rows", `Int rows) ] @ Option.fold ~none:[] ~some:(fun cwd -> [ ("cwd", `String cwd) ]) cwd)))
     in
     Lwt.bind
       (Lwt.bind opened (function
@@ -122,7 +122,7 @@ let route hub ~path ~query =
        match String.sub path (String.length prefix) (String.length path - String.length prefix) with
        | "new" ->
            let number key fallback = Option.value ~default:fallback (Option.bind (List.assoc_opt key query) int_of_string_opt) in
-           Some (Fresh { cols = number "cols" 120; rows = number "rows" 30 })
+           Some (Fresh { cols = number "cols" 120; rows = number "rows" 30; cwd = Option.bind (List.assoc_opt "cwd" query) (function "" -> None | cwd -> Some cwd) })
        | id when id <> "" && String.for_all (function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '-' | '_' -> true | _ -> false) id -> Some (Existing id)
        | _ -> None
      else None)

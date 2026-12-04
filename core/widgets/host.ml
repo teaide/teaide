@@ -19,7 +19,7 @@ type built =
   | Broken
 
 (** A widget file as last built, with the digest of its source and of the integrations it imports, and its module's doc comment. *)
-type entry = { stamp : string; generation : int; key : Digest.t; built : built; doc : string option }
+type entry = { stamp : string; generation : int; key : Digest.t; built : built; doc : string option; accepts : string list }
 
 (** Where a widget's program comes from: a file of its own, an entry of an app's folder, or an app whose [app.json] does not parse. *)
 type making = Alone of string | Entry of { folder : string; app : Apps.App.t } | Unreadable of { folder : string; report : string }
@@ -824,7 +824,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None })
+                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None; accepts = [] })
                      (drew t name live previous)))
               (listened t name chosen.manifest chosen.compiled chosen.started chosen.fed_with)
           in
@@ -971,7 +971,7 @@ let run (t : t) =
         match (Hashtbl.find_opt t.entries name, making, modules) with
         | Some entry, _, _ when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
         | _, Unreadable { report; _ }, _ ->
-            Hashtbl.replace t.entries name { stamp; generation; key = Digest.string report; built = broken t name (App_unreadable { report }); doc = None };
+            Hashtbl.replace t.entries name { stamp; generation; key = Digest.string report; built = broken t name (App_unreadable { report }); doc = None; accepts = [] };
             Lwt.return_unit
         | _, (Alone _ | Entry _), [] -> Lwt.return_unit
         | known, (Alone _ | Entry _), _ :: _ -> (
@@ -997,6 +997,7 @@ let run (t : t) =
                           imported)))
             in
             let doc = Option.bind (List.assoc_opt name modules) Self.Names.doc_of_source in
+            let accepts = Option.fold ~none:[] ~some:Self.Accepted.of_source (List.assoc_opt name modules) in
             match
               ( known,
                 List.find_map
@@ -1010,20 +1011,20 @@ let run (t : t) =
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
             | Some ({ built = Waiting waited; _ } as entry), Some (_, Connecting title) when String.equal waited title ->
-                Hashtbl.replace t.entries name { entry with stamp; generation; key; doc };
+                Hashtbl.replace t.entries name { entry with stamp; generation; key; doc; accepts };
                 Lwt.return_unit
             | _, Some (_, Connecting title) ->
                 append t (Widget_waiting { widget = Widget_id name; integration = title });
-                Hashtbl.replace t.entries name { stamp; generation; key; built = Waiting title; doc };
+                Hashtbl.replace t.entries name { stamp; generation; key; built = Waiting title; doc; accepts };
                 Lwt.return_unit
             | Some ({ built = Broken; _ } as entry), Some (_, (Switched_off _ | Unlinked _)) when Digest.equal entry.key key ->
                 Hashtbl.replace t.entries name { entry with stamp; generation };
                 Lwt.return_unit
             | _, Some (module_name, Switched_off integration) ->
-                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_off { module_name; integration }); doc };
+                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_off { module_name; integration }); doc; accepts };
                 Lwt.return_unit
             | _, Some (module_name, Unlinked { title; report }) ->
-                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc };
+                Hashtbl.replace t.entries name { stamp; generation; key; built = broken t name (Integration_failed { module_name; integration = title; report }); doc; accepts };
                 Lwt.return_unit
             | (Some _ | None), None ->
                 let ceiling sources =
@@ -1088,7 +1089,7 @@ let run (t : t) =
                               Running running
                           | Error failure, _, _ -> broken t name failure
                         in
-                        Hashtbl.replace t.entries name { stamp; generation; key; built; doc })
+                        Hashtbl.replace t.entries name { stamp; generation; key; built; doc; accepts })
                       (build t name modules ceiling))))
       found
   in
@@ -1357,6 +1358,7 @@ let programs t =
       {
         Self.Catalogue.module_name = name;
         doc = entry.doc;
+        accepts = entry.accepts;
         tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Waiting _ | Broken -> None);
       }
       :: programs)

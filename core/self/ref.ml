@@ -1,8 +1,8 @@
-type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine
+type kind = View | Widget | Layout | Layer | Pack | Session | Agent | Person | File | Diff | Comment | Integration | Setting | Command | Evidence | Machine | Terminal | Thread | Budget
 type t = { kind : kind; id : string }
 type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
 
-let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine ]
+let kinds = [ View; Widget; Layout; Layer; Pack; Session; Agent; Person; File; Diff; Comment; Integration; Setting; Command; Evidence; Machine; Terminal; Thread; Budget ]
 
 let word = function
   | View -> "view"
@@ -21,7 +21,11 @@ let word = function
   | Command -> "command"
   | Evidence -> "evidence"
   | Machine -> "machine"
+  | Terminal -> "terminal"
+  | Thread -> "thread"
+  | Budget -> "budget"
 
+let kind_of_word named = List.find_opt (fun kind -> word kind = named) kinds
 let make kind id = match id with "" -> None | _ -> Some { kind; id }
 
 let to_uri { kind; id } =
@@ -68,5 +72,5 @@ let of_uri text =
           let named = String.sub rest 0 slash and encoded = String.sub rest (slash + 1) (String.length rest - slash - 1) in
           Option.fold ~none:(Error (`Ref (Unknown_kind named)))
             ~some:(fun kind -> Result.bind (decoded encoded) (fun id -> Option.to_result ~none:(`Ref (No_id text)) (make kind id)))
-            (List.find_opt (fun kind -> word kind = named) kinds))
+            (kind_of_word named))
         (String.index_opt rest '/')

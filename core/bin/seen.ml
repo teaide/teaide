@@ -5,9 +5,43 @@ type t = {
   present : Self.Catalogue.presence list ref;
   focus : Self.Ref.t option ref;
   changed : (float * string list) ref;  (** When the working tree was last read, and the files it had changed. *)
+  terminals : Self.Catalogue.terminal list ref;  (** The terminal sessions as [pty_list] last answered. *)
 }
 
-let create ~project ~config ~packs = { project; config; packs; present = ref []; focus = ref None; changed = ref (neg_infinity, []) }
+let create ~project ~config ~packs = { project; config; packs; present = ref []; focus = ref None; changed = ref (neg_infinity, []); terminals = ref [] }
+
+let watch t hub =
+  let rec asked () =
+    let open Lwt.Syntax in
+    let* answer = Integration.Hub.call hub ~integration:"terminal" ~tool:"pty_list" (`Assoc []) in
+    (match answer with
+    | Ok (`Assoc fields) ->
+        t.terminals :=
+          List.filter_map
+            (function
+              | `Assoc session -> (
+                  let text key = match List.assoc_opt key session with Some (`String text) -> Some text | _ -> None in
+                  match (text "id", text "title") with
+                  | Some id, Some title ->
+                      Some
+                        {
+                          Self.Catalogue.id;
+                          title;
+                          command = text "command";
+                          cwd = Option.value ~default:"" (text "cwd");
+                          run =
+                            (match text "state" with
+                            | Some "exited" -> Ended (match List.assoc_opt "exitCode" session with Some (`Int code) -> Some code | _ -> None)
+                            | Some _ | None -> Runs);
+                        }
+                  | _ -> None)
+              | _ -> None)
+            (match List.assoc_opt "sessions" fields with Some (`List sessions) -> sessions | _ -> [])
+    | Ok _ | Error _ -> ());
+    let* () = Lwt_unix.sleep 2. in
+    asked ()
+  in
+  Lwt.bind (Integration.Hub.connected hub) asked
 
 let presence t people =
   t.present :=
@@ -27,8 +61,9 @@ let focused_file t path =
 
 let focused_ref t uri = t.focus := Option.bind uri (fun uri -> Result.to_option (Self.Ref.of_uri uri))
 
-let read t ~host ~hub ~machines ~layouts =
+let read t ~host ~hub ~machines ~sheets =
   let now = Unix.gettimeofday () in
+  let shown = Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name) in
   let files =
     match now -. fst !(t.changed) < 2. with
     | true -> snd !(t.changed)
@@ -66,9 +101,24 @@ let read t ~host ~hub ~machines ~layouts =
         desktop;
     commands =
       Option.fold ~none:[]
-        ~some:(fun (desktop : Layers.Desktop.t) -> List.map (fun (command : Layers.Desktop.command) -> { Self.Catalogue.id = command.id; title = command.title }) desktop.commands)
+        ~some:(fun (desktop : Layers.Desktop.t) ->
+          List.map
+            (fun (command : Layers.Desktop.command) ->
+              {
+                Self.Catalogue.id = command.id;
+                title = command.title;
+                takes =
+                  (match command.run with
+                  | Show view | Hide view | Toggle view -> (
+                      match String.starts_with ~prefix:"widget:" view with
+                      | true -> Self.Ref.make Widget (String.sub view 7 (String.length view - 7))
+                      | false -> Self.Ref.make View view)
+                  | Switch layout -> Self.Ref.make Layout layout
+                  | Open _ | Palette _ | Choose _ | Lead | Arrange _ | Tell -> None);
+              })
+            desktop.commands)
         desktop;
-    layouts = Option.fold ~none:[] ~some:(fun (desktop : Layers.Desktop.t) -> List.map fst desktop.layouts) desktop @ layouts;
+    layouts = Option.fold ~none:[] ~some:(fun (desktop : Layers.Desktop.t) -> List.map fst desktop.layouts) desktop @ List.map fst (Layout.Arranging.named sheets);
     packs = t.packs;
     programs = Widgets.Host.programs host;
     integrations =
@@ -110,7 +160,27 @@ let read t ~host ~hub ~machines ~layouts =
              | true -> None
              | false -> Some { Self.Catalogue.alias = place.alias; reach = Known place.host })
            (Machines.Registry.known machines));
+    terminals = !(t.terminals);
     focus = !(t.focus);
+    arranged =
+      {
+        layout = shown;
+        placed =
+          Option.fold ~none:[]
+            ~some:(fun layout ->
+              let changes = Layout.Arrangement.rebuilt sheets ~layout in
+              let shut = List.filter_map (function Protocol.Layout_folded { pane; fold = Pane_shut } -> Some pane | _ -> None) changes in
+              List.filter_map
+                (fun (host, view) ->
+                  match (List.mem host [ "left"; "right"; "bottom" ], List.mem host shut) with
+                  | true, false -> Some (view, "the " ^ host ^ " dock of " ^ layout)
+                  | true, true | false, _ -> None)
+                (Layout.Arrangement.picks sheets ~layout))
+            shown;
+      };
+    today =
+      (let tm = Unix.localtime now in
+       fst (Unix.mktime { tm with tm_sec = 0; tm_min = 0; tm_hour = 0 }));
     custom =
       Result.fold ~error:(fun _ -> Self.Catalogue.no_custom)
         ~ok:(fun settings ->

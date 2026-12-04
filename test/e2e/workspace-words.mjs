@@ -34,6 +34,8 @@ git("config", "user.name", "Tester");
 git("config", "user.email", "tester@example.com");
 writeFileSync(join(project, "README.md"), "# Words\n");
 writeFileSync(join(project, "NOTES.md"), "# Notes\n");
+mkdirSync(join(project, "test"));
+writeFileSync(join(project, "test/words.t"), "words\n");
 git("add", "-A");
 git("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
@@ -81,17 +83,18 @@ const shoot = async (name) => shots && (await page.screenshot({ path: join(shots
 const layout = () => page.evaluate(() => document.querySelector(".wb")?.dataset.layout ?? "");
 const arranged = () => logged("goal.arranged").length;
 const say = async (text) => {
-  const before = arranged();
-  const field = (await page.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
-  // A terminal the bottom panel just made takes the focus when it starts: the field has it before typing
+  const mark = last();
+  const field = "#canvas .wb-composer-field, #canvas .sp-field";
+  // The words are whole in the field, and the field has the focus, before Enter: a terminal the bottom panel just made
+  // takes the focus when it starts, and the start page's field gives way to the chat's
   await until(async () => {
-    await page.locator(field).click();
-    await page.waitForTimeout(300);
-    return page.evaluate(() => document.activeElement?.matches(".wb-composer-field, .sp-field"));
-  }, 10000);
-  await page.keyboard.type(text);
-  await page.keyboard.press("Enter");
-  const found = await until(() => (arranged() > before ? logged("goal.arranged").at(-1) : null), 30000);
+    await page.locator(field).first().fill(text);
+    await page.waitForTimeout(200);
+    return (await page.locator(field).first().inputValue()) === text && (await page.evaluate(() => document.activeElement?.matches(".wb-composer-field, .sp-field")));
+  }, 15000);
+  await page.locator(field).first().press("Enter");
+  // The first arrangement after these words, never the last one journaled
+  const found = await until(() => logged("goal.arranged").find((event) => event.seq > mark) ?? null, 30000);
   await until(() => !found || logged("goal.ended").some((event) => event.payload.goal === found.payload.goal && event.seq > found.seq), 10000);
   return found;
 };
@@ -105,7 +108,7 @@ check("a project opens on Agents", await settled(() => document.querySelector(".
 let mark = last();
 let done = await say("move the explorer right");
 check("“move the explorer right” is a workspace goal of one turn, read by name with no model", logged("goal.routed").at(-1)?.payload.target.surface?.tag === "arrangement" && done?.payload.ops?.[0]?.tag === "place" && !existsSync(join(project, ".teaide/replay/received.jsonl")), JSON.stringify(done?.payload.ops));
-check("it is journaled as an arrangement change", committed(mark).some((event) => event.payload.layout === "Agents" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "explorer" && change.place.stack === "right")));
+check("it is journaled as an arrangement change", !!(await until(() => committed(mark).some((event) => event.payload.layout === "Agents" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "explorer" && change.place.stack === "right")), 10000)));
 check("the explorer shows in the right dock at once", await settled(() => /Explorer/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000));
 check("the conversation says what changed", await settled(() => /(The explorer is in the right dock now|Explorer is on the right now)/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 15000));
 await shoot("moved");
@@ -143,7 +146,8 @@ check("“hide the bottom panel” hides it", !!done && (await settled(() => doc
 
 // 3. put Sentry issues next to the diff
 done = await say("put Sentry issues next to the diff");
-check("“put Sentry issues next to the diff” switches to Diff with the widget beside it", !!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Diff" && /SentryIssues|Sentry issues/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000)), await layout());
+check("“put Sentry issues next to the diff” is resolved by one cheap turn on a slice of the self map, not by the arranger", received().some((turn) => turn.cue === "resolution: put Sentry issues next to the diff" && /teaide:widget\/SentryIssues/.test(JSON.stringify(turn))) && !received().some((turn) => turn.cue === "arrangement: put Sentry issues next to the diff"), JSON.stringify(received().map((turn) => turn.cue)));
+check("“put Sentry issues next to the diff” switches to Diff with the widget beside it",!!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Diff" && /SentryIssues|Sentry issues/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000)), await layout());
 await shoot("sentry");
 await page.keyboard.press(`${mod}+1`);
 await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
@@ -176,7 +180,7 @@ check("“delete the Отладка layout” deletes it", !!done && (await sett
 
 // 6. a widget placed in a dock by words
 done = await say("add the snake widget to the left rail");
-check("“add the snake widget to the left rail” places the widget in the left dock", !!done && logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "placed" && change.view === "widget:Snake" && change.place.stack === "left")));
+check("“add the snake widget to the left rail” places the widget in the left dock", !!done && !!(await until(() => logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "placed" && change.view === "widget:Snake" && change.place.stack === "left")), 10000)));
 
 // 7. a code goal stays a project goal
 await page.locator("#canvas .wb-composer-field").click();
@@ -233,6 +237,10 @@ const seeds = [
   ["goal.ended", { goal: "g90", ending: { tag: "stopped" } }],
   ["person.invited", { person: "mira", name: "Mira", colour: "#e0a040", role: { tag: "guest" } }],
   ["comment.added", { comment: "c90", thread: null, target: { tag: "file", path: "README.md", room: "README.md", anchor: "", head: "", quote: "# Words" }, author: "mira", text: "Say what it does first" }],
+  ["goal.launched", { goal: "g90", budget: 50000, branch: "", model: "replay" }],
+  ["budget.tick", { agent: "a90", input_tokens: 4000, output_tokens: 300, counted: null, cached_tokens: null, written_tokens: null, model: null, step: null, over: null }],
+  ["question.asked", { question: "q90", text: "How is the code index kept on disk?", items: [], conversation: "v90", turn: null }],
+  ["question.asked", { question: "q91", text: "Why is the build slow?", items: [], conversation: "v91", turn: null }],
 ];
 writeFileSync(join(project, ".teaide/log/events.jsonl"), seeds.map(([kind, payload], at) => JSON.stringify({ seq: last() + at + 1, ts: Date.now() / 1000, session: "s_seed", kind, payload })).join("\n") + "\n", { flag: "a" });
 ({ child, url } = await core());
@@ -263,11 +271,37 @@ await shoot("presented");
 await page.locator('.w-presenting-menu cds-menu-item[label="Ask about it"]').click();
 check("Ask about it opens the prompt with the file in its context", await settled(() => !!document.querySelector("#selection-prompt") && [...document.querySelectorAll("cds-dismissible-tag")].some((tag) => /NOTES\.md/.test(tag.getAttribute("text") ?? "")), null, 5000));
 await page.keyboard.press("Escape");
+await presented.first().click({ button: "right" });
+await page.locator('.w-presenting-menu cds-menu-item[label="Where it is and what it can do"]').click();
+check("“Where it is and what it can do” reads the self map: what it can do and where it is", await settled(() => ["Kind", "Can", "Where", "Now"].every((line) => !!document.querySelector(`#describe-object dd[data-line="${line}"]`)) && /show/.test(document.querySelector('#describe-object dd[data-line="Can"]')?.textContent ?? ""), null, 10000), await page.evaluate(() => document.querySelector("#describe-object")?.innerText));
+await page.keyboard.press("Escape");
+await settled(() => !document.querySelector("#describe-object")?.open, null, 5000);
 await presented.first().focus();
 await page.waitForTimeout(500);
 done = await say("open this");
 check("“open this” opens what the person focused last", JSON.stringify(done?.payload.ops?.map((op) => op.ref)) === JSON.stringify(["teaide:file/NOTES.md"]) && unmodelled("open this"), JSON.stringify(done?.payload.ops));
 check("NOTES.md opens in the editor", await settled(() => /NOTES\.md$/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 15000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
+
+// 9b. the new kinds and "what is open": a terminal opened in the project's test folder, the Ask threads, the budget
+const opened = (ops) => JSON.stringify(ops?.filter((op) => op.tag === "open").map((op) => op.ref));
+await page.evaluate(() => {
+  window.testsTerminal = new WebSocket(`${location.origin.replace(/^http/, "ws")}/pty/new?cols=80&rows=24&cwd=test&token=${encodeURIComponent(new URLSearchParams(location.search).get("token") ?? "")}`);
+});
+await until(() => page.evaluate(() => window.testsTerminal.readyState === WebSocket.OPEN), 10000);
+// The core reads the terminals every two seconds
+await page.waitForTimeout(4500);
+done = await say("открой терминал с тестами");
+const terminal = done?.payload.ops?.find((op) => op.tag === "open")?.ref ?? "";
+check("“открой терминал с тестами” opens the terminal that runs in test/, with no model turn", /^teaide:terminal\//.test(terminal) && unmodelled("открой терминал с тестами"), JSON.stringify(done?.payload.ops));
+check("the bottom panel's terminal shows that session", await settled((id) => document.querySelector(".wb")?.dataset.bottom === "shown" && [...document.querySelectorAll("x-terminal")].some((shown) => shown.session === id), terminal.slice("teaide:terminal/".length), 10000));
+done = await say("вернись к треду про индекс");
+check("“вернись к треду про индекс” reopens the Ask thread about the index", opened(done?.payload.ops) === JSON.stringify(["teaide:thread/v90"]) && unmodelled("вернись к треду про индекс"), JSON.stringify(done?.payload.ops));
+done = await say("покажи бюджет");
+check("“покажи бюджет” opens today's spend and says it", opened(done?.payload.ops) === JSON.stringify(["teaide:budget/today"]) && /^Today's spend: spent today: [\d,]+ tokens/.test(done?.payload.said ?? ""), done?.payload.said);
+for (const words of ["что у меня открыто", "what is open"]) {
+  done = await say(words);
+  check(`“${words}” lists what is open and where`, /^Open now: /.test(done?.payload.said ?? "") && /\(layout, shown now\)/.test(done.payload.said) && /\(terminal, running in test\)/.test(done.payload.said) && unmodelled(words), done?.payload.said);
+}
 
 // 10. switch to Live tiles, in a new chat
 await page.locator("#canvas .wb-composer-new").click().catch(() => {});

@@ -2,7 +2,7 @@ type program = Shell | Command of string
 type device = Terminal | Pipe
 type cause = Asked | By_itself
 type state = Running | Ending | Ended of { code : int; cause : cause }
-type view = { id : string; title : string; program : program; pid : int; started : float; size : Size.t; state : state }
+type view = { id : string; title : string; program : program; cwd : string; pid : int; started : float; size : Size.t; state : state }
 type event = Output of string | Exit of int
 type watcher = int
 type error = Unstartable of Unix.error | Not_running | Not_a_terminal
@@ -20,6 +20,7 @@ type t = {
   id : string;
   title : string;
   program : program;
+  cwd : string;
   device : device;
   pid : int;
   started : float;
@@ -102,6 +103,7 @@ let start ~id ?title ~cwd ~env device size program =
         {
           id;
           title = Option.value ~default:named title;
+          cwd;
           program;
           device;
           pid;
@@ -192,7 +194,7 @@ let state life = match life with Live -> Running | Asked_to_end | Reaped _ -> En
 
 let view t =
   Mutex.protect t.lock (fun () ->
-      { id = t.id; title = t.title; program = t.program; pid = t.pid; started = t.started; size = t.size; state = state t.life })
+      { id = t.id; title = t.title; program = t.program; cwd = t.cwd; pid = t.pid; started = t.started; size = t.size; state = state t.life })
 
 let write t text =
   Mutex.protect t.writing (fun () ->

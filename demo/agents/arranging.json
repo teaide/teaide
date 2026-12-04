@@ -130,5 +130,103 @@
     }
    ]
   }
+ ],
+ "resolutions": [
+  {
+   "words": "put Sentry issues next to the diff",
+   "turns": [
+    {
+     "reply": [
+      "{\"ref\": \"teaide:widget/SentryIssues\", \"verb\": \"move\", \"side\": \"right\", \"layout\": \"teaide:layout/Diff\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "hide the bottom panel",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"a dock, not a thing of the map\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "make a layout for review",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"making a layout\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "save the current layout as",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"saving a layout\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "show my layouts",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"listing layouts\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "delete",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"deleting a layout\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "switch to live tiles",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"a workspace switch\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  },
+  {
+   "words": "add the snake widget to the left rail",
+   "turns": [
+    {
+     "reply": [
+      "{\"none\": \"the snake widget is not in the slice\"}"
+     ],
+     "input": 900,
+     "output": 30
+    }
+   ]
+  }
  ]
 }

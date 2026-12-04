@@ -327,12 +327,13 @@ type Act
     | Offered Offer String
 
 
-{-| What the person does with an object a view presents (docs/self.md): open it, ask agents about it, or start a goal with it.
+{-| What the person does with an object a view presents (docs/self.md): open it, ask agents about it, start a goal with it, or see where it is and what it can do.
 -}
 type Offer
     = OpenIt
     | AskAbout
     | StartWith
+    | Describe
 
 
 {-| Something the shell can open as a document: a file, a line, a review, a widget, or one of the shell's places.
@@ -4011,6 +4012,7 @@ decoded depth wiring path =
                                             [ Pressing { label = "Open", onPress = hooks.presented OpenIt ref }
                                             , Pressing { label = "Ask about it", onPress = hooks.presented AskAbout ref }
                                             , Pressing { label = "Start a goal with it", onPress = hooks.presented StartWith ref }
+                                            , Pressing { label = "Where it is and what it can do", onPress = hooks.presented Describe ref }
                                             , Copying { label = "Copy its ref", text = ref }
                                             ]
                                         , pointed = hooks.pointed ref

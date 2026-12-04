@@ -247,10 +247,7 @@ let () =
               first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents");
               seen =
                 (fun () ->
-                  Seen.read seen ~host ~hub ~machines
-                    ~layouts:
-                      (List.map fst
-                         (Layout.Arranging.named (Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }))));
+                  Seen.read seen ~host ~hub ~machines ~sheets:(Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }));
             };
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
@@ -496,6 +493,7 @@ let () =
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () -> Converse.watch converse ~owner);
+                 Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);
                  (match standing () with

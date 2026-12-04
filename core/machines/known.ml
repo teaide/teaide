@@ -34,7 +34,7 @@ let gathered ~home ~project ~connected =
           | true, false -> Some host
           | _, _ -> None)
     in
-    let lines =
+    match
       let reading, writing = Unix.pipe ~cloexec:true () in
       let quiet = Unix.openfile "/dev/null" [ O_WRONLY; O_CLOEXEC ] 0 in
       let started = Unix.create_process "git" [| "git"; "-C"; project; "remote"; "-v" |] Unix.stdin writing quiet in
@@ -43,10 +43,10 @@ let gathered ~home ~project ~connected =
       let channel = Unix.in_channel_of_descr reading in
       let lines = In_channel.input_lines channel in
       In_channel.close channel;
-      ignore (Unix.waitpid [] started);
+      let rec reaped () = match Unix.waitpid [] started with _ -> () | exception Unix.Unix_error (EINTR, _, _) -> reaped () in
+      reaped ();
       lines
-    in
-    match lines with
+    with
     | exception Unix.Unix_error _ -> []
     | lines ->
         List.filter_map

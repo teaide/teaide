@@ -11,6 +11,7 @@ type cue =
   | Doing of { goal : string; part : string; round : int }  (** One part of a goal, after [round] returns. *)
   | Asking of { question : string }  (** A read-only question about the project. *)
   | Arranging of { words : string }  (** A change of the person's arrangement of TeaIDE, in their words. *)
+  | Resolving of { words : string }  (** What the person's words name, against a slice of the self map. *)
   | Critiquing of { subject : string }  (** A design critic apart from the author, on what it is shown: [subject] names the work and the question. *)
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result

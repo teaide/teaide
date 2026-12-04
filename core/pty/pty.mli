@@ -1,4 +1,4 @@
-(** The [/pty/new?cols=&rows=] and [/pty/<id>] sockets: a browser's terminal, relayed to a session of the [terminal]
+(** The [/pty/new?cols=&rows=&cwd=] and [/pty/<id>] sockets: a browser's terminal, relayed to a session of the [terminal]
     integration through the stream port its [pty_stream] tool names, so keys and output never wait for a poll.
 
     Binary frames carry the terminal's bytes both ways. Text frames carry JSON: out [{"attached":{"id","title"}}] first,

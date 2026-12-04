@@ -19,7 +19,7 @@ let live =
   let person = oneof_list [ "Mira Patel"; "Ravi Shah"; "Sam Okafor"; "Мира Ли" ] in
   let file = oneof_list [ "README.md"; "src/main.ml"; "lib/words.ml"; "app/api/posts/route.ts"; "docs/self.md" ] in
   map
-    (fun (widgets, agents, sessions, (people, comments), (files, integrations, layouts, commands)) ->
+    (fun (widgets, agents, sessions, (people, comments), ((files, integrations, layouts, commands), (terminals, threads, budgets))) ->
       let people = List.sort_uniq compare people in
       {
         bodies =
@@ -39,7 +39,32 @@ let live =
                     author = Person_id ("p" ^ string_of_int (by mod max 1 (List.length people)));
                     text;
                   })
-              (match people with [] -> [] | _ :: _ -> comments);
+              (match people with [] -> [] | _ :: _ -> comments)
+          @ List.mapi
+              (fun at (asked, text) ->
+                Protocol.Question_asked
+                  { question = Question_id ("k" ^ string_of_int at); text; items = []; conversation = Some (Conversation_id ("v" ^ string_of_int (asked mod 2))); turn = None })
+              threads
+          @ List.concat
+              (List.mapi
+                 (fun at budget ->
+                   [
+                     Protocol.Goal_launched { goal = Goal_id ("g" ^ string_of_int (at + 1)); budget; branch = ""; model = "replay" };
+                     Agent_spawned { agent = Agent_id ("b" ^ string_of_int at); goal = Goal_id ("g" ^ string_of_int (at + 1)); parent = None; task = "spend"; title = None };
+                     Budget_tick
+                       {
+                         agent = Agent_id ("b" ^ string_of_int at);
+                         input_tokens = budget / 3;
+                         output_tokens = 120;
+                         counted = None;
+                         cached_tokens = Some (budget / 9);
+                         written_tokens = None;
+                         model = None;
+                         step = None;
+                         over = None;
+                       };
+                   ])
+                 (List.filteri (fun at _ -> at < List.length sessions) budgets));
         seen =
           {
             Self.Catalogue.unseen with
@@ -47,16 +72,27 @@ let live =
             integrations;
             layouts;
             commands;
+            terminals;
             packs = [ "classic-ide"; "tiled"; "tiles" ];
           };
       })
     (tup5 (list_size (int_range 0 3) camel) (list_size (int_range 0 4) title) (list_size (int_range 0 3) title)
        (pair (list_size (int_range 0 3) person) (list_size (int_range 0 3) (triple nat file title)))
-       (quad (list_size (int_range 0 3) file)
+       (pair (quad (list_size (int_range 0 3) file)
           (list_size (int_range 0 2) (oneof_list [ { Self.Catalogue.name = "sentry"; title = "Sentry" }; { name = "github"; title = "GitHub" } ]))
           (list_size (int_range 0 3) (oneof_list [ "Agents"; "Diff"; "Review desk"; "Отладка" ]))
           (list_size (int_range 0 3)
-             (oneof_list [ { Self.Catalogue.id = "show-tests"; title = "Show Tests" }; { id = "open-board"; title = "Open the agents board" }; { id = "find-command"; title = "Run a command" } ]))))
+             (oneof_list
+                ([ ("show-tests", "Show Tests"); ("open-board", "Open the agents board"); ("find-command", "Run a command") ]
+                |> List.map (fun (id, title) : Self.Catalogue.command -> { id; title; takes = None })))))
+          (triple
+            (map
+               (List.mapi (fun at (title, command, cwd, run) : Self.Catalogue.terminal -> { id = "t" ^ string_of_int (at + 1); title; command; cwd; run }))
+               (list_size (int_range 0 3)
+                  (quad (oneof_list [ "zsh"; "dune test"; "npm run dev"; "Сборка" ]) (option (oneof_list [ "dune test"; "npm run dev"; "make" ])) (oneof_list [ "."; "test"; "web" ])
+                     (oneof_list Self.Catalogue.[ Runs; Ended (Some 0); Ended None ]))))
+            (list_size (int_range 0 3) (pair nat (oneof_list [ "How is the index built?"; "Why does the build fail on CI"; "Где хранится индекс?"; "What calls parse_select" ])))
+            (list_size (int_range 0 3) (int_range 1000 90000)))))
 
 let shown map = String.concat "; " (List.map (fun (entry : Self.Catalogue.entry) -> Self.Ref.to_uri entry.ref ^ " [" ^ String.concat ", " entry.names ^ "]") (Self.Catalogue.entries map))
 
@@ -82,6 +118,9 @@ let kind_word : Self.Ref.kind -> string = function
   | Command -> "command"
   | Evidence -> "evidence"
   | Machine -> "machine"
+  | Terminal -> "terminal"
+  | Thread -> "thread"
+  | Budget -> "budget"
 
 let named_by (entry : Self.Catalogue.entry) key = List.exists (fun name -> Self.Names.key name = key) entry.names
 
@@ -116,7 +155,7 @@ let () =
                     | Unknown -> Test.fail_reportf "%S names nothing" phrase
                   in
                   let kinded = kind_word entry.ref.kind ^ " " ^ name in
-                  let kinds : Self.Ref.kind list = match entry.ref.kind with Widget | View -> [ Widget; View ] | kind -> [ kind ] in
+                  let kinds : Self.Ref.kind list = match entry.ref.kind with Widget | View -> [ Widget; View ] | Thread -> [ Thread; Comment ] | kind -> [ kind ] in
                   let alone = Self.Summoning.resolve map ~within:None Show name in
                   (holds name entries alone || Test.fail_reportf "%S of %s resolves to %s" name (Self.Ref.to_uri entry.ref) (resolved_as alone))
                   && (List.exists (fun other -> named_by other (Self.Names.key kinded)) entries
@@ -154,10 +193,10 @@ let () =
             | `Change -> String.mapi (fun i c -> match (i = at, c) with true, 'q' -> 'z' | true, _ -> 'q' | false, _ -> c) key
             | `Add -> String.sub key 0 at ^ "q" ^ String.sub key at (n - at)
           in
-          let kinds = [ "view"; "widget"; "chart"; "layout"; "layer"; "pack"; "session"; "chat"; "goal"; "agent"; "person"; "file"; "diff"; "change"; "comment"; "thread"; "integration"; "setting"; "command"; "evidence"; "card"; "conversation"; "people" ] in
+          let kinds = [ "view"; "widget"; "chart"; "layout"; "layer"; "pack"; "session"; "chat"; "goal"; "agent"; "person"; "file"; "diff"; "change"; "comment"; "thread"; "integration"; "setting"; "command"; "evidence"; "card"; "conversation"; "people"; "terminal"; "budget"; "spend" ] in
           let words = String.split_on_char ' ' typo in
           assume (typo <> key && not (String.contains typo ' ' && String.contains key ' ' && List.length words <> List.length (String.split_on_char ' ' key)));
-          assume (List.for_all (fun word -> word <> "" && not (List.exists (fun kind -> word = kind || word = kind ^ "s") kinds)) words);
+          assume (List.for_all (fun word -> word <> "" && not (List.exists (fun kind -> word = kind || word = kind ^ "s" || Self.Names.distance word kind = 1 || Self.Names.distance word (kind ^ "s") = 1) kinds)) words);
           assume
             (List.for_all
                (fun (other : Self.Catalogue.entry) ->
@@ -202,7 +241,7 @@ let () =
           let within = Protocol.Goal_id "r1" in
           let newest among = List.rev_map (fun (_, ref, _) -> ref) among in
           let ours, others = List.partition (fun (goal, _, _) -> goal = within) arranged in
-          let acts ref = List.exists (fun (entry : Self.Catalogue.entry) -> entry.ref = ref && List.mem action (Self.Catalogue.can entry)) (Self.Catalogue.entries map) in
+          let acts ref = List.exists (fun (entry : Self.Catalogue.entry) -> entry.ref = ref && List.mem action entry.can.acts) (Self.Catalogue.entries map) in
           let wanted = List.find_opt acts (Option.to_list focus @ newest ours @ newest others) in
           match (wanted, Self.Summoning.resolve map ~within:(Some within) action word) with
           | Some ref, Found found -> found.ref = ref || Test.fail_reportf "%s, not %s" (Self.Ref.to_uri found.ref) (Self.Ref.to_uri ref)
@@ -381,4 +420,133 @@ let () =
           match Self.Summoning.read (mapped { bodies = []; seen = Self.Catalogue.unseen }) ~within:None words with
           | Some (Defining found) when found = name -> true
           | _ -> Test.fail_reportf "%S did not ask for %s" words name);
+      Test.make ~name:"the model's slice of the map is bounded and the same bytes for the same map, and holds what the words name" ~count:(Pbt.count 300)
+        ~print:(fun (live, phrase) -> phrase ^ " in " ^ shown (mapped live))
+        Gen.(pair live (oneof_list [ "put Sentry issues next to the diff"; "открой терминал с тестами"; "the chart with failing deploys"; "вернись к треду про индекс"; "Mira's notes"; "x" ]))
+        (fun (live, phrase) ->
+          let map = mapped live in
+          let slice = Self.Slice.chosen map phrase in
+          let again = Self.Slice.chosen (mapped live) phrase in
+          let text = Self.Slice.text slice in
+          (String.length text <= Self.Slice.bound || Test.fail_reportf "%d bytes" (String.length text))
+          && (text = Self.Slice.text again || Test.fail_reportf "two slices of one map differ")
+          && List.for_all (fun ref -> List.exists (fun (entry : Self.Catalogue.entry) -> entry.ref = ref) (Self.Catalogue.entries map)) (Self.Slice.refs slice)
+          && List.length (String.split_on_char '\n' text) = max 1 (List.length (Self.Slice.refs slice)));
+      Test.make ~name:"a model answer naming a ref outside the slice is refused, one naming a ref of the slice is read" ~count:(Pbt.count 300)
+        Gen.(triple live nat (oneof_list [ `Act; `Ask ]))
+        (fun (live, at, shape) ->
+          let map = mapped live in
+          let slice = Self.Slice.chosen map "show the sentry chart with deploys or the terminal" in
+          let outside =
+            List.filter (fun (entry : Self.Catalogue.entry) -> not (List.mem entry.ref (Self.Slice.refs slice))) (Self.Catalogue.entries map)
+            |> List.map (fun (entry : Self.Catalogue.entry) -> Self.Ref.to_uri entry.ref)
+            |> fun refs -> refs @ [ "teaide:file/not-in-the-slice.md"; "teaide:widget/Nowhere" ]
+          in
+          let uri = List.nth outside (at mod List.length outside) in
+          let inside = List.map Self.Ref.to_uri (Self.Slice.refs slice) in
+          let answer =
+            match (shape, inside) with
+            | `Act, _ | `Ask, [] -> Printf.sprintf "```json\n{\"ref\": %S, \"verb\": \"show\"}\n```" uri
+            | `Ask, first :: _ -> Printf.sprintf "{\"ask\": \"Which one?\", \"refs\": [%S, %S]}" first uri
+          in
+          (match Self.Slice.read slice ~said:"show it" answer with
+          | Error (`Slice (Self.Slice.Outside named)) -> named = uri
+          | Error (`Slice refusal) -> Test.fail_reportf "%s: %s" answer (Self.Slice.explained refusal)
+          | Ok _ -> Test.fail_reportf "%s was read" answer)
+          && List.for_all
+               (fun uri ->
+                 match Self.Slice.read slice ~said:"show it" (Printf.sprintf "{\"ref\": %S, \"verb\": \"show\"}" uri) with
+                 | Ok (Named _) | Error (`Slice (Unfit _)) -> true
+                 | Ok _ | Error (`Slice (Outside _ | Unreadable _)) -> Test.fail_reportf "%s inside the slice is not read" uri)
+               inside);
+      Test.make ~name:"an agent's ui handle never lists, resolves or finds a kind the person's layer hides from agents" ~count:(Pbt.count 300)
+        Gen.(pair live (list_size (int_range 0 6) (oneof_list Self.Ref.kinds)))
+        (fun (live, allowed) ->
+          match Self.Catalogue.custom_of_json (`Assoc [ ("agents", `List (List.map (fun kind -> `String (Self.Ref.word kind)) allowed)) ]) with
+          | Error (`Custom problem) -> Test.fail_reportf "the layer does not read: %s" problem
+          | Ok custom ->
+              let map = Self.Catalogue.of_live (logged live.bodies) { live.seen with custom } in
+              let handle = Self.Catalogue.for_agents map ~shown:(fun _ -> true) in
+              let kinds json =
+                match json with
+                | `Assoc fields ->
+                    List.concat_map
+                      (fun (_, value) ->
+                        match value with
+                        | `List entries -> List.filter_map (function `Assoc entry -> (match List.assoc_opt "kind" entry with Some (`String kind) -> Some kind | _ -> None) | _ -> None) entries
+                        | `Assoc entry -> (match List.assoc_opt "kind" entry with Some (`String kind) -> [ kind ] | _ -> [])
+                        | _ -> [])
+                      fields
+                | _ -> []
+              in
+              let seen = List.map Self.Ref.word allowed in
+              let fits result = match result with Ok json -> List.for_all (fun kind -> List.mem kind seen) (kinds json) | Error _ -> true in
+              fits (Self.Directory.answered handle List (`Assoc []))
+              && List.for_all (fun kind -> fits (Self.Directory.answered handle List (`Assoc [ ("kind", `String (Self.Ref.word kind)) ]))) Self.Ref.kinds
+              && List.for_all
+                   (fun (entry : Self.Catalogue.entry) ->
+                     fits (Self.Directory.answered handle Resolve (`Assoc [ ("words", `String entry.title) ]))
+                     && fits (Self.Directory.answered handle Entry (`Assoc [ ("ref", `String (Self.Ref.to_uri entry.ref)) ])))
+                   (Self.Catalogue.entries map));
+      Test.make ~name:"terminals, Ask threads and budgets are in the map, and the words for them open them with no model" ~count:1 Gen.unit (fun () ->
+          let map =
+            Self.Catalogue.of_live
+              (logged
+                 [
+                   Goal_created { goal = Goal_id "g1"; text = "Paginate the posts list" };
+                   Goal_launched { goal = Goal_id "g1"; budget = 40000; branch = ""; model = "replay" };
+                   Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = "Paginate"; title = None };
+                   Budget_tick
+                     { agent = Agent_id "a1"; input_tokens = 3000; output_tokens = 200; counted = None; cached_tokens = Some 1000; written_tokens = None; model = None; step = None; over = None };
+                   Question_asked { question = Question_id "k1"; text = "How is the code index kept on disk?"; items = []; conversation = Some (Conversation_id "v1"); turn = None };
+                   Question_asked { question = Question_id "k2"; text = "Why is the build slow?"; items = []; conversation = Some (Conversation_id "v2"); turn = None };
+                 ])
+              {
+                Self.Catalogue.unseen with
+                terminals =
+                  [
+                    { id = "t1"; title = "zsh"; command = None; cwd = "."; run = Runs };
+                    { id = "t2"; title = "zsh"; command = None; cwd = "test"; run = Runs };
+                  ];
+                focus = Self.Ref.make File "README.md";
+                arranged = { layout = Some "Agents"; placed = [ ("room", "the right dock of Agents") ] };
+                layouts = [ "Agents"; "Diff" ];
+              }
+          in
+          let opened words = match Self.Summoning.read map ~within:None words with Some (Summoned { ops; _ }) -> ops | _ -> [] in
+          let said words = match Self.Summoning.read map ~within:None words with Some (Summoned { said; ops = []; _ }) -> said | _ -> "" in
+          (match opened "открой терминал с тестами" with
+          | [ Place_view { view = "terminal"; dock = Bottom_dock; _ }; Open_object { ref = "teaide:terminal/t2" } ] -> true
+          | ops -> Test.fail_reportf "the terminal with tests: %d ops" (List.length ops))
+          && (match opened "вернись к треду про индекс" with
+             | [ Place_view { view = "threads"; _ }; Open_object { ref = "teaide:thread/v1" } ] -> true
+             | ops -> Test.fail_reportf "the thread about the index: %d ops" (List.length ops))
+          && (match Self.Summoning.read map ~within:None "покажи бюджет" with
+             | Some (Summoned { ops = [ Place_view { view = "settings"; _ }; Open_object { ref = "teaide:budget/today" } ]; said; _ }) ->
+                 String.starts_with ~prefix:"Today's spend: spent today: 2,300 tokens" said || Test.fail_reportf "the budget says %S" said
+             | _ -> Test.fail_reportf "покажи бюджет opens nothing")
+          && List.for_all
+               (fun words ->
+                 let listed = said words in
+                 List.for_all
+                   (fun part -> Self.Names.words part |> List.for_all (fun word -> List.mem word (Self.Names.words listed)))
+                   [ "Agents (layout, shown now)"; "README.md (file, in the editor)"; "Review room (view, the right dock of Agents)"; "zsh (terminal, running in test)" ]
+                 || Test.fail_reportf "%S lists %S" words listed)
+               [ "что у меня открыто"; "what is open"; "what's open?" ]);
+      Test.make ~name:"the model's answer to “put Sentry issues next to the diff” places the widget beside the diff in the Diff layout" ~count:1 Gen.unit (fun () ->
+          let map =
+            mapped { bodies = [ Widget_live { widget = Widget_id "SentryIssues"; shape = Card_shape; parts = [] } ]; seen = { Self.Catalogue.unseen with layouts = [ "Agents"; "Diff" ] } }
+          in
+          let words = "put Sentry issues next to the diff" in
+          let slice = Self.Slice.chosen map words in
+          Self.Summoning.read map ~within:None words = None
+          && List.mem "teaide:widget/SentryIssues" (List.map Self.Ref.to_uri (Self.Slice.refs slice))
+          && List.mem "teaide:layout/Diff" (List.map Self.Ref.to_uri (Self.Slice.refs slice))
+          &&
+          match
+            Self.Slice.read slice ~said:words "{\"ref\": \"teaide:widget/SentryIssues\", \"verb\": \"move\", \"side\": \"right\", \"layout\": \"teaide:layout/Diff\"}"
+          with
+          | Ok (Named { ops = [ Switch_layout { layout = "Diff" }; Place_view { view = "widget:SentryIssues"; dock = Right_dock; layout = Some "Diff" } ]; _ }) -> true
+          | Ok _ -> Test.fail_reportf "other ops"
+          | Error (`Slice refusal) -> Test.fail_reportf "%s" (Self.Slice.explained refusal));
     ]

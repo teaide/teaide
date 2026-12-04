@@ -224,6 +224,7 @@ type Overlay
     | Phones Devices.Offer
     | Mapping String
     | Trusting (List String)
+    | Describing { ref : String, lines : List ( String, String ) }
 
 
 {-| How the shell lays itself out: the workbench of a computer, or the Mobile arrangement of a phone or a tablet (a touch screen, or a window narrower than Carbon's md breakpoint).
@@ -1674,6 +1675,51 @@ update msg model =
             else if String.startsWith "bring:" answered.call then
                 ( { model | incoming = Incoming.brought model.incoming }, Cmd.none )
 
+            else if String.startsWith "described:" answered.call then
+                let
+                    texts key =
+                        Decode.map (String.join ", ") (Decode.oneOf [ Decode.at key (Decode.list Decode.string), Decode.succeed [] ])
+
+                    line label decoder =
+                        Decode.map (\said -> ( label, said )) decoder
+
+                    lines =
+                        Decode.decodeValue
+                            (Decode.map (List.filter (\( _, said ) -> not (String.isEmpty said)))
+                                (Decode.map8 (\a b c d e f g h -> [ a, b, c, d, e, f, g, h ])
+                                    (line "Kind" (Decode.field "kind" Decode.string))
+                                    (line "Shows" (Decode.field "about" Decode.string))
+                                    (line "Can" (texts [ "can", "acts" ]))
+                                    (line "Accepts" (texts [ "can", "messages" ]))
+                                    (line "Commands" (texts [ "can", "commands" ]))
+                                    (line "Where" (Decode.at [ "where", "place" ] Decode.string))
+                                    (line "Now" (Decode.at [ "where", "state" ] Decode.string))
+                                    (line "Seen by" (texts [ "where", "seen_by" ]))
+                                )
+                            )
+                            answered.result
+                in
+                case model.overlay of
+                    Describing describing ->
+                        ( { model
+                            | overlay =
+                                Describing
+                                    { describing
+                                        | lines =
+                                            case lines of
+                                                Ok read ->
+                                                    read
+
+                                                Err problem ->
+                                                    [ ( "Not read", Decode.errorToString problem ) ]
+                                    }
+                          }
+                        , Cmd.none
+                        )
+
+                    _ ->
+                        ( model, Cmd.none )
+
             else if String.startsWith "home:" answered.call then
                 homeDid (\home -> Home.answered answered.call (Ok answered.result) home) model
 
@@ -1923,6 +1969,14 @@ update msg model =
 
             else if String.startsWith "hosts:" refused.call then
                 hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
+
+            else if String.startsWith "described:" refused.call then
+                case model.overlay of
+                    Describing describing ->
+                        ( { model | overlay = Describing { describing | lines = [ ( "Not in the map", problemText refused.problem ) ] } }, Cmd.none )
+
+                    _ ->
+                        ( model, Cmd.none )
 
             else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
@@ -5091,6 +5145,11 @@ acted act model =
                                 Nothing ->
                                     ( model, Cmd.none )
 
+                        Widget.Offered Widget.Describe uri ->
+                            ( { model | calls = model.calls + 1, overlay = Describing { ref = uri, lines = [] } }
+                            , send (ToolCall { call = "described:" ++ String.fromInt model.calls, integration = "ui", tool = "entry", arguments = Encode.object [ ( "ref", Encode.string uri ) ] })
+                            )
+
                         Widget.Offered _ uri ->
                             ( { model
                                 | overlay =
@@ -5256,6 +5315,9 @@ objectOpened object model =
 
         MachineObject called ->
             update (ShowMachine (Hosts.MachineCard called)) model
+
+        TerminalObject session ->
+            Tuple.mapSecond (\shown -> Cmd.batch [ shown, browser (Encode.object [ ( "action", Encode.string "terminal" ), ( "session", Encode.string session ) ]) ]) (acted (Widget.ShowView "terminal") model)
 
         CoreObject _ ->
             ( model, Cmd.none )
@@ -8690,6 +8752,26 @@ workbench model =
                                 , Html.node "cds-modal-footer-button" [ attribute "kind" "primary", Html.Events.onClick PromptedAsk ] [ Html.text "Ask agents about the selection" ]
                                 ]
                             ]
+                        ]
+
+                    Describing describing ->
+                        [ Modal.view { name = "describe-object", label = describing.ref, heading = "Where it is and what it can do", size = Modal.Medium, close = Pressing Leave }
+                            [ case describing.lines of
+                                [] ->
+                                    Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text "Reading the self map…" ]
+
+                                lines ->
+                                    Html.dl [ class "describe-lines" ]
+                                        (List.concatMap
+                                            (\( label, said ) ->
+                                                [ Html.dt [ class "cds--type-label-01 tone-muted" ] [ Html.text label ]
+                                                , Html.dd [ class "cds--type-body-compact-01", attribute "data-line" label ] [ Html.text said ]
+                                                ]
+                                            )
+                                            lines
+                                        )
+                            ]
+                            []
                         ]
 
                     Trusting runs ->

@@ -15,12 +15,15 @@ type kind =
   | Person
   | File  (** A file of the project, by its path. *)
   | Diff
-  | Comment  (** A comment that starts a thread, written [thread]. *)
+  | Comment  (** A comment that starts a thread on a file or a widget. *)
   | Integration
   | Setting
   | Command  (** A command of the workspace program, by its id. *)
   | Evidence  (** The evidence card of a staged change, by the change's id. *)
   | Machine  (** A machine, by its ssh alias; [local] is this one. *)
+  | Terminal  (** A terminal session of the [terminal] integration, by its id. *)
+  | Thread  (** An Ask thread, by its conversation's id. *)
+  | Budget  (** A goal's budget, by the goal's id; [today] is the day's spend. *)
 
 type t = private { kind : kind; id : string }
 
@@ -28,6 +31,8 @@ type t = private { kind : kind; id : string }
 type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
 
 val kinds : kind list
+val word : kind -> string
+val kind_of_word : string -> kind option
 val make : kind -> string -> t option
 val of_uri : string -> (t, [> `Ref of error ]) result
 val to_uri : t -> string

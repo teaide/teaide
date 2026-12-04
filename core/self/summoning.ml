@@ -12,9 +12,45 @@ type reading =
 
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
+let kind_words : (string list * Ref.kind list) list =
+  [
+    ([ "view"; "views"; "вид" ], [ View; Widget ]);
+    ([ "widget"; "widgets"; "виджет"; "виджета"; "виджеты"; "виджетов"; "chart"; "charts"; "график"; "графики"; "графиком" ], [ Widget; View ]);
+    ([ "layout"; "layouts"; "раскладка"; "раскладку"; "раскладки"; "макет" ], [ Layout ]);
+    ([ "layer"; "layers"; "слой"; "слоя"; "слои" ], [ Layer ]);
+    ([ "pack"; "packs"; "пакет" ], [ Pack ]);
+    ([ "session"; "sessions"; "chat"; "chats"; "goal"; "goals"; "conversation"; "сессия"; "сессию"; "сессии"; "чат"; "цель"; "цели" ], [ Session ]);
+    ([ "agent"; "agents"; "агент"; "агента"; "агенты"; "агентов" ], [ Agent ]);
+    ([ "person"; "people"; "человек"; "коллега"; "коллегу" ], [ Person ]);
+    ([ "file"; "files"; "файл"; "файла"; "файлы" ], [ File ]);
+    ([ "diff"; "diffs"; "change"; "changes"; "дифф"; "изменение"; "изменения" ], [ Diff ]);
+    ([ "comment"; "comments"; "комментарий"; "комментария"; "коммент" ], [ Comment ]);
+    ([ "thread"; "threads"; "тред"; "треду"; "треда"; "треды"; "тредом" ], [ Thread; Comment ]);
+    ([ "integration"; "integrations"; "интеграция"; "интеграцию"; "интеграции" ], [ Integration ]);
+    ([ "setting"; "settings"; "настройка"; "настройку"; "настройки" ], [ Setting ]);
+    ([ "command"; "commands"; "команда"; "команду"; "команды" ], [ Command ]);
+    ([ "evidence"; "card"; "cards"; "карточка"; "карточку"; "доказательства" ], [ Evidence ]);
+    ([ "machine"; "machines"; "host"; "hosts"; "server"; "машина"; "машину"; "машине"; "машины"; "сервер"; "компьютер" ], [ Machine ]);
+    ([ "terminal"; "terminals"; "терминал"; "терминала"; "терминалы"; "терминале"; "терминалом" ], [ Terminal ]);
+    ([ "budget"; "budgets"; "spend"; "бюджет"; "бюджета"; "бюджеты"; "расход" ], [ Budget ]);
+  ]
+
+let kind_named word = List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words
+
+let kind_of word =
+  Option.fold
+    ~none:
+      (List.find_map
+         (fun (said, kinds) ->
+           match Names.bound word > 1 && List.exists (fun known -> Names.bound known > 1 && Names.distance word known = 1) said with true -> Some kinds | false -> None)
+         kind_words)
+    ~some:Option.some (kind_named word)
+
+let kinds_named phrase = List.sort_uniq compare (List.concat_map (fun word -> Option.value ~default:[] (kind_of word)) (Names.words (Names.key phrase)))
+
 let resolve map ~within action phrase =
-  let able = List.filter (fun entry -> List.mem action (Catalogue.can entry)) (Catalogue.entries map) in
-  let usable ref = Option.bind (Catalogue.find map ref) (fun entry -> match List.mem action (Catalogue.can entry) with true -> Some entry | false -> None) in
+  let able = List.filter (fun (entry : Catalogue.entry) -> List.mem action entry.can.acts) (Catalogue.entries map) in
+  let usable ref = Option.bind (Catalogue.find map ref) (fun (entry : Catalogue.entry) -> match List.mem action entry.can.acts with true -> Some entry | false -> None) in
   let counted ?(most = max_int) found =
     let unique =
       List.fold_left
@@ -61,36 +97,6 @@ let resolve map ~within action phrase =
             String.starts_with ~prefix:(key ^ " ") name || (Names.bound key > 0 && String.starts_with ~prefix:key name))
           entry.names)
       entries
-  in
-  let kind_words : (string list * Ref.kind list) list =
-    [
-      ([ "view"; "views"; "вид" ], [ View; Widget ]);
-      ([ "widget"; "widgets"; "виджет"; "виджета"; "виджеты"; "виджетов"; "chart"; "charts"; "график"; "графики"; "графиком" ], [ Widget; View ]);
-      ([ "layout"; "layouts"; "раскладка"; "раскладку"; "раскладки"; "макет" ], [ Layout ]);
-      ([ "layer"; "layers"; "слой"; "слоя"; "слои" ], [ Layer ]);
-      ([ "pack"; "packs"; "пакет" ], [ Pack ]);
-      ([ "session"; "sessions"; "chat"; "chats"; "goal"; "goals"; "conversation"; "сессия"; "сессию"; "сессии"; "чат"; "цель"; "цели" ], [ Session ]);
-      ([ "agent"; "agents"; "агент"; "агента"; "агенты"; "агентов" ], [ Agent ]);
-      ([ "person"; "people"; "человек"; "коллега"; "коллегу" ], [ Person ]);
-      ([ "file"; "files"; "файл"; "файла"; "файлы" ], [ File ]);
-      ([ "diff"; "diffs"; "change"; "changes"; "дифф"; "изменение"; "изменения" ], [ Diff ]);
-      ([ "comment"; "comments"; "thread"; "threads"; "комментарий"; "комментария"; "коммент"; "тред" ], [ Comment ]);
-      ([ "integration"; "integrations"; "интеграция"; "интеграцию"; "интеграции" ], [ Integration ]);
-      ([ "setting"; "settings"; "настройка"; "настройку"; "настройки" ], [ Setting ]);
-      ([ "command"; "commands"; "команда"; "команду"; "команды" ], [ Command ]);
-      ([ "evidence"; "card"; "cards"; "карточка"; "карточку"; "доказательства" ], [ Evidence ]);
-      ([ "machine"; "machines"; "host"; "hosts"; "server"; "машина"; "машину"; "машине"; "машины"; "сервер"; "компьютер" ], [ Machine ]);
-    ]
-  in
-  let kind_named word = List.find_map (fun (said, kinds) -> match List.mem word said with true -> Some kinds | false -> None) kind_words in
-  let kind_of word =
-    Option.fold
-      ~none:
-        (List.find_map
-           (fun (said, kinds) ->
-             match Names.bound word > 1 && List.exists (fun known -> Names.bound known > 1 && Names.distance word known = 1) said with true -> Some kinds | false -> None)
-           kind_words)
-      ~some:Option.some (kind_named word)
   in
   let pointed () =
     match List.mem key (Catalogue.pointing map) with
@@ -175,10 +181,72 @@ let said_words text = List.filter (fun word -> word <> "") (String.split_on_char
 let reach text = fst (shared (said_words text))
 let audience reach by = Option.map (fun by -> match reach with Speaker -> Protocol.To_speaker { by } | Everyone -> To_everyone { by }) by
 
+let acting reach (entry : Catalogue.entry) action side =
+  let where : Protocol.dock_side -> string = function Code_dock | Left_dock -> "on the left" | Right_dock -> "on the right" | Bottom_dock -> "below" in
+  let uri = Ref.to_uri entry.ref in
+  let opened = match entry.ref.kind with View | Widget -> [] | _ -> [ Protocol.Open_object { ref = uri } ] in
+  let told said = match entry.ref.kind with Budget -> entry.title ^ ": " ^ entry.about ^ "." | _ -> said in
+  match (action, entry.where.place) with
+  | (Catalogue.Show | Focus), Catalogue.Panel { view; dock } ->
+      let dock = Option.value ~default:dock side in
+      Some { reach; said = told (entry.title ^ " is " ^ where dock ^ "."); ops = Protocol.Place_view { view; dock; layout = None } :: opened }
+  | Hide, Panel { dock; _ } -> Some { reach; said = entry.title ^ " is hidden."; ops = [ Hide_dock { dock; layout = None } ] }
+  | Move, Panel { view; _ } ->
+      Option.map (fun dock -> { reach; said = entry.title ^ " is " ^ where dock ^ " now."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }) side
+  | (Show | Focus | Chat), Conversation { goal = Goal_id goal } ->
+      Some
+        {
+          reach;
+          said = told ("The chat of " ^ entry.title ^ " is open.");
+          ops =
+            List.map
+              (fun ref -> Protocol.Open_object { ref = Ref.to_uri ref })
+              (Option.to_list (Ref.make Session goal) @ match entry.ref.kind with Agent | Budget -> [ entry.ref ] | _ -> []);
+        }
+  | (Show | Focus), Document -> Some { reach; said = entry.title ^ " is open."; ops = opened }
+  | (Show | Focus | Follow), Presence -> Some { reach; said = "Following " ^ entry.title ^ "."; ops = opened }
+  | (Show | Switch), Arrangement ->
+      Some
+        {
+          reach;
+          said = entry.title ^ " is shown.";
+          ops = [ (match entry.ref.kind with Pack -> Protocol.Switch_workspace { pack = entry.ref.id } | _ -> Switch_layout { layout = entry.ref.id }) ];
+        }
+  | Show, Runnable -> Some { reach; said = "Ran " ^ entry.title ^ "."; ops = opened }
+  | (Show | Focus), Inside container -> Some { reach; said = entry.title ^ " is open."; ops = Protocol.Open_object { ref = Ref.to_uri container } :: opened }
+  | Hide, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
+  | Move, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
+  | Chat, (Panel _ | Document | Presence | Arrangement | Runnable | Inside _)
+  | Follow, (Panel _ | Conversation _ | Document | Arrangement | Runnable | Inside _)
+  | Switch, (Panel _ | Conversation _ | Document | Presence | Runnable | Inside _)
+  | Focus, (Arrangement | Runnable) ->
+      None
+
+let noun : Ref.kind -> string = function
+  | View -> "view"
+  | Widget -> "widget"
+  | Layout -> "layout"
+  | Layer -> "layer"
+  | Pack -> "workspace"
+  | Session -> "session"
+  | Agent -> "agent"
+  | Person -> "person"
+  | File -> "file"
+  | Diff -> "change"
+  | Comment -> "comment"
+  | Integration -> "integration"
+  | Setting -> "setting"
+  | Command -> "command"
+  | Evidence -> "evidence"
+  | Machine -> "machine"
+  | Terminal -> "terminal"
+  | Thread -> "thread"
+  | Budget -> "budget"
+
 let read map ~within text =
   let reach, words = shared (said_words text) in
   let gestures : (string * Catalogue.action) list =
-    List.map (fun verb -> (verb, Catalogue.Show)) [ "show"; "open"; "activate"; "display"; "bring"; "покажи"; "открой"; "включи"; "активируй"; "выведи" ]
+    List.map (fun verb -> (verb, Catalogue.Show)) [ "show"; "open"; "activate"; "display"; "bring"; "go"; "return"; "reopen"; "resume"; "покажи"; "открой"; "включи"; "активируй"; "выведи"; "вернись"; "вернемся"; "вернёмся"; "вернуться" ]
     @ List.map (fun verb -> (verb, Catalogue.Hide)) [ "hide"; "close"; "dismiss"; "спрячь"; "скрой"; "закрой"; "убери" ]
     @ List.map (fun verb -> (verb, Catalogue.Move)) [ "put"; "move"; "place"; "dock"; "перенеси"; "перемести"; "поставь"; "положи" ]
     @ List.map (fun verb -> (verb, Catalogue.Focus)) [ "focus"; "сфокусируй" ]
@@ -189,47 +257,6 @@ let read map ~within text =
       ("left", Code_dock); ("right", Right_dock); ("bottom", Bottom_dock); ("below", Bottom_dock); ("down", Bottom_dock); ("beside", Right_dock); ("слева", Code_dock);
       ("влево", Code_dock); ("налево", Code_dock); ("справа", Right_dock); ("вправо", Right_dock); ("направо", Right_dock); ("снизу", Bottom_dock); ("вниз", Bottom_dock);
     ]
-  in
-  let where : Protocol.dock_side -> string = function Code_dock | Left_dock -> "on the left" | Right_dock -> "on the right" | Bottom_dock -> "below" in
-  let acted (entry : Catalogue.entry) action side =
-    let uri = Ref.to_uri entry.ref in
-    let opened = match entry.ref.kind with View | Widget -> [] | _ -> [ Protocol.Open_object { ref = uri } ] in
-    match (action, entry.where.place) with
-    | (Catalogue.Show | Focus), Catalogue.Panel { view; dock } ->
-        let dock = Option.value ~default:dock side in
-        Some { reach; said = entry.title ^ " is " ^ where dock ^ "."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }
-    | Hide, Panel { dock; _ } -> Some { reach; said = entry.title ^ " is hidden."; ops = [ Hide_dock { dock; layout = None } ] }
-    | Move, Panel { view; _ } ->
-        Option.map (fun dock -> { reach; said = entry.title ^ " is " ^ where dock ^ " now."; ops = Protocol.Place_view { view; dock; layout = None } :: opened }) side
-    | (Show | Focus | Chat), Conversation { goal = Goal_id goal } ->
-        Some
-          {
-            reach;
-            said = "The chat of " ^ entry.title ^ " is open.";
-            ops =
-              List.map
-                (fun ref -> Protocol.Open_object { ref = Ref.to_uri ref })
-                (Option.to_list (Ref.make Session goal) @ match entry.ref.kind with Agent -> [ entry.ref ] | _ -> []);
-          }
-    | (Show | Focus), Document -> Some { reach; said = entry.title ^ " is open."; ops = opened }
-    | (Show | Focus | Follow), Presence -> Some { reach; said = "Following " ^ entry.title ^ "."; ops = opened }
-    | (Show | Switch), Arrangement ->
-        Some
-          {
-            reach;
-            said = entry.title ^ " is shown.";
-            ops = [ (match entry.ref.kind with Pack -> Protocol.Switch_workspace { pack = entry.ref.id } | _ -> Switch_layout { layout = entry.ref.id }) ];
-          }
-    | Show, Runnable -> Some { reach; said = "Ran " ^ entry.title ^ "."; ops = opened }
-    | (Show | Focus), Inside container ->
-        Some { reach; said = entry.title ^ " is open."; ops = Protocol.Open_object { ref = Ref.to_uri container } :: opened }
-    | Hide, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
-    | Move, (Conversation _ | Document | Presence | Arrangement | Runnable | Inside _)
-    | Chat, (Panel _ | Document | Presence | Arrangement | Runnable | Inside _)
-    | Follow, (Panel _ | Conversation _ | Document | Arrangement | Runnable | Inside _)
-    | Switch, (Panel _ | Conversation _ | Document | Presence | Runnable | Inside _)
-    | Focus, (Arrangement | Runnable) ->
-        None
   in
   let machine phrase = match resolve map ~within Show ("machine " ^ phrase) with Found ({ ref = { kind = Machine; _ }; _ } as entry) -> Some entry | Found _ | Between _ | Unknown -> None in
   let connecting () =
@@ -271,7 +298,7 @@ let read map ~within text =
     Option.bind
       (match words with "что" :: "открыто" :: (_ :: _ as rest) | "what" :: "is" :: "open" :: (_ :: _ as rest) | "what" :: "open" :: (_ :: _ as rest) -> Some rest | _ -> None)
       (fun rest ->
-        Option.bind (machine (String.concat " " rest)) (fun entry -> Option.map (fun summoned -> Summoned summoned) (acted entry Show None)))
+        Option.bind (machine (String.concat " " rest)) (fun entry -> Option.map (fun summoned -> Summoned summoned) (acting reach entry Show None)))
   in
   let defining () =
     let defined = [ "defined"; "declared"; "определён"; "определен"; "определена"; "определено"; "определяется"; "объявлен"; "объявлена" ] in
@@ -328,10 +355,36 @@ let read map ~within text =
     | _, _, Some _ -> Some (Toolchain Which_toolchain)
     | _, _, None -> None
   in
-  match (Option.fold ~none:(toolchain ()) ~some:Option.some (defining ()), connecting (), looked (), words) with
-  | Some reading, _, _, _ | None, Some reading, _, _ | None, None, Some reading, _ -> Some reading
-  | None, None, None, ([] | [ _ ]) -> None
-  | None, None, None, verb :: rest ->
+  let listed () =
+    match words with
+    | [ "what"; "open" ] | [ "what"; "is"; "open" ] | [ "what"; "do"; "i"; "have"; "open" ] | [ "what"; "have"; "i"; "got"; "open" ] | [ "что"; "открыто" ] | [ "что"; "у"; "меня"; "открыто" ] ->
+        let shown =
+          List.filter_map
+            (fun (entry : Catalogue.entry) ->
+              match (entry.ref.kind, entry.where.state) with
+              | Layer, _ | _, Closed -> None
+              | _, Open where -> Some (entry.title ^ " (" ^ noun entry.ref.kind ^ ", " ^ where ^ ")"))
+            (Catalogue.entries map)
+        in
+        Some
+          (Summoned
+             {
+               reach;
+               ops = [];
+               said =
+                 (match shown with
+                 | [] -> "Nothing is open that I can see."
+                 | _ :: _ ->
+                     "Open now: "
+                     ^ String.concat "; " (List.filteri (fun at _ -> at < 12) shown)
+                     ^ (match List.length shown - 12 with more when more > 0 -> "; and " ^ string_of_int more ^ " more." | _ -> "."));
+             })
+    | _ -> None
+  in
+  match (Option.fold ~none:(toolchain ()) ~some:Option.some (defining ()), connecting (), looked (), listed (), words) with
+  | Some reading, _, _, _, _ | None, Some reading, _, _, _ | None, None, Some reading, _, _ | None, None, None, Some reading, _ -> Some reading
+  | None, None, None, None, ([] | [ _ ]) -> None
+  | None, None, None, None, verb :: rest ->
       Option.bind (List.assoc_opt verb gestures) (fun action ->
           let side, target =
             match List.rev rest with last :: before when List.mem_assoc last sides -> (List.assoc_opt last sides, List.rev before) | _ -> (None, rest)
@@ -339,35 +392,16 @@ let read map ~within text =
           let phrase = Option.value ~default:(String.concat " " target) (List.find_opt (String.starts_with ~prefix:"teaide:") (String.split_on_char ' ' (String.trim text))) in
           match (phrase, resolve map ~within action phrase) with
           | "", _ | _, Unknown -> None
-          | _, Found entry -> Option.map (fun summoned -> Summoned summoned) (acted entry action side)
+          | _, Found entry -> Option.map (fun summoned -> Summoned summoned) (acting reach entry action side)
           | _, Between (first, second, rest) -> (
-              let noun (entry : Catalogue.entry) =
-                match entry.ref.kind with
-                | View -> "view"
-                | Widget -> "widget"
-                | Layout -> "layout"
-                | Layer -> "layer"
-                | Pack -> "workspace"
-                | Session -> "session"
-                | Agent -> "agent"
-                | Person -> "person"
-                | File -> "file"
-                | Diff -> "change"
-                | Comment -> "comment"
-                | Integration -> "integration"
-                | Setting -> "setting"
-                | Command -> "command"
-                | Evidence -> "evidence"
-                | Machine -> "machine"
-              in
               let labelled =
-                List.filter_map (fun (entry : Catalogue.entry) -> Option.map (fun summoned -> (entry, summoned)) (acted entry action side)) (first :: second :: rest)
+                List.filter_map (fun (entry : Catalogue.entry) -> Option.map (fun summoned -> (entry, summoned)) (acting reach entry action side)) (first :: second :: rest)
               in
               let label (entry : Catalogue.entry) =
-                let plain = entry.title ^ " (" ^ noun entry ^ ")" in
-                match List.length (List.filter (fun ((other : Catalogue.entry), _) -> other.title = entry.title && noun other = noun entry) labelled) with
+                let plain = entry.title ^ " (" ^ noun entry.ref.kind ^ ")" in
+                match List.length (List.filter (fun ((other : Catalogue.entry), _) -> other.title = entry.title && other.ref.kind = entry.ref.kind) labelled) with
                 | 0 | 1 -> plain
-                | _ -> entry.title ^ " (" ^ noun entry ^ " " ^ entry.ref.id ^ ")"
+                | _ -> entry.title ^ " (" ^ noun entry.ref.kind ^ " " ^ entry.ref.id ^ ")"
               in
               match labelled with
               | [] -> None

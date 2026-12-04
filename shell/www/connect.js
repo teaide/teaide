@@ -227,6 +227,14 @@ app.ports.browser.subscribe(async (order) => {
       tell({ tag: "notified", target: order.target });
       shown.close?.();
     };
+  } else if (order.action === "terminal") {
+    // A terminal named by words: the bottom panel's terminal shows that session, in its tab or a new one, once it is drawn.
+    const apply = (tries) => {
+      const shown = [...document.querySelectorAll("x-terminal")].find((terminal) => !String(terminal.place ?? terminal.getAttribute("place") ?? "").startsWith("worktree:"));
+      if (shown) shown.session = order.session;
+      else if (tries < 120) requestAnimationFrame(() => apply(tries + 1));
+    };
+    apply(0);
   } else if (order.action === "follow") {
     window.dispatchEvent(new CustomEvent("teaide-follow", { detail: order.person }));
   } else if (order.action === "focus-surface") {

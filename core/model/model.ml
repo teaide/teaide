@@ -40,6 +40,7 @@ type provider =
       questions : question list;
       widgets : made list;
       arrangements : arranged list;
+      resolutions : arranged list;
       critiques : critiqued list;
       received : string;
       stepped : string option;
@@ -60,6 +61,7 @@ type cue =
   | Doing of { goal : string; part : string; round : int }
   | Asking of { question : string }
   | Arranging of { words : string }
+  | Resolving of { words : string }
   | Critiquing of { subject : string }
 
 let read ~project =
@@ -154,6 +156,10 @@ let read ~project =
                        List.map
                          (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
                          (Option.value ~default:[] (to_option to_list (member "arrangements" recorded)));
+                     resolutions =
+                       List.map
+                         (fun arranged -> { words = Option.value ~default:"" (to_string_option (member "words" arranged)); replies = turns (member "turns" arranged) })
+                         (Option.value ~default:[] (to_option to_list (member "resolutions" recorded)));
                      critiques =
                        List.map
                          (fun critiqued -> { subject = Option.value ~default:"" (to_string_option (member "subject" critiqued)); answers = turns (member "turns" critiqued) })
@@ -275,6 +281,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
     | Doing { part; _ } -> "part: " ^ part
     | Asking { question } -> "question: " ^ question
     | Arranging { words } -> "arrangement: " ^ words
+    | Resolving { words } -> "resolution: " ^ words
     | Critiquing { subject } -> "critic: " ^ subject
   in
   let lined text = `List (List.map (fun line -> `String line) (String.split_on_char '\n' text)) in
@@ -295,6 +302,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
           ]
       | Asking { question } -> [ Entry { collection = "questions"; field = "question"; name = question }; Turns { list = "turns"; index = told } ]
       | Arranging { words } -> [ Entry { collection = "arrangements"; field = "words"; name = words }; Turns { list = "turns"; index = told } ]
+      | Resolving { words } -> [ Entry { collection = "resolutions"; field = "words"; name = words }; Turns { list = "turns"; index = told } ]
       | Critiquing { subject } -> [ Entry { collection = "critiques"; field = "subject"; name = subject }; Turns { list = "turns"; index = told } ]
     in
     let recorded =
@@ -443,7 +451,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
         result)
   @@
   match t.provider with
-  | Replay { goals; questions; widgets; arrangements; critiques; received; stepped; _ } -> (
+  | Replay { goals; questions; widgets; arrangements; resolutions; critiques; received; stepped; _ } -> (
       let lowered = String.lowercase_ascii in
       let within text piece =
         let text = lowered text and piece = lowered piece in
@@ -477,6 +485,8 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
             found (Option.map (fun (recorded : question) -> recorded.replies) (picked (fun (recorded : question) -> recorded.question) question questions))
         | Arranging { words } ->
             found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words arrangements))
+        | Resolving { words } ->
+            found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words resolutions))
         | Critiquing { subject } ->
             found (Option.map (fun (recorded : critiqued) -> recorded.answers) (picked (fun (recorded : critiqued) -> recorded.subject) subject critiques))
         | Planning { goal } -> found (Option.map (fun (recorded : goal) -> recorded.planner) (recorded goal))
@@ -576,7 +586,7 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                 ("stream", `Bool true);
                 ("thinking", `Assoc [ ("type", `String "adaptive"); ("display", `String "summarized") ]);
                 ( "output_config",
-                  `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
+                  `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ | Resolving _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
               ]
              @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
              @ [

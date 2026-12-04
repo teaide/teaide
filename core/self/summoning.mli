@@ -6,7 +6,8 @@
     someone has open ("what Mira has open"); an exact name; a kind word with a name or with words of what it shows
     ("агента Sentry issue", "Mira's comment", "the chart with deploys"); a misspelt name within the bound; a name's
     beginning ("the Sentry panel", "видже"); words of what one thing shows. Every step counts only the things the verb
-    can act on. Two to four candidates make one question with each as an answer; anything else is left to the model. *)
+    can act on. Two to four candidates make one question with each as an answer; anything else is left to the model
+    with a slice of the map ([Slice]). "What is open" ("что у меня открыто") lists what is open and where. *)
 
 (** Whose shells open what words name: the speaker's own, or everyone's when the words say so ("for everyone",
     "покажи всем"). *)
@@ -36,6 +37,16 @@ type reading =
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
 val resolve : Catalogue.t -> within:Protocol.goal_id option -> Catalogue.action -> string -> resolved
+
+(** The kinds the words of a phrase name ("терминал", "threads", "бюджет"), none when they name no kind. *)
+val kinds_named : string -> Ref.kind list
+
+(** What an action does to an entry, moved to [side] when the words name one; none when the action cannot act on it. *)
+val acting : reach -> Catalogue.entry -> Catalogue.action -> Protocol.dock_side option -> summoned option
+
+(** How a kind is called in a question's answers. *)
+val noun : Ref.kind -> string
+
 val read : Catalogue.t -> within:Protocol.goal_id option -> string -> reading option
 
 (** How far words reach, whatever they do. *)

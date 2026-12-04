@@ -1,5 +1,5 @@
 let fillers =
-  [ "the"; "my"; "a"; "an"; "up"; "panel"; "pane"; "please"; "on"; "at"; "to"; "in"; "of"; "with"; "for"; "me"; "панель"; "пожалуйста"; "мне"; "на"; "с"; "со"; "для"; "за" ]
+  [ "the"; "my"; "a"; "an"; "up"; "panel"; "pane"; "please"; "on"; "at"; "to"; "in"; "of"; "with"; "for"; "me"; "панель"; "пожалуйста"; "мне"; "на"; "с"; "со"; "для"; "за"; "к"; "ко"; "про"; "back"; "about" ]
 
 let letters word =
   let rec go at found =
@@ -126,7 +126,19 @@ let distance first second =
 let bound word = match Array.length (letters word) with n when n < 4 -> 0 | n when n <= 6 -> 1 | _ -> 2
 
 let fits token word =
+  let stems =
+    [
+      ("тест", "test"); ("сборк", "build"); ("индекс", "index"); ("бюджет", "budget"); ("терминал", "terminal"); ("ошибк", "error"); ("лог", "log");
+      ("сервер", "server"); ("деплой", "deploy"); ("файл", "file"); ("ревью", "review"); ("коммент", "comment"); ("тред", "thread"); ("виджет", "widget");
+      ("агент", "agent"); ("расход", "spen"); ("поиск", "search"); ("график", "chart"); ("задач", "task"); ("проблем", "problem");
+    ]
+  in
   token = word
   || (Array.length (letters token) >= 4 && String.starts_with ~prefix:token word)
   || (Array.length (letters word) >= 4 && String.starts_with ~prefix:word token)
   || (bound token > 0 && distance token word <= bound token)
+  || List.exists
+       (fun (russian, english) ->
+         (String.starts_with ~prefix:russian token && String.starts_with ~prefix:english word)
+         || (String.starts_with ~prefix:russian word && String.starts_with ~prefix:english token))
+       stems
