@@ -3,9 +3,9 @@
 // The "remote" is this machine. A master (-M -N -S socket) listens on the control socket as ssh's does; -O check,
 // exit and forward speak to it; a command runs through sh -c and ends when the master ends, as a multiplexed ssh
 // session does; a forward (-L socket:host:port) is a detached process that relays a Unix socket to the TCP port and
-// ends with the master.
+// ends with the master. While the file TEAIDE_FAKE_SSH_DOWN names exists, every call fails as an unreachable host.
 import { spawn } from "node:child_process";
-import { rmSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { createServer, connect } from "node:net";
 import { fileURLToPath } from "node:url";
 
@@ -21,7 +21,11 @@ const whileUp = (link, end) => {
   link.on("error", end);
 };
 
-if (args[0] === "--forwarder") {
+const down = process.env.TEAIDE_FAKE_SSH_DOWN;
+if (down && existsSync(down) && args[0] !== "--forwarder") {
+  process.stderr.write("ssh: connect to host fixture port 22: Connection refused\n");
+  process.exit(255);
+} else if (args[0] === "--forwarder") {
   const [, local, port, control] = args;
   const link = await attached(control);
   if (link === null) process.exit(255);

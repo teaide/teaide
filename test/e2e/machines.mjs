@@ -1,0 +1,200 @@
+// A machine over ssh as part of the OS (docs/collaboration.md, "Machines"): words with no model ask which machine,
+// proposing the aliases of the person's ssh config; the person picks one and allows it; its folder is mounted as
+// /<alias>; an agent's grep reaches it as one Search; the link is cut; the card and the agent's step line say offline.
+// The transport is fixtures/fake-ssh.mjs and HOME is a scratch folder with its own ~/.ssh: the person's real ssh is
+// never read. The model is a recorded script. Usage: node machines.mjs [build dir].
+import { chromium } from "playwright-core";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { builtinOnly } from "./chrome.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const teaide = join(build, "core/bin/main.exe");
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
+};
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const until = async (probe, timeout = 30000, every = 300) => {
+  const deadline = Date.now() + timeout;
+  for (;;) {
+    const value = await probe().catch(() => null);
+    if (value || Date.now() > deadline) return value;
+    await sleep(every);
+  }
+};
+
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-machines-")));
+const home = join(scratch, "home");
+mkdirSync(join(home, ".ssh"), { recursive: true });
+writeFileSync(
+  join(home, ".ssh/config"),
+  [
+    "IdentityFile ~/.ssh/id_everywhere",
+    "Host work",
+    "  HostName 10.9.8.7",
+    "  User dev",
+    "  IdentityFile ~/.ssh/id_work",
+    "Host build-box",
+    "  HostName build.lan",
+    "  ProxyJump work",
+    "  CertificateFile ~/.ssh/build-cert.pub",
+    "Host *.corp",
+    "  User nobody",
+    "",
+  ].join("\n"),
+);
+writeFileSync(join(home, ".ssh/known_hosts"), ["10.9.8.7 ssh-ed25519 AAAAC3NzaFixture", "|1|aGFzaGVk|c2VjcmV0 ssh-ed25519 AAAAC3NzaHashed", ""].join("\n"));
+mkdirSync(join(home, "notes"));
+writeFileSync(join(home, "notes/needle.txt"), "the needle is here\n");
+const down = join(scratch, "ssh-down");
+const fakeSsh = join(here, "fixtures/fake-ssh.mjs");
+chmodSync(fakeSsh, 0o755);
+const env = { ...process.env, HOME: home, TEAIDE_HOME: join(scratch, "local"), TEAIDE_SSH: fakeSsh, TEAIDE_FAKE_SSH_DOWN: down, TEAIDE_NAME: "Dev" };
+
+const project = join(scratch, "project");
+mkdirSync(project);
+const identity = { GIT_AUTHOR_NAME: "Dev", GIT_AUTHOR_EMAIL: "dev@example.com", GIT_COMMITTER_NAME: "Dev", GIT_COMMITTER_EMAIL: "dev@example.com" };
+const git = (...args) => execFileSync("git", ["-C", project, ...args], { env: { ...process.env, ...identity }, encoding: "utf8" }).trim();
+git("init", "-q", "-b", "main");
+writeFileSync(join(project, "README.md"), "# Local\n");
+git("add", "-A");
+git("commit", "-qm", "Start");
+writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
+const program = (body) => ["```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task String String", "main =", ...body, "```"];
+const grep = ["    grepIn work { pattern = \"needle\", glob = \"**\" }", "        |> map (\\found -> String.join \",\" (List.map .path found))", '        |> onError (\\_ -> succeed "work offline")'];
+const goal = (key, said) => ({
+  goal: key,
+  planner: [
+    { reply: ["Looking on the work machine.", "", ...program(grep)], input: 600, output: 50 },
+    { reply: ["One report.", "", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Report", brief: `Say ${said}` }] }), "```"], input: 700, output: 40 },
+  ],
+  parts: [{ part: said, turns: [{ reply: [`${said}.`], input: 800, output: 20 }] }],
+});
+mkdirSync(join(project, ".teaide"));
+writeFileSync(
+  join(project, ".teaide/turns.json"),
+  JSON.stringify({ goals: [goal("Find the needle", "where the needle is"), goal("Look for the haystack", "that work is offline")], questions: [], threads: [], widgets: [] }),
+);
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
+
+const cli = (args) => {
+  const ran = spawnSync(teaide, args, { env, encoding: "utf8", timeout: 180000 });
+  let json = null;
+  try {
+    json = JSON.parse(ran.stdout);
+  } catch {}
+  return { status: ran.status, out: ran.stdout, err: ran.stderr, json };
+};
+process.on("exit", () => {
+  spawnSync(teaide, ["daemon", "stop"], { env, timeout: 10000 });
+  spawnSync(teaide, ["daemon", "stop"], { env: { ...env, TEAIDE_HOME: join(home, ".teaide") }, timeout: 10000 });
+});
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+
+const opened = cli(["open", project, "--json"]);
+const url = opened.json?.project?.url ?? "";
+check("the project opens through the daemon", /^http:\/\/127\.0\.0\.1:\d+\/\?token=/.test(url), `${opened.status} ${opened.out} ${opened.err}`);
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e)));
+await page.goto(builtinOnly(url), { timeout: 120000 });
+await until(() => page.evaluate(() => document.querySelectorAll("cds-side-nav-link").length >= 3), 60000);
+const wire = (frame) =>
+  page.evaluate(async (frame) => {
+    const token = new URL(location.href).searchParams.get("token");
+    const socket = new WebSocket(`ws://${location.host}/ws?token=${token}`);
+    await new Promise((opened, failed) => ((socket.onopen = opened), (socket.onerror = failed)));
+    if (frame.kind !== "tool.call") {
+      socket.send(JSON.stringify(frame));
+      await new Promise((r) => setTimeout(r, 300));
+      socket.close();
+      return null;
+    }
+    const reply = new Promise((answered) => {
+      socket.onmessage = (message) => {
+        const got = JSON.parse(message.data);
+        if (got.reply && (got.reply.kind === "tool.answered" || got.reply.kind === "tool.refused") && got.reply.payload.call === frame.payload.call) answered(got.reply);
+      };
+    });
+    socket.send(JSON.stringify(frame));
+    const answer = await reply;
+    socket.close();
+    return answer.kind === "tool.answered" ? answer.payload.result : { refused: answer.payload.problem };
+  }, frame);
+const tool = (integration, name, args = {}) => wire({ kind: "tool.call", payload: { call: `m-${Math.random().toString(16).slice(2)}`, integration, tool: name, arguments: args } });
+const events = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+const machine = async () => ((await tool("machines", "list"))?.machines ?? []).find((m) => m.alias === "work");
+
+// 1. Words, with no model: which machine? The person's ssh aliases are the options; "work" is picked and allowed.
+const known = (await tool("machines", "known"))?.known ?? [];
+const proposed = JSON.stringify(known);
+check("machines.known proposes the ssh config's aliases with their hosts, never a pattern", known.some((p) => p.alias === "work") && known.some((p) => p.alias === "build-box" && p.jump === "work") && !/corp/.test(proposed), proposed);
+check("and never a key path, a certificate or a hashed host", !/id_|cert|\.ssh|aGFzaGVk|AAAA/.test(proposed), proposed);
+await tool("agents", "start_goal", { text: "подключи меня по ssh" });
+const asked = await until(async () => events().find((e) => e.kind === "decision.asked"), 120000, 500);
+const options = asked?.payload?.options ?? [];
+check("the question card proposes the fixture's aliases and another…", options.some((o) => /^work\b/.test(o)) && options.some((o) => /^build-box\b/.test(o)) && options.includes("another…"), JSON.stringify(asked));
+await wire({ kind: "decision.answer", payload: { decision: asked?.payload?.decision ?? "", choice: options.find((o) => /^work\b/.test(o)) ?? "work" } });
+const consent = await until(async () => events().find((e) => e.kind === "consent.asked"), 30000);
+check("connecting waits for the person's consent, naming the host, the folder and what agents may do", /work/.test(JSON.stringify(consent)) && /read/.test(JSON.stringify(consent)), JSON.stringify(consent).slice(0, 400));
+await wire({ kind: "consent.answer", payload: { consent: consent?.payload?.consent ?? "", grant: "once" } });
+const connected = await until(async () => {
+  const found = await machine();
+  return found?.state === "connected" ? found : null;
+}, 180000, 1000);
+check("work is connected and its home folder mounted as /work", connected?.mount === "/work", JSON.stringify(await machine()));
+const finished = await until(async () => events().find((e) => e.kind === "agent.finished" && /Connected to work/.test(e.payload.summary)), 30000);
+check("the agent's reply says what is mounted and that keys stay with ssh", /mounted as \/work/.test(finished?.payload?.summary ?? "") && /keys/.test(finished?.payload?.summary ?? ""), JSON.stringify(finished));
+check("the journal says the machine connected", events().some((e) => e.kind === "machine.connected" && e.payload.mount === "/work"));
+
+// 2. An agent's grep goes through the mount as one Search on the remote daemon.
+await tool("agents", "start_goal", { text: "Find the needle on work" });
+const journal = () =>
+  readdirSync(join(project, ".teaide/log/agents"))
+    .map((file) => readFileSync(join(project, ".teaide/log/agents", file), "utf8"))
+    .join("\n");
+const searched = await until(async () => (/notes\/needle\.txt/.test(journal()) ? journal() : null), 120000, 1000);
+check("an agent's grep of /work found notes/needle.txt on the machine", !!searched, journal().slice(-800));
+check("the grep reached the remote daemon as exactly one Search", (await machine())?.asked?.search === 1, JSON.stringify(await machine()));
+
+// 3. The link is cut: the card says offline, and so does the next agent's step line.
+writeFileSync(down, "");
+const killed = spawnSync("pgrep", ["-f", "--", "-M -N -S"], { encoding: "utf8" })
+  .stdout.trim()
+  .split("\n")
+  .filter((pid) => pid && spawnSync("ps", ["-ww", "-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim().endsWith("-- work"))
+  .map((pid) => (process.kill(Number(pid), "SIGKILL"), pid));
+check("the ssh link to work was cut", killed.length > 0, "no ssh master found");
+const offline = await until(async () => {
+  const found = await machine();
+  return found?.state === "offline" ? found : null;
+}, 60000, 1000);
+check("machines.list says work is offline, in plain words", !!offline && /down|reconnect|refused|reach/i.test(offline.why ?? ""), JSON.stringify(await machine()));
+await page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].find((link) => /Projects/.test(link.textContent))?.click());
+await until(() => page.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /^work/.test(n.getAttribute("label") ?? ""))), 15000);
+await page.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].find((n) => /^work/.test(n.getAttribute("label") ?? ""))?.click());
+check(
+  "the machine's card shows it offline, with why",
+  !!(await until(() => page.evaluate(() => document.querySelector("#machine-card")?.getAttribute("data-state") === "offline" && /offline: /.test(document.querySelector("#machine-state")?.innerText ?? "")), 15000)),
+  await page.evaluate(() => document.querySelector("#hosts-detail, #machine-card")?.innerText ?? document.body.innerText.slice(0, 400)),
+);
+await tool("agents", "start_goal", { text: "Look for the haystack on work" });
+const stepped = await until(async () => events().find((e) => e.kind === "agent.step" && /^offline: \/work: /.test(e.payload.description)), 60000);
+check("the next agent's step line says /work is offline", !!stepped, JSON.stringify(events().filter((e) => e.kind === "agent.step").map((e) => e.payload.description)));
+check("no page errors", errors.length === 0, errors.join("; "));
+
+await browser.close();
+const failed = results.filter((r) => !r.ok);
+console.log(`\n${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length === 0 ? 0 : 1);
