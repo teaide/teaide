@@ -154,6 +154,12 @@ check(
   ["self-review 0", "self-review 1"].every((label) => [288, 960].every((width) => testerShots.some((event) => event.payload.label === label && event.payload.width === width))),
   JSON.stringify(testerShots.map((event) => event.payload)),
 );
+const shotStyles = testerShots.map((event) => join(project, ".teaide/design/shots", `${event.payload.shot}.styles.json`)).filter((file) => existsSync(file));
+check(
+  "the self-review shoots the widget alone, with no shell header around it",
+  shotStyles.length > 0 && shotStyles.every((file) => !/cds-header|#mobile/.test(readFileSync(file, "utf8"))),
+  `${shotStyles.length} styles files`,
+);
 const fixPrompt = received().filter((turn) => turn.cue.startsWith("widget: A query tester"))[1]?.last ?? "";
 check("the fix round gets the findings that stand, what the critic saw, and the shots", /a critic apart from you kept them/.test(fixPrompt) && /\[verify\] word_breaks: Seen, not measured/.test(fixPrompt) && /<teaide-shot id="sh\d+-288x720"\/>/.test(fixPrompt) && /<teaide-shot id="sh\d+-960x720"\/>/.test(fixPrompt), fixPrompt.slice(0, 600));
 const testerPrompt = received().find((turn) => turn.cue.startsWith("widget: A query tester"))?.system ?? "";

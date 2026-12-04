@@ -30,7 +30,7 @@ let opened t caller (target : Design.Target.t) =
     match target with
     | Page url -> Lwt.return (Design.Browser.Address url)
     | File path -> Lwt.return (Design.Browser.Served { path; read })
-    | Widget name -> Lwt.map (fun shell -> Design.Browser.Address (shell ^ "&arrangement=mobile#/screen/" ^ name)) t.shell
+    | Widget name -> Lwt.map (fun shell -> Design.Browser.Address (shell ^ "&arrangement=mobile&alone=" ^ name ^ "#/screen/" ^ name)) t.shell
   and+ design = read "DESIGN.md" in
   (source, Option.fold ~none:Design.Scale.carbon ~some:Design.Scale.of_design_md design)
 

@@ -225,6 +225,13 @@ type Arrangement
     | Pocket
 
 
+{-| What the page shows: the whole shell, or one widget with no shell around it, as a self-review shot sees it.
+-}
+type Showing
+    = WholeShell
+    | WidgetAlone WidgetId
+
+
 {-| Whether the header's notification panel is open, and how far the viewer had read when it opened.
 -}
 type Panel
@@ -430,6 +437,7 @@ type alias Model =
     , form : Protocol.DeviceForm
     , arrangement : Arrangement
     , span : Chrome.Span
+    , showing : Showing
     , mobile : Mobile.Model
     , session : Phone.Session
     , devices : List Devices.Device
@@ -1033,6 +1041,13 @@ main =
 
                         else
                             Chrome.Wide
+                  , showing =
+                        case flag "alone" "" of
+                            "" ->
+                                WholeShell
+
+                            widget ->
+                                WidgetAlone (Protocol.WidgetId widget)
                   , mobile = Mobile.init (flag "screen" "")
                   , session =
                         if flag "session" "linked" == "device" then
@@ -8606,27 +8621,30 @@ workbench model =
                 }
                 model.mobile
     in
-    case ( model.session, model.arrangement ) of
-        ( Phone.Unpaired form, _ ) ->
+    case ( model.showing, model.session, model.arrangement ) of
+        ( WidgetAlone widget, _, _ ) ->
+            Html.div [ class "app widget-alone" ] [ Html.node "x-surface" [ attribute "surface" (widgetIdToString widget) ] [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted widget ] ]
+
+        ( WholeShell, Phone.Unpaired form, _ ) ->
             Html.div [ class "app" ]
                 [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
                 , Html.div [ class "place pairing-place" ] [ Phone.view FromPhone form ]
                 ]
 
-        ( Phone.Checking, _ ) ->
+        ( WholeShell, Phone.Checking, _ ) ->
             Html.div [ class "app" ]
                 [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
                 , Html.div [ class "place pairing-place" ] [ Html.div [ class "pairing-page" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Connecting to TeaIDE" ] ] ]
                 ]
 
-        ( _, Pocket ) ->
+        ( WholeShell, _, Pocket ) ->
             Html.div [ class "app" ]
                 (pocket
                     :: toasting
                     :: overlays
                 )
 
-        ( _, Workbench ) ->
+        ( WholeShell, _, Workbench ) ->
             Html.div
                 [ class "app"
                 , Html.Events.on "teaide-ask"
