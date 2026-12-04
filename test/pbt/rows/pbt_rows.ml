@@ -30,7 +30,7 @@ let told index story =
            let agent = Protocol.Agent_id (List.nth agents (whom mod List.length agents)) and key = goal_key index ^ "k" ^ string_of_int at in
            let opened, closed =
              match kind with
-             | `Question -> (Protocol.Decision_asked { decision = Decision_id key; agent; question = "Which one?"; options = [ "A"; "B" ] }, Protocol.Decision_answered { decision = Decision_id key; choice = "A" })
+             | `Question -> (Protocol.Decision_asked { decision = Decision_id key; agent; question = "Which one?"; options = [ "A"; "B" ]; elsewhere = None }, Protocol.Decision_answered { decision = Decision_id key; choice = "A" })
              | `Consent ->
                  ( Protocol.Consent_asked { consent = Consent_id key; asker = For_agent agent; call = Teagent_question { question = "Send it?" }; steered = None; reach = None },
                    Protocol.Consent_answered { consent = Consent_id key; grant = Once; by = None } )
@@ -88,7 +88,7 @@ let () =
                   | Retried -> Agent_retried { agent; replayed = at }
                   | Ticked -> Budget_tick { agent; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None }
                   | Stepped -> Agent_step { agent; step = at; description = "Reading" }
-                  | Asked -> Decision_asked { decision = Decision_id ("q" ^ string_of_int at); agent; question = "Which?"; options = [ "A" ] }
+                  | Asked -> Decision_asked { decision = Decision_id ("q" ^ string_of_int at); agent; question = "Which?"; options = [ "A" ]; elsewhere = None }
                   | Answered -> Decision_answered { decision = Decision_id ("q" ^ string_of_int (at - 1)); choice = "A" })
                 steps
             @ match ending with `Finished -> [ Agent_finished { agent; summary = "Done" } ] | `Working -> []

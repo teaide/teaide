@@ -109,7 +109,7 @@ let () =
         | Ask { question; options } :: rest ->
             let decision = Protocol.Decision_id (fresh "q") in
             let from = Log.last log in
-            append (Decision_asked { decision; agent; question; options });
+            append (Decision_asked { decision; agent; question; options; elsewhere = None });
             Lwt.bind
               (awaited
                  (function

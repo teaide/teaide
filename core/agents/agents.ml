@@ -438,7 +438,7 @@ let reached t ~ask ~allow ~step ~host ~path ~access =
       | Ok machine, _ -> Lwt.return (Reached machine)
       | Error (`Machine (Machines.Failure.Key_unknown _ as failure)), Known_hosts -> (
           let trusting = "Trust the new key and connect" in
-          let* chosen = ask (Machines.Failure.explained failure) [ trusting; "Do not connect" ] in
+          let* chosen = ask (Machines.Failure.explained failure) [ trusting; "Do not connect" ] None in
           match chosen with
           | `Chose answer when answer = trusting -> attempt Accept_new
           | `Chose _ -> Lwt.return (Unreached failure)
@@ -462,7 +462,7 @@ let reached t ~ask ~allow ~step ~host ~path ~access =
   | None -> (
       step "Reading the places your ssh knows";
       let places = List.map (fun (place : Machines.Known.t) -> (Machines.Known.label place, place.alias)) (Machines.Registry.known t.machines) in
-      let* chosen = ask "Which machine should I connect you to over ssh?" (List.map fst places @ [ another ]) in
+      let* chosen = ask "Which machine should I connect you to over ssh?" (List.map fst places @ [ another ]) (Some (Protocol.Machine_form { choice = another })) in
       match chosen with
       | `Chose answer -> Option.fold ~none:(Lwt.return Unnamed_by_person) ~some:connected (List.assoc_opt answer places)
       | `Stopped cause -> Lwt.return (Interrupted cause))
@@ -674,13 +674,13 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   let text key = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
                   let+ ended_as =
                     reached t
-                      ~ask:(fun question options ->
+                      ~ask:(fun question options elsewhere ->
                         let decision = Protocol.Decision_id (fresh t "q") in
                         Lwt.map
                           (fun choice -> `Chose choice)
                           (awaited
                              (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
-                             (Decision_asked { decision; agent; question; options })))
+                             (Decision_asked { decision; agent; question; options; elsewhere })))
                       ~allow:(fun arguments ->
                         consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration = "machine"; tool = "connect"; arguments })))
                       ~step:ignore ~host:(text "host") ~path:(text "path")
@@ -827,7 +827,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                  (function
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
-                 (Decision_asked { decision; agent; question; options = answers })))
+                 (Decision_asked { decision; agent; question; options = answers; elsewhere = None })))
           (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained)));
       commit =
         (fun changes ->
@@ -1241,9 +1241,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let steps_of agent =
     List.length (List.filter (fun (event : Protocol.event) -> match event.body with Agent_step stepped -> stepped.agent = agent | _ -> false) (Log.since t.log 0))
   in
-  let decided agent cancelled question options =
+  let decided agent cancelled question options elsewhere =
     let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
-    append t (Decision_asked { decision; agent; question; options });
+    append t (Decision_asked { decision; agent; question; options; elsewhere });
     waited_on_person t goal agent
       (Lwt.pick
          [
@@ -1425,7 +1425,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
             | Changing _ -> (shown ^ " is changed in " ^ where ^ ". " ^ report ^ acts ^ " Keep the change?", "Discarded the change; " ^ shown ^ " is back to how it was.")
             | New_widget -> (shown ^ " runs in " ^ where ^ ". " ^ report ^ acts ^ " Keep it?", "Discarded " ^ shown ^ "; nothing of it is left.")
           in
-          let* choice = decided agent cancelled asked [ "Keep"; "Discard" ] in
+          let* choice = decided agent cancelled asked [ "Keep"; "Discard" ] None in
           match choice with
           | `Chose "Discard" ->
               let+ restored = Widgets.Layer.restored layer name previous in
@@ -1525,7 +1525,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               Lwt.return None)
     in
     let chosen question choices =
-      let+ choice = decided agent cancelled question (List.map fst choices) in
+      let+ choice = decided agent cancelled question (List.map fst choices) None in
       (match choice with
       | `Chose answer -> Option.iter (fun ({ said; ops; reach } : Self.Summoning.summoned) -> applied (said, ops, reach)) (List.assoc_opt answer choices)
       | `Stopped cause -> append t (Agent_stopped { agent; cause }));
@@ -1562,7 +1562,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           let steps = ref 1 in
           let+ ended_as =
             reached t
-              ~ask:(fun question options -> decided agent cancelled question options)
+              ~ask:(decided agent cancelled)
               ~allow:(fun arguments ->
                 waited_on_person t goal agent
                   (Consent.ask t.log ~session:t.session (For_agent agent) (Plain (Integration_call { integration = "machine"; tool = "connect"; arguments }))))
@@ -1824,7 +1824,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         match surface with Widget -> widget ~place:Personal ~parent:None ~basis:New_widget task | Layer -> layered task | Arrangement -> arranged ~parent:None task)
                     | `Answered (planner, cancelled, Ok (Ambiguous question)), Sleep -> (
                         let teaide = "Your TeaIDE: a widget or a view" in
-                        let* choice = decided planner cancelled question [ teaide; "The project's code" ] in
+                        let* choice = decided planner cancelled question [ teaide; "The project's code" ] None in
                         match choice with
                         | `Chose chosen when chosen = teaide ->
                             routed (Workspace { place = Personal; surface = Widget }) Person;
@@ -1998,7 +1998,7 @@ let set t ~by goal setting =
               let decision = Protocol.Decision_id (fresh t "q") and from = Log.last t.log in
               append t
                 (Decision_asked
-                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ] });
+                   { decision; agent; question = Printf.sprintf "Let %s run %s without asking you each time?" key listed; options = [ "Allow"; "Keep asking" ]; elsewhere = None });
               Lwt.async (fun () ->
                   Lwt.map
                     (function "Allow" -> append t (Session_set { goal; setting; by }) | _ -> ())

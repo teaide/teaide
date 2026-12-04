@@ -1386,6 +1386,24 @@ machineAccessDecoder =
                         Decode.fail ("unknown machine_access " ++ tag)
             )
 
+type Elsewhere
+    = MachineForm { choice : String }
+
+elsewhereDecoder : Decode.Decoder Elsewhere
+elsewhereDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "machine_form" ->
+                        Decode.map
+                            (\choice -> MachineForm { choice = choice })
+                            (Decode.field "choice" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown elsewhere " ++ tag)
+            )
+
 type Side
     = Theirs
     | Ours
@@ -4524,7 +4542,7 @@ type Body
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
     | DiffRejected { diff : DiffId }
-    | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String }
+    | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
@@ -4783,12 +4801,13 @@ bodyDecoder kind =
                 (\diff -> DiffRejected { diff = diff })
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
         "decision.asked" ->
-            Decode.map4
-                (\decision agent question options -> DecisionAsked { decision = decision, agent = agent, question = question, options = options })
+            Decode.map5
+                (\decision agent question options elsewhere -> DecisionAsked { decision = decision, agent = agent, question = question, options = options, elsewhere = elsewhere })
                 (Decode.field "decision" (Decode.map DecisionId Decode.string))
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "question" Decode.string)
                 (Decode.field "options" (Decode.list Decode.string))
+                (Decode.oneOf [ Decode.field "elsewhere" (Decode.nullable elsewhereDecoder), Decode.succeed Nothing ])
         "decision.answered" ->
             Decode.map2
                 (\decision choice -> DecisionAnswered { decision = decision, choice = choice })

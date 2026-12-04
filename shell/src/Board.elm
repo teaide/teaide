@@ -125,7 +125,7 @@ type alias Diff =
 
 
 type alias Decision =
-    { id : DecisionId, agent : AgentId, question : String, options : List String, resolution : Resolution }
+    { id : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Protocol.Elsewhere, resolution : Resolution }
 
 
 {-| A proposed layer of the workspace program: where it would be written, its source, what it changes on the desktop, the status bar before and after, and what it may now do.
@@ -840,7 +840,7 @@ settle body board =
         DecisionAsked asked ->
             let
                 decision =
-                    { id = asked.decision, agent = asked.agent, question = asked.question, options = asked.options, resolution = Open }
+                    { id = asked.decision, agent = asked.agent, question = asked.question, options = asked.options, elsewhere = asked.elsewhere, resolution = Open }
             in
             { board
                 | decisions = Dict.insert (decisionIdToString asked.decision) decision board.decisions

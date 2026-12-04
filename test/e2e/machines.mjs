@@ -1,6 +1,8 @@
 // A machine over ssh as part of the OS (docs/collaboration.md, "Machines"): words with no model ask which machine,
-// proposing the aliases of the person's ssh config; the person picks one and allows it; its folder is mounted as
-// /<alias>; an agent's grep reaches it as one Search; the link is cut; the card and the agent's step line say offline.
+// proposing the aliases of the person's ssh config and "another…"; on a phone at 390 and 320 the person picks
+// "another…" by touch and by keyboard and gets the connect form with the host field to type in; at 1440 they pick
+// "work" on the question card and allow it; its folder is mounted as /<alias>; an agent's grep reaches it as one
+// Search; the link is cut; the card and the agent's step line say offline.
 // The transport is fixtures/fake-ssh.mjs and HOME is a scratch folder with its own ~/.ssh: the person's real ssh is
 // never read. The model is a recorded script. Usage: node machines.mjs [build dir].
 import { chromium } from "playwright-core";
@@ -9,7 +11,7 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathS
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { builtinOnly } from "./chrome.mjs";
+import { address, builtinOnly } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -56,7 +58,7 @@ writeFileSync(join(home, "notes/needle.txt"), "the needle is here\n");
 const down = join(scratch, "ssh-down");
 const fakeSsh = join(here, "fixtures/fake-ssh.mjs");
 chmodSync(fakeSsh, 0o755);
-const env = { ...process.env, HOME: home, TEAIDE_HOME: join(scratch, "local"), TEAIDE_SSH: fakeSsh, TEAIDE_FAKE_SSH_DOWN: down, TEAIDE_NAME: "Dev" };
+const env = { ...process.env, HOME: home, TEAIDE_HOME: join(scratch, "local"), TEAIDE_SSH: fakeSsh, TEAIDE_FAKE_SSH_DOWN: down, TEAIDE_NAME: "Dev", TEAIDE_TRUST: "yes" };
 
 const project = join(scratch, "project");
 mkdirSync(project);
@@ -141,14 +143,79 @@ const known = (await tool("machines", "known"))?.known ?? [];
 const proposed = JSON.stringify(known);
 check("machines.known proposes the ssh config's aliases with their hosts, never a pattern", known.some((p) => p.alias === "work") && known.some((p) => p.alias === "build-box" && p.jump === "work") && !/corp/.test(proposed), proposed);
 check("and never a key path, a certificate or a hashed host", !/id_|cert|\.ssh|aGFzaGVk|AAAA/.test(proposed), proposed);
-await tool("agents", "start_goal", { text: "подключи меня по ssh" });
-const asked = await until(async () => events().find((e) => e.kind === "decision.asked"), 120000, 500);
+const said = "подключи меня по ssh";
+const asking = async (start) => {
+  const before = events().filter((e) => e.kind === "decision.asked").length;
+  await start();
+  return until(async () => events().filter((e) => e.kind === "decision.asked")[before], 60000, 500);
+};
+const answered = (asked) => until(async () => events().find((e) => e.kind === "decision.answered" && e.payload.decision === asked?.payload?.decision)?.payload?.choice, 15000);
+const focusedId = (person) => person.evaluate(() => document.activeElement?.id ?? "");
+for (const [width, by] of [
+  [390, "touch"],
+  [320, "keyboard"],
+]) {
+  const phone = await (await browser.newContext({ viewport: { width, height: 760 }, hasTouch: true, isMobile: true })).newPage();
+  phone.on("pageerror", (e) => errors.push(`${width}: ${e}`));
+  await phone.goto(address(url, { layout: "" }), { timeout: 120000 });
+  await phone.locator("#mobile-compose").first().waitFor({ timeout: 60000 });
+  const asked = await asking(async () => {
+    await phone.locator("#mobile-compose").first().tap();
+    await phone.locator('[data-name="mobile-draft"] textarea').fill(said);
+    await phone.locator("#mobile-submit").tap();
+  });
+  await phone.locator("#mobile-inbox").first().tap();
+  await phone.locator(`#mobile-inbox-list .mobile-row[data-key="decision:${asked?.payload?.decision}"]`).tap();
+  const choices = phone.locator("#mobile-choices cds-button");
+  await choices.first().waitFor({ timeout: 15000 });
+  const drawn = await choices.evaluateAll((buttons) => buttons.map((button) => ({ text: button.textContent.trim(), box: button.getBoundingClientRect().toJSON() })));
+  check(
+    `at ${width} the question card lists work, build-box and another…, each whole on screen and at least 44 px tall`,
+    ["work", "build-box", "another…"].every((name) => drawn.some((choice) => choice.text.startsWith(name))) && drawn.every(({ box }) => box.left >= 0 && box.right <= width && box.height >= 44),
+    JSON.stringify(drawn),
+  );
+  if (by === "touch") await choices.filter({ hasText: "another…" }).tap();
+  else {
+    await choices.first().focus();
+    await phone.keyboard.press("Tab");
+    await phone.keyboard.press("Tab");
+    const reached = await phone.evaluate(() => document.activeElement?.textContent?.trim() ?? "");
+    check(`at ${width} Tab moves through the choices to another…`, reached === "another…", reached);
+    await phone.keyboard.press("Enter");
+  }
+  check(`at ${width} picking another… by ${by} answers the question with it`, (await answered(asked)) === "another…");
+  check(
+    `at ${width} another… opens the connect form with its host field focused`,
+    !!(await until(async () => (await phone.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen ?? "")) === "#/machines" && (await focusedId(phone)) === "hosts-target", 15000)),
+    `${await phone.evaluate(() => document.querySelector("#mobile-place")?.dataset.screen ?? "")} focus ${await focusedId(phone)}`,
+  );
+  await phone.keyboard.type("dev@10.9.8.7");
+  check(`at ${width} the form takes the typed host`, (await phone.evaluate(() => document.querySelector("#hosts-target")?.value ?? "")) === "dev@10.9.8.7");
+  check(`at ${width} the form never scrolls sideways`, await phone.evaluate(() => [document.scrollingElement, ...document.querySelectorAll(".place")].every((element) => element.scrollWidth <= element.clientWidth + 1)));
+  await phone.close();
+}
+const desk = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+desk.on("pageerror", (e) => errors.push(`1440: ${e}`));
+await desk.goto(address(url, { layout: "" }), { timeout: 120000 });
+await desk.locator("#start-prompt, #pack-composer").first().waitFor({ timeout: 60000 });
+const asked = await asking(async () => {
+  const box = desk.locator("#start-prompt, #pack-composer").first();
+  await box.fill(said);
+  await box.press("Enter");
+});
 const options = asked?.payload?.options ?? [];
 check("the question card proposes the fixture's aliases and another…", options.some((o) => /^work\b/.test(o)) && options.some((o) => /^build-box\b/.test(o)) && options.includes("another…"), JSON.stringify(asked));
-await wire({ kind: "decision.answer", payload: { decision: asked?.payload?.decision ?? "", choice: options.find((o) => /^work\b/.test(o)) ?? "work" } });
+const rulings = desk.locator(".wb-ruling[data-ruling]");
+await desk.locator('.wb-ruling[data-ruling="another…"]').waitFor({ timeout: 15000 });
+await rulings.filter({ hasText: /^work\b/ }).focus();
+await desk.keyboard.press("Tab");
+check("at 1440 Tab moves from work to build-box on the card", /^build-box/.test(await desk.evaluate(() => document.activeElement?.textContent?.trim() ?? "")));
+await rulings.filter({ hasText: /^work\b/ }).click();
+check("at 1440 clicking work answers the question with it", /^work\b/.test((await answered(asked)) ?? ""));
 const consent = await until(async () => events().find((e) => e.kind === "consent.asked"), 30000);
 check("connecting waits for the person's consent, naming the host, the folder and what agents may do", /work/.test(JSON.stringify(consent)) && /read/.test(JSON.stringify(consent)), JSON.stringify(consent).slice(0, 400));
-await wire({ kind: "consent.answer", payload: { consent: consent?.payload?.consent ?? "", grant: "once" } });
+await desk.locator('.wb-ruling[data-ruling="Allow once"]').first().click({ timeout: 15000 });
+check("allowing once on the card answers the consent", !!(await until(async () => events().find((e) => e.kind === "consent.answered" && e.payload.consent === consent?.payload?.consent), 15000)));
 const connected = await until(async () => {
   const found = await machine();
   return found?.state === "connected" ? found : null;

@@ -345,6 +345,7 @@ let protocol =
         };
         { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
         { name = "machine_access"; cases = [ named "reads" "machine_reads" []; named "writes" "machine_writes" [] ] };
+        { name = "elsewhere"; cases = [ case "machine_form" [ field "choice" String ] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
         { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
@@ -940,6 +941,7 @@ let protocol =
               field "agent" (Id "agent");
               field "question" String;
               field "options" (List String);
+              field "elsewhere" (Option (Variant "elsewhere"));
             ];
         };
         {

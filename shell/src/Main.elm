@@ -3142,7 +3142,17 @@ update msg model =
                 ( { model | note = "" }, send (DiffReturn { diff = diff, note = String.trim model.note }) )
 
         Answer decision choice ->
-            ( model, send (DecisionAnswer { decision = decision, choice = choice }) )
+            let
+                answered =
+                    send (DecisionAnswer { decision = decision, choice = choice })
+            in
+            case leadsElsewhere model.board decision choice of
+                Just (Protocol.MachineForm _) ->
+                    Tuple.mapBoth (\shown -> { shown | focusing = Just { id = "hosts-target", frames = 30 } }) (\showing -> Cmd.batch [ answered, showing ])
+                        (update (ShowMachine Hosts.ConnectForm) model)
+
+                Nothing ->
+                    ( model, answered )
 
         Consent consent grant ->
             ( model
@@ -6454,6 +6464,21 @@ waitingForYou model widget =
         (Dict.values model.board.consents)
 
 
+leadsElsewhere : Board.Board -> Protocol.DecisionId -> String -> Maybe Protocol.Elsewhere
+leadsElsewhere board decision choice =
+    Maybe.andThen
+        (\elsewhere ->
+            case elsewhere of
+                Protocol.MachineForm form ->
+                    if form.choice == choice then
+                        Just elsewhere
+
+                    else
+                        Nothing
+        )
+        (Maybe.andThen .elsewhere (Dict.get (Protocol.decisionIdToString decision) board.decisions))
+
+
 pendingKey : Pending -> String
 pendingKey pending =
     case pending of
@@ -8830,6 +8855,9 @@ workbench model =
                                         ]
                                     ]
 
+                        Mobile.Machines ->
+                            Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts)
+
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
                                 (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] (waitingForYou model found ++ [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted found ]))
@@ -8842,7 +8870,17 @@ workbench model =
                     { wrap = FromMobile
                     , accept = \diff -> Then Mobile.Inbox (Accept diff)
                     , returnWith = \diff note -> Then Mobile.Inbox (ReturnWith diff note)
-                    , answer = \decision choice -> Then Mobile.Inbox (Answer decision choice)
+                    , answer =
+                        \decision choice ->
+                            Then
+                                (case leadsElsewhere model.board decision choice of
+                                    Just (Protocol.MachineForm _) ->
+                                        Mobile.Machines
+
+                                    Nothing ->
+                                        Mobile.Inbox
+                                )
+                                (Answer decision choice)
                     , consent = \consent grant -> Then Mobile.Inbox (Consent consent grant)
                     , resolve = \diff side -> Then Mobile.Inbox (Resolve diff side)
                     , acceptLayer = \proposal -> Then Mobile.Inbox (AcceptLayer proposal)

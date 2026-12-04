@@ -165,8 +165,15 @@ let grant ~project =
       ]
   in
   let temporary = Printf.sprintf "%s.%d.tmp" file (Unix.getpid ()) in
+  let rec made dir =
+    match Sys.file_exists dir with
+    | true -> ()
+    | false ->
+        made (Filename.dirname dir);
+        (try Unix.mkdir dir 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ())
+  in
   try
-    (try Unix.mkdir (Filename.dirname file) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+    made (Filename.dirname file);
     let descriptor = Unix.openfile temporary [ O_WRONLY; O_CREAT; O_EXCL; O_CLOEXEC ] 0o600 in
     let channel = Unix.out_channel_of_descr descriptor in
     Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel (Yojson.Safe.pretty_to_string json ^ "\n"));

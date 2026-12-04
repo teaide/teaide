@@ -40,6 +40,7 @@ type Screen
     | Alerts
     | Widgets
     | Page String
+    | Machines
     | Settings
 
 
@@ -160,6 +161,9 @@ route at =
         [ "device" ] ->
             Settings
 
+        [ "machines" ] ->
+            Machines
+
         _ ->
             Inbox
 
@@ -205,6 +209,9 @@ path screen =
 
         Settings ->
             "#/device"
+
+        Machines ->
+            "#/machines"
 
 
 show : Screen -> Model -> Model
@@ -422,6 +429,9 @@ screen ctx model =
                 ]
 
         Page _ ->
+            page [ ctx.drawn ]
+
+        Machines ->
             page [ ctx.drawn ]
 
         Settings ->

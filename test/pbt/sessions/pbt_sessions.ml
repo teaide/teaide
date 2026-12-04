@@ -42,7 +42,7 @@ let step model (action, number) =
       match List.nth_opt current (number mod max 1 (List.length current)) with
       | Some asker ->
           let key = Printf.sprintf "q%d" (List.length model.events) in
-          told (Decision_asked { decision = Decision_id key; agent = Agent_id asker; question = "Keep it?"; options = [ "Keep" ] }) { model with waiting = key :: model.waiting }
+          told (Decision_asked { decision = Decision_id key; agent = Agent_id asker; question = "Keep it?"; options = [ "Keep" ]; elsewhere = None }) { model with waiting = key :: model.waiting }
       | None -> model)
   | 4, `Live -> (
       match model.waiting with

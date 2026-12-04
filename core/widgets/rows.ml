@@ -284,7 +284,7 @@ let fold events =
     | Diff_accepted { diff = Diff_id key } -> { (settled key) with staged = judged key Accepted }
     | Diff_returned { diff = Diff_id key; note } -> { (settled key) with staged = judged key (Returned note) }
     | Diff_rejected { diff = Diff_id key } -> { (settled key) with staged = judged key Rejected }
-    | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; options } ->
+    | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; options; _ } ->
         {
           folded with
           waiting = folded.waiting @ [ { key; agent; title = question; kind = `Question options } ];
