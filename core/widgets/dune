@@ -31,7 +31,8 @@
   sessions
   consent
   self
-  apps))
+  apps
+  staging))
 
 (rule
  (targets library.ml)

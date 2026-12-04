@@ -87,7 +87,9 @@ Run ->
 ```
 
 Hand text to a command through a here-document, never by pasting it into the command line:
-`"cli.exe - <<'SQL'\n" ++ text ++ "\nSQL"`. Show a run as it stands: `Widget.loading Widget.Active "Running…"` while it
+`"cli.exe - <<'SQL'\n" ++ text ++ "\nSQL"`. Local data a command-line tool reads is in reach the same way, with no integration:
+`"sqlite3 -readonly -json '" ++ model.path ++ "' <<'SQL'\nSELECT name FROM sqlite_master WHERE type = 'table';\nSQL"`. A read-only
+command with a quoted here-document and no other shell syntax shows the person "It only reads" when it asks. Show a run as it stands: `Widget.loading Widget.Active "Running…"` while it
 runs, the exit code as a tag (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`), and the output in `Widget.code`.
 
 ## Parts that read like an IDE

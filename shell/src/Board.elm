@@ -25,6 +25,8 @@ module Board exposing
     , Wheel
     , agentsOf
     , apply
+    , callTitle
+    , shellCommand
     , unshownText
     , titleOf
     , displayed
@@ -39,6 +41,24 @@ module Board exposing
 import Dict exposing (Dict)
 import Json.Decode as Decode
 import Protocol exposing (AccessId, AgentFault, AgentId, AgentWait, DesignFinding, DesignTarget, ShotId, shotIdToString, Asker(..), Author(..), Body(..), Capability, ConsentCall, ConsentId, ContextItem, DecisionId, DiffId, Event, GoalEnding, GoalId, Grant, Hunk, UnshownFile, CallReach, LayerChange, LayerScope, PersonId, ProposalId, PullEnding, PullRuling(..), PullSnapshot, ReviewItem(..), ReviewStanding(..), TeamRole, Verdict, RuleApplied, Side, StatusFact, Steering, StopCause, WidgetFailure, WidgetId, WidgetPart, WidgetShape(..), InterjectionSource(..), agentIdToString, commentIdToString, interjectionIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
+
+
+callTitle : { a | integration : String, tool : String } -> String
+callTitle call =
+    if call.integration == "terminal" && List.member call.tool [ "run_command", "runCommand" ] then
+        "Run a shell command?"
+
+    else
+        "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+
+shellCommand : { a | integration : String, arguments : Decode.Value } -> Maybe String
+shellCommand call =
+    if call.integration == "terminal" then
+        Result.toMaybe (Decode.decodeValue (Decode.field "command" Decode.string) call.arguments)
+
+    else
+        Nothing
 
 
 type Phase
@@ -85,6 +105,7 @@ type Resolution
     = Open
     | Accepted
     | Returned String
+    | Rejected
     | Answered String
     | Granted Grant
     | Resolved Side
@@ -801,6 +822,9 @@ settle body board =
 
         DiffReturned returned ->
             resolveDiff returned.diff (Returned returned.note)
+
+        DiffRejected rejected ->
+            resolveDiff rejected.diff Rejected
 
         DecisionAsked asked ->
             let

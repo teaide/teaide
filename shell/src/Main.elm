@@ -147,10 +147,18 @@ type alias Rulings =
     }
 
 
-{-| What the person is about to stop, waiting for their yes: a running goal with its words and its agents still at work, or one agent with its title.
+{-| What the person is about to stop, waiting for their yes: a running goal with its words, its agents still at work and what becomes of its branch, or one agent with its title.
 -}
+{-| What stopping a goal leaves of its branch, and the files of the diffs it drops.
+-}
+type Leftover
+    = NoBranch
+    | KeptBranch String
+    | DroppedBranch { branch : String, staged : List String }
+
+
 type Halt
-    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int, branch : Maybe String }
+    = HaltGoal { goal : Protocol.GoalId, text : String, working : Int, branch : Leftover }
     | HaltAgent { agent : Protocol.AgentId, title : String }
 
 
@@ -277,6 +285,7 @@ type Hotkey
     | Previous
     | AcceptCurrent
     | ReturnCurrent
+    | RejectCurrent
     | Leave
     | Summon String
     | OpenCurrentFile
@@ -385,6 +394,12 @@ type Severity
     | Fault
 
 
+{-| A log line the core could not read and kept aside: its seq, why, and the file that holds it.
+-}
+type alias Aside =
+    { seq : Int, why : String, file : String }
+
+
 {-| A toast notification, numbered so a closed one is dropped by its number.
 -}
 type alias Toast =
@@ -408,6 +423,7 @@ type alias Model =
     , toasts : List Toast
     , told : Int
     , hushed : List String
+    , asides : List Aside
     , revealed : List WidgetId
     , pins : Pin.Pins
     , code : Code.Model
@@ -468,6 +484,7 @@ type Msg
     | Browse Int
     | Accept DiffId
     | Return DiffId
+    | Reject DiffId
     | Answer DecisionId String
     | Consent ConsentId Grant
     | Resolve DiffId Side
@@ -497,6 +514,8 @@ type Msg
     | FromBoard Agents.Event
     | Dismissed Int
     | Hushed String
+    | AsideSeen Int
+    | AsideOpened Aside
     | Quieted Int
     | Pinned Pin.Msg
     | Followed { screen : String, file : Maybe String }
@@ -506,6 +525,7 @@ type Msg
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | TypedInto String (List Encode.Value) String
+    | FormSent (List String) Msg
     | TypingTicked
     | ShowProblems
     | Refocus
@@ -985,6 +1005,7 @@ main =
                   , told = 0
                   , revealed = []
                   , hushed = []
+                  , asides = []
                   , pins = Pin.empty
                   , code = Code.empty
                   , local = Widget.untouched
@@ -1453,11 +1474,11 @@ update msg model =
                 setAside next =
                     case event.body of
                         Protocol.LogSetAside aside ->
-                            notice Fault
-                                ("One event could not be read, seq "
-                                    ++ String.fromInt event.seq
-                                    ++ " ("
-                                    ++ (case aside.reason of
+                            { next
+                                | asides =
+                                    { seq = event.seq
+                                    , why =
+                                        case aside.reason of
                                             Protocol.SetAsideTooLarge ->
                                                 String.fromInt aside.bytes ++ " bytes, over the log's limit"
 
@@ -1469,12 +1490,10 @@ update msg model =
 
                                             Protocol.SetAsideNotEvent _ ->
                                                 "not an event"
-                                       )
-                                    ++ "). It is kept at "
-                                    ++ aside.file
-                                    ++ "."
-                                )
-                                next
+                                    , file = aside.file
+                                    }
+                                        :: List.filter (\kept -> kept.seq /= event.seq) next.asides
+                            }
 
                         _ ->
                             next
@@ -2858,6 +2877,9 @@ update msg model =
         Accept diff ->
             ( model, send (DiffAccept { diff = diff }) )
 
+        Reject diff ->
+            ( model, send (DiffReject { diff = diff }) )
+
         Rearranged layout changes ->
             rearranged layout changes model
 
@@ -2934,6 +2956,9 @@ update msg model =
 
                 Widget.Sign diff ->
                     update (Accept (Protocol.DiffId diff)) model
+
+                Widget.Reject diff ->
+                    update (Reject (Protocol.DiffId diff)) model
 
                 Widget.Return diff ->
                     update
@@ -3168,6 +3193,9 @@ update msg model =
                         )
                         (Maybe.map (\access -> send (AccessAnswer { access = access, answer = Protocol.AllowAccess, note = "" })) (currentAccess model))
                     )
+
+        Pressing RejectCurrent ->
+            ( model, Maybe.withDefault Cmd.none (Maybe.map (\diff -> send (DiffReject { diff = diff })) (currentDiff model)) )
 
         Pressing ReturnCurrent ->
             case currentPull model of
@@ -3424,6 +3452,19 @@ update msg model =
             in
             ( { model | typing = typing, local = { local | typed = Typing.texts typing } }, Cmd.batch (List.map typedOut sent) )
 
+        FormSent keys inner ->
+            let
+                ( typing, sent ) =
+                    Typing.cleared keys model.typing
+
+                local =
+                    model.local
+
+                ( done, command ) =
+                    update inner { model | typing = typing, local = { local | typed = Typing.texts typing } }
+            in
+            ( done, Cmd.batch (List.map typedOut sent ++ [ command ]) )
+
         TypingTicked ->
             let
                 ( typing, sent ) =
@@ -3549,6 +3590,29 @@ update msg model =
 
         Hushed key ->
             ( { model | hushed = key :: model.hushed }, Cmd.none )
+
+        AsideSeen seq ->
+            rearranged "" [ Arrange.Picked "set-aside" (String.fromInt seq) ] model
+
+        AsideOpened aside ->
+            let
+                ( seen, saying ) =
+                    update (AsideSeen aside.seq) model
+
+                ( shown, opening ) =
+                    acted
+                        (Widget.OpenRef
+                            (Widget.FileRef
+                                (Maybe.withDefault aside.file
+                                    (Maybe.map (\inside -> ".teaide/" ++ String.join "/.teaide/" inside)
+                                        (List.tail (String.split "/.teaide/" aside.file))
+                                    )
+                                )
+                            )
+                        )
+                        seen
+            in
+            ( shown, Cmd.batch [ saying, opening ] )
 
         Quieted number ->
             ( { model | toasts = List.filter (\toast -> toast.severity == Fault || toast.number > number) model.toasts }, Cmd.none )
@@ -4264,10 +4328,40 @@ runningGoal board goal =
                                 , text = found.text
                                 , branch =
                                     if String.isEmpty launched.branch then
-                                        Nothing
+                                        NoBranch
+
+                                    else if found.merged > 0 then
+                                        KeptBranch launched.branch
 
                                     else
-                                        Just launched.branch
+                                        DroppedBranch
+                                            { branch = launched.branch
+                                            , staged =
+                                                List.foldl
+                                                    (\file kept ->
+                                                        if List.member file kept then
+                                                            kept
+
+                                                        else
+                                                            kept ++ [ file ]
+                                                    )
+                                                    []
+                                                    (List.concatMap
+                                                        (\diff ->
+                                                            case ( diff.resolution, diff.author ) of
+                                                                ( Board.Open, Protocol.ByAgent author ) ->
+                                                                    if List.member author found.agents then
+                                                                        List.map .file diff.hunks
+
+                                                                    else
+                                                                        []
+
+                                                                _ ->
+                                                                    []
+                                                        )
+                                                        (Dict.values board.diffs)
+                                                    )
+                                            }
                                 , working =
                                     List.length
                                         (List.filter
@@ -5235,6 +5329,9 @@ ruling pending decision =
 
         Widget.Return diff ->
             waitingDiff diff "secondary" "Ask for changes"
+
+        Widget.Reject diff ->
+            waitingDiff diff "danger-tertiary" "Reject"
 
         Widget.Sign diff ->
             waitingDiff diff "primary" "Approve and sign"
@@ -7793,6 +7890,9 @@ hotkey overlay bound =
                     ( Reviewing _, "r", ( Plain, _ ) ) ->
                         plain ReturnCurrent
 
+                    ( Reviewing _, "x", ( Plain, _ ) ) ->
+                        plain RejectCurrent
+
                     ( Reviewing _, " ", ( Plain, _ ) ) ->
                         plain OpenCurrentFile
 
@@ -8060,6 +8160,34 @@ workbench model =
                     Packed _ ->
                         List.filter (\toast -> toast.severity == Fault) model.toasts
                 )
+                ++ (case List.filter (\aside -> aside.seq > Maybe.withDefault 0 (Maybe.andThen String.toInt (Arrange.picked "" "set-aside" model.arranged))) model.asides of
+                        [] ->
+                            []
+
+                        newest :: older ->
+                            [ ( "set-aside"
+                              , Html.node "cds-actionable-notification"
+                                    [ class "notice-aside"
+                                    , attribute "kind" "info"
+                                    , property "hasFocus" (Encode.bool False)
+                                    , attribute "low-contrast" ""
+                                    , attribute "title"
+                                        (case older of
+                                            [] ->
+                                                "A log line was set aside"
+
+                                            _ :: _ ->
+                                                String.fromInt (List.length older + 1) ++ " log lines were set aside"
+                                        )
+                                    , attribute "subtitle" ("Seq " ++ String.fromInt newest.seq ++ ", " ++ newest.why ++ ". The rest of the log goes on.")
+                                    , attribute "close-button-label" "Dismiss"
+                                    , attribute "data-aside" (String.fromInt newest.seq)
+                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (AsideSeen newest.seq))
+                                    ]
+                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (AsideOpened newest) ] [ Html.text "Open" ] ]
+                              )
+                            ]
+                   )
                 ++ List.map
                     (\( key, ( label, opening ), ( title, words ) ) ->
                         ( key
@@ -8156,6 +8284,7 @@ workbench model =
                                     , browse = Browse
                                     , accept = Accept
                                     , return = Return
+                                    , reject = Reject
                                     , answer = Answer
                                     , consent = Consent
                                     , resolve = Resolve
@@ -8336,7 +8465,25 @@ workbench model =
                                                                         " working agents stop where they are."
                                                                    )
                                                        )
-                                                    ++ Maybe.withDefault "" (Maybe.map (\branch -> " What they committed stays on the goal's branch, " ++ branch ++ ".") stopping.branch)
+                                                    ++ (case stopping.branch of
+                                                            NoBranch ->
+                                                                ""
+
+                                                            KeptBranch branch ->
+                                                                " What you accepted stays on the goal's branch, " ++ branch ++ "."
+
+                                                            DroppedBranch dropped ->
+                                                                " You accepted nothing from it, so its branch, "
+                                                                    ++ dropped.branch
+                                                                    ++ ", is removed"
+                                                                    ++ (case dropped.staged of
+                                                                            [] ->
+                                                                                "."
+
+                                                                            files ->
+                                                                                ", and the staged diff to " ++ String.join ", " files ++ " is dropped."
+                                                                       )
+                                                       )
 
                                             HaltAgent _ ->
                                                 "The agent stops where it is; the rest of its goal goes on. What it committed stays on its branch."
@@ -9154,6 +9301,7 @@ hooks density =
         , submit = \widget path text -> Interacted (Protocol.WidgetId widget) path (Just text)
         , secret = \asked value -> KeepSecret asked value
         , typed = TypedInto
+        , cleared = FormSent
         , fold = Folded
         , presented = \offer uri -> Acted (Widget.Offered offer uri)
         , pointed = \uri -> Acted (Widget.Pointed uri)

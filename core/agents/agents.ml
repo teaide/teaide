@@ -25,14 +25,19 @@ type run = {
     and output tokens. *)
 type took = { turns : int; fresh : int; cached : int; output : int }
 
-(** One agent: its worktree, what stops it, its steps so far, the note on a diff the person returned, and its
-    session as its journal recorded it before the budget stopped it. *)
+(** What the person did with an agent's staged diff instead of accepting it. *)
+type refusal =
+  | Returned_with of string  (** Sent back for rework with this note. *)
+  | Rejected  (** Dropped outright: the change ends. *)
+
+(** One agent: its worktree, what stops it, its steps so far, what the person did with a diff they did not accept,
+    and its session as its journal recorded it before the budget stopped it. *)
 type worker = {
   agent : Protocol.agent_id;
   tree : Worktree.t;
   cancelled : Protocol.stop_cause Lwt.t;
   steps : int ref;
-  returned : string option ref;
+  refused : refusal option ref;
   recorded : Driver.event list;
 }
 
@@ -368,7 +373,7 @@ let usable t (settings : Sessions.Settings.t) =
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
     (Integration.Hub.apis t.hub)
 
-let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~cue ~calls task =
+let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~cue ~calls task =
   let (Protocol.Goal_id goal_key) = run.goal and (Protocol.Agent_id agent_key) = agent in
   Telemetry.Span.lwt Nested "agents.session"
     [ ("teaide.goal", `String goal_key); ("teaide.agent", `String agent_key); ("teaide.task", `String task) ]
@@ -422,6 +427,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     let mended = !mending in
     (match event.happened with
     | Logged (Refused _) -> mending := `Fixing
+    | Logged (Ran result) when not (String.starts_with ~prefix:"main finished with:" result) -> mending := `Fixing
     | Logged (Wrote _) -> mending := `Working
     | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> ());
     (match (event.step, !step, !replay, mended, event.happened) with
@@ -563,13 +569,28 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                 (inner.perform tool sources state)
           | Shell command ->
               Lwt.bind (inner.perform tool sources state) (function
-                | Handler.Performed (result, after) ->
-                    (match result with
+                | Handler.Performed (ran, after) ->
+                    (match ran with
                     | Ok (Value.V_record fields) ->
                         Option.iter
                           (function Value.V_number code -> append t (Agent_ran { agent; command; code = Float.to_int code }) | _ -> ())
                           (List.assoc_opt "code" fields)
                     | Ok _ | Error _ -> ());
+                    let result =
+                      match ran with
+                      | Ok (Value.V_record [ ("code", code); ("out", V_string out) ]) when String.ends_with ~suffix:"\n" out ->
+                          let body = String.sub out 0 (String.length out - 1) in
+                          let kept =
+                            Option.fold ~none:out
+                              ~some:(fun at ->
+                                match String.starts_with ~prefix:"teagent: not kept, because git ignores them: " (String.sub body (at + 1) (String.length body - at - 1)) with
+                                | true -> String.sub out 0 at
+                                | false -> out)
+                              (String.rindex_opt body '\n')
+                          in
+                          Ok (Value.V_record [ ("code", code); ("out", V_string kept) ])
+                      | Ok _ | Error _ -> ran
+                    in
                     let fresh = Handler.Overlay.since state after in
                     let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
                     Lwt.map
@@ -626,7 +647,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
             (function
               | Diff_accepted { diff = settled } when settled = diff -> Some Driver.Apply
               | Diff_returned { diff = settled; note } when settled = diff ->
-                  returned := Some note;
+                  refused := Some (Returned_with note);
+                  Some Driver.Discard
+              | Diff_rejected { diff = settled } when settled = diff ->
+                  refused := Some Rejected;
                   Some Driver.Discard
               | _ -> None)
             (let staging = Staging.of_changes changes in
@@ -1440,18 +1464,26 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
                     let steps = ref taken in
                     let rec round number notes recorded =
-                      let returned = ref None in
+                      let refused = ref None in
                       let* outcome =
                         solved t run
-                          { agent; tree; cancelled; steps; returned; recorded }
+                          { agent; tree; cancelled; steps; refused; recorded }
                           ~cue:(Doing { goal = text; part = task.brief; round = number })
                           ~calls
                           (String.concat "\n\n"
                              ([ "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief; told ]
                              @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
                       in
-                      match (outcome, !returned) with
-                      | Reported { report = { ending = Error Discarded; _ }; _ }, Some note when number < 2 -> round (number + 1) (notes @ [ note ]) []
+                      match (outcome, !refused) with
+                      | Reported { report = { ending = Error Discarded; _ }; _ }, Some (Returned_with note) when number < 2 -> round (number + 1) (notes @ [ note ]) []
+                      | Reported { report = { ending = Error Discarded; _ }; _ }, Some Rejected ->
+                          released agent;
+                          append t (Agent_stopped { agent; cause = Person_stopped });
+                          (match tree == run.trunk with
+                          | true -> Lwt.return_unit
+                          | false ->
+                              trees := List.filter (fun kept -> kept != tree) !trees;
+                              Lwt.map ignore (Worktree.removed tree))
                       | outcome, _ ->
                           finished agent cancelled outcome;
                           Lwt.return_unit
@@ -1491,7 +1523,11 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                                        your brief says all you share with them. Change only what your task needs. When a \
                                        choice is the person's to make, ask them with Person.ask. Integrations are modules \
                                        such as Sentry or Slack; a call that changes something outside waits for the \
-                                       person's yes.")
+                                       person's yes. The project's own check (its build or test command, such as `dune \
+                                       runtest`) is the test of your change: its exit code says whether it passed. Once it \
+                                       exits 0 after your edits, finish with what you changed; do not check its output \
+                                       again by other means, and do not make the edits a second time. Write nothing outside \
+                                       your copy of the project.")
                             begun)
                         parts
                     in
@@ -1511,7 +1547,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                   let planning ~told (planner, cancelled, recorded) =
                     let+ planned =
                       solved t run
-                        { agent = planner; tree = run.trunk; cancelled; steps = ref (steps_of planner); returned = ref None; recorded }
+                        { agent = planner; tree = run.trunk; cancelled; steps = ref (steps_of planner); refused = ref None; recorded }
                         ~cue:(Planning { goal = text }) ~calls:[ Os.Read; Grep; Person ]
                         (String.concat "\n\n"
                            ([ "Plan this goal for a team of coding agents: " ^ text ]

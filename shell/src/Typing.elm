@@ -1,4 +1,4 @@
-module Typing exposing (Sent, Typing, empty, key, texts, ticked, ticking, typed)
+module Typing exposing (Sent, Typing, cleared, empty, key, texts, ticked, ticking, typed)
 
 {-| What the person types into the widgets' text fields, kept in the shell so a field never waits on the core: each field's newest text, drawn back into the field whatever the core echoes, and whether the core has it yet. A field's first change goes out at once; while the person keeps typing, at most one goes out per tick, always the newest text, so fast typing neither floods the core nor loses a keystroke.
 -}
@@ -109,6 +109,41 @@ ticked (Typing typing) =
                     Nothing
         )
         (Dict.toList typing.fields)
+    )
+
+
+cleared : List String -> Typing -> ( Typing, List Sent )
+cleared keys (Typing typing) =
+    ( Typing
+        { fields =
+            Dict.map
+                (\named field ->
+                    if List.member named keys then
+                        { field | standing = Told }
+
+                    else
+                        field
+                )
+                typing.fields
+        , texts = List.foldl (\named kept -> Dict.insert named "" kept) typing.texts keys
+        }
+    , List.filterMap
+        (\named ->
+            Maybe.andThen
+                (\field ->
+                    case field.standing of
+                        Owed ->
+                            Just { widget = field.widget, path = field.path, text = Maybe.withDefault "" (Dict.get named typing.texts) }
+
+                        Holding ->
+                            Nothing
+
+                        Told ->
+                            Nothing
+                )
+                (Dict.get named typing.fields)
+        )
+        keys
     )
 
 

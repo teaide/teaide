@@ -4476,6 +4476,7 @@ type Body
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : Maybe (List UnshownFile) }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
+    | DiffRejected { diff : DiffId }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
@@ -4571,6 +4572,7 @@ type Command
     | LogSince { seq : Int }
     | DiffAccept { diff : DiffId }
     | DiffReturn { diff : DiffId, note : String }
+    | DiffReject { diff : DiffId }
     | DecisionAnswer { decision : DecisionId, choice : String }
     | FileList { query : String }
     | FileOpen { path : String }
@@ -4724,6 +4726,10 @@ bodyDecoder kind =
                 (\diff note -> DiffReturned { diff = diff, note = note })
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
                 (Decode.field "note" Decode.string)
+        "diff.rejected" ->
+            Decode.map
+                (\diff -> DiffRejected { diff = diff })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
         "decision.asked" ->
             Decode.map4
                 (\decision agent question options -> DecisionAsked { decision = decision, agent = agent, question = question, options = options })
@@ -5396,6 +5402,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "diff.return" )
                 , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ), ( "note", Encode.string payload.note ) ] )
+                ]
+        DiffReject payload ->
+            Encode.object
+                [ ( "kind", Encode.string "diff.reject" )
+                , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ) ] )
                 ]
         DecisionAnswer payload ->
             Encode.object

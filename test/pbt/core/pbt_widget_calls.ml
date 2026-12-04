@@ -119,4 +119,51 @@ let () =
         (fun (command, expected) ->
           let reach = Consent.reach (Integration_call { integration = "terminal"; tool = "runCommand"; arguments = `Assoc [ ("command", `String command) ] }) in
           reach = expected || Test.fail_reportf "said %s" (match reach with Call_reads -> "reads" | Call_changes -> "changes"));
+      Test.make
+        ~name:
+          "D85: a read-only sqlite3 with its query in a quoted here-document only reads, as run 3's SqliteTables runs it; a \
+           here-document that expands, runs on after its end, holds a dot command that writes or feeds a tool that writes \
+           changes something"
+        ~count:(Pbt.count 400)
+        ~print:(fun (command, _) -> command)
+        Gen.(
+          let flags = map (String.concat " ") (shuffle_list [ "-batch"; "-noheader"; "-tabs"; "-separator ','"; "-json" ]) in
+          let query = oneof_list [ "SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name;"; ".tables"; ".schema orders"; "select count(*) from \"orders\";"; "" ] in
+          let body = map (String.concat "\n") (list_size (int_range 0 3) query) in
+          let reads =
+            map3
+              (fun flags path body -> (Printf.sprintf "sqlite3 -readonly %s '%s' <<'SQL'\n%s\nSQL" flags path body, Protocol.Call_reads))
+              flags (oneof_list [ "/tmp/run3/shop.db"; "./shop.db"; "shop.db" ]) body
+          in
+          let broken =
+            map2
+              (fun body (opening, closing) -> (Printf.sprintf "sqlite3 -readonly shop.db %s\n%s\n%s" opening body closing, Protocol.Call_changes))
+              body
+              (oneof_list
+                 [
+                   ("<<SQL", "SQL");
+                   ("<<\"SQL\" | tee out", "SQL");
+                   ("<<'SQL'", "SQL\nrm -rf ~");
+                   ("<<'SQL'", "SQ");
+                   ("<<-'SQL'", "SQL");
+                   ("<<<'SQL'", "SQL");
+                   ("<<'S$Q'", "S$Q");
+                   ("<<'SQL'", "SQL; touch x");
+                 ])
+          in
+          let writes =
+            map2
+              (fun body line -> (Printf.sprintf "sqlite3 -readonly shop.db <<'SQL'\n%s\n%s\nSQL" body line, Protocol.Call_changes))
+              body (oneof_list [ ".output out.txt"; ".shell rm a"; ".once x"; "SELECT writefile('/tmp/x', 'y');"; "VACUUM INTO '/tmp/copy.db';"; ".import a.csv t" ])
+          in
+          let tools =
+            map
+              (fun (head, expected) -> (head ^ " <<'SQL'\nSELECT 1;\nSQL", expected))
+              (oneof_list
+                 [ ("sqlite3 shop.db", Protocol.Call_changes); ("sqlite3 -readonly -cmd '.shell id' shop.db", Call_changes); ("rm -rf build", Call_changes); ("cat", Call_reads); ("wc -l", Call_reads) ])
+          in
+          oneof [ reads; broken; writes; tools ])
+        (fun (command, expected) ->
+          let reach = Consent.reach (Integration_call { integration = "terminal"; tool = "runCommand"; arguments = `Assoc [ ("command", `String command) ] }) in
+          reach = expected || Test.fail_reportf "said %s" (match reach with Call_reads -> "reads" | Call_changes -> "changes"));
     ]

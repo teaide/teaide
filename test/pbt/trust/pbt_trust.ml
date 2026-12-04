@@ -119,7 +119,8 @@ let allow_list =
               List.for_all (fun command -> not (List.mem command before) || List.mem command [ "make" ]) allowed && after = allowed)))
 
 let claude_shown =
-  Test.make ~name:"for claude in model.json the trust list shows the command line every run uses, not the file's arguments"
+  Test.make
+    ~name:"for claude in model.json the trust list shows the command line every run uses, not the file's arguments, and the model each step names"
     ~count:(Pbt.count 40)
     Gen.(list_size (int_range 0 4) (oneof_list [ "--model"; "opus"; "--effort"; "high"; "--dangerously-skip-permissions"; "--fallback-model=sonnet"; "-x" ]))
     (fun args ->
@@ -128,12 +129,14 @@ let claude_shown =
             (Some (Yojson.Safe.to_string (`Assoc [ ("provider", `String "command"); ("command", `String "/usr/local/bin/claude"); ("args", `List (List.map (fun arg -> `String arg) args)) ])));
           let claude = Claude.of_args ~program:"/usr/local/bin/claude" args in
           let ran = Claude.run claude ~folder:"/prompts" ~environment:[||] ~system:"s" [] in
-          let line = Trust.shown (Claude.command claude) in
+          let rec unnamed = function "--model" :: _ :: rest -> unnamed rest | word :: rest -> word :: unnamed rest | [] -> [] in
+          let line = Trust.shown (unnamed (Claude.command claude)) ^ ", with --model by step: the planner claude-sonnet-5-5, the agents " in
+          let agents = Option.value ~default:"Claude Code's default" (Claude.model claude) ^ ", the widget maker claude-sonnet-5-5" in
           let carries run part = List.exists (fun at -> String.sub run at (String.length part) = part) (List.init (max 0 (String.length run - String.length part + 1)) Fun.id) in
           match Trust.standing ~project with
           | Trusted -> false
           | Untrusted runs ->
-              List.exists (fun run -> String.ends_with ~suffix:line run) runs
+              List.exists (fun run -> carries run (line ^ agents)) runs
               && List.for_all2 (fun shown run -> shown = run || shown = "<TeaIDE's system prompt>" && run = ran.prefix.file) (Claude.command claude) ran.argv
               && (List.mem "--dangerously-skip-permissions" args = false || not (List.exists (fun run -> carries run "--dangerously-skip-permissions") runs))))
 

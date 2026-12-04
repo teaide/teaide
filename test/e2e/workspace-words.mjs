@@ -3,7 +3,8 @@
 // as arrangement changes and undone with Undo; named layouts are made, listed, switched to by the palette and its key,
 // and deleted; a widget is placed in a dock; and the empty composer offers a few of these as quiet examples. All on the
 // replay model (demo/agents/arranging.json), no tokens. TeaIDE knows itself (docs/self.md): a panel, an agent, a
-// person's comment and "this" are reached by their names in the self map, with no model turn.
+// person's comment and "this" are reached by their names in the self map, with no model turn. In the Code layout,
+// "show source control" shows it in the left dock over the person's own pick there (D89).
 // Usage: node workspace-words.mjs [build dir] [screenshots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -194,6 +195,33 @@ check("the empty composer offers a few things TeaIDE can do to itself", await se
 await shoot("examples");
 await page.locator(".wb-composer-example", { hasText: "Show the terminal" }).click();
 check("a press puts its words in the field, nothing is sent", await settled(() => document.querySelector("#canvas .wb-composer-field")?.value === "Show the terminal", null, 5000));
+
+// 8b. D89: in the Code layout, with Search picked in the left dock first, "show source control" shows it there
+await page.locator("#canvas .wb-composer-field").fill("");
+await page.keyboard.press("Escape");
+await until(async () => {
+  await page.locator("#layout-menu").click();
+  return page.locator('#layout-menu [data-layout="Code"]').isVisible();
+}, 10000);
+await page.locator('#layout-menu [data-layout="Code"]').click();
+check("the person switches to the Code layout", await settled(() => document.querySelector(".wb")?.dataset.layout === "Code" && !!document.querySelector(".wb-composer-field"), null, 60000));
+const leftShows = (view) => page.evaluate((view) => [...document.querySelectorAll('.wb-pane[data-pane="left"] .wb-pane-header[data-view-drag]')].some((header) => header.dataset.viewDrag === view && header.checkVisibility()), view);
+await page.locator('.wb-rail-item[data-view="search"]').click();
+check("the person picks Search in the left dock", !!(await until(() => leftShows("search"), 10000)));
+mark = last();
+const before = arranged();
+await page.locator(".wb-composer-field").first().click();
+await page.keyboard.type("show source control");
+await page.keyboard.press("Enter");
+done = await until(() => (arranged() > before ? logged("goal.arranged").at(-1) : null), 30000);
+check("“show source control” is arranged by its name", done?.payload.ops?.[0]?.view === "scm" && !received().some((turn) => turn.cue?.includes("show source control")), JSON.stringify(done?.payload.ops));
+check("it is committed to the Code layout of this person", !!(await until(() => committed(mark).some((event) => event.payload.layout === "Code" && event.payload.changes.some((change) => change.tag === "picked" && change.item === "scm")), 10000)), JSON.stringify(committed(mark).map((event) => event.payload)));
+check("source control shows in the left dock, over the person's Search", !!(await until(() => leftShows("scm"), 10000)) && !(await leftShows("search")));
+await shoot("code-scm");
+await page.reload();
+check("and it stays there after a reload", await settled(() => document.querySelector(".wb")?.dataset.layout === "Code", null, 60000) && !!(await until(() => leftShows("scm"), 15000)));
+await page.keyboard.press(`${mod}+1`);
+await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 15000);
 
 // 9. the self map: things are reached by their names, a kind's word or "this", with no model turn. A session with an
 // agent and a person's comment on the README join the journal before the core starts again.

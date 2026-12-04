@@ -17,7 +17,7 @@
 .wb .tone-caution { color: var(--cds-support-warning); }
 /* Toasts (errors, and decisions that cannot wait) sit at the bottom right of the editor area, as VS Code's do: never
    over the docks, the agent pane, the editor tabs or the header's menus; at most two decisions show at once */
-#notices.wb-notices { z-index: 7000; inline-size: 28rem; inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
+#notices.wb-notices { z-index: 7000; inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
 .wb .wb-editors { anchor-name: --wb-editors; }
 @supports (anchor-name: --wb-editors) {
   #notices.wb-notices { position-anchor: --wb-editors; inset-block-start: auto; inset-block-end: calc(anchor(bottom) + var(--cds-spacing-03)); inset-inline-end: calc(anchor(right) + var(--cds-spacing-03)); max-inline-size: calc(anchor-size(width) - 2 * var(--cds-spacing-03)); }
@@ -109,6 +109,8 @@
 /* In the workbench, rows, cards, grids of panes, splits and the composer run to the edges as well (they inset their own
    text there) */
 .wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+/* What a key area holds stays inside it, where its focus ring is: a game's board does not run past the area it plays in */
+.w-keys :is(.cds--stack-vertical, .w-card-body) > :is(.w-row, .w-table, x-paged, cds-structured-list, .cds--tile, cds-tile, .w-grid-frame, .w-results) { margin-inline: 0; }
 /* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
 :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
 :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state, .w-grid-frame),

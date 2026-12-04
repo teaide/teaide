@@ -33,6 +33,6 @@ let needed : Protocol.command -> t = function
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ -> Ask
   | Input_submit _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _ -> Start_goal
   | Decision_answer _ | Goal_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ -> Steer
-  | Diff_accept _ | Diff_return _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
+  | Diff_accept _ | Diff_return _ | Diff_reject _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
   | Consent_answer _ | Trust_grant _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

@@ -1,7 +1,7 @@
 type person = { handle : string; name : string }
 type approval = Not_the_author of person | Approved_by of person
 type writer = { agent : string; title : string; model : string option }
-type standing = Draft | Signed | Returned | Landed of string
+type standing = Draft | Signed | Returned | Rejected | Landed of string
 type comment = { id : Protocol.comment_id; path : string; quote : string; person : string; author : string; said : string; at : float; followed : int option }
 
 type t = {
@@ -64,8 +64,9 @@ let of_events events =
             | _, Standing_approved _ -> { s with settled = Signed }
             | _, Standing_changes _ -> { s with settled = Returned }
             | _, Standing_waiting _ -> { s with settled = Draft })
-    | Diff_accepted { diff = Diff_id key } -> change key (fun s -> match s.settled with Landed _ -> s | Draft | Signed | Returned -> { s with settled = Signed })
+    | Diff_accepted { diff = Diff_id key } -> change key (fun s -> match s.settled with Landed _ -> s | Draft | Signed | Returned | Rejected -> { s with settled = Signed })
     | Diff_returned { diff = Diff_id key; _ } -> change key (fun s -> { s with settled = Returned })
+    | Diff_rejected { diff = Diff_id key } -> change key (fun s -> { s with settled = Rejected })
     | Diff_merged { diff = Diff_id key; commit; _ } -> change key (fun s -> { s with settled = Landed commit })
     | Person_invited { person = Person_id id; name; _ } -> { folded with names = (id, name) :: folded.names }
     | Member_signed_in { person; name; _ } -> { folded with names = (person, name) :: folded.names }
@@ -118,8 +119,8 @@ let to_json t =
                | Not_the_author p -> `Assoc [ ("person", person p); ("independence", `String "not-the-author") ]
                | Approved_by p -> `Assoc [ ("person", person p); ("independence", `String "unproven") ])
              t.approvals) );
-      ("standing", `String (match t.standing with Draft -> "draft" | Signed -> "signed" | Returned -> "returned" | Landed _ -> "landed"));
-      ("commit", match t.standing with Landed commit -> `String commit | Draft | Signed | Returned -> `Null);
+      ("standing", `String (match t.standing with Draft -> "draft" | Signed -> "signed" | Returned -> "returned" | Rejected -> "rejected" | Landed _ -> "landed"));
+      ("commit", match t.standing with Landed commit -> `String commit | Draft | Signed | Returned | Rejected -> `Null);
       ("hunks", `List (List.map (fun (hunk : Protocol.hunk) -> `Assoc [ ("file", `String hunk.file); ("before", `String hunk.before); ("after", `String hunk.after) ]) t.hunks));
       ( "comments",
         `List

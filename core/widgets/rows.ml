@@ -76,7 +76,7 @@ type trail = {
 }
 
 (** What became of a staged diff. *)
-type verdict = Pending | Accepted | Returned of string | Merged | Conflicted
+type verdict = Pending | Accepted | Returned of string | Rejected | Merged | Conflicted
 
 (** A diff staged for review: who wrote it, what it claims, its hunks and what became of it. *)
 type staged = { diff : string; author : string; claim : string; hunks : Protocol.hunk list; verdict : verdict }
@@ -282,6 +282,7 @@ let fold events =
         }
     | Diff_accepted { diff = Diff_id key } -> { (settled key) with staged = judged key Accepted }
     | Diff_returned { diff = Diff_id key; note } -> { (settled key) with staged = judged key (Returned note) }
+    | Diff_rejected { diff = Diff_id key } -> { (settled key) with staged = judged key Rejected }
     | Decision_asked { decision = Decision_id key; agent = Agent_id agent; question; options } ->
         {
           folded with
@@ -465,18 +466,10 @@ let sources events =
       `List
         (List.map
            (fun (d : staged) ->
-             let counted (hunk : Protocol.hunk) =
-               let before = String.split_on_char '\n' hunk.before and after = String.split_on_char '\n' hunk.after in
-               let rec common left right = match (left, right) with x :: xs, y :: ys when x = y -> 1 + common xs ys | _ -> 0 in
-               let head = common before after in
-               let tail = min (common (List.rev before) (List.rev after)) (min (List.length before) (List.length after) - head) in
-               ( (if hunk.after = "" then 0 else List.length after - head - tail),
-                 if hunk.before = "" then 0 else List.length before - head - tail )
-             in
              let files =
                List.fold_left
                  (fun files (hunk : Protocol.hunk) ->
-                   let added, removed = counted hunk in
+                   let { Staging.added; removed } = Staging.counted hunk in
                    match List.assoc_opt hunk.file files with
                    | Some (more, fewer) -> List.map (fun (file, counts) -> if file = hunk.file then (file, (more + added, fewer + removed)) else (file, counts)) files
                    | None -> files @ [ (hunk.file, (added, removed)) ])
@@ -498,9 +491,10 @@ let sources events =
                      | Pending -> "pending"
                      | Accepted -> "accepted"
                      | Returned _ -> "returned"
+                     | Rejected -> "rejected"
                      | Merged -> "merged"
                      | Conflicted -> "conflicted") );
-                 ("note", `String (match d.verdict with Returned note -> note | Pending | Accepted | Merged | Conflicted -> ""));
+                 ("note", `String (match d.verdict with Returned note -> note | Pending | Accepted | Rejected | Merged | Conflicted -> ""));
                ])
            folded.staged) );
     ( "widgets",

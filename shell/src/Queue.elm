@@ -19,6 +19,7 @@ type alias Actions msg =
     , browse : Int -> msg
     , accept : DiffId -> msg
     , return : DiffId -> msg
+    , reject : DiffId -> msg
     , answer : DecisionId -> String -> msg
     , noted : String -> msg
     , consent : ConsentId -> Grant -> msg
@@ -350,16 +351,19 @@ view actions at drawn board =
                 ( heading, body ) =
                     case consent.call of
                         IntegrationCall call ->
-                            ( "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+                            ( Board.callTitle call
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Integration" call.integration, field "Tool" call.tool ]
                               , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "Arguments" ]
                               , Html.div [ class "consent-arguments cds--layer-two" ]
-                                    [ case Dict.get ("consent:" ++ consentIdToString consent.id) drawn of
-                                        Just tree ->
+                                    [ case ( Board.shellCommand call, Dict.get ("consent:" ++ consentIdToString consent.id) drawn ) of
+                                        ( Just command, _ ) ->
+                                            Html.pre [ class "consent-command cds--type-code-01" ] [ Html.text command ]
+
+                                        ( Nothing, Just tree ) ->
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, secret = \_ _ -> actions.ignored, typed = \_ _ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy, presented = \_ _ -> actions.ignored, pointed = \_ -> actions.ignored, pointer = \_ _ _ -> actions.ignored }
+                                                        { hooks = Widget.Hooks { press = \_ _ -> actions.ignored, submit = \_ _ _ -> actions.ignored, secret = \_ _ -> actions.ignored, typed = \_ _ _ -> actions.ignored, cleared = \_ _ -> actions.ignored, fold = \_ _ -> actions.ignored, embedded = \_ _ _ -> Text Muted "", density = Widget.Roomy, presented = \_ _ -> actions.ignored, pointed = \_ -> actions.ignored, pointer = \_ _ _ -> actions.ignored }
                                                         , widget = "consent"
                                                         , scope = "consent"
                                                         , local = Widget.untouched
@@ -376,7 +380,7 @@ view actions at drawn board =
                                                 Err _ ->
                                                     snippet (Json.Encode.encode 2 call.arguments)
 
-                                        Nothing ->
+                                        ( Nothing, Nothing ) ->
                                             snippet (Json.Encode.encode 2 call.arguments)
                                     ]
                               ]
@@ -740,12 +744,13 @@ view actions at drawn board =
                                     , onSubmit = actions.return diff.id
                                     }
                                 )
-                           , hint "A to accept · R to return with a note · J / K to move · Space to open the file · Esc to close"
+                           , hint "A to accept · R to return with a note · X to reject · J / K to move · Space to open the file · Esc to close"
                            ]
                     )
                 ]
                 (ruling
                     [ footerButton "secondary" "Return" (actions.return diff.id)
+                    , footerButton "danger-tertiary" "Reject" (actions.reject diff.id)
                     , footerButton "primary" "Accept" (actions.accept diff.id)
                     ]
                 )

@@ -173,6 +173,7 @@ type Verdict
     = Pending
     | Accepted
     | Returned String
+    | Rejected
     | Merged
     | Conflicted
 
@@ -603,6 +604,9 @@ staged =
                             "returned" ->
                                 Returned note
 
+                            "rejected" ->
+                                Rejected
+
                             "merged" ->
                                 Merged
 
@@ -782,6 +786,9 @@ evidence =
                                     Signed
 
                                 ( "returned", _ ) ->
+                                    SentBack
+
+                                ( "rejected", _ ) ->
                                     SentBack
 
                                 _ ->

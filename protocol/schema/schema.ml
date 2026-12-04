@@ -926,6 +926,7 @@ let protocol =
         };
         { kind = "diff.accepted"; fields = [ field "diff" (Id "diff") ] };
         { kind = "diff.returned"; fields = [ field "diff" (Id "diff"); field "note" String ] };
+        { kind = "diff.rejected"; fields = [ field "diff" (Id "diff") ] };
         {
           kind = "decision.asked";
           fields =
@@ -1217,6 +1218,7 @@ let protocol =
         { kind = "log.since"; fields = [ field "seq" Int ] };
         { kind = "diff.accept"; fields = [ field "diff" (Id "diff") ] };
         { kind = "diff.return"; fields = [ field "diff" (Id "diff"); field "note" String ] };
+        { kind = "diff.reject"; fields = [ field "diff" (Id "diff") ] };
         {
           kind = "decision.answer";
           fields = [ field "decision" (Id "decision"); field "choice" String ];

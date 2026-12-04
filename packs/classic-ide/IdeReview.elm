@@ -195,6 +195,9 @@ view model =
                                 Bus.Returned _ ->
                                     "returned"
 
+                                Bus.Rejected ->
+                                    "rejected"
+
                                 Bus.Conflicted ->
                                     "conflicted"
 

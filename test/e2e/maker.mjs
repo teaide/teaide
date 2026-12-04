@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { probe } from "./geometry-probe.mjs";
 import { makeSqlgg } from "./fixtures/sqlgg.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -182,6 +183,35 @@ await testerPage.keyboard.type("-- @add_user\nINSERT INTO users (name) VALUES (@
 await testerPage.keyboard.press(`${mod}+s`);
 const rerun = await until(() => logged("consent.asked")[1], 30000);
 check("another command asks again: Always frees only the command the card showed", !!rerun && rerun.payload.asker.value === "QueryTester" && /RETURNING id/.test(rerun.payload.call.arguments.command), JSON.stringify(rerun?.payload ?? null).slice(0, 300));
+
+// D85: the call's command wraps inside its card at every width: the queue's dialog at 1440, the phone's page at 390 and 320
+for (const width of [1440, 390, 320]) {
+  const shown = await browser.newPage({ viewport: { width, height: 900 } });
+  shown.on("pageerror", (error) => errors.push(String(error)));
+  if (width === 1440) {
+    await shown.goto(url);
+    await shown.locator("#queue-action").click({ timeout: 60000 });
+  } else await shown.goto(`${url}&arrangement=mobile#/item/consent:${rerun?.payload.consent}`);
+  const drawn = await shown.waitForFunction(() => /RETURNING id/.test(document.querySelector(".consent-command")?.innerText ?? ""), null, { timeout: 30000 }).then(() => true, () => false);
+  const box = await shown.evaluate(() => {
+    const command = document.querySelector(".consent-command");
+    const card = command?.closest(".consent-arguments");
+    if (!command || !card) return null;
+    const inner = command.getBoundingClientRect();
+    const outer = card.getBoundingClientRect();
+    return { command: [Math.round(inner.left), Math.round(inner.right)], card: [Math.round(outer.left), Math.round(outer.right)], window: innerWidth, sideways: command.scrollWidth > command.clientWidth + 1 || document.scrollingElement.scrollWidth > innerWidth };
+  });
+  check(`D85 at ${width}: the command shows whole on its card`, drawn, await shown.evaluate(() => document.querySelector(".consent-arguments")?.innerText.slice(0, 200) ?? "no card"));
+  check(
+    `D85 at ${width}: the command wraps inside the card and the card inside the screen`,
+    !!box && box.command[0] >= box.card[0] && box.command[1] <= box.card[1] && box.card[0] >= 0 && box.card[1] <= box.window && !box.sideways,
+    JSON.stringify(box),
+  );
+  const found = await shown.evaluate(probe, { pane: ".consent-arguments", inset: 0, top: 0 });
+  const faults = ["clipped", "sideways"].flatMap((kind) => found[kind].map((finding) => `${kind}: ${finding}`));
+  check(`D85 at ${width}: the card passes the geometry probe`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+  await shown.close();
+}
 
 // 2. The regression board, made while the query tester's card still waits: a waiting card holds no other widget back
 const board = await made("Make a regression board: test/*.sql run through cli.exe -gen xml, compared with test/out/*.xml, with pass/fail and a diff", "RegressionBoard", false);

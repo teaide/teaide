@@ -14,6 +14,7 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Author(..), CheckState(..), FileChange(..), NoteState(..), PullRuling(..))
+import Unified
 import Widget exposing (Act(..), Ref(..), Ruling(..))
 
 
@@ -149,7 +150,7 @@ document handlers layout arrangement board key =
                                 []
                            )
             in
-            page handlers layout arrangement key changed threads [ Return key, Accept key ]
+            page handlers layout arrangement key changed threads [ Return key, Reject key, Accept key ]
 
         ( Nothing, Just pull ) ->
             let
@@ -216,41 +217,10 @@ document handlers layout arrangement board key =
 tally : { a | before : String, after : String } -> ( Int, Int )
 tally hunk =
     let
-        before =
-            String.lines hunk.before
-
-        after =
-            String.lines hunk.after
-
-        common left right =
-            case ( left, right ) of
-                ( x :: xs, y :: ys ) ->
-                    if x == y then
-                        1 + common xs ys
-
-                    else
-                        0
-
-                _ ->
-                    0
-
-        head =
-            common before after
-
-        tail =
-            min (common (List.reverse before) (List.reverse after)) (min (List.length before) (List.length after) - head)
+        counted =
+            Unified.counts hunk.before hunk.after
     in
-    ( if String.isEmpty hunk.after then
-        0
-
-      else
-        List.length after - head - tail
-    , if String.isEmpty hunk.before then
-        0
-
-      else
-        List.length before - head - tail
-    )
+    ( counted.added, counted.removed )
 
 
 page : Handlers msg -> String -> Arrangement -> String -> List File -> (Int -> String -> List (Html msg)) -> List Ruling -> Html msg

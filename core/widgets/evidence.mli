@@ -18,6 +18,7 @@ type standing =
   | Draft  (** Waiting for its approvals. *)
   | Signed  (** Approved, not merged yet. *)
   | Returned  (** Someone asked for changes. *)
+  | Rejected  (** The person rejected the change outright. *)
   | Landed of string  (** Merged as this commit, which [git revert] takes back. *)
 
 (** A comment a person left on a file the change touches: its id, where, the person's id and name, and what they said. *)

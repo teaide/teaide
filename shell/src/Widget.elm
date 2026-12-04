@@ -245,6 +245,7 @@ type Hooks msg
         , submit : String -> List Encode.Value -> String -> msg
         , secret : { integration : String, variable : String } -> String -> msg
         , typed : String -> List Encode.Value -> String -> msg
+        , cleared : List String -> msg -> msg
         , fold : String -> Fold -> msg
         , embedded : Wiring msg -> String -> String -> Widget msg
         , density : Density
@@ -353,6 +354,7 @@ type Ref
 type Ruling
     = Accept String
     | Return String
+    | Reject String
     | Sign String
     | Answer String String
     | Allow String
@@ -489,7 +491,7 @@ type Widget msg
     | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg), density : Density }
     | BigNumber { label : String, value : Float, unit : String, tone : Tone }
     | Indicator { state : State, label : String }
-    | Form (List (Widget msg))
+    | Form { fields : List (Widget msg), submit : Maybe msg }
     | Toolbar (List (Widget msg))
     | Timeline (List { label : String, note : String, step : Step })
     | Modal { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg, stakes : Stakes }
@@ -502,7 +504,7 @@ type Widget msg
     | Terminal { session : Maybe String, place : String }
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg, density : Density }
     | Excerpt { before : String, match : String, after : String, swap : Swap }
-    | TextInput { label : String, placeholder : String, onInput : String -> msg, typed : Maybe String }
+    | TextInput { label : String, placeholder : String, onInput : String -> msg, typed : Maybe String, slot : String }
     | FindInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
@@ -2071,7 +2073,7 @@ view widget =
 
         TextInput input ->
             Html.node "cds-text-input"
-                ([ class "w-input"
+                ([ class "w-input w-typed"
                  , attribute "label" input.label
                  , attribute "placeholder" input.placeholder
                  , attribute "size" "sm"
@@ -2536,10 +2538,31 @@ view widget =
         Indicator indicator ->
             Html.node "cds-icon-indicator" [ attribute "kind" (indicatorKind indicator.state), attribute "label" indicator.label ] []
 
-        Form fields ->
+        Form form ->
             Html.node "cds-form"
-                []
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-6" ] (List.map (\field -> Html.node "cds-form-item" [] [ view field ]) fields) ]
+                (Maybe.withDefault []
+                    (Maybe.map
+                        (\submit ->
+                            [ Html.Events.preventDefaultOn "keydown"
+                                (Decode.map3 (\pressed classes composing -> ( pressed, classes, composing ))
+                                    (Decode.field "key" Decode.string)
+                                    (Decode.oneOf [ Decode.at [ "target", "className" ] Decode.string, Decode.succeed "" ])
+                                    (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
+                                    |> Decode.andThen
+                                        (\( pressed, classes, composing ) ->
+                                            if pressed == "Enter" && List.member "w-typed" (String.words classes) && not composing then
+                                                Decode.succeed ( submit, True )
+
+                                            else
+                                                Decode.fail pressed
+                                        )
+                                )
+                            ]
+                        )
+                        form.submit
+                    )
+                )
+                [ Html.div [ class "cds--stack-vertical cds--stack-scale-6" ] (List.map (\field -> Html.node "cds-form-item" [] [ view field ]) form.fields) ]
 
         Toolbar items ->
             Html.node "cds-table-toolbar"
@@ -2709,20 +2732,25 @@ page density widget =
             List.filter (\own -> own /= title && not (String.isEmpty own)) [ header.title ]
     in
     Html.div [ class "w-page" ]
-        [ case ( density, List.isEmpty named && String.isEmpty header.subtitle && List.isEmpty header.actions ) of
+        [ case ( density, ( header.title, header.subtitle, header.actions ) ) of
+            ( _, ( "", "", [] ) ) ->
+                Html.text ""
+
             ( Roomy, _ ) ->
                 pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
 
-            ( Dense, True ) ->
-                Html.text ""
+            ( Dense, _ ) ->
+                case ( named, header.subtitle, header.actions ) of
+                    ( [], "", [] ) ->
+                        Html.text ""
 
-            ( Dense, False ) ->
-                Html.div [ class "w-page-bar" ]
-                    (List.map (\own -> Html.h2 [ class "cds--type-heading-compact-01 w-page-bar-title", attribute "title" own ] [ Html.text own ]) named
-                        ++ [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said", attribute "title" header.subtitle ] [ Html.text header.subtitle ]
-                           , Html.div [ class "w-page-bar-actions" ] (List.map (quiet "sm" "danger-tertiary" "primary") header.actions)
-                           ]
-                    )
+                    _ ->
+                        Html.div [ class "w-page-bar" ]
+                            (List.map (\own -> Html.h2 [ class "cds--type-heading-compact-01 w-page-bar-title", attribute "title" own ] [ Html.text own ]) named
+                                ++ [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said", attribute "title" header.subtitle ] [ Html.text header.subtitle ]
+                                   , Html.div [ class "w-page-bar-actions" ] (List.map (quiet "sm" "danger-tertiary" "primary") header.actions)
+                                   ]
+                            )
         , case ( List.map peek flat, last ) of
             ( [ Canvas _ ], _ ) ->
                 Html.div [ class "w-page-canvas" ] (List.map view flat)
@@ -3374,7 +3402,58 @@ decoded depth wiring path =
                         at 1 (Decode.map2 (\state label -> Indicator { state = state, label = label }) (Decode.field "state" stateOf) (text "label"))
 
                     "Form" ->
-                        Decode.map Form (at 1 (children [ int 1 ]))
+                        Decode.map
+                            (\fields ->
+                                let
+                                    shown =
+                                        List.map (opened (Levels 1)) fields
+
+                                    sending =
+                                        hooks.cleared
+                                            (List.filterMap
+                                                (\field ->
+                                                    case field of
+                                                        TextInput input ->
+                                                            Just input.slot
+
+                                                        _ ->
+                                                            Nothing
+                                                )
+                                                shown
+                                            )
+
+                                    submitting =
+                                        List.map
+                                            (\field ->
+                                                case field of
+                                                    Button button ->
+                                                        Button { button | onPress = sending button.onPress }
+
+                                                    other ->
+                                                        other
+                                            )
+                                            shown
+                                in
+                                Form
+                                    { fields = submitting
+                                    , submit =
+                                        List.head
+                                            (List.reverse
+                                                (List.filterMap
+                                                    (\field ->
+                                                        case field of
+                                                            Button button ->
+                                                                Just button.onPress
+
+                                                            _ ->
+                                                                Nothing
+                                                    )
+                                                    submitting
+                                                )
+                                            )
+                                    }
+                            )
+                            (at 1 (children [ int 1 ]))
 
                     "Toolbar" ->
                         Decode.map Toolbar (at 1 (children [ int 1 ]))
@@ -3492,7 +3571,7 @@ decoded depth wiring path =
                                         ( onInput, typed ) =
                                             typing [ int 1, key "onInput" ]
                                     in
-                                    TextInput { label = label, placeholder = placeholder, onInput = onInput, typed = typed }
+                                    TextInput { label = label, placeholder = placeholder, onInput = onInput, typed = typed, slot = Typing.key wiring.widget (path ++ [ int 1, key "onInput" ]) }
                                 )
                                 (text "label")
                                 (text "placeholder")
@@ -3796,6 +3875,9 @@ decoded depth wiring path =
 
                                             "Return" ->
                                                 Decode.map Return (at 1 Decode.string)
+
+                                            "Reject" ->
+                                                Decode.map Reject (at 1 Decode.string)
 
                                             "Answer" ->
                                                 Decode.map2 Answer (at 1 Decode.string) (at 2 Decode.string)

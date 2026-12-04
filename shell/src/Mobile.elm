@@ -749,16 +749,19 @@ item ctx model key =
                 ( heading, details ) =
                     case consent.call of
                         IntegrationCall call ->
-                            ( "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+                            ( Board.callTitle call
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Integration" call.integration, field "Tool" call.tool ]
                               , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "Arguments" ]
                               , Html.div [ class "consent-arguments cds--layer-two" ]
-                                    [ case Dict.get ("consent:" ++ consentIdToString consent.id) ctx.arguments of
-                                        Just tree ->
+                                    [ case ( Board.shellCommand call, Dict.get ("consent:" ++ consentIdToString consent.id) ctx.arguments ) of
+                                        ( Just command, _ ) ->
+                                            Html.pre [ class "consent-command cds--type-code-01" ] [ Html.text command ]
+
+                                        ( Nothing, Just tree ) ->
                                             case
                                                 Decode.decodeValue
                                                     (Widget.fromWire
-                                                        { hooks = Widget.Hooks { press = \_ _ -> ctx.actions.ignored, submit = \_ _ _ -> ctx.actions.ignored, secret = \_ _ -> ctx.actions.ignored, typed = \_ _ _ -> ctx.actions.ignored, fold = \_ _ -> ctx.actions.ignored, embedded = \_ _ _ -> Widget.Text Muted "", density = Widget.Roomy, presented = \_ _ -> ctx.actions.ignored, pointed = \_ -> ctx.actions.ignored, pointer = \_ _ _ -> ctx.actions.ignored }
+                                                        { hooks = Widget.Hooks { press = \_ _ -> ctx.actions.ignored, submit = \_ _ _ -> ctx.actions.ignored, secret = \_ _ -> ctx.actions.ignored, typed = \_ _ _ -> ctx.actions.ignored, cleared = \_ _ -> ctx.actions.ignored, fold = \_ _ -> ctx.actions.ignored, embedded = \_ _ _ -> Widget.Text Muted "", density = Widget.Roomy, presented = \_ _ -> ctx.actions.ignored, pointed = \_ -> ctx.actions.ignored, pointer = \_ _ _ -> ctx.actions.ignored }
                                                         , widget = "consent"
                                                         , scope = "consent"
                                                         , local = Widget.untouched
@@ -775,7 +778,7 @@ item ctx model key =
                                                 Err _ ->
                                                     snippet (Encode.encode 2 call.arguments)
 
-                                        Nothing ->
+                                        ( Nothing, Nothing ) ->
                                             snippet (Encode.encode 2 call.arguments)
                                     ]
                               ]

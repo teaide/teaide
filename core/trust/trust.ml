@@ -86,13 +86,38 @@ let runs project =
       (json "integrations.json")
   in
   let model =
+    let steps =
+      match Option.map (member "tuning") (json "agents.json") with
+      | Some (`Assoc _ as tuning) -> (Tuning.overlaid Tuning.stock tuning).steps
+      | Some _ | None -> Tuning.stock.steps
+      | exception Type_error _ -> Tuning.stock.steps
+    in
     Option.bind (json "model.json") (fun json ->
         match (text "provider" json, Option.map Filename.basename (text "command" json)) with
         | Some "command", Some "claude" ->
             Option.map
               (fun program ->
+                let claude = Claude.of_args ~program (args json) in
+                let rec unnamed = function "--model" :: _ :: rest -> unnamed rest | word :: rest -> word :: unnamed rest | [] -> [] in
+                let model step = Option.value step ~default:(Option.value ~default:"Claude Code's default" (Claude.model claude)) in
                 "Claude Code for the model, as TeaIDE runs it: "
-                ^ shown (Claude.command (Claude.of_args ~program (args json))))
+                ^ shown (unnamed (Claude.command claude))
+                ^ String.concat ""
+                    [
+                      ", with --model by step: ";
+                      String.concat ", "
+                        ([
+                           "the planner " ^ model steps.planner;
+                           "the agents " ^ model steps.part;
+                           "the widget maker " ^ model steps.maker;
+                           "the arranger " ^ model steps.arranger;
+                         ]
+                        @
+                        match steps.critic with
+                        | Tuning.Critic_named name -> [ "the critic " ^ name ]
+                        | Maker_model -> [ "the critic " ^ model steps.maker ]
+                        | No_critic -> []);
+                    ])
               (text "command" json)
         | Some "command", _ -> Option.map (fun command -> "the model command in .teaide/model.json: " ^ command) (line json)
         | (Some _ | None), _ -> None)

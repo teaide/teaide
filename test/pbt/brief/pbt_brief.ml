@@ -159,6 +159,45 @@ let () =
               List.memq tool (chosen (Brief.Choice.asked catalogue (String.concat " " (words tool))))
               || List.length (List.filter (fun (other : Brief.Tool.t) -> other != tool && List.for_all (fun word -> List.mem word (words other)) (words tool)) tools) >= 8)
             tools);
+      Test.make ~name:"D84: run 2's words and the dogfood's g71 words choose Terminal's runCommand beside a database integration's tables" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let catalogue =
+            Brief.Catalogue.make ~primitives:[]
+              ~modules:
+                (List.map source
+                   [
+                     {
+                       module_name = "Terminal";
+                       tools =
+                         [
+                           ("runCommand", Changes, "Run a shell command (/bin/sh -c) in the project root.", None);
+                           ("listTasks", Reads, "Project tasks: dune build/test, npm scripts from package.json, make targets from the Makefile.", None);
+                         ];
+                     };
+                     {
+                       module_name = "Postgres";
+                       tools =
+                         [
+                           ("listTables", Reads, "The tables of the database's schema.", None);
+                           ("query", Reads, "Rows of a read-only SQL query on the database.", None);
+                           ("describeTable", Reads, "The columns of one table of the database.", None);
+                         ];
+                     };
+                     {
+                       module_name = "Github";
+                       tools = [ ("listIssues", Reads, "Issues of a repository.", None); ("getFileContents", Reads, "A file of a repository.", None) ];
+                     };
+                   ])
+          in
+          List.for_all
+            (fun ask ->
+              List.exists (fun (tool : Brief.Tool.t) -> tool.module_name = "Terminal" && tool.name = "runCommand") (Brief.Choice.asked catalogue ask :> Brief.Tool.t list)
+              || Test.fail_reportf "%S does not choose Terminal.runCommand" ask)
+            [
+              "A widget that connects to a local SQLite database and shows its tables. The database is /tmp/run3/shop.db";
+              "можешь сделать виджет чтобы можно было подключиться к локальной бд и видеть таблицы";
+            ]);
       Test.make ~name:"brief: a module's name shows all of its tools, Module.tool that tool, and other names nothing" ~count:(Pbt.count 200) catalogue
         (fun (made, catalogue) ->
           let tools = Brief.Catalogue.tools catalogue in

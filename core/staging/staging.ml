@@ -1,5 +1,7 @@
 type t = { hunks : Protocol.hunk list; unshown : Protocol.unshown_file list }
 
+type counts = { added : int; removed : int }
+
 let side = 256 * 1024
 let total = 2 * 1024 * 1024
 
@@ -27,6 +29,49 @@ let of_changes changes =
       changes
   in
   { hunks = List.rev staged.hunks; unshown = List.rev staged.unshown }
+
+let counted (hunk : Protocol.hunk) =
+  let lines = function
+    | "" -> [||]
+    | text -> Array.of_list (String.split_on_char '\n' (match String.ends_with ~suffix:"\n" text with true -> String.sub text 0 (String.length text - 1) | false -> text))
+  in
+  let a = lines hunk.before and b = lines hunk.after in
+  let n = Array.length a and m = Array.length b in
+  let rec head at = match at < n && at < m && String.equal a.(at) b.(at) with true -> head (at + 1) | false -> at in
+  let first = head 0 in
+  let rec tail at = match at < n - first && at < m - first && String.equal a.(n - 1 - at) b.(m - 1 - at) with true -> tail (at + 1) | false -> at in
+  let last = tail 0 in
+  let wide = n - first - last and high = m - first - last in
+  let reach = wide + high in
+  let distance =
+    match reach with
+    | 0 -> 0
+    | _ ->
+        let furthest = Array.make ((2 * reach) + 2) 0 and offset = reach + 1 in
+        let rec slide x k = match x < wide && x - k < high && String.equal a.(first + x) b.(first + x - k) with true -> slide (x + 1) k | false -> x in
+        let rec round d =
+          match d > min reach 4000 with
+          | true -> reach
+          | false ->
+              let rec diagonal k =
+                match k > d with
+                | true -> round (d + 1)
+                | false -> (
+                    let start =
+                      match k = -d || (k <> d && furthest.(offset + k - 1) < furthest.(offset + k + 1)) with
+                      | true -> furthest.(offset + k + 1)
+                      | false -> furthest.(offset + k - 1) + 1
+                    in
+                    let x = slide start k in
+                    furthest.(offset + k) <- x;
+                    match x >= wide && x - k >= high with true -> d | false -> diagonal (k + 2))
+              in
+              diagonal (-d)
+        in
+        round 0
+  in
+  let same = (reach - distance) / 2 in
+  { added = high - same; removed = wide - same }
 
 let trackable ~root changes =
   let project = List.filter (fun (change : Tools.change) -> Tools.place (change.path :> string) = `Project) changes in

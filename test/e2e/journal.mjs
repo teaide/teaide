@@ -2,7 +2,9 @@
 // changes a tracked binary and a source file. The staged diff holds the source as text, the tracked binary as a typed
 // "binary, N bytes, digest" entry, and never the ignored file; every journal line is valid UTF-8. Then a journal line
 // like run 2's seq 649 (megabytes of raw bytes) is put back in by hand: the core sets it aside at start, the shell
-// connects, says "One event could not be read, seq N", and never shows "Core lost".
+// connects and never shows "Core lost". D83: it says so in one quiet notice (no error toast) with an action to open
+// the set-aside file, that fits the screen at 1440, 390 and 320 and passes the geometry probe; dismissed, it is
+// journaled and not shown again.
 // Usage: node journal.mjs [build dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
@@ -12,6 +14,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { probe } from "./geometry-probe.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -96,8 +99,8 @@ const core = () => {
 };
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });
-const opened = async (url) => {
-  const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const opened = async (url, width = 1440) => {
+  const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
   await page.goto(url);
   return page;
 };
@@ -136,13 +139,42 @@ appendFileSync(logFile, giant);
 appendFileSync(logFile, JSON.stringify({ ...kept.at(-1), seq: seq + 1 }) + "\n");
 
 const second = core();
-const again = await opened(await second.url);
-const toasts = () => [...document.querySelectorAll("#notices cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? "").join(" | ");
-const notice = await settled(again, (seq) => [...document.querySelectorAll("#notices cds-toast-notification")].some((toast) => (toast.getAttribute("subtitle") ?? "").includes(`One event could not be read, seq ${seq}`)), seq, 60000);
-check("the shell connects to the project and says one event could not be read, with its seq", notice, await again.evaluate(toasts));
+const asideUrl = await second.url;
+const notices = () =>
+  [...document.querySelectorAll("#notices > *")].map((notice) => `${notice.localName}[${notice.getAttribute("kind")}] ${notice.getAttribute("title")}: ${notice.getAttribute("subtitle")}`).join(" | ");
+for (const width of [1440, 390, 320]) {
+  const narrow = await opened(asideUrl, width);
+  const shown = await settled(narrow, (seq) => document.querySelector("#notices .notice-aside")?.getAttribute("data-aside") === String(seq), seq, 60000);
+  await new Promise((later) => setTimeout(later, 500));
+  const box = await narrow.evaluate(() => {
+    const notice = document.querySelector("#notices .notice-aside").getBoundingClientRect();
+    return { left: notice.left, right: notice.right, inner: innerWidth, sideways: document.scrollingElement.scrollWidth > innerWidth };
+  });
+  check(`${width}: the set-aside notice shows`, shown, await narrow.evaluate(notices));
+  check(`${width}: the notice fits the screen`, shown && box.left >= 0 && box.right <= box.inner && !box.sideways, JSON.stringify(box));
+  const found = await narrow.evaluate(probe, { pane: "#notices .notice-aside", inset: 0, top: 0 });
+  const all = ["words", "clipped", "sideways"].flatMap((kind) => found[kind].map((finding) => `${kind}: ${finding}`));
+  check(`${width}: the notice passes the geometry probe`, found.panes > 0 && all.length === 0, all.slice(0, 4).join("; "));
+  await narrow.context().close();
+}
+const again = await opened(asideUrl);
+const notice = await settled(again, (seq) => document.querySelector("#notices .notice-aside")?.getAttribute("data-aside") === String(seq), seq, 60000);
+const said = await again.evaluate(() => {
+  const notice = document.querySelector("#notices .notice-aside");
+  return { kind: notice?.getAttribute("kind"), title: notice?.getAttribute("title"), subtitle: notice?.getAttribute("subtitle"), open: notice?.querySelector("cds-actionable-notification-button")?.textContent, errors: document.querySelectorAll('#notices [kind="error"]').length };
+});
+check("the shell says once, quietly, that a log line was set aside, with its seq", notice && said.kind === "info" && said.title === "A log line was set aside" && said.subtitle.startsWith(`Seq ${seq}, `) && said.errors === 0, await again.evaluate(notices));
+check("the notice offers to open the set-aside file", said.open === "Open", JSON.stringify(said));
 check("the shell loads the workspace", await settled(again, () => document.querySelector(".wb")?.dataset.layout !== undefined));
 await new Promise((later) => setTimeout(later, 2000));
 check("the connection stays up: no Core lost", !(await again.evaluate(() => document.body.innerText.includes("Core lost"))));
+await again.locator("#notices .notice-aside button.cds--actionable-notification__close-button").click();
+const acknowledged = await until(() => events().find((event) => event.kind === "arrangement.committed" && event.payload.changes.some((change) => change.host === "set-aside")), 10000);
+check("dismissing the notice is journaled", !!acknowledged && acknowledged.payload.changes.some((change) => change.host === "set-aside" && change.item === String(seq)), JSON.stringify(acknowledged?.payload));
+await again.reload();
+await settled(again, () => document.querySelector(".wb")?.dataset.layout !== undefined);
+await new Promise((later) => setTimeout(later, 3000));
+check("after a reload the dismissed notice stays away", await again.evaluate(() => document.querySelector("#notices .notice-aside") === null), await again.evaluate(notices));
 const aside = events()[seq - 1];
 check("the bad line is journaled as log.set_aside at its seq", aside?.kind === "log.set_aside" && aside.payload.reason.tag === "too_large", JSON.stringify(aside));
 check("its bytes are kept outside the journal", !!aside && existsSync(aside.payload.file) && readFileSync(aside.payload.file).length === giant.length - 1);

@@ -40,7 +40,8 @@ type plan = {
 (** Something the maker's session told its caller, in order. *)
 type told = Progress of Maker.progress | Journal of Driver.event
 
-(** A run of the maker on a plan: how it ended, what it told, where the stop fell in that, and the world around it. *)
+(** A run of the maker on a plan: how it ended, what it told, where the stop fell in that, the world around it, and the
+    system prompts the replayed model received. *)
 type observed = {
   ended : Maker.ended;
   told : told list;
@@ -51,6 +52,7 @@ type observed = {
   outside_after : (string * string) list;
   status : string;
   commits : string;
+  received : string list;
 }
 
 let wish = "a todo list"
@@ -219,6 +221,13 @@ let observed ?(asked = wish) plan =
       outside_after;
       status = output (Printf.sprintf "git -C %s status --porcelain --untracked-files=all" (quoted (at "project")));
       commits = output (Printf.sprintf "git -C %s rev-list --count --all" (quoted (at "project")));
+      received =
+        (match In_channel.with_open_bin (at "model/.teaide/replay/received.jsonl") In_channel.input_all with
+        | text ->
+            List.filter_map
+              (fun line -> match Yojson.Safe.from_string line with json -> Yojson.Safe.Util.(to_string_option (member "system" json)) | exception Yojson.Json_error _ -> None)
+              (String.split_on_char '\n' text)
+        | exception Sys_error _ -> []);
     }
   in
   ignore (Sys.command ("rm -rf " ^ quoted root));
@@ -430,6 +439,43 @@ let () =
           | _ :: _, [] -> true
           | [], _ -> Test.fail_report "the 2048 that takes no keys got no must-fix for behaviour"
           | _ :: _, _ :: _ -> Test.fail_report "the 2048 played with the arrows got a must-fix for behaviour");
+      Test.make ~name:"D84: run 2's SQLite words reach a widget; the maker's prompt sends local data through the terminal and refuses only the unreachable" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let observed =
+            observed ~asked:"A widget that connects to a local SQLite database and shows its tables. The database is /tmp/run3/shop.db"
+              {
+                answers = [ Module { name = "SqliteTables"; body = "main = 1" } ];
+                builds = [];
+                sights = [];
+                shots = [];
+                critics = [];
+                attempts = 1;
+                fixes = 0;
+                start = Fresh;
+                folder = Absent;
+                stop = Not_stopped;
+              }
+          in
+          let holds needle text =
+            let n = String.length needle in
+            let rec from at = at + n <= String.length text && (String.sub text at n = needle || from (at + 1)) in
+            from 0
+          in
+          (match observed.received with
+          | [] -> Test.fail_report "the replayed model received no prompt"
+          | prompts ->
+              List.for_all
+                (fun prompt ->
+                  (holds "is read through Terminal's runCommand" prompt && holds "sqlite3 -readonly" prompt
+                  && not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables" ]))
+                  || Test.fail_report "the prompt still gives a local database as the example of a missing integration")
+                prompts)
+          &&
+          match observed.ended with
+          | Ended (Ok (Made _)) -> true
+          | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
+          | Ended (Error _) | Stopped | Cut _ -> Test.fail_report "no widget was made");
       Test.make ~name:"maker: the smallest widget the brief shows builds and runs as it stands" ~count:1
         Gen.(pure ())
         (fun () ->

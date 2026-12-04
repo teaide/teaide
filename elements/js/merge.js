@@ -66,7 +66,7 @@ export const create = (parent, layout) => {
   const navigating = new Compartment();
   const labels = { before: new Compartment(), after: new Compartment() };
   title(parent, "Diff");
-  const merge = new MergeView({ a: side(before, new Compartment(), labels.before), b: side(after, navigating, labels.after), parent, root: parent.getRootNode(), collapseUnchanged: { margin: 2, minSize: 4 } });
+  const merge = new MergeView({ a: side(before, new Compartment(), labels.before), b: side(after, navigating, labels.after), parent, root: parent.getRootNode(), collapseUnchanged: folded });
   return { kind: "split", host: parent, merge, before, after, navigating, labels, path: null };
 };
 
@@ -77,9 +77,12 @@ const navigable = (view, editor, path) => {
 };
 
 const replaceDoc = (editor, text) => {
-  if (editor.state.doc.toString() === text) return;
+  if (editor.state.doc.toString() === text) return false;
   editor.dispatch({ changes: { from: 0, to: editor.state.doc.length, insert: text } });
+  return true;
 };
+
+const folded = { margin: 2, minSize: 4 };
 
 export const show = (view, path, language, before, after) => {
   const highlight = languageOf(path, language);
@@ -101,8 +104,11 @@ export const show = (view, path, language, before, after) => {
   }
   view.merge.a.dispatch({ effects: [view.before.reconfigure(highlight), view.labels.before.reconfigure(named(`${shown} before the change`))] });
   view.merge.b.dispatch({ effects: [view.after.reconfigure(highlight), view.labels.after.reconfigure(named(`${shown} after the change`)), ...navigable(view, view.merge.b, path)] });
-  replaceDoc(view.merge.a, before);
-  replaceDoc(view.merge.b, after);
+  const replaced = [replaceDoc(view.merge.a, before), replaceDoc(view.merge.b, after)];
+  if (replaced.some(Boolean)) {
+    view.merge.reconfigure({ collapseUnchanged: undefined });
+    view.merge.reconfigure({ collapseUnchanged: folded });
+  }
 };
 
 export const destroy = (view) => (view.kind === "unified" ? view.view.destroy() : view.merge.destroy());

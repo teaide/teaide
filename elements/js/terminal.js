@@ -80,6 +80,7 @@ const connect = (pane, path) => {
     }
     const frame = JSON.parse(message.data);
     if (frame.attached) {
+      pane.waited = 0;
       pane.session = frame.attached.id;
       pane.title = frame.attached.title;
       pane.heard({ kind: "attached", id: frame.attached.id, title: frame.attached.title });
@@ -89,7 +90,15 @@ const connect = (pane, path) => {
       pane.heard({ kind: "exited", code: frame.exited.code });
     } else if (frame.refused) {
       settled = true;
-      pane.heard({ kind: "refused", code: frame.refused.code });
+      const waited = pane.waited;
+      if (frame.refused.code === "unreachable" && waited < 20) {
+        if (waited === 0) pane.term.write("\x1b[2m[The terminal server is starting…]\x1b[0m\r\n");
+        pane.waited = waited + 1;
+        pane.socket = null;
+        setTimeout(() => {
+          if (pane.view.panes.has(pane)) connect(pane, path);
+        }, 1000);
+      } else pane.heard({ kind: "refused", code: frame.refused.code });
     }
   };
   socket.onclose = () => {
@@ -190,7 +199,7 @@ export const pane = (view, heard) => {
   term.loadAddon(search);
   term.loadAddon(new WebLinksAddon((event, uri) => window.open(uri, "_blank", "noopener,noreferrer")));
   term.registerLinkProvider(files(term, view.host));
-  const self = { view, node, term, fit, search, heard, socket: null, over: false };
+  const self = { view, node, term, fit, search, heard, socket: null, over: false, waited: 0 };
   node.lastLines = (count) => {
     const buffer = term.buffer.active;
     const lines = [];

@@ -51,6 +51,7 @@ let rule t (permit : Permit.t) ~need ~stands_for item verdict =
             | Protocol.Diff_staged staged when staged.diff = diff -> `Opens
             | Diff_accepted settled when settled.diff = diff -> `Closes
             | Diff_returned settled when settled.diff = diff -> `Closes
+            | Diff_rejected settled when settled.diff = diff -> `Closes
             | _ -> `Other)
         with
         | `Open -> Ok ()

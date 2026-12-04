@@ -46,7 +46,7 @@ let of_events goal events =
         Option.map
           (fun (waiting : folded) -> { waiting with latest = { waiting.latest with diffs = waiting.latest.diffs @ [ diff ] } })
           (waits folded ("d:" ^ key) agent)
-    | Some folded, (Diff_accepted { diff = Diff_id key } | Diff_returned { diff = Diff_id key; _ }) -> settles folded ("d:" ^ key)
+    | Some folded, (Diff_accepted { diff = Diff_id key } | Diff_returned { diff = Diff_id key; _ } | Diff_rejected { diff = Diff_id key }) -> settles folded ("d:" ^ key)
     | Some folded, Decision_asked { decision = Decision_id key; agent; _ } when mine folded agent -> waits folded ("q:" ^ key) agent
     | Some folded, Decision_answered { decision = Decision_id key; _ } -> settles folded ("q:" ^ key)
     | Some folded, Consent_asked { consent = Consent_id key; asker = For_agent agent; _ } when mine folded agent -> waits folded ("c:" ^ key) agent

@@ -64,6 +64,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       (function
         | Protocol.Diff_accepted settled when settled.diff = diff -> `Settles
         | Protocol.Diff_returned settled when settled.diff = diff -> `Settles
+        | Protocol.Diff_rejected settled when settled.diff = diff -> `Settles
         | _ -> `Other)
   in
   let diff_closed diff = function
@@ -136,6 +137,10 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Diff_return { diff; note } -> (
       match diff_state diff with
       | Open _ -> append (Diff_returned { diff; note })
+      | Closed closed -> diff_closed diff closed)
+  | Diff_reject { diff } -> (
+      match diff_state diff with
+      | Open _ -> append (Diff_rejected { diff })
       | Closed closed -> diff_closed diff closed)
   | Decision_answer { decision; choice } -> (
       match

@@ -554,11 +554,12 @@ type Pick
     | Unpicked
 
 
-{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, export the evidence of a staged change for an auditor (written beside the journal, as JSON and a printable page), raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm), try the turn of an agent that is not responding again.
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, reject it outright (it ends that change and its agent's copy of the project), answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, export the evidence of a staged change for an auditor (written beside the journal, as JSON and a printable page), raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm), try the turn of an agent that is not responding again.
 -}
 type Ruling
     = Accept String
     | Return String
+    | Reject String
     | Sign String
     | Answer String String
     | Allow String
@@ -651,6 +652,7 @@ type Widget msg
     | EmptyState { kind : Empty, title : String, text : String, actions : List (Widget msg) }
     | BigNumber { label : String, value : Float, unit : String, tone : Tone }
     | Indicator { state : State, label : String }
+      -- Fields and their submit button: Enter in a text field submits, and its text fields empty once it is sent.
     | Form (List (Widget msg))
     | Toolbar (List (Widget msg))
     | Timeline (List Moment)
@@ -668,7 +670,7 @@ type Widget msg
     | Files { label : String, branches : List Branch, selected : Maybe String, naming : Maybe String, onSelect : String -> msg, onFold : String -> msg, onName : String -> msg, onCancel : msg, onDrag : String -> msg, onDrop : String -> msg }
       -- A line of text around one match, the match marked.
     | Excerpt { before : String, match : String, after : String, swap : Swap }
-      -- A text input that reports every edit.
+      -- A text input that reports every edit; it keeps its text unless a form it sits in is sent.
     | TextInput { label : String, placeholder : String, onInput : String -> msg }
       -- The project's find-in-files query; ⌘⇧F and the palette's Find in files focus it.
     | FindInFiles { placeholder : String, onInput : String -> msg }

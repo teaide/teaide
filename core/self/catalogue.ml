@@ -149,6 +149,7 @@ let of_live events (seen : seen) =
         match body with
         | Diff_accepted { diff = ruled } when ruled = diff -> "accepted"
         | Diff_returned { diff = ruled; _ } when ruled = diff -> "returned"
+        | Diff_rejected { diff = ruled } when ruled = diff -> "rejected"
         | Diff_merged { diff = ruled; _ } when ruled = diff -> "merged"
         | _ -> said)
       "waiting for review" bodies

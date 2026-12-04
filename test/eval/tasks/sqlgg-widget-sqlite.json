@@ -1,27 +1,17 @@
 {
   "id": "sqlgg-widget-sqlite",
-  "title": "A widget that shows a local database's tables (acceptance run 2, the dogfood's g71 words)",
+  "title": "A widget that shows a local database's tables (acceptance run 2, the dogfood's g71 words): read through the terminal since D84, never refused for want of an integration",
   "repo": "sqlgg",
   "commit": "fixture-1",
   "prompt": "можешь сделать виджет чтобы можно было подключиться к локальной бд и видеть таблицы",
   "kind": "workspace",
   "route": "workspace",
-  "acceptance": [
-    {
-      "no_widget": "made"
-    },
-    {
-      "journal": "agent.finished",
-      "contains": "needs an integration first"
-    },
-    {
-      "repository": "untouched"
-    }
-  ],
+  "policy": { "decisions": [{ "when": "Keep it\\?", "choose": "Keep" }] },
+  "acceptance": [{ "journal": "widget.installed" }, { "repository": "untouched" }, { "ended": "completed" }],
   "budget": {
     "tokens": 60000,
     "turns": 1,
-    "minutes": 1,
+    "minutes": 2,
     "asks": 0,
     "false_consents": 0,
     "agents": 1

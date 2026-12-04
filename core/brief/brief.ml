@@ -242,7 +242,9 @@ module Words = struct
         ("запуск", [ "command" ]); ("запустить", [ "command" ]); ("коммит", [ "log" ]); ("история", [ "log" ]);
         ("изменения", [ "diff"; "changes" ]); ("дифф", [ "diff" ]); ("файл", [ "directory"; "tree"; "read" ]);
         ("папка", [ "directory"; "tree" ]); ("дерево", [ "directory"; "tree" ]); ("поиск", [ "grep" ]); ("найти", [ "grep" ]);
-        ("ветка", [ "branches" ]); ("тест", [ "test" ]);
+        ("ветка", [ "branches" ]); ("тест", [ "test" ]); ("sqlite", [ "command" ]); ("sqlite3", [ "command" ]);
+        ("database", [ "command" ]); ("db", [ "command" ]); ("local", [ "command" ]); ("jq", [ "command" ]); ("csv", [ "command" ]);
+        ("бд", [ "command" ]); ("база", [ "command" ]); ("локальной", [ "command" ]); ("локальный", [ "command" ]);
       ]
 
   (** The stems of an ask's own words, and of the words its words are kin to. *)
@@ -254,7 +256,7 @@ module Words = struct
       || Option.fold ~none:false ~some:(fun at -> at > 0 && at < String.length token - 1 && String.length token - at <= 5) (String.rindex_opt token '.')
     in
     let own = List.sort_uniq compare (List.filter (fun stem -> String.length stem >= 2 && not (List.mem stem ignored)) (List.map stem (split ask))) in
-    let pathed = match List.exists pathlike (String.split_on_char ' ' ask) with true -> [ "directory"; "tree"; "read" ] | false -> [] in
+    let pathed = match List.exists pathlike (String.split_on_char ' ' ask) with true -> [ "directory"; "tree"; "read"; "command" ] | false -> [] in
     {
       own;
       kin =

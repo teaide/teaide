@@ -1088,13 +1088,23 @@ reviewMode desktop =
         )
 
 
+picking : String -> String -> List Change
+picking stack item =
+    case String.split "/" stack of
+        dock :: _ :: _ ->
+            [ Picked stack item, Picked dock item ]
+
+        _ ->
+            [ Picked stack item ]
+
+
 showing : String -> Scene -> List Change
 showing viewId current =
     Maybe.withDefault []
         (Maybe.map
             (\place ->
-                Picked place.stack viewId
-                    :: Toggled place.dock Shown
+                picking place.stack viewId
+                    ++ Toggled place.dock Shown
                     :: (case ( place.dock, current.layout.frame.center ) of
                             ( "left", Canvassed _ ) ->
                                 [ Toggled "code" Shown ]
@@ -1274,7 +1284,7 @@ moving viewId target current =
             else
                 target
     in
-    [ Placed viewId (Placement.InStack stack 999), Picked stack viewId, Toggled dockName Shown ]
+    Placed viewId (Placement.InStack stack 999) :: picking stack viewId ++ [ Toggled dockName Shown ]
 
 
 floating : String -> List Change
@@ -1674,16 +1684,21 @@ view handlers parts arrangement current desktop =
             Maybe.withDefault dock.shown (Arrange.visibility layout.name name arrangement)
 
         pickOf host members fallback =
-            case Arrange.picked layout.name host arrangement of
-                Just found ->
-                    if List.member found members then
-                        found
+            Maybe.withDefault fallback
+                (List.head
+                    (List.filter (\found -> List.member found members)
+                        (List.filterMap identity
+                            [ case String.split "/" host of
+                                dock :: _ :: _ ->
+                                    Arrange.picked layout.name dock arrangement
 
-                    else
-                        fallback
-
-                Nothing ->
-                    fallback
+                                _ ->
+                                    Nothing
+                            , Arrange.picked layout.name host arrangement
+                            ]
+                        )
+                    )
+                )
 
         leftShown =
             case shownOf "left" frame.left of
@@ -2297,7 +2312,7 @@ view handlers parts arrangement current desktop =
                             [ Html.node "cds-tabs"
                                 [ attribute "value" chosen
                                 , class "wb-tabs"
-                                , Html.Events.on "cds-tabs-selected" (Decode.map (\item -> arrange [ Picked stackKey item ]) (Decode.at [ "detail", "item", "value" ] Decode.string))
+                                , Html.Events.on "cds-tabs-selected" (Decode.map (\item -> arrange (picking stackKey item)) (Decode.at [ "detail", "item", "value" ] Decode.string))
                                 ]
                                 (List.map
                                     (\each ->
