@@ -43,17 +43,22 @@ TeaIDE publishes:
 ## Canvas and GLSL
 
 Dartea compiles `elm-explorations/webgl` with GLSL shaders since b435d2f, so the shell can draw WebGL today. Widgets are interpreted by teagent, not compiled, so a widget's canvas needs a surface primitive:
-- **The value.** A widget returns `Canvas.gl { meshes; shaders; uniforms }` as a value: shader source is a string, meshes are arrays.
+- **The value.** A widget returns `Canvas.gl { width, height, vertex, fragment, meshes, uniforms }` or `Canvas.draw { width, height } shapes` (teagent R-T174, `docs/live.md` in teagent) as a value: shader source is a string, a mesh is a flat list of floats per attribute.
 - **The shell's side.** It compiles the shaders once per source, keeps the GL context in the surface layer (`docs/os.md` §4.5) and sends only uniforms on each frame.
-- **Frames run in the shell.** An animation's time runs there, and the widget's `update` is asked only for events.
-- **Budgets.** Shader and mesh size count against the program's budget (R-T141).
+- **Frames run in the shell.** An animation's time runs there (the `Time` uniform), and the widget's `update` is asked only for events.
+- **Budgets.** Shader and mesh size count against the program's space (R-T141).
 
 Canvas 2D (paths, text, images) is the same primitive without shaders.
 
-Requests:
-- a new teagent request for a `Canvas` value and its decoder;
-- shell work in `layer.js`;
-- a property test that a widget's canvas round-trips through the display channel.
+What is built (2026-12-04, teagent 74826b7):
+- `Widget.drawing : Canvas.Canvas msg -> Widget msg` puts a canvas in a widget's view (`core/widgets/lib/Widget.elm`).
+- On the host, `Widgets.Host.displayed` turns a view into what the display channel carries: each `Drawing` is parsed with teagent's `Canvas.of_value`, which checks the meshes and runs the shaders through Dartea's `Glsl` (parse, link, every attribute and uniform given with its type), and travels as `["Drawing", Canvas.to_json canvas]`. A canvas that does not pass fails the widget as `misshaped`, with the checker's report (a `SHADER PROBLEM` for a shader that does not parse). The same applies to Auto views, the self map's trees and a widget's sighting.
+- `test/pbt/core/pbt_canvas.ml`: a `Canvas.gl` in a widget's view reaches the display channel as teagent's canvas, unchanged, and a broken shader becomes a `misshaped` failure with Dartea's own report.
+
+What is left:
+- The shell draws nothing yet: its decoder does not know `Drawing` (`shell/src/Widget.elm` fails the widget's tree with "unknown widget Drawing"). It needs the WebGL and Canvas 2D elements in `layer.js`, the shader cache, the frame loop that sets `Time`, and pointer events sent to the canvas's `pointer` path (with `Canvas.pointer` as the argument).
+- The widget maker's prompt and the catalog do not offer `Widget.drawing` yet.
+- One showcase: a live chart of agents' work drawn with shaders.
 
 ## Filesystems
 

@@ -116,6 +116,17 @@ GitHub (every screen and action of the GitHub workspace on the demo server, then
 Debugging (needs `node`; the first run downloads js-debug into the cache, see below): `cd test/e2e && node debug.mjs`.
 A Next.js route under the debugger (heavy: the first run clones taxonomy with its mocks and installs about 700 MB of npm packages into `$TMPDIR/teaide-taxonomy-debug`): `cd test/e2e && node debug-next.mjs`.
 
+### Attaching to the core's jobs (K6)
+Every goal, question and person's review runs as a teagent job under the core's root job, `teaide` (`Servers.Core`, `docs/kernel.md` K6). The core serves that tree on a Unix socket only its user can open: `PROJECT/.teaide/kernel.sock`, or, when that path is longer than a socket allows (103 bytes), `teaide-<md5 of the project path>.sock` in `$XDG_RUNTIME_DIR` or the temp folder. teagent's own binary is the client (`dune build vendor/teagent/bin/teagent.exe`):
+
+```sh
+teagent --attach PROJECT/.teaide/kernel.sock jobs            # the tree: numbers, names, quotas, what each used, how it ended
+teagent --attach PROJECT/.teaide/kernel.sock follow 3        # what job 3 and the jobs under it heard, as JSON lines, until it ends
+teagent --attach PROJECT/.teaide/kernel.sock kill 3 why      # kill job 3 and everything under it
+```
+
+Jobs are named for what they run: `goal g12`, `agent a14, planner`, `agent a15, part, round 1` (its session under it as `…, session`), `agent a16, widget: <title>`, `agent a17, arranger`, `question k20`, `review <shot>`. Killing a goal's job stops the goal over the core's own Stop path (its agents end as stopped). When an integration comes up after the core started, the next goal that uses its API does not fit the root's OS; the core then makes a new root with the hub's APIs as they are and serves it at the same socket, so the jobs of the old root drop out of `jobs`.
+
 ### Debug adapters
 The `debug` integration (`teaide-mcp debug`) starts an adapter per session, found or installed on first use:
 - Node and TypeScript: Microsoft's js-debug (MIT) in DAP server mode, `node dapDebugServer.js 0 127.0.0.1`. The first launch downloads release v1.140.0 (`js-debug-dap-v1.140.0.tar.gz` from github.com/microsoft/vscode-js-debug, SHA-256 checked) and unpacks it into `~/Library/Caches/teaide/js-debug-1.140.0` (`$TEAIDE_CACHE`, else `$XDG_CACHE_HOME/teaide`, else `~/.cache/teaide` off macOS). `TEAIDE_JS_DEBUG=/path/to/dapDebugServer.js` uses another copy.
