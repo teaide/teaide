@@ -544,40 +544,41 @@ context problems wrap composer =
                     []
 
                 Typing mention ->
-                    let
-                        offered =
-                            suggestions problems mention
-                    in
-                    [ Html.div [ class "cds--list-box cds--list-box--expanded command-mentions" ]
-                        [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Mentions", id "command-mentions" ]
-                            (if List.isEmpty offered then
-                                [ Html.div [ class "cds--list-box__menu-item" ] [ Html.div [ class "cds--list-box__menu-item__option cds--type-helper-text-01" ] [ Html.text "Type after @ to find files, symbols, terminals, commits and problems" ] ] ]
+                    case suggestions problems mention of
+                        [] ->
+                            [ Html.div [ class "cds--list-box cds--list-box--expanded command-mentions" ]
+                                [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Mentions", id "command-mentions" ]
+                                    [ Html.div [ class "cds--list-box__menu-item" ] [ Html.div [ class "cds--list-box__menu-item__option cds--type-helper-text-01" ] [ Html.text "Type after @ to find files, symbols, terminals, commits and problems" ] ] ]
+                                ]
+                            ]
 
-                             else
-                                List.indexedMap
-                                    (\index item ->
-                                        Html.div
-                                            [ class
-                                                (if index == mention.chosen then
-                                                    "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
+                        offered ->
+                            [ Html.div [ class "cds--list-box cds--list-box--expanded command-mentions" ]
+                                [ Html.div [ class "cds--list-box__menu", attribute "role" "listbox", attribute "aria-label" "Mentions", id "command-mentions" ]
+                                    (List.indexedMap
+                                        (\index item ->
+                                            Html.div
+                                                [ class
+                                                    (if index == mention.chosen then
+                                                        "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
 
-                                                 else
-                                                    "cds--list-box__menu-item"
-                                                )
-                                            , attribute "role" "option"
-                                            , attribute "data-kind" (String.toLower (kindOf item))
-                                            , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( wrap (Picked item), True ))
-                                            ]
-                                            [ Html.div [ class "cds--list-box__menu-item__option command-mention" ]
-                                                [ Html.span [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text (kindOf item) ] ]
-                                                , Html.span [ class "cds--type-body-compact-01" ] [ Html.text (label item) ]
+                                                     else
+                                                        "cds--list-box__menu-item"
+                                                    )
+                                                , attribute "role" "option"
+                                                , attribute "data-kind" (String.toLower (kindOf item))
+                                                , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( wrap (Picked item), True ))
                                                 ]
-                                            ]
+                                                [ Html.div [ class "cds--list-box__menu-item__option command-mention" ]
+                                                    [ Html.span [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text (kindOf item) ] ]
+                                                    , Html.span [ class "cds--type-body-compact-01" ] [ Html.text (label item) ]
+                                                    ]
+                                                ]
+                                        )
+                                        offered
                                     )
-                                    offered
-                            )
-                        ]
-                    ]
+                                ]
+                            ]
     in
     (if List.isEmpty composer.items then
         []

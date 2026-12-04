@@ -55,31 +55,34 @@ view config =
         optionId at =
             "sp-option-" ++ String.fromInt at
 
-        option at row =
+        pointed =
+            Maybe.withDefault -1 config.completions.active
+
+        option numbered =
             Html.div
                 [ class
-                    (if config.completions.active == Just at then
+                    (if numbered.at == pointed then
                         "sp-option sp-option--active"
 
                      else
                         "sp-option"
                     )
-                , id (optionId at)
+                , id (optionId numbered.at)
                 , attribute "role" "option"
-                , attribute "data-key" row.key
+                , attribute "data-key" numbered.row.key
                 , attribute "aria-selected"
-                    (if config.completions.active == Just at then
+                    (if numbered.at == pointed then
                         "true"
 
                      else
                         "false"
                     )
-                , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( row.chosen, True ))
+                , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( numbered.row.chosen, True ))
                 ]
-                [ Widget.icon row.icon [ class "sp-option-icon" ]
-                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
+                [ Widget.icon numbered.row.icon [ class "sp-option-icon" ]
+                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" numbered.row.title ] [ Html.text numbered.row.title ]
                 , Html.span [ class "sp-option-end" ]
-                    ((case row.detail of
+                    ((case numbered.row.detail of
                         Just (Place text) ->
                             [ Html.span [ class "sp-option-detail cds--type-code-01" ] [ Html.text text ] ]
 
@@ -89,7 +92,7 @@ view config =
                         Nothing ->
                             []
                      )
-                        ++ (case row.chord of
+                        ++ (case numbered.row.chord of
                                 [] ->
                                     []
 
@@ -105,7 +108,7 @@ view config =
                     ( offset + List.length group.rows
                     , built
                         ++ [ Html.div [ class "sp-group", attribute "role" "group", attribute "aria-label" group.label, attribute "data-label" group.label ]
-                                (List.indexedMap (\at row -> option (offset + at) row) group.rows)
+                                (List.map option (List.indexedMap (\at row -> { at = offset + at, row = row }) group.rows))
                            ]
                     )
                 )
