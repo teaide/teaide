@@ -588,11 +588,13 @@ can be asked for by name ("show the stage", "open the review room", "откро�
   squares.
 - **Stage.** The goal title, the faces, the turns with the earlier ones collapsed into one accordion line each (Turn n
   · the words · the agents) and the latest open, then **the moment** (`Widget.spotlight`): the waiting question with
-  its answers, a consent, a change to review or a conflict, else the live line of the running agent, its words light
+  its answers, a consent, a change to review or a conflict, else the live line of the running agent with its thinking
+  as it streams (folded to the last thought once the turn is over), its words light
   `heading-04` (`heading-03` under 30 rem) on `$layer-01`; then the composer, addressed by its placeholder to the chat.
 - **Room.** The goal title in light `heading-05`, the room bar (the faces of everyone in the change: the people present
   and those who took part, who asked, commented, approved or steer, each with their role and what they are doing or
-  did, only what they did when they are away; then the agents, the one that wrote the change ringed), **the wheel**, the change
+  did, only what they did when they are away; then the agents, the one that wrote the change ringed), **the wheel** (handed
+  to any member with the steer right, here or not), the agent at the wheel in the spotlight with its live thinking, the change
   as a unified patch with people's comments on their lines, and the **evidence card** (`Widget.evidence`): a 48 px head with the standing as a tag, then rows of
   what the journal proves (`core/widgets/evidence.ml`):
   - Asked by: the goal's asker (`goal.asked`) and "Asked 31 min ago" (`Widget.ago`, the shell's `x-since` in its "ago"

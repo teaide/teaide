@@ -15,7 +15,7 @@ Several people work in one TeaIDE session: the owner who started the core, and g
 
 ## Sharing anything (design, 2026-12-04)
 
-Nothing here is built yet. TeaIDE can be reprogrammed all the way down, and collaboration has to be just as open. **Nothing is ruled out by the product.** People can share anything and do anything together. Only configuration narrows that, and the configuration is code like the rest of the workspace: the person's layer, the project and the org policy.
+Built so far: the first sharing verb (below, "The first sharing verb"); the rest is design. TeaIDE can be reprogrammed all the way down, and collaboration has to be just as open. **Nothing is ruled out by the product.** People can share anything and do anything together. Only configuration narrows that, and the configuration is code like the rest of the workspace: the person's layer, the project and the org policy.
 
 ### The mechanism: a shared thing is a handle
 
@@ -35,12 +35,20 @@ Anything the kernel can name can be shared:
 - a review item;
 - a journal, to replay from any point.
 
+### The first sharing verb (built 2026-12-04)
+
+What a person opens by words ("open NOTES.md", "show this") opens only in their own shells: `goal.arranged` journals
+whose words they were (`audience`, `speaker`). Saying it is for everyone ("open it for everyone", "show everyone",
+"покажи всем") opens it in every shell, a guest's too (`audience`, `everyone`). Words with no person behind them (an
+MCP client's) open where they always did: every shell but a guest's. This shares what is open, not a handle on it; the
+handle comes with R-T163.
+
 ### Ways to work together
 
 - **The live session.** Presence, cursors, co-editing, comments, follow mode, shared threads and phones. All of this is built; see the table above.
 - **Agents as participants.** An agent has an avatar and a colour, and its cursor shows in the file it is editing. People can follow an agent the same way they follow a person.
-- **A shared wheel.** Everyone watches a running agent think. Anyone with the steer right can interject in the middle of a turn. Interjections queue under their authors' names, and the wheel can be handed from person to person. Built on channels (R-T165): `core/sessions/wheel.ml` folds it from the journal, and words let in reach the running session through its `steer` channel (DESIGN.md §13, The session).
-- **The review room.** People go through a diff together and see approvals as they happen. A comment on a line becomes an instruction to the agent. The approver's signature produces the evidence card for that change: who asked, which agent wrote it, who approved it, and how to roll it back.
+- **A shared wheel.** Everyone watches a running agent think: the agent at the wheel is in the Room's and the Stage's spotlight with its live thinking, folded once the turn is over. Anyone with the steer right can interject in the middle of a turn. Interjections queue under their authors' names, and the wheel can be handed to any member with the steer right, here or not; it then waits in their name, and says so, until they arrive. Built on channels (R-T165): `core/sessions/wheel.ml` folds it from the journal, and words let in reach the running session through its `steer` channel (DESIGN.md §13, The session).
+- **The review room.** People go through a diff together and see approvals as they happen. A comment on a line becomes an instruction to the agent (built): journaled as the words of whoever made it one, from the comment; once the goal ended it is a follow-up, and the comment then reads as done with a link to it. The approver's signature produces the evidence card for that change: who asked, which agent wrote it, who approved it, and how to roll it back. Everyone's role there is the roster's.
 - **Fork.** Anyone forks an agent's run into a branch of their own, and the two attempts show side by side. This needs a forkable session (R-T13).
 - **Rewind.** Anyone who joins late can replay the session from the journal, starting at any point ("while you were away").
 - **Voice.** Each session has a voice room where people talk to each other and to the agents (D45).
