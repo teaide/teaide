@@ -1242,6 +1242,26 @@ grantDecoder =
                         Decode.fail ("unknown grant " ++ tag)
             )
 
+type CallReach
+    = CallReads
+    | CallChanges
+
+callReachDecoder : Decode.Decoder CallReach
+callReachDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "reads" ->
+                        Decode.succeed CallReads
+
+                    "changes" ->
+                        Decode.succeed CallChanges
+
+                    _ ->
+                        Decode.fail ("unknown call_reach " ++ tag)
+            )
+
 type Side
     = Theirs
     | Ours
@@ -4368,7 +4388,7 @@ type Body
     | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
-    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach }
     | ConsentAnswered { consent : ConsentId, grant : Grant }
     | IntegrationCalled { asker : Asker, call : ConsentCall }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
@@ -4721,12 +4741,13 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "fault" agentFaultDecoder)
         "consent.asked" ->
-            Decode.map4
-                (\consent asker call steered -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered })
+            Decode.map5
+                (\consent asker call steered reach -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "asker" askerDecoder)
                 (Decode.field "call" consentCallDecoder)
                 (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
         "consent.answered" ->
             Decode.map2
                 (\consent grant -> ConsentAnswered { consent = consent, grant = grant })

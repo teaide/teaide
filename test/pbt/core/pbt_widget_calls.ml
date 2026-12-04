@@ -99,4 +99,24 @@ let () =
                  let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> key call :: always | _ -> always in
                  (always, fine && Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s: %s" (print call) report) verdict))
                ([], true) calls));
+      Test.make ~name:"a consent card says a call only reads only for a known read-only command with no shell metacharacter outside quotes"
+        ~count:(Pbt.count 400)
+        ~print:(fun (command, _) -> command)
+        Gen.(
+          let sql = string_size ~gen:(oneof_list [ 'a'; 'Z'; ' '; ';'; '\''; ','; '*'; '='; '1'; '|'; '>' ]) (int_range 0 30) in
+          let tail = oneof_list [ "; rm -rf ~"; " > out.txt"; " | tee f"; " && touch x"; " $(id)"; " `id`" ] in
+          oneof
+            [
+              map2 (fun path query -> (Printf.sprintf "sqlite3 -readonly %s \"select %s\"" path query, Protocol.Call_reads)) (oneof_list [ "/tmp/shop.db"; "shop.db" ]) sql;
+              map (fun reads -> (reads, Protocol.Call_reads)) (oneof_list [ "sqlite3 -readonly shop.db .tables"; "ls -la"; "git log --oneline"; "git status" ]);
+              map2
+                (fun base tail -> (base ^ tail, Protocol.Call_changes))
+                (oneof_list [ "sqlite3 -readonly shop.db .tables"; "ls -la"; "git log --oneline"; "sqlite3 shop.db .tables"; "sqlite3 -readonly x.db .shell rm a"; "rm -rf build" ])
+                (oneof [ tail; pure "" ])
+              |> map (fun (command, reach) ->
+                     match List.mem command [ "sqlite3 -readonly shop.db .tables"; "ls -la"; "git log --oneline" ] with true -> (command, Protocol.Call_reads) | false -> (command, reach));
+            ])
+        (fun (command, expected) ->
+          let reach = Consent.reach (Integration_call { integration = "terminal"; tool = "runCommand"; arguments = `Assoc [ ("command", `String command) ] }) in
+          reach = expected || Test.fail_reportf "said %s" (match reach with Call_reads -> "reads" | Call_changes -> "changes"));
     ]

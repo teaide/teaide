@@ -762,7 +762,7 @@ item ctx model key =
                                                     snippet (Encode.encode 2 call.arguments)
 
                                         Nothing ->
-                                            Widget.view (Widget.Skeleton 3)
+                                            snippet (Encode.encode 2 call.arguments)
                                     ]
                               ]
                             )
@@ -773,14 +773,14 @@ item ctx model key =
             [ top { back = back, label = asker, title = heading, description = "", aside = [] }
             , body
                 (watchers
-                    :: Html.node "cds-inline-notification"
-                        [ attribute "kind" "warning"
-                        , attribute "low-contrast" ""
-                        , attribute "hide-close-button" ""
-                        , attribute "title" "It cannot be taken back."
-                        , attribute "subtitle" "This call changes something outside TeaIDE. Nothing runs until you allow it."
-                        ]
-                        []
+                    :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
+                        (case consent.reach of
+                            Just Protocol.CallReads ->
+                                ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )
+
+                            _ ->
+                                ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
+                        )
                     :: steering
                     ++ details
                 )

@@ -11,6 +11,40 @@ let teagent : Device.question -> question = function
   | Steered { question; by = [] } -> Steered { call = Teagent_question { question }; by = ("text from outside", []) }
   | Steered { question; by = first :: rest } -> Steered { call = Teagent_question { question }; by = (first, rest) }
 
+let reach = function
+  | Protocol.Integration_call { integration = "terminal"; arguments; _ } -> (
+      let rec words acc current quote = function
+        | [] -> (match quote with `None -> Some (List.rev (match current with "" -> acc | word -> word :: acc)) | `Single | `Double -> None)
+        | c :: rest -> (
+            match (quote, c) with
+            | `None, (';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')' | '\n' | '\\' | '*' | '?' | '~' | '{' | '}' | '!') -> None
+            | `Double, ('`' | '$' | '\\') -> None
+            | `None, ('\'' | '"') -> words acc current (match c with '\'' -> `Single | _ -> `Double) rest
+            | `Single, '\'' | `Double, '"' -> words acc current `None rest
+            | `None, (' ' | '\t') -> words (match current with "" -> acc | word -> word :: acc) "" `None rest
+            | (`None | `Single | `Double), c -> words acc (current ^ String.make 1 c) quote rest)
+      in
+      let reads = function
+        | ("ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "which" | "file" | "stat" | "du" | "df" | "grep" | "rg") :: _ -> true
+        | "git" :: ("status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "blame") :: rest ->
+            not (List.exists (fun word -> String.starts_with ~prefix:"--output" word || word = "-o") rest)
+        | "sqlite3" :: rest ->
+            let flags, texts = List.partition (fun word -> String.starts_with ~prefix:"-" word) rest in
+            List.mem "-readonly" flags
+            && List.for_all (fun flag -> List.mem flag [ "-readonly"; "-header"; "-noheader"; "-json"; "-csv"; "-column"; "-line"; "-list"; "-box"; "-table"; "-markdown"; "-batch"; "-bail" ]) flags
+            && List.for_all
+                 (fun text ->
+                   match String.split_on_char ' ' (String.trim text) with
+                   | dot :: _ when String.starts_with ~prefix:"." dot -> List.mem dot [ ".tables"; ".schema"; ".indexes"; ".databases" ]
+                   | _ -> true)
+                 texts
+        | _ -> false
+      in
+      match Option.map reads (Option.bind (Yojson.Safe.Util.(to_string_option (member "command" arguments))) (fun command -> words [] "" `None (List.of_seq (String.to_seq command)))) with
+      | Some true -> Protocol.Call_reads
+      | Some false | None -> Call_changes)
+  | Integration_call _ | Teagent_question _ -> Call_changes
+
 let ask log ~session (asker : Protocol.asker) question =
   let events = Log.since log 0 in
   let scope = function
@@ -38,7 +72,7 @@ let ask log ~session (asker : Protocol.asker) question =
             List.find_map
               (fun (asked : Protocol.event) ->
                 match asked.body with
-                | Consent_asked { consent = known; asker; call; steered = None } when known = consent ->
+                | Consent_asked { consent = known; asker; call; steered = None; _ } when known = consent ->
                     Option.map (fun scope -> (scope, key call)) (scope asker)
                 | _ -> None)
               events
@@ -55,7 +89,7 @@ let ask log ~session (asker : Protocol.asker) question =
   | None ->
       let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
       let from = Log.last log in
-      ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered }));
+      ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call) }));
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Device.Declines

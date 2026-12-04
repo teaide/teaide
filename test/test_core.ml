@@ -40,6 +40,7 @@ let live_bodies : Protocol.body list =
         asker = For_agent agent;
         call = Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [ ("channel_id", `String "C01") ] };
         steered = None;
+        reach = None;
       };
     Consent_answered { consent = Consent_id "c9"; grant = Always };
     Diff_merged { diff = Diff_id "d4"; goal; commit = "a2e7454" };

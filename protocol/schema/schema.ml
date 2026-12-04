@@ -317,6 +317,7 @@ let protocol =
             ];
         };
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
+        { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
         { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
@@ -988,6 +989,7 @@ let protocol =
               field "asker" (Variant "asker");
               field "call" (Variant "consent_call");
               field "steered" (Option (Record "steering"));
+              field "reach" (Option (Variant "call_reach"));
             ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant") ] };

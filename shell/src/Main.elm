@@ -5654,7 +5654,7 @@ packView model name toasting =
                                                               , body =
                                                                     Html.div
                                                                         (class "wb-document-page" :: front key)
-                                                                        [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                                        (waitingForYou model hosted.id ++ [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ])
                                                               }
                                                             )
                                                         )
@@ -6234,6 +6234,50 @@ reached target model =
 
         Notices.OnQuestion key ->
             ( Maybe.withDefault closed (Maybe.map (\id -> { closed | overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }) (Ask.thread key model.questions)), Cmd.none )
+
+
+{-| A widget's calls that wait for the person's yes, said on the widget itself, each with the way to its card.
+-}
+waitingForYou : Model -> WidgetId -> List (Html Msg)
+waitingForYou model widget =
+    List.filterMap
+        (\( position, pending ) ->
+            case pending of
+                Board.Permission consent ->
+                    case ( consent.asker, consent.resolution ) of
+                        ( Protocol.ForWidget asker, Board.Open ) ->
+                            if widgetIdToString asker == widgetIdToString widget then
+                                Just
+                                    (Html.div [ class "wb-waiting-for-you cds--stack-horizontal cds--stack-scale-3", attribute "data-consent" (Protocol.consentIdToString consent.id) ]
+                                        [ Html.node "cds-inline-notification"
+                                            [ attribute "kind" "info"
+                                            , attribute "low-contrast" ""
+                                            , attribute "hide-close-button" ""
+                                            , attribute "title" "Waiting for your yes"
+                                            , attribute "subtitle"
+                                                (case consent.call of
+                                                    Protocol.IntegrationCall call ->
+                                                        call.integration ++ "." ++ call.tool ++ " runs once you allow it."
+
+                                                    Protocol.TeagentQuestion _ ->
+                                                        "Its next call runs once you allow it."
+                                                )
+                                            ]
+                                            []
+                                        , Html.node "cds-button" [ attribute "kind" "primary", attribute "size" "sm", class "wb-waiting-open", Html.Events.onClick (OpenQueue position) ] [ Html.text "Review the call" ]
+                                        ]
+                                    )
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+
+                _ ->
+                    Nothing
+        )
+        (List.indexedMap Tuple.pair (Board.queue model.board))
 
 
 pendingKey : Pending -> String

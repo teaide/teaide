@@ -366,7 +366,7 @@ view actions at drawn board =
                                                     snippet (Json.Encode.encode 2 call.arguments)
 
                                         Nothing ->
-                                            Widget.view (Widget.Skeleton 3)
+                                            snippet (Json.Encode.encode 2 call.arguments)
                                     ]
                               ]
                             )
@@ -379,14 +379,14 @@ view actions at drawn board =
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     (Widget.view (Text Muted asker)
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
-                        :: Html.node "cds-inline-notification"
-                            [ attribute "kind" "warning"
-                            , attribute "low-contrast" ""
-                            , attribute "hide-close-button" ""
-                            , attribute "title" "It cannot be taken back."
-                            , attribute "subtitle" "This call changes something outside TeaIDE. Nothing runs until you allow it."
-                            ]
-                            []
+                        :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
+                            (case consent.reach of
+                                Just Protocol.CallReads ->
+                                    ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )
+
+                                _ ->
+                                    ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
+                            )
                         :: steering
                         ++ body
                         ++ [ hint "J / K to move through the queue · Esc to close" ]

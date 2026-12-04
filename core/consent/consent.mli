@@ -14,6 +14,11 @@ val steering : untrusted:string list -> Value.source list -> Protocol.consent_ca
 
 val teagent : Device.question -> question
 
+(** What a call can do, as its consent card says it: [Call_reads] only for a terminal command TeaIDE knows reads and
+    changes nothing (such as [sqlite3 -readonly], [git log], [ls]), written without a shell metacharacter outside
+    quotes; every other call changes something. *)
+val reach : Protocol.consent_call -> Protocol.call_reach
+
 val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 
 val gated :
