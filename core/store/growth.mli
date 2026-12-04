@@ -14,8 +14,5 @@ type t = Kept_or_narrowed | Grown of right * right list
 
 val between : before:Apps.App.t -> after:Apps.App.t -> t
 
-(** Everything an app asks for, as rights. *)
-val rights : Apps.App.t -> right * right list
-
 (** The line the consent card shows for a right. *)
 val line : right -> string

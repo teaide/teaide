@@ -68,6 +68,22 @@ An app whose `kinds` hold `server` or `filesystem` names its scheme in app.json'
 
 The server and the view are two programs: the view does not reach the served model. The examples below call their own `answer` on a copy in their view, which is what a replay test can check.
 
+## Storage
+
+An app that runs as a server or a filesystem gets its own folder, `<config>/apps/<name>/data/`, bound into its handle as `/data` and into no other app's. A filesystem app's files are kept there, under `data/<scheme>/`, and come back when TeaIDE starts again. Each app has a quota: 64 MiB, or the settings `store.quota` (MiB) and `store.quotas.<name>`; a write past it is refused. Removing the app asks the person whether to keep its data or delete it.
+
+## Publishing to a store
+
+An app reaches people through a store: a folder (or an https address) of signed packages and a signed `index.json` (docs/store.md). From `teaide new app` to a published package:
+
+1. `teaide new app <name> --kind <kind>` writes app.json, the entry module, `tests/replay.json` and `store.json` (`summary`, `licence`, `tags`, `screenshots`: PNG paths inside the folder). Fill in `store.json`; the summary is the one line the store lists.
+2. `teaide app keygen` makes the author's ed25519 key once (in the macOS Keychain, or a 0600 file elsewhere; it is never printed) and binds its public half to your handle. app.json's `author` must be that handle.
+3. `teaide app pack <folder>` writes `<name>-<version>.teaapp`: a deterministic tarball of the folder (hidden files left out) whose content hash is `sha256:<hex>`; the same folder always gives the same bytes.
+4. `teaide app sign <package>` seals it with your key: the seal binds the name, the version, app.json's author and the hash.
+5. `teaide app publish <package> --store <folder> --title "<store title>"` checks the seal, copies the package and its screenshots in, and signs the index again with the store's key. A version must be newer than the store's last one.
+
+A person installs with `teaide app install <name|file|url>` or the Store screen. Install checks the hash and the seal and shows a consent card with the rights; an update whose rights grow asks again, listing only the new rights. Raise `version` with every change you publish.
+
 ## The modules an app imports
 
 ### Widget

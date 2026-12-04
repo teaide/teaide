@@ -302,6 +302,9 @@ view actions at drawn board =
                         ( AppRights _, _, _ ) ->
                             Nothing
 
+                        ( AppInstall _, _, _ ) ->
+                            Nothing
+
                         ( ToolchainSwitch _, _, _ ) ->
                             Nothing
 
@@ -324,6 +327,14 @@ view actions at drawn board =
                     case consent.call of
                         AppRights _ ->
                             "Allow"
+
+                        AppInstall app ->
+                            case app.step of
+                                Protocol.FreshInstall ->
+                                    "Install"
+
+                                Protocol.GrownRights _ ->
+                                    "Update"
 
                         ToolchainSwitch _ ->
                             "Use it"
@@ -409,6 +420,37 @@ view actions at drawn board =
                               ]
                             )
 
+                        AppInstall app ->
+                            ( Board.installTitle app
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7 consent-install" ]
+                                    (field "App" app.app
+                                        :: field "Version" app.version
+                                        :: field "Author" app.author
+                                        :: (case app.step of
+                                                Protocol.GrownRights grown ->
+                                                    [ field "From" grown.from ]
+
+                                                Protocol.FreshInstall ->
+                                                    []
+                                           )
+                                    )
+                              , Html.p [ class "cds--type-label-01 tone-muted" ]
+                                    [ Html.text
+                                        (case ( app.step, app.rights ) of
+                                            ( _, [] ) ->
+                                                "It asks for no rights: it only draws."
+
+                                            ( Protocol.FreshInstall, _ ) ->
+                                                "It asks for"
+
+                                            ( Protocol.GrownRights _, _ ) ->
+                                                "New rights it asks for"
+                                        )
+                                    ]
+                              , Html.ul [ class "cds--list--unordered consent-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) app.rights)
+                              ]
+                            )
+
                         ToolchainSwitch toolchain ->
                             ( "Use opam switch " ++ toolchain.switch ++ " for this project?"
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Switch" toolchain.switch, field "OCaml" toolchain.ocaml, field "Language server" toolchain.server ]
@@ -430,6 +472,9 @@ view actions at drawn board =
 
                                         Protocol.KnownAuthor ->
                                             ( "info", "From " ++ app.author ++ ".", "It runs with these rights. Deny keeps it to reading, with no network and no project writes." )
+
+                                ( AppInstall app, _ ) ->
+                                    Board.installNotice app
 
                                 ( ToolchainSwitch _, _ ) ->
                                     ( "info", "It can be undone.", "Delete .teaide/toolchain.json to go back to the environment TeaIDE started in." )

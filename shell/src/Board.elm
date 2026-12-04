@@ -26,6 +26,8 @@ module Board exposing
     , agentsOf
     , apply
     , callTitle
+    , installTitle
+    , installNotice
     , shellCommand
     , unshownText
     , titleOf
@@ -50,6 +52,38 @@ callTitle call =
 
     else
         "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+
+installTitle : { a | title : String, step : Protocol.InstallStep } -> String
+installTitle app =
+    case app.step of
+        Protocol.FreshInstall ->
+            "Install " ++ app.title ++ "?"
+
+        Protocol.GrownRights _ ->
+            "Update " ++ app.title ++ "? It asks for more."
+
+
+installNotice : { a | author : String, seal : Protocol.AppSeal, source : String, step : Protocol.InstallStep } -> ( String, String, String )
+installNotice app =
+    let
+        granted =
+            case app.step of
+                Protocol.FreshInstall ->
+                    "It runs with the rights below once installed."
+
+                Protocol.GrownRights _ ->
+                    "Only the rights below are new; the ones you allowed before stay."
+    in
+    case app.seal of
+        Protocol.SealVerified _ ->
+            ( "info", "Signed by " ++ app.author ++ ", verified.", "From the store " ++ app.source ++ ". " ++ granted )
+
+        Protocol.SealUnknown sealed ->
+            ( "warning", "Signed by " ++ app.author ++ ", a key you do not know.", "Key " ++ sealed.key ++ ". From the store " ++ app.source ++ ". " ++ granted )
+
+        Protocol.SealNone ->
+            ( "warning", "Not signed.", "Nothing says who made it. From " ++ app.source ++ ". " ++ granted )
 
 
 shellCommand : { a | integration : String, arguments : Decode.Value } -> Maybe String
@@ -932,6 +966,15 @@ settle body board =
             board
 
         MachineDisconnected _ ->
+            board
+
+        AppInstalled _ ->
+            board
+
+        AppUpdated _ ->
+            board
+
+        AppRemoved _ ->
             board
 
         WidgetKept kept ->

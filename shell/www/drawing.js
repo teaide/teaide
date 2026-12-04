@@ -245,7 +245,10 @@ customElements.define(
         const context = this.canvas.getContext("2d");
         if (!context) return;
         const scale = this.scale(drawing) * devicePixelRatio;
-        const css = ({ red, green, blue, alpha }) => `rgba(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}, ${alpha})`;
+        const css = (colour) => {
+          const [red, green, blue, alpha] = Array.isArray(colour) ? colour : [colour.red, colour.green, colour.blue, colour.alpha];
+          return `rgba(${Math.round(red * 255)}, ${Math.round(green * 255)}, ${Math.round(blue * 255)}, ${alpha})`;
+        };
         const family = getComputedStyle(this).fontFamily;
         context.setTransform(1, 0, 0, 1, 0, 0);
         context.clearRect(0, 0, this.canvas.width, this.canvas.height);

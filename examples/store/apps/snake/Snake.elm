@@ -143,7 +143,7 @@ board model =
         ( appleX, appleY ) =
             apple model.eaten
     in
-    List.concatMap (\y -> List.map (\x -> square 1 ( x, y ) { red = 0.15, green = 0.15, blue = 0.15, alpha = 1 }) (List.range 0 (side - 1))) (List.range 0 (side - 1))
+    List.concatMap (\y -> List.map (\x -> square 1 ( x, y ) { red = 0.22, green = 0.22, blue = 0.24, alpha = 1 }) (List.range 0 (side - 1))) (List.range 0 (side - 1))
         ++ [ Canvas.Path
                 { segments = [ Canvas.Arc { x = toFloat (appleX * cell + cell // 2), y = toFloat (appleY * cell + cell // 2), radius = 11, from = 0, to = 6.2832 } ]
                 , fill = Just { red = 0.98, green = 0.3, blue = 0.34, alpha = 1 }

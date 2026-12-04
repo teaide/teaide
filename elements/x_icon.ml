@@ -140,6 +140,12 @@ end = struct
       "machine-learning-model";
       "laptop";
       "idea";
+      "shopping--bag";
+      "game--console";
+      "image";
+      "paint-brush";
+      "server--proxy";
+      "certificate--check";
     ]
 
   let of_json json = Option.bind (Js.Json.decodeString json) (fun name -> List.find_opt (String.equal name) known)

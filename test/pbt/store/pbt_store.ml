@@ -74,7 +74,7 @@ let listed name version extra =
       ("store.json", {|{ "summary": "A test app.", "licence": "MIT", "tags": [ "test" ] }|}, 0o644);
       ("Main.elm", extra, 0o644);
     ];
-  match Store.Package.pack folder with Ok package -> Store.Package.signed secret package | Error (`Package error) -> failwith (Store.Package.explained error)
+  match Store.Package.pack folder with Ok package -> Result.fold ~ok:Fun.id ~error:(fun (`Package error) -> failwith (Store.Package.explained error)) (Store.Package.signed secret package) | Error (`Package error) -> failwith (Store.Package.explained error)
 
 let app_of (kinds, modules, calls, files, commands, hosts) =
   let scheme = match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with true -> Apps.App.Scheme_name.of_string "notes" | false -> None in
@@ -164,10 +164,50 @@ let () =
             | other -> failwith ("an unknown example " ^ other)
           in
           match Store.Package.pack source with
-          | Ok repacked when String.equal (Store.Package.to_bytes (Store.Package.signed example_key repacked)) bytes -> ()
+          | Ok repacked when Result.fold ~error:(fun _ -> false) ~ok:(fun sealed -> String.equal (Store.Package.to_bytes sealed) bytes) (Store.Package.signed example_key repacked) -> ()
           | Ok _ | Error _ -> failwith (release.file ^ " is stale: run examples/store/build.sh"))
         index.entries;
       print_endline (Printf.sprintf "the example store reads, verifies and is fresh: %d apps" (List.length index.entries)));
+  List.iter
+    (fun (words, wanted) ->
+      match Store.Asked.read ~listed:[ "snake"; "catch"; "plasma" ] words with
+      | found when found = wanted -> ()
+      | _ -> failwith (Printf.sprintf "%S is not read as the store words it is" words))
+    [
+      ("open the store", Some Store.Asked.Open_store);
+      ("открой магазин", Some Open_store);
+      ("найди игру в сторе", Some (Search { words = ""; kind = Some Game }));
+      ("find a game in the store", Some (Search { words = ""; kind = Some Game }));
+      ("install snake", Some (Install "snake"));
+      ("установи snake", Some (Install "snake"));
+      ("обнови приложения", Some Update_all);
+      ("update my apps", Some Update_all);
+      ("show snake in the store", Some (Show "snake"));
+      ("install the dependencies", None);
+      ("open README.md", None);
+      ("update the docs for the parser", None);
+    ];
+  print_endline "the store's words read with no model";
+  (let map =
+     Self.Catalogue.of_live []
+       {
+         Self.Catalogue.unseen with
+         store_apps = [ { name = "snake"; title = "Snake"; summary = "Eat the apples"; holding = Installed { version = "1.0.0"; newer = Some "1.1.0" } }; { name = "catch"; title = "Catch"; summary = "Catch the star"; holding = Listed } ];
+       }
+   in
+   List.iter
+     (fun words ->
+       match Self.Summoning.resolve map ~within:None Show words with
+       | Found { ref = { kind = Store_app; id = "snake" }; _ } -> ()
+       | Found _ | Between _ | Unknown -> failwith (Printf.sprintf "%S does not resolve to Snake in the store" words))
+     [ "the snake app in the store"; "snake in the store"; "store snake" ];
+   List.iter
+     (fun (id, messages, state) ->
+       match Option.map (fun ref -> Self.Catalogue.find map ref) (Self.Ref.make Store_app id) with
+       | Some (Some entry) when entry.can.messages = messages && entry.where.state = state && entry.where.place = Document -> ()
+       | Some (Some _) | Some None | None -> failwith (Printf.sprintf "%s in the store has the wrong can or where" id))
+     [ ("snake", [ "open"; "update"; "remove" ], Self.Catalogue.Open "installed, 1.0.0"); ("catch", [ "install" ], Closed) ]);
+  print_endline "the self map resolves an app in the store";
   Pbt.run
     [
       Test.make ~name:"packing a folder is deterministic: file order, times, hidden files and read bits do not change its bytes" ~count:(Pbt.count 100)
@@ -200,7 +240,7 @@ let () =
       Test.make ~name:"a signed package verifies as its author's, and any changed byte makes it refused" ~count:(Pbt.count 300)
         Gen.(triple tree (float_range 0. 1.) (int_range 1 255))
         (fun (files, where, by) ->
-          let bytes = Store.Package.to_bytes (Store.Package.signed secret (packed files)) in
+          let bytes = Result.fold ~error:(fun (`Package error) -> failwith (Store.Package.explained error)) ~ok:Store.Package.to_bytes (Store.Package.signed secret (packed files)) in
           let at = min (String.length bytes - 1) (int_of_float (where *. float (String.length bytes))) in
           match (verified bytes, verified (flipped bytes at by)) with
           | `Verified, `Refused -> true

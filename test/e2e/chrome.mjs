@@ -97,7 +97,7 @@ export const offers = async (page, title) => {
 // "Show <screen>" commands.
 export const screens = async (page) => {
   if (!packed)
-    return page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].map((link) => link.textContent.trim()).filter((name) => !["Agents", "Widgets", "Code", "Projects"].includes(name)));
+    return page.evaluate(() => [...document.querySelectorAll("cds-side-nav-link")].map((link) => link.textContent.trim()).filter((name) => !["Agents", "Widgets", "Code", "Projects", "IDE Store"].includes(name)));
   await page.locator("#command-centre").click();
   await page.waitForSelector("#finder", { timeout: 5000 });
   await page.locator("#file-search input").fill(">Show");

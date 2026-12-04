@@ -29,8 +29,6 @@ let between ~before ~after =
   let had = held before in
   match shown (List.filter (fun right -> not (List.mem right had)) (held after)) with [] -> Kept_or_narrowed | first :: rest -> Grown (first, rest)
 
-let rights app = match shown (held app) with first :: rest -> (first, rest) | [] -> (Kind (fst app.kinds), [])
-
 let line = function
   | Module ("listen", _) -> "Follow feeds (listen)"
   | Module (name, Reads) -> "Read through " ^ name

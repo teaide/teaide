@@ -247,6 +247,20 @@ Run the core with the opam environment (`eval $(opam env --switch=test54 --set-s
 - **Organization setup for real use:** the organization's `people.json` lists people with `seat` (full, member, guest), `role` (approver, builder, member, guest), `layer` and `github`; `policy.json`'s `"review"` list holds the review policy; `sso.json` names the issuer, `client_id`, `groups_claim` and `roles` (group to role). The client secret goes into the vault: the Keychain (service TeaIDE, account `team:sso-client`; the SCIM bearer token `team:scim`), or with `TEAIDE_TEAM_STORE=file` the files `.teaide/team/secrets/sso-client` and `scim`. Point the provider's redirect at `<origin>/sso/callback` and its SCIM client at `<origin>/scim/v2/Users`.
 - **Tests:** `cd test/e2e && node team.mjs [build] [shots]` and `TEAIDE_WORKSPACE=builtin node team.mjs` (three browser contexts as three people on one core, the fixture provider, the demo GitHub server as a live entry; no real provider or GitHub), and `test/pbt/team` (the role matrix, rulings in any order, the policy, invite links, the roster, ID tokens, per-person desktop isolation).
 
+### The IDE Store
+`docs/store.md`. No new opam dependency: ed25519 is mirage-crypto-ec and sha256 is digestif, both already listed
+for the push service.
+- **The example store** `examples/store/` is built by `examples/store/build.sh [path to teaide]` from the five example
+  apps and Snake, with the test key `examples/store/keys/example.key` (public, tests only). The script is
+  deterministic. `test/pbt/store` fails when the committed packages no longer match their sources, so run the script
+  after changing an example app.
+- **Keys in tests:** `TEAIDE_KEY_STORE=file` keeps a signing key in `<config>/keys/app-signing.key` instead of the
+  Keychain.
+- **Tests:** `test/pbt/store` (packing is deterministic, seals and the index refuse any changed byte, an update asks
+  exactly when its rights grow, storage never reaches another app's, the words with no model), and
+  `cd test/e2e && node store.mjs [build] [shots]`. The e2e runs the whole journey at 1440 (Classic IDE) and at 390
+  (the phone), and probes the Store at 320, 390, 768, 1024 and 1440. `STORE_WIDTHS=390` runs one width.
+
 ## Build order
 `shell/kit/kit.js` bundles the Melange elements from `_build/default/elements`, so build in this order:
 ```

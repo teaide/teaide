@@ -39,6 +39,8 @@ let harness =
       "";
       "        Just (TerminalObject id) ->";
       "            \"terminal \" ++ id";
+      "        Just (StoreObject id) ->";
+      "            \"store \" ++ id";
       "";
       "        Just (CoreObject whole) ->";
       "            \"core \" ++ whole";
@@ -115,6 +117,7 @@ let () =
             | View -> "view " ^ id
             | Widget -> "widget " ^ id
             | Machine -> "machine " ^ id
+            | Store_app -> "store " ^ id
             | Terminal -> "terminal " ^ id
             | Thread -> "thread " ^ id
             | Layout | Layer | Pack | Session | Agent | Comment | Integration | Setting | Evidence | Budget -> "core " ^ uri

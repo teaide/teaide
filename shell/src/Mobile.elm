@@ -41,6 +41,7 @@ type Screen
     | Widgets
     | Page String
     | Machines
+    | AppStore
     | Settings
 
 
@@ -164,6 +165,9 @@ route at =
         [ "machines" ] ->
             Machines
 
+        [ "store" ] ->
+            AppStore
+
         _ ->
             Inbox
 
@@ -212,6 +216,9 @@ path screen =
 
         Machines ->
             "#/machines"
+
+        AppStore ->
+            "#/store"
 
 
 show : Screen -> Model -> Model
@@ -372,6 +379,7 @@ view ctx model =
                      , navLink "Start a goal" (Compose Fresh)
                      , navLink "Notifications" Alerts
                      , navLink "Widgets" Widgets
+                     , navLink "IDE Store" AppStore
                      ]
                         ++ (if List.isEmpty ctx.pages then
                                 []
@@ -432,6 +440,9 @@ screen ctx model =
             page [ ctx.drawn ]
 
         Machines ->
+            page [ ctx.drawn ]
+
+        AppStore ->
             page [ ctx.drawn ]
 
         Settings ->
@@ -589,6 +600,9 @@ inbox ctx =
                                 AppRights app ->
                                     "Allow " ++ app.title ++ " its rights?"
 
+                                AppInstall app ->
+                                    Board.installTitle app
+
                                 ToolchainSwitch toolchain ->
                                     "Use opam switch " ++ toolchain.switch ++ "?"
                             )
@@ -726,6 +740,9 @@ item ctx model key =
                         ( AppRights _, _, _ ) ->
                             Nothing
 
+                        ( AppInstall _, _, _ ) ->
+                            Nothing
+
                         ( ToolchainSwitch _, _, _ ) ->
                             Nothing
 
@@ -748,6 +765,14 @@ item ctx model key =
                     case consent.call of
                         AppRights _ ->
                             "Allow"
+
+                        AppInstall app ->
+                            case app.step of
+                                Protocol.FreshInstall ->
+                                    "Install"
+
+                                Protocol.GrownRights _ ->
+                                    "Update"
 
                         ToolchainSwitch _ ->
                             "Use it"
@@ -822,6 +847,13 @@ item ctx model key =
                               ]
                             )
 
+                        AppInstall app ->
+                            ( Board.installTitle app
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "App" app.app, field "Version" app.version, field "Author" app.author ]
+                              , Html.ul [ class "cds--list--unordered consent-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) app.rights)
+                              ]
+                            )
+
                         ToolchainSwitch toolchain ->
                             ( "Use opam switch " ++ toolchain.switch ++ " for this project?"
                             , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "Switch" toolchain.switch, field "OCaml" toolchain.ocaml ]
@@ -841,6 +873,9 @@ item ctx model key =
 
                                     Protocol.KnownAuthor ->
                                         ( "info", "From " ++ app.author ++ ".", "It runs with these rights. Deny keeps it to reading, with no network and no project writes." )
+
+                            ( AppInstall app, _ ) ->
+                                Board.installNotice app
 
                             ( ToolchainSwitch _, _ ) ->
                                 ( "info", "It can be undone.", "Delete .teaide/toolchain.json to go back to the environment TeaIDE started in." )

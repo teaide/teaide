@@ -107,13 +107,17 @@ let run ~config ~author (verb : Node.Cli.app) =
           | Ok _, Ok unsigned when key = None && (Store.Package.app unsigned).author <> author ->
               refused (Printf.sprintf "app.json names %s as its author, and you sign as %s; change its author or sign with that author's key (--key)." (Store.Package.app unsigned).author author);
               Refused
-          | Ok secret, Ok unsigned ->
-              let sealed = Store.Package.signed secret unsigned in
-              Out_channel.with_open_bin package (fun channel -> output_string channel (Store.Package.to_bytes sealed));
-              said
-                (Printf.sprintf "%s is signed as %s by %s, content %s." package (Store.Package.app sealed).author (Store.Key.Public.to_string (Store.Key.Secret.public secret))
-                   (Store.Package.Hash.to_string (Store.Package.hash sealed)));
-              Done)
+          | Ok secret, Ok unsigned -> (
+              match Store.Package.signed secret unsigned with
+              | Error (`Package error) ->
+                  refused (Store.Package.explained error);
+                  Failed
+              | Ok sealed ->
+                  Out_channel.with_open_bin package (fun channel -> output_string channel (Store.Package.to_bytes sealed));
+                  said
+                    (Printf.sprintf "%s is signed as %s by %s, content %s." package (Store.Package.app sealed).author (Store.Key.Public.to_string (Store.Key.Secret.public secret))
+                       (Store.Package.Hash.to_string (Store.Package.hash sealed)));
+                  Done))
         (secret ~config key)
   | Install { target; consent } ->
       Lwt.bind (Store.Catalog.read ~config) (function

@@ -28,6 +28,7 @@ import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
 import Hosts
+import Store
 import Html.Lazy
 import Html.Split
 import Json.Decode as Decode
@@ -256,6 +257,7 @@ type Place
     | OnWidgets
     | OnCode
     | OnHosts
+    | OnStore
     | OnScreen WidgetId
 
 
@@ -461,6 +463,7 @@ type alias Model =
     , session : Phone.Session
     , devices : List Devices.Device
     , hosts : Hosts.Model
+    , store : Store.Model
     , safety : Safety
     , ruled : Fired
     , tiles : Tiles.Session
@@ -592,6 +595,8 @@ type Msg
     | Sent
     | FromHosts Hosts.Msg
     | ShowMachine Hosts.Showing
+    | FromStore Store.Msg
+    | ShowStore Store.Showing
     | FromHome Home.Msg
     | FromFirstRun FirstRun.Msg
     | PointSuggestion Int
@@ -1082,6 +1087,7 @@ main =
                             Phone.Linked
                   , devices = Devices.empty
                   , hosts = Hosts.empty
+                  , store = Store.empty
                   , safety =
                         if flag "safe" "" == "1" then
                             StarterOnly
@@ -1536,6 +1542,7 @@ update msg model =
 
                     else
                         model.questions
+                , store = Store.journaled event.body model.store
               }
             , case event.body of
                 Protocol.ConsentAsked asked ->
@@ -1547,6 +1554,9 @@ update msg model =
                             Cmd.none
 
                         Protocol.AppRights _ ->
+                            Cmd.none
+
+                        Protocol.AppInstall _ ->
                             Cmd.none
 
                         Protocol.ToolchainSwitch _ ->
@@ -1563,6 +1573,15 @@ update msg model =
 
                 Protocol.MachineDisconnected _ ->
                     Cmd.batch (List.map send Hosts.refreshed)
+
+                Protocol.AppInstalled _ ->
+                    Cmd.batch (List.map send (Store.refreshed model.store))
+
+                Protocol.AppUpdated _ ->
+                    Cmd.batch (List.map send (Store.refreshed model.store))
+
+                Protocol.AppRemoved _ ->
+                    Cmd.batch (List.map send (Store.refreshed model.store))
 
                 _ ->
                     Cmd.none
@@ -1665,6 +1684,9 @@ update msg model =
                 Protocol.GithubSaved saved ->
                     ( notice News (infoText reply.info) { model | me = Maybe.map (\me -> { me | github = Just saved.login }) model.me }, Cmd.none )
 
+                Protocol.StoreOpened opened ->
+                    storeShown (Store.said opened.view opened.said model.store) model
+
                 _ ->
                     ( notice News (infoText reply.info) model, Cmd.none )
 
@@ -1733,6 +1755,9 @@ update msg model =
 
             else if String.startsWith "hosts:" answered.call then
                 hostsDid (Hosts.answered answered.call (Ok answered.result) model.hosts) model
+
+            else if String.startsWith "store:" answered.call then
+                storeAnswered (Store.answered answered.call (Ok answered.result) model.store) model
 
             else if String.startsWith "mention:" answered.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered answered.call answered.result model.composer) }, Cmd.none )
@@ -1977,6 +2002,9 @@ update msg model =
 
                     _ ->
                         ( model, Cmd.none )
+
+            else if String.startsWith "store:" refused.call then
+                storeAnswered (Store.answered refused.call (Err (problemText refused.problem)) model.store) model
 
             else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
@@ -2405,7 +2433,14 @@ update msg model =
             )
 
         Heard (Phone.Navigated at) ->
-            ( { model | mobile = Mobile.show (Mobile.route at) model.mobile }, Cmd.none )
+            ( { model | mobile = Mobile.show (Mobile.route at) model.mobile }
+            , case Mobile.route at of
+                Mobile.AppStore ->
+                    Cmd.batch (List.map send (Store.refreshed model.store))
+
+                _ ->
+                    Cmd.none
+            )
 
         Heard Phone.Narrowed ->
             case model.span of
@@ -2439,7 +2474,16 @@ update msg model =
                     Mobile.update message model.mobile
             in
             ( { model | mobile = mobile }
-            , Maybe.withDefault Cmd.none (Maybe.map (\screen -> browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path screen) ), ( "mode", Encode.string "push" ) ])) went)
+            , Cmd.batch
+                (Maybe.withDefault Cmd.none (Maybe.map (\screen -> browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path screen) ), ( "mode", Encode.string "push" ) ])) went)
+                    :: (case went of
+                            Just Mobile.AppStore ->
+                                List.map send (Store.refreshed model.store)
+
+                            _ ->
+                                []
+                       )
+                )
             )
 
         Then screen first ->
@@ -3617,6 +3661,31 @@ update msg model =
 
                 Packed _ ->
                     revealCode ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, sent )
+
+        ShowStore showing ->
+            storeShown (Store.opened showing model.store) model
+
+        FromStore sub ->
+            let
+                ( store, commands, order ) =
+                    Store.update sub model.store
+
+                sent =
+                    Cmd.batch (List.map send commands)
+            in
+            case order of
+                Just (Store.OpenApp opens) ->
+                    case model.arrangement of
+                        Pocket ->
+                            ( { model | store = store, mobile = Mobile.show (Mobile.Page opens) model.mobile }
+                            , Cmd.batch [ sent, browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path (Mobile.Page opens)) ), ( "mode", Encode.string "push" ) ]) ]
+                            )
+
+                        Workbench ->
+                            Tuple.mapSecond (\opening -> Cmd.batch [ sent, opening ]) (acted (Widget.OpenRef (Widget.HostedRef opens)) { model | store = store })
+
+                Nothing ->
+                    ( { model | store = store }, sent )
 
         Revealed widget ->
             ( { model | revealed = widget :: List.filter (\seen -> seen /= widget) model.revealed }, Cmd.none )
@@ -5319,6 +5388,9 @@ objectOpened object model =
         TerminalObject session ->
             Tuple.mapSecond (\shown -> Cmd.batch [ shown, browser (Encode.object [ ( "action", Encode.string "terminal" ), ( "session", Encode.string session ) ]) ]) (acted (Widget.ShowView "terminal") model)
 
+        StoreObject name ->
+            update (ShowStore (Store.Page name)) model
+
         CoreObject _ ->
             ( model, Cmd.none )
 
@@ -5922,6 +5994,7 @@ packView model name toasting =
                                     [ ( "board", { title = "Agents board", icon = "bot", body = Html.div [ class "wb-board" ] [ boardCanvas ] } )
                                     , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div (class "wb-gallery" :: front "gallery") [ gallery model (cardsOf model) ] } )
                                     , ( "projects", { title = "Projects", icon = "folder", body = Html.div (class "wb-projects" :: front "projects") [ Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts) ] } )
+                                    , ( "store", { title = "IDE Store", icon = "shopping--bag", body = Html.div (class "wb-store" :: front "store") [ Html.map FromStore (Html.Split.view Store.skeleton Store.view model.store) ] } )
                                     ]
 
                                 active =
@@ -6191,6 +6264,9 @@ packView model name toasting =
 
                                                     Just "projects" ->
                                                         OnHosts
+
+                                                    Just "store" ->
+                                                        OnStore
 
                                                     Just key ->
                                                         if String.startsWith "widget:" key then
@@ -6507,6 +6583,9 @@ waitingForYou model widget =
 
                                             Protocol.AppRights app ->
                                                 app.title ++ " runs with its rights once you allow them."
+
+                                            Protocol.AppInstall app ->
+                                                app.title ++ " is installed once you allow it."
 
                                             Protocol.ToolchainSwitch toolchain ->
                                                 "TeaIDE uses opam switch " ++ toolchain.switch ++ " once you allow it."
@@ -6948,6 +7027,8 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
         , command "machine-connect" "Connect to a machine over SSH" "" (Running (ShowMachine Hosts.ConnectForm))
+        , command "store" "Open the IDE Store" "" (Running (ShowStore Store.Browse))
+        , command "store-installed" "IDE Store: installed apps and updates" "" (Running (ShowStore Store.Owned))
         , command "toolchain" "Which toolchain does this project use?" "" (Saying "which toolchain")
         , command "phones" "Pair a phone or a tablet" "" PairPhones
         , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)
@@ -6984,6 +7065,26 @@ paletteContext model =
     , active = Code.activePath model.code
     , recent = model.recent
     }
+
+
+storeShown : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
+storeShown ( store, commands ) model =
+    case ( model.arrangement, model.workspace ) of
+        ( Pocket, _ ) ->
+            ( { model | store = store, mobile = Mobile.show Mobile.AppStore model.mobile }
+            , Cmd.batch (browser (Encode.object [ ( "action", Encode.string "screen" ), ( "path", Encode.string (Mobile.path Mobile.AppStore) ), ( "mode", Encode.string "push" ) ]) :: List.map send commands)
+            )
+
+        ( Workbench, Builtin ) ->
+            ( { model | place = OnStore, store = store }, Cmd.batch (List.map send commands) )
+
+        ( Workbench, Packed _ ) ->
+            revealCode ( { model | code = Code.openDocument "store" model.code, store = store }, Cmd.batch (List.map send commands) )
+
+
+storeAnswered : ( Store.Model, List Protocol.Command ) -> Model -> ( Model, Cmd Msg )
+storeAnswered ( store, commands ) model =
+    ( { model | store = store }, Cmd.batch (List.map send commands) )
 
 
 hostsDid : ( Hosts.Model, List Protocol.Command, Maybe Hosts.Order ) -> Model -> ( Model, Cmd Msg )
@@ -7038,6 +7139,9 @@ here model current =
 
                     OnHosts ->
                         "hosts"
+
+                    OnStore ->
+                        "store"
 
                     OnScreen widget ->
                         "widget:" ++ widgetIdToString widget
@@ -7489,6 +7593,9 @@ problemText problem =
         Protocol.EvidenceUnexported p ->
             "The evidence was not exported: " ++ p.report
 
+        Protocol.StoreFailed p ->
+            p.report
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -7522,6 +7629,9 @@ infoText info =
 
         Protocol.FolderTrusted ->
             "This folder is trusted: its integrations, toolchain and model start now."
+
+        Protocol.StoreOpened p ->
+            p.said
 
         Protocol.EvidenceExported p ->
             "Evidence for "
@@ -8172,6 +8282,9 @@ workbench model =
                 OnHosts ->
                     Nothing
 
+                OnStore ->
+                    Nothing
+
                 OnScreen widget ->
                     List.head (List.filter (\page -> page.id == widget) pages)
 
@@ -8399,6 +8512,9 @@ workbench model =
 
                                                                 Protocol.AppRights app ->
                                                                     "Allow " ++ app.title ++ " its rights?"
+
+                                                                Protocol.AppInstall app ->
+                                                                    Board.installTitle app
 
                                                                 Protocol.ToolchainSwitch toolchain ->
                                                                     "Use opam switch " ++ toolchain.switch ++ " for this project?"
@@ -8940,6 +9056,9 @@ workbench model =
                         Mobile.Machines ->
                             Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts)
 
+                        Mobile.AppStore ->
+                            Html.map FromStore (Html.Split.view Store.skeleton Store.view model.store)
+
                         Mobile.Page widget ->
                             Maybe.withDefault (Html.text "")
                                 (Maybe.map (\found -> Html.node "x-surface" [ attribute "surface" (widgetIdToString found) ] (waitingForYou model found ++ [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted found ]))
@@ -9221,6 +9340,7 @@ workbench model =
                                         :: navLink "Widgets" OnWidgets
                                         :: navLink "Code" OnCode
                                         :: navLink "Projects" OnHosts
+                                        :: navLink "IDE Store" OnStore
                                         :: (if List.isEmpty pages then
                                                 []
 
@@ -9249,6 +9369,9 @@ workbench model =
                             (case ( current, shown ) of
                                 ( OnHosts, _ ) ->
                                     [ Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts) ]
+
+                                ( OnStore, _ ) ->
+                                    [ Html.map FromStore (Html.Split.view Store.skeleton Store.view model.store) ]
 
                                 ( OnWidgets, _ ) ->
                                     [ Html.div [ class "w-page" ]

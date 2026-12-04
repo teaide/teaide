@@ -1085,37 +1085,38 @@ let run (t : t) =
                                     | Error error -> stopped ("its server does not start: " ^ failure_code (failure error))
                                     | Ok served when Server.Program.scheme served <> scheme ->
                                         stopped (Printf.sprintf "its server answers %s:, and app.json says %s:" (Server.Program.scheme served) scheme)
-                                    | Ok served -> (
+                                    | Ok served ->
                                         let answer = Server.Program.answered served in
-                                        Hashtbl.replace t.serving scheme job;
-                                        match List.exists (function Apps.App.Kind.Filesystem -> true | View | Canvas | Server | Agent | Layer | Game -> false) (fst app.kinds :: snd app.kinds) with
+                                        (match List.exists (function Apps.App.Kind.Filesystem -> true | View | Canvas | Server | Agent | Layer | Game -> false) (fst app.kinds :: snd app.kinds) with
                                         | false -> mounted (Answering answer)
                                         | true ->
                                             let quota = Store.Storage.Quota.of_settings ~config:t.workspace.config app.name in
                                             let kept path = Store.Storage.Path.of_string (scheme ^ "/" ^ path) in
-                                            let persisted (request : Scheme.request) =
-                                              match request with
-                                              | Write { path; text } -> (
-                                                  match Option.map (fun place -> Store.Storage.written storage quota place text) (kept path) with
-                                                  | Some (Error (`Storage problem)) -> Lwt.return (Scheme.Refused (Store.Storage.explained problem))
-                                                  | Some (Ok ()) | None -> answer request)
-                                              | Remove path ->
-                                                  Lwt.map
-                                                    (fun (response : Scheme.response) ->
-                                                      (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
-                                                      response)
-                                                    (answer request)
-                                              | List _ | Read _ | Search _ | Stat _ -> answer request
+                                            let restored =
+                                              Lwt_list.iter_s
+                                                (fun (place, text) ->
+                                                  match String.split_on_char '/' (Store.Storage.Path.to_string place) with
+                                                  | first :: (_ :: _ as rest) when first = scheme -> Lwt.map ignore (answer (Write { path = String.concat "/" rest; text }))
+                                                  | _ -> Lwt.return_unit)
+                                                (Store.Storage.files storage)
                                             in
-                                            Lwt.async (fun () ->
-                                                Lwt.map
-                                                  (fun () -> match Hashtbl.find_opt t.serving scheme with Some running when running == job -> mounted (Answering persisted) | Some _ | None -> ())
-                                                  (Lwt_list.iter_s
-                                                     (fun (place, text) ->
-                                                       match String.split_on_char '/' (Store.Storage.Path.to_string place) with
-                                                       | first :: (_ :: _ as rest) when first = scheme -> Lwt.map ignore (answer (Write { path = String.concat "/" rest; text }))
-                                                       | _ -> Lwt.return_unit)
-                                                     (Store.Storage.files storage)))))))
+                                            mounted
+                                              (Answering
+                                                 (fun (request : Scheme.request) ->
+                                                   Lwt.bind restored (fun () ->
+                                                       match request with
+                                                       | Write { path; text } -> (
+                                                           match Option.map (fun place -> Store.Storage.written storage quota place text) (kept path) with
+                                                           | Some (Error (`Storage problem)) -> Lwt.return (Scheme.Refused (Store.Storage.explained problem))
+                                                           | Some (Ok ()) | None -> answer request)
+                                                       | Remove path ->
+                                                           Lwt.map
+                                                             (fun (response : Scheme.response) ->
+                                                               (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
+                                                               response)
+                                                             (answer request)
+                                                       | List _ | Read _ | Search _ | Stat _ -> answer request))));
+                                        Hashtbl.replace t.serving scheme job)))
                         | (Entry _ | Alone _ | Unreadable _), _, _ -> ());
                         let built =
                           match (built, known, making) with

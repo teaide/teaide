@@ -33,7 +33,7 @@ val of_bytes : string -> (t, [> `Package of error ]) result
 val to_bytes : t -> string
 
 (** The package sealed by this key as app.json's author. *)
-val signed : Key.Secret.t -> t -> t
+val signed : Key.Secret.t -> t -> (t, [> `Package of error ]) result
 
 val app : t -> Apps.App.t
 val hash : t -> Hash.t

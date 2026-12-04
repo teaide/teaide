@@ -10,14 +10,11 @@ type t = {
 let create log ~session ~config ~changed = { log; session; config; changed; read = None; hub = None }
 
 let catalog t =
-  match t.read with
-  | Some (catalog, at) when Unix.gettimeofday () -. at < 5. -> Lwt.return_ok catalog
-  | Some _ | None ->
-      Lwt.map
-        (Result.map (fun catalog ->
-             t.read <- Some (catalog, Unix.gettimeofday ());
-             catalog))
-        (Catalog.read ~config:t.config)
+  Lwt.map
+    (Result.map (fun catalog ->
+         t.read <- Some (catalog, Unix.gettimeofday ());
+         catalog))
+    (Catalog.read ~config:t.config)
 
 let failed code why = `Assoc [ ("code", `String code); ("why", `String why) ]
 let strings items = `List (List.map (fun item -> `String item) items)
@@ -25,7 +22,6 @@ let ordered (version : Apps.App.Version.t) = (version.major, version.minor, vers
 
 let journaled t body =
   ignore (Log.append t.log ~session:t.session body);
-  t.read <- None;
   t.changed ()
 
 let proposed t (proposal : Proposal.t) =
@@ -129,6 +125,7 @@ let host t hub =
       ("version", `String (Apps.App.Version.to_string latest.version));
       ("size", `Int latest.size);
       ("installed", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (Apps.App.Version.to_string installed.app.version)) installed);
+      ("opens", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (fst installed.app.entries)) installed);
       ( "update",
         match installed with
         | Some installed when compare (ordered latest.version) (ordered installed.app.version) > 0 -> `String (Apps.App.Version.to_string latest.version)
@@ -177,8 +174,14 @@ let host t hub =
                   Lwt.map
                     (fun (shots, package) ->
                       let verdict =
-                        Result.fold ~error:(fun _ -> `Assoc [ ("seal", `String "unreadable") ])
-                          ~ok:(fun package -> Verdict.to_json (Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package))
+                        Result.fold
+                          ~error:(fun _ -> `Assoc [ ("seal", `String "unsigned"); ("said", `String "The package could not be fetched from its store.") ])
+                          ~ok:(fun package ->
+                            let verdict = Verdict.of_package (Catalog.authors ~config:t.config catalog) ~listed:(Some (Index.latest entry).hash) package in
+                            match (verdict, Verdict.to_json verdict) with
+                            | Mismatch _, _ -> `Assoc [ ("seal", `String "refused"); ("said", `String (Verdict.said verdict)) ]
+                            | (Verified _ | Unknown_author _ | Unsigned), `Assoc fields -> `Assoc (fields @ [ ("said", `String (Verdict.said verdict)) ])
+                            | (Verified _ | Unknown_author _ | Unsigned), other -> other)
                           package
                       in
                       let installed = Installed.find ~config:t.config entry.name in
@@ -230,6 +233,7 @@ let host t hub =
                           [
                             ("name", `String (Apps.App.Name.to_string installed.app.name));
                             ("title", `String installed.app.title);
+                            ("opens", `String (fst installed.app.entries));
                             ("version", `String (Apps.App.Version.to_string installed.app.version));
                             ("author", `String installed.app.author);
                             ("kinds", strings (List.map Apps.App.Kind.to_string (fst installed.app.kinds :: snd installed.app.kinds)));

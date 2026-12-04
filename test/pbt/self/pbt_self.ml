@@ -121,6 +121,7 @@ let kind_word : Self.Ref.kind -> string = function
   | Terminal -> "terminal"
   | Thread -> "thread"
   | Budget -> "budget"
+  | Store_app -> "store"
 
 let named_by (entry : Self.Catalogue.entry) key = List.exists (fun name -> Self.Names.key name = key) entry.names
 

@@ -152,7 +152,7 @@ TeaIDE's journal already records everything that happens to the work: goals, tur
 
 ## Distribution
 
-- **Catalogs.** Git repositories with an index of packs (`docs/os.md` §9): TeaIDE's public catalog first, an organization's private catalog second.
+- **The IDE Store** (`docs/store.md`, built 2026-12-05). Signed `.teaapp` packages and signed, hash-chained indexes, read from any number of stores in settings. An organization can pin its private store and block the public one. Installs and updates go through the consent card, and each app has its own storage folder.
 - **Sharing.** An app is shared like anything else: a link, a drop onto a teammate, a fork.
 - **Installing.** An install shows the manifest's rights as a consent card. An app from an unknown author runs with no network and no project writes until the person grants them.
 - **Money.** `docs/business.md` keeps "no paid public marketplace at launch". The developer ecosystem comes first; a revenue share comes only when there is an audience. Running apps in our cloud (`docs/network.md`) is the paid seam.
@@ -161,9 +161,17 @@ TeaIDE's journal already records everything that happens to the work: goals, tur
 
 1. **The app manifest and `teaide new app`.** The manifest is enforced as a ceiling (needs R-T141). `llms.txt` and the app skill, with five examples (built 2026-12-04; what is left is listed above).
 2. **The canvas primitive.** Canvas 2D and WebGL with GLSL, drawn by the shell; the showcase is the Classic IDE's Agents' work view (built 2026-12-04).
-3. **Filesystem servers.** One example (an S3-compatible bucket or a SQLite database as a folder), mountable by an agent.
-4. **The app-building MCP server**, so outside LLMs write, check, run and look at apps.
-5. **A game and a gamification pack.** A codebase-as-world view of the agents' work, plus quests and a team board, off by default.
-6. **The public catalog.**
+3. **The IDE Store** (`docs/store.md`; built 2026-12-05). It covers:
+   - app storage, packages with ed25519 seals, typed verdicts;
+   - install, update and remove through the consent card, asking again when rights grow;
+   - signed catalogs from settings, with an organization's pin;
+   - the Store screen at every width, words with no model, agents' search and proposals;
+   - `teaide app publish`.
+
+   Left: a public store (the maintainer approves the hosting), ratings, key rotation.
+4. **Filesystem servers.** One example (an S3-compatible bucket or a SQLite database as a folder), mountable by an agent.
+5. **The app-building MCP server**, so outside LLMs write, check, run and look at apps.
+6. **A game and a gamification pack.** A codebase-as-world view of the agents' work, plus quests and a team board, off by default.
+7. **The public store**, hosted as `docs/store.md` describes, once the maintainer approves it.
 
 Security comes before any of this reaches people outside the team: R-T140, R-T141 and R-T142 (`docs/requests.md`).

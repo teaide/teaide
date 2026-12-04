@@ -33,6 +33,10 @@ sources the core loads, so its modules, rules and examples are the ones that bui
 4. Keep the replay test true: a few steps that show the app's first view, one interaction and what it changes.
 5. Save. TeaIDE reloads the app live; if the save does not load, the last good version keeps running and the card says
    why. The person sees the rights once, on one consent card.
+6. To publish it (`docs/llms.txt`, "Publishing to a store"): fill in `store.json` (summary, licence, tags,
+   screenshots), raise `version`, then `teaide app keygen` (once), `teaide app pack <folder>`,
+   `teaide app sign <name>-<version>.teaapp` and `teaide app publish <file> --store <folder>`. app.json's `author`
+   must be the handle the key is bound to.
 
 ## Do not
 
@@ -42,5 +46,9 @@ sources the core loads, so its modules, rules and examples are the ones that bui
 - Do not use a module name that is taken (`Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Schemes`, `Fetch`, `Feed`,
   `Auto`, `Action`, `Desktop`, `Layer`, or an integration's).
 - Do not answer a request with commands: a server's commands are refused for now.
+- Do not keep state outside `/data` (a server's or filesystem's own folder, under its quota); it is the only place
+  that survives a reload.
+- Do not publish a changed app under the same version: the store refuses it, and installed copies only update to a
+  newer one.
 - Do not reach a host app.json does not list: it is refused before anyone is asked, and an app from an author the
   person does not know has no network until they allow it.

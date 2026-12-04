@@ -117,6 +117,12 @@ import wVirtualMachine16 from "@carbon/icons/es/virtual-machine/16.js";
 import wMachineLearningModel16 from "@carbon/icons/es/machine-learning-model/16.js";
 import wLaptop16 from "@carbon/icons/es/laptop/16.js";
 import wIdea16 from "@carbon/icons/es/idea/16.js";
+import wShoppingBag16 from "@carbon/icons/es/shopping--bag/16.js";
+import wGameConsole16 from "@carbon/icons/es/game--console/16.js";
+import wImage16 from "@carbon/icons/es/image/16.js";
+import wPaintBrush16 from "@carbon/icons/es/paint-brush/16.js";
+import wServerProxy16 from "@carbon/icons/es/server--proxy/16.js";
+import wCertificateCheck16 from "@carbon/icons/es/certificate--check/16.js";
 
 const icons = {
   "folder": folder,
@@ -236,6 +242,12 @@ const icons = {
   "machine-learning-model": wMachineLearningModel16,
   "laptop": wLaptop16,
   "idea": wIdea16,
+  "shopping--bag": wShoppingBag16,
+  "game--console": wGameConsole16,
+  "image": wImage16,
+  "paint-brush": wPaintBrush16,
+  "server--proxy": wServerProxy16,
+  "certificate--check": wCertificateCheck16,
 };
 
 const unfilled = ({ fill, ...attrs }) => attrs;

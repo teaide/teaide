@@ -120,7 +120,7 @@ let message t = message_of t.app t.hash
 
 let signed secret t =
   let seal = { author = t.app.author; key = Key.Secret.public secret; signature = Key.sign secret (message t) } in
-  Result.fold ~ok:Fun.id ~error:(fun _ -> t) (made t.files (Some seal))
+  made t.files (Some seal)
 
 let app t = t.app
 let hash t = t.hash

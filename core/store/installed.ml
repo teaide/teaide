@@ -106,8 +106,6 @@ let remove ~config t data =
   | () -> Ok ()
   | exception (Sys_error report | Unix.Unix_error (_, _, report)) -> Error (`Installed (Unwritable { path = folder; report }))
 
-let lines t = match t.grant with Consented lines -> lines | Unasked -> Apps.App.lines t.app.rights
-
 let installed t =
   Protocol.App_installed
     {
@@ -116,7 +114,7 @@ let installed t =
       hash = Package.Hash.to_string t.hash;
       seal = Verdict.sealed t.verdict;
       source = t.source;
-      rights = lines t;
+      rights = (match t.grant with Consented lines -> lines | Unasked -> Apps.App.lines t.app.rights);
     }
 
 let updated ~from t ~grown =

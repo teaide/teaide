@@ -2,5 +2,5 @@
   "summary": "Snake: one square a key press; eat the apples to grow and do not bite yourself.",
   "licence": "BSD-3-Clause",
   "tags": [ "arcade", "keyboard", "classic" ],
-  "screenshots": []
+  "screenshots": [ "shots/board.png" ]
 }

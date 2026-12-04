@@ -220,6 +220,9 @@ canvas goals agents diffs decisions consents conflicts order =
                                 AppRights app ->
                                     app.title ++ " asks for its rights"
 
+                                AppInstall app ->
+                                    Board.installTitle app
+
                                 ToolchainSwitch toolchain ->
                                     "Use opam switch " ++ toolchain.switch ++ "?"
                             )
