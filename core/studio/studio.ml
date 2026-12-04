@@ -1,6 +1,8 @@
 open Lwt.Syntax
 
-type caller = Person | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list }
+type caller =
+  | Person
+  | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list; meter : Model.t -> Servers.Meter.t }
 type t = { log : Log.t; session : Protocol.session_id; project : string; search : Design.Search.t; shell : string Lwt.t }
 type shot = { id : Design.Shot.Id.t; viewport : Design.Shot.Viewport.t; findings : Design.Critique.finding list option; blocked : string list }
 
@@ -520,10 +522,18 @@ let serve t caller ~tool arguments =
         | Shot_of_file { path } -> Design.Target.file path
         | Shot_of_widget { widget } -> Design.Target.widget widget
       in
-      match (shot "shot", Result.map (Servers.Meter.unmetered ~project:t.project) (Model.read ~project:t.project)) with
+      match (shot "shot", Model.read ~project:t.project) with
       | None, _ -> Lwt.return_error (failed "missing_argument" [ ("argument", `String "shot, a shot design.critique took") ])
       | _, Error (`Model _) -> Lwt.return_error (failed "no_model" [ ("hint", `String "The project has no .teaide/model.json.") ])
-      | Some id, Ok model -> (
+      | Some id, Ok read -> (
+          let model =
+            match caller with
+            | Agent { meter; _ } -> meter read
+            | Person ->
+                Servers.Meter.bounded ~project:t.project
+                  ~journal:(Servers.Journal.opened ~project:t.project (Review (Shot_id (Design.Shot.Id.to_string id))))
+                  ~tokens:(4 * Model.longest) read
+          in
           match (shown id, critiqued id) with
           | None, _ | _, None -> Lwt.return_error (failed "not_critiqued" [ ("shot", `String (Design.Shot.Id.to_string id)) ])
           | Some (aim, width, height), Some findings -> (

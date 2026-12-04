@@ -231,9 +231,10 @@ size and the model that wrote it. After each task the harness copies it to
 `test/eval/replay/recorded/<variant>/<task>.json`. From then on `node test/eval/run.mjs` replays the recording instead
 of the authored script, with the live run's own token counts, for free; check the recordings in.
 
-Each goal also journals its model turns in its teagent job (`.teaide/log/goals/<goal>.jsonl`, K2). A core started with
-`TEAIDE_REPLAY_GOALS` naming a folder of those journals answers a goal's turns from its own journal, keyed by the
-prompt, without the model; the harness does not use it yet.
+Each goal also journals its model turns in its teagent job (`.teaide/log/goals/<goal>.jsonl`, K2), and so do questions
+(`questions/<question>.jsonl`) and the person's design reviews (`reviews/<shot>.jsonl`, K2b). A core started with
+`TEAIDE_REPLAY_GOALS` naming a folder of those journals answers their turns from the journal of the same name, keyed
+by the prompt, without the model; the harness does not use it yet.
 
 What a live pass costs, from the replay baseline (29 tasks, 91 turns):
 

@@ -6,6 +6,10 @@ type turn = { prompt : int; share : int; output : int }
 (** Where the arranger is when the person stops its goal: on its first turn, or on its second after one it could not read. *)
 type stop = On_first | On_second of { input : int; output : int }
 
+(** Whom the person stops, once that many turns were asked: the goal, or, when it has more than one part, first one of
+    them and then the goal. *)
+type halt = Goal_at of int | Part_then_goal of { at : int; part : int }
+
 let session = Protocol.Session_id "s"
 
 let project name script =
@@ -15,6 +19,37 @@ let project name script =
       Out_channel.output_string channel {|{"provider": "replay", "script": "replay.json"}|});
   Yojson.Safe.to_file (Filename.concat dir "replay.json") script;
   dir
+
+let rec until ~seconds probe =
+  Option.fold ~some:Lwt.return_some
+    ~none:(match seconds > 0. with true -> Lwt.bind (Lwt_unix.sleep 0.02) (fun () -> until ~seconds:(seconds -. 0.02) probe) | false -> Lwt.return_none)
+    (probe ())
+
+let agents_in dir =
+  let log = Result.get_ok (Log.open_ ~dir) in
+  let hub = Integration.Hub.start ~project:dir ~path:[] in
+  let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
+  let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
+  let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir in
+  ( log,
+    Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none)
+      ~outlines:(fun () -> [])
+      ~person:dir
+      ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents" }) )
+
+let asked dir turns =
+  let received = List.fold_left Filename.concat dir [ ".teaide"; "replay"; "received.jsonl" ] in
+  until ~seconds:5. (fun () ->
+      match In_channel.with_open_bin received In_channel.input_lines with
+      | lines when List.length lines >= turns -> Some ()
+      | _ | (exception Sys_error _) -> None)
+
+let ended log goal =
+  until ~seconds:5. (fun () ->
+      List.find_map (fun (event : Protocol.event) -> match event.body with Goal_ended { goal = ended; ending } when ended = goal -> Some ending | _ -> None) (Log.since log 0))
+
+let ticked log ~since =
+  List.filter_map (fun (event : Protocol.event) -> match event.body with Budget_tick { agent; _ } -> Some agent | _ -> None) (Log.since log since)
 
 let () =
   let system = "You judge one version." in
@@ -114,52 +149,156 @@ let () =
                       ] );
                 ])
           in
-          let log = Result.get_ok (Log.open_ ~dir) in
-          let hub = Integration.Hub.start ~project:dir ~path:[] in
-          let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-          let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
-          let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir in
-          let agents =
-            Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none)
-              ~outlines:(fun () -> []) ~person:dir
-              ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents" })
-          in
-          let rec until ~seconds probe =
-            Option.fold ~some:Lwt.return_some
-              ~none:(match seconds > 0. with true -> Lwt.bind (Lwt_unix.sleep 0.02) (fun () -> until ~seconds:(seconds -. 0.02) probe) | false -> Lwt.return_none)
-              (probe ())
-          in
+          let log, agents = agents_in dir in
           match Agents.start agents ~context:[] words with
           | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
           | Ok goal -> (
-              let asked =
-                let received = List.fold_left Filename.concat dir [ ".teaide"; "replay"; "received.jsonl" ] in
-                let turns = match stop with On_first -> 1 | On_second _ -> 2 in
-                until ~seconds:5. (fun () ->
-                    match In_channel.with_open_bin received In_channel.input_lines with
-                    | lines when List.length lines >= turns -> Some ()
-                    | _ | (exception Sys_error _) -> None)
-              in
-              match Lwt_main.run asked with
+              match Lwt_main.run (asked dir (match stop with On_first -> 1 | On_second _ -> 2)) with
               | None -> Test.fail_report "the arranger never asked the model"
               | Some () -> (
                   let stopped_at = Log.last log in
                   match Agents.stop_goal agents goal with
                   | Error _ -> Test.fail_report "the goal was not running when it was stopped"
                   | Ok () -> (
-                      let ending =
-                        Lwt_main.run
-                          (until ~seconds:5. (fun () ->
-                               List.find_map
-                                 (fun (event : Protocol.event) -> match event.body with Goal_ended { goal = ended; ending } when ended = goal -> Some ending | _ -> None)
-                                 (Log.since log 0)))
-                      in
-                      let ticks_after =
-                        List.filter (fun (event : Protocol.event) -> match event.body with Budget_tick _ -> true | _ -> false) (Log.since log stopped_at)
-                      in
+                      let ending = Lwt_main.run (ended log goal) in
+                      let ticks_after = ticked log ~since:stopped_at in
                       match (ending, ticks_after) with
                       | None, _ -> Test.fail_report "the goal did not end within 5 s of the stop"
                       | Some Stopped, [] -> true
                       | Some Stopped, _ :: _ -> Test.fail_reportf "%d tokens ticks came after the stop" (List.length ticks_after)
                       | Some other, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Safe.to_string (Protocol.goal_ending_to_json other))))));
+      Test.make ~name:"for any interleaving of agent steps and a Stop, nothing is charged to the goal's job after the stop and the goal ends Stopped"
+        ~count:(Pbt.count 8)
+        ~print:(fun (programs, halt) ->
+          Printf.sprintf "programs per part %s, %s" (String.concat "," (List.map string_of_int programs))
+            (match halt with
+            | Goal_at at -> Printf.sprintf "the goal stopped after %d turns asked" at
+            | Part_then_goal { at; part } -> Printf.sprintf "part %d stopped after %d turns asked, then the goal" part at))
+        (Gen.bind
+           (Gen.list_size (Gen.int_range 1 3) (Gen.int_range 0 2))
+           (fun programs ->
+             let total = 2 + List.fold_left (fun sum count -> sum + count + 1) 0 programs in
+             let goal = Gen.map (fun at -> Goal_at at) (Gen.int_range 1 total) in
+             Gen.map
+               (fun halt -> (programs, halt))
+               (match programs with
+               | [ _ ] -> goal
+               | _ -> Gen.oneof [ goal; Gen.map2 (fun at part -> Part_then_goal { at; part }) (Gen.int_range 1 total) (Gen.int_range 0 (List.length programs - 1)) ])))
+        (fun (programs, halt) ->
+          let parts = List.mapi (fun index count -> (List.nth [ "alpha"; "bravo"; "charlie" ] index, count)) programs in
+          let turn reply = `Assoc [ ("reply", `String reply); ("input", `Int 50); ("output", `Int 10) ] in
+          let program =
+            String.concat "\n"
+              [
+                "Counting the files.";
+                "";
+                "```elm";
+                "module Main exposing (main)";
+                "";
+                "import Agent exposing (..)";
+                "";
+                "";
+                "main : Task String String";
+                "main =";
+                "    grep { pattern = \"x\", glob = \"**\" }";
+                "        |> map (\\found -> String.fromInt (List.length found))";
+                "```";
+              ]
+          in
+          let plan =
+            `Assoc
+              ([
+                 ("target", `String "project");
+                 ( "tasks",
+                   `List
+                     (List.map
+                        (fun (name, _) ->
+                          `Assoc [ ("title", `String (String.capitalize_ascii name ^ " part")); ("brief", `String ("Rename the helpers of the " ^ name ^ " module.")) ])
+                        parts) );
+               ]
+              @ match parts with [ _ ] -> [] | _ -> [ ("split", `String "The modules are independent and each is big.") ])
+          in
+          let dir =
+            project "teaide-pbt-agents"
+              (`Assoc
+                [
+                  ( "goals",
+                    `List
+                      [
+                        `Assoc
+                          [
+                            ("goal", `String "rename the helpers");
+                            ("planner", `List [ turn program; turn (Yojson.Safe.to_string plan) ]);
+                            ( "parts",
+                              `List
+                                (List.map
+                                   (fun (name, count) ->
+                                     `Assoc
+                                       [
+                                         ("part", `String (name ^ " module"));
+                                         ( "turns",
+                                           `List
+                                             (List.init count (fun _ -> turn program)
+                                             @ [ `Assoc [ ("reply", `String "Done."); ("input", `Int 5); ("output", `Int 5); ("wait", `String "never") ] ]) );
+                                       ])
+                                   parts) );
+                          ];
+                      ] );
+                ])
+          in
+          List.iter
+            (fun arguments ->
+              match Unix.system (Filename.quote_command "git" ("-C" :: dir :: arguments) ^ " >/dev/null 2>&1") with
+              | Unix.WEXITED 0 -> ()
+              | _ -> failwith ("git " ^ String.concat " " arguments))
+            [ [ "init"; "-q" ]; [ "-c"; "user.name=t"; "-c"; "user.email=t@t"; "commit"; "-q"; "--allow-empty"; "-m"; "start" ] ];
+          let log, agents = agents_in dir in
+          let spawned () =
+            List.filter_map
+              (fun (event : Protocol.event) -> match event.body with Agent_spawned { agent; parent = Some _; _ } -> Some agent | _ -> None)
+              (Log.since log 0)
+          in
+          let settled agent =
+            List.exists
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Agent_stopped { agent = settled; _ } | Agent_finished { agent = settled; _ } | Agent_faulted { agent = settled; _ } | Agent_failed { agent = settled; _ } ->
+                    settled = agent
+                | _ -> false)
+              (Log.since log 0)
+          in
+          match Agents.start agents ~context:[] "Rename the helpers in every module" with
+          | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+          | Ok goal -> (
+              match Lwt_main.run (asked dir (match halt with Goal_at at | Part_then_goal { at; _ } -> at)) with
+              | None -> Test.fail_report "the agents never asked the model that many turns"
+              | Some () -> (
+                  let part =
+                    match halt with
+                    | Goal_at _ -> None
+                    | Part_then_goal { part; _ } ->
+                        Option.map
+                          (fun agent ->
+                            let since = Log.last log in
+                            ignore (Agents.stop_agent agents agent);
+                            (agent, since, Lwt_main.run (until ~seconds:5. (fun () -> match settled agent with true -> Some () | false -> None))))
+                          (List.nth_opt (spawned ()) part)
+                  in
+                  let stopped_at = Log.last log in
+                  match Agents.stop_goal agents goal with
+                  | Error _ -> Test.fail_report "the goal was not running when it was stopped"
+                  | Ok () -> (
+                      let ending = Lwt_main.run (ended log goal) in
+                      let unsettled = List.filter (fun agent -> not (settled agent)) (spawned ()) in
+                      match (ending, ticked log ~since:stopped_at, part, unsettled) with
+                      | None, _, _, _ -> Test.fail_report "the goal did not end within 5 s of the stop"
+                      | Some Stopped, [], None, [] -> true
+                      | Some Stopped, [], Some (_, _, None), [] -> Test.fail_report "the stopped part did not end within 5 s of its stop"
+                      | Some Stopped, [], Some (agent, since, Some ()), [] -> (
+                          match List.filter (fun ticked -> ticked = agent) (ticked log ~since) with
+                          | [] -> true
+                          | late -> Test.fail_reportf "%d ticks of the stopped part came after its stop" (List.length late))
+                      | Some Stopped, (_ :: _ as late), _, _ -> Test.fail_reportf "%d ticks came after the goal's stop" (List.length late)
+                      | Some Stopped, [], _, _ :: _ -> Test.fail_reportf "%d parts never ended" (List.length unsettled)
+                      | Some other, _, _, _ -> Test.fail_reportf "the goal ended as %s" (Yojson.Safe.to_string (Protocol.goal_ending_to_json other))))));
     ]

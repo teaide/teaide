@@ -1,3 +1,43 @@
+module Journal = struct
+  type t = Goal of Protocol.goal_id | Question of Protocol.question_id | Review of Protocol.shot_id
+
+  let recorded path =
+    match In_channel.with_open_bin path In_channel.input_lines with
+    | exception Sys_error _ -> []
+    | lines ->
+        List.filter_map
+          (fun line ->
+            match Yojson.Safe.from_string line with
+            | exception Yojson.Json_error _ -> None
+            | json -> Result.to_option (Driver.event_of_json json))
+          lines
+
+  let opened ~project subject =
+    let folder, key =
+      match subject with
+      | Goal (Goal_id key) -> ("goals", key)
+      | Question (Question_id key) -> ("questions", key)
+      | Review (Shot_id key) -> ("reviews", key)
+    in
+    Option.fold
+      ~none:
+        (Job.Journal.kept (fun event ->
+             let log = List.fold_left Filename.concat project [ ".teaide"; "log" ] in
+             List.iter
+               (fun directory -> match Sys.mkdir directory 0o755 with () -> () | exception Sys_error _ -> ())
+               [ log; Filename.concat log folder ];
+             (match
+                Out_channel.with_open_gen [ Open_wronly; Open_append; Open_creat; Open_text ] 0o644
+                  (List.fold_left Filename.concat log [ folder; key ^ ".jsonl" ])
+                  (fun channel -> Out_channel.output_string channel (Yojson.Safe.to_string (Driver.event_to_json event) ^ "\n"))
+              with
+             | () -> ()
+             | exception Sys_error _ -> ());
+             Lwt.return_unit))
+      ~some:(fun replayed -> Job.Journal.replayed (recorded (Filename.concat replayed (key ^ ".jsonl"))))
+      (Option.bind (Sys.getenv_opt "TEAIDE_REPLAY_GOALS") (function "" -> None | replayed -> Some replayed))
+end
+
 module Meter = struct
   (** One conversation: teagent's server for it, and the host's fault behind its last failed turn. *)
   type conversation = { served : Server.Model.t; fault : Protocol.model_fault option ref }
@@ -11,10 +51,11 @@ module Meter = struct
 
   let metered model job ~charged = { model; job; charged; conversations = [] }
 
-  let unmetered ~project model =
-    metered model
-      (Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [ Os.Model ] (Os.granted project ~net:[])) Job.Quota.unlimited)
-      ~charged:ignore
+  let quota ~tokens =
+    Result.value ~default:Job.Quota.unlimited (Job.Quota.of_limits ~steps:max_int ~tokens:(max 0 tokens) ~seconds:max_int ~shells:max_int)
+
+  let bounded ~project ~journal ~tokens model =
+    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (Os.granted project ~net:[])) (quota ~tokens)) ~charged:ignore
 
   let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged
 
@@ -46,7 +87,7 @@ module Meter = struct
     Lwt.map
       (function
         | Ok (reply : Llm.reply) ->
-            meter.charged reply.usage;
+            (match Lwt.state (Job.ended meter.job) with Sleep -> meter.charged reply.usage | Return _ | Fail _ -> ());
             Ok reply
         | Error (`Killed reason) -> Error (`Killed reason)
         | Error (`Llm problem) ->

@@ -6,8 +6,11 @@
 
 type t
 
-(** Who calls: the person (the palette, widgets), or an agent, with its tree and the changes it has staged there. *)
-type caller = Person | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list }
+(** Who calls: the person (the palette, widgets), whose critic turns run under a bounded job of their own; or an agent,
+    with its tree, the changes it has staged there, and how its goal's job meters a model's turns. *)
+type caller =
+  | Person
+  | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list; meter : Model.t -> Servers.Meter.t }
 
 val create : Log.t -> session:Protocol.session_id -> project:string -> data:string -> shell:string Lwt.t -> t
 val serve : t -> caller -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t

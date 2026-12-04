@@ -3,16 +3,17 @@ open Lwt.Syntax
 (** A way to stop something that runs: it resolves with why it stopped. *)
 type halt = { cause : Protocol.stop_cause Lwt.t; stop : Protocol.stop_cause Lwt.u }
 
-(** One goal as its agents run it: the model, the settings read when it started, the goal's
-    worktree, how an accepted diff merges into it, and its model behind teagent's server, charging an agent's turns
-    to the goal's job. *)
+(** One goal as its agents run it: the model, the settings read when it started, the goal's worktree, how an accepted
+    diff merges into it, a fresh job under the goal's job for an agent, and its model behind teagent's server, charging
+    an agent's turns to such a job. *)
 type run = {
   model : Model.t;
   settings : Sessions.Settings.t;
   context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
   trunk : Worktree.t;
-  meter : Protocol.agent_id -> Model.t -> Servers.Meter.t;
+  child : unit -> Job.t;
+  meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
   merge :
     diff:Protocol.diff_id ->
     cancelled:Protocol.stop_cause Lwt.t ->
@@ -168,16 +169,10 @@ let logged_in channel event =
   Out_channel.output_string channel (Yojson.Safe.to_string (Driver.event_to_json event) ^ "\n");
   Out_channel.flush channel
 
-let recorded_in path =
-  match In_channel.with_open_bin path In_channel.input_lines with
-  | exception Sys_error _ -> []
-  | lines ->
-      List.filter_map
-        (fun line ->
-          match Yojson.Safe.from_string line with
-          | exception Yojson.Json_error _ -> None
-          | json -> Result.to_option (Driver.event_of_json json))
-        lines
+let halted_by : Protocol.stop_cause -> string = function
+  | Person_stopped -> "Stopped by the person."
+  | Core_restarted -> "The core restarted."
+  | Budget_spent -> "The budget is spent."
 
 let widgets_of events =
   let packed name = List.exists (fun (event : Protocol.event) -> match event.body with Pack_installed { widget = Widget_id packed; _ } -> packed = name | _ -> false) events in
@@ -277,15 +272,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
   let os = Os.only calls (Os.granted (Worktree.directory tree) ~net:[] ~apis) in
   let workspace = Os.workspace os in
   let fault = ref None and step = ref None and span = ref None and staged = ref None in
-  let meter =
-    run.meter agent
-      (stepped run.model
-         (match cue with
-         | Model.Planning _ -> run.settings.tuning.steps.planner
-         | Doing _ -> run.settings.tuning.steps.part
-         | Widget _ -> run.settings.tuning.steps.maker
-         | Arranging _ -> run.settings.tuning.steps.arranger
-         | Asking _ | Critiquing _ -> None))
+  let model =
+    stepped run.model
+      (match cue with
+      | Model.Planning _ -> run.settings.tuning.steps.planner
+      | Doing _ -> run.settings.tuning.steps.part
+      | Widget _ -> run.settings.tuning.steps.maker
+      | Arranging _ -> run.settings.tuning.steps.arranger
+      | Asking _ | Critiquing _ -> None)
   in
   let seen = ref [] and ruled = ref [] in
   let replay = ref Live and kept = ref None in
@@ -317,8 +311,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
   let on (event : Session.event) =
     (match event.happened with Logged (Ended _) -> () | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> noticed t agent Heard);
     (match event.happened with
-    | Logged logged ->
-        Option.iter (fun channel -> logged_in channel logged) !kept
+    | Logged (Killed _) -> ()
+    | Logged logged -> Option.iter (fun channel -> logged_in channel logged) !kept
     | Began _ | Merged _ | Proposed _ | Asking _ -> ());
     (match (event.step, !step, !replay) with
     | Some now, Some before, _ when now = before -> ()
@@ -344,7 +338,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
         | Live -> append t (Agent_touched { agent; read = paths read; changed = paths changed })));
     Lwt.return_unit
   in
-  let bound (inner : Handler.Overlay.t Handler.t) =
+  let bound own (inner : Handler.Overlay.t Handler.t) =
     {
       Handler.perform =
         (fun tool sources state ->
@@ -397,6 +391,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                                   agent;
                                   tree = Worktree.directory tree;
                                   staged = List.map (fun (change : Tools.change) -> ((change.path :> string), change.after)) (Handler.Overlay.changes state);
+                                  meter = run.meter agent own;
                                 })
                              ~tool arguments)
                   in
@@ -424,7 +419,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
               Lwt.return_unit));
     }
   in
-  let world =
+  let world own =
+    let meter = run.meter agent own model in
     {
       Driver.ask =
         (fun ~system history ->
@@ -479,7 +475,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
                  (Decision_asked { decision; agent; question; options = answers })))
-          (bound (Handler.staged workspace Contained));
+          (bound own (Handler.staged workspace Contained));
       commit =
         (fun changes ->
           let open Lwt_result.Syntax in
@@ -513,17 +509,42 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     kept := journaled t agent;
     let retried, retry = Lwt.wait () in
     Hashtbl.replace t.retries agent_key retry;
+    let own = run.child () in
+    let session = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept os Job.Quota.unlimited in
+    Lwt.on_success (Lwt.choose [ Lwt.map halted_by cancelled; Lwt.map (fun () -> "Retried by the person.") retried ]) (Job.kill session);
+    Lwt.on_success (Job.ended own) (fun ending -> Job.kill session (Job.explained ending));
+    let mirrored = ref [] in
+    let charged () =
+      List.iter
+        (fun counted ->
+          let used = max_int - Job.left session counted in
+          Job.charge own counted (used - Option.value ~default:0 (List.assoc_opt counted !mirrored));
+          mirrored := (counted, used) :: List.remove_assoc counted !mirrored)
+        [ Job.Steps; Shells ]
+    in
     let* ran =
-      Lwt.catch
+      Lwt.finalize
         (fun () ->
-          let+ report = Session.solve { world with recorded } ~on ~cancelled:(Lwt.choose [ Lwt.map ignore cancelled; retried ]) task in
-          Reported { report; fault = !fault })
-        (fun problem -> Lwt.return (Broke (Printexc.to_string problem)))
+          Lwt.catch
+            (fun () ->
+              let+ report =
+                Session.within session { (world own) with recorded }
+                  ~on:(fun event ->
+                    charged ();
+                    on event)
+                  task
+              in
+              Reported { report; fault = !fault })
+            (fun problem -> Lwt.return (Broke (Printexc.to_string problem))))
+        (fun () ->
+          charged ();
+          Job.kill own "The agent's session ended.";
+          Lwt.return_unit)
     in
     match (ran, Lwt.state retried, Lwt.state cancelled) with
-    | Reported { report = { ending = Error Cancelled; _ }; _ }, Return (), Sleep ->
+    | Reported { report = { ending = Error (Cancelled | Killed _); _ }; _ }, Return (), Sleep ->
         closed ();
-        let recorded = recorded_in (journal t agent) in
+        let recorded = Servers.Journal.recorded (journal t agent) in
         append t (Agent_retried { agent; replayed = List.length recorded });
         attempt recorded
     | (Reported _ | Broke _), _, _ ->
@@ -687,29 +708,26 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let spent = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.spent)
   and merged = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.merged)
   and merging = Lwt_mutex.create () in
+  let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
-    Job.root ~clock:Lwt_unix.sleep
-      ~journal:
-        (Option.fold
-           ~none:
-             (Job.Journal.kept (fun event ->
-                  let turns = List.fold_left Filename.concat t.project [ ".teaide"; "log"; "goals"; goal_key ^ ".jsonl" ] in
-                  (match Sys.mkdir (Filename.dirname turns) 0o755 with () -> () | exception Sys_error _ -> ());
-                  (match Out_channel.with_open_gen [ Open_wronly; Open_append; Open_creat; Open_text ] 0o644 turns (fun channel -> logged_in channel event) with
-                  | () -> ()
-                  | exception Sys_error _ -> ());
-                  Lwt.return_unit))
-           ~some:(fun folder -> Job.Journal.replayed (recorded_in (Filename.concat folder (goal_key ^ ".jsonl"))))
-           (Option.bind (Sys.getenv_opt "TEAIDE_REPLAY_GOALS") (function "" -> None | folder -> Some folder)))
-      (Os.only [ Os.Model ] (Os.granted t.project ~net:[]))
-      (Result.value ~default:Job.Quota.unlimited (Job.Quota.of_limits ~steps:max_int ~tokens:(max 0 settings.budget) ~seconds:max_int ~shells:max_int))
+    Job.root ~clock:Lwt_unix.sleep ~journal:turns (Os.only [ Os.Model ] (Os.granted t.project ~net:[])) (Servers.Meter.quota ~tokens:settings.budget)
   in
+  let spending ending = match (ending : Job.ending) with Spent _ | Overtime -> ignore (stopped t.goals goal_key Budget_spent) | Killed _ -> () in
   Job.charge job Tokens !spent;
-  Lwt.on_success halt.cause (fun cause ->
-      Job.kill job (match cause with Person_stopped -> "Stopped by the person." | Core_restarted -> "The core restarted." | Budget_spent -> "The budget is spent."));
-  Lwt.on_success (Job.ended job) (function Job.Spent _ | Overtime -> ignore (stopped t.goals goal_key Budget_spent) | Killed _ -> ());
-  let metered agent model =
-    Servers.Meter.metered model job ~charged:(fun (usage : Llm.usage) ->
+  Lwt.on_success halt.cause (fun cause -> Job.kill job (halted_by cause));
+  Lwt.on_success (Job.ended job) spending;
+  let child () =
+    match Job.child job ~journal:turns (Job.os job) Job.Quota.unlimited with
+    | Ok own ->
+        Lwt.on_success (Job.ended own) spending;
+        own
+    | Error report ->
+        let own = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Job.os job) Job.Quota.unlimited in
+        Job.kill own report;
+        own
+  in
+  let metered agent own model =
+    Servers.Meter.metered model own ~charged:(fun (usage : Llm.usage) ->
         let input = usage.input + usage.cached + usage.written in
         spent := !spent + input + usage.output;
         match input + usage.output with 0 -> () | _ -> append t (Budget_tick { agent; input_tokens = input; output_tokens = usage.output }))
@@ -742,7 +760,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     (agent, held agent, [])
   in
   let resumed (stopped : Course.stopped) =
-    let recorded = recorded_in (journal t stopped.agent) in
+    let recorded = Servers.Journal.recorded (journal t stopped.agent) in
     append t (Agent_resumed { agent = stopped.agent; replayed = List.length recorded });
     (stopped.agent, held stopped.agent, recorded)
   in
@@ -828,7 +846,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt_condition.broadcast retried ())
     in
     armed ();
-    let caller = Studio.Agent { agent; tree = t.project; staged = [] } in
+    let own = child () in
+    Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
+    let caller = Studio.Agent { agent; tree = t.project; staged = []; meter = metered agent own } in
     let bench : Maker.bench =
       {
         watched =
@@ -905,8 +925,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     let* outcome =
       Lwt.finalize
         (fun () ->
-          Maker.made ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore cancelled } ~basis ~bench ~tuning:settings.tuning
-            (metered agent maker) task.brief)
+          Maker.made ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore (Job.ended own) } ~basis ~bench
+            ~tuning:settings.tuning (metered agent own maker) task.brief)
         (fun () ->
           Option.iter Out_channel.close kept;
           Lwt.return_unit)
@@ -988,7 +1008,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     ended (ending ())
   in
   let arranged ~parent (task : Plan.Task.t) =
-    let agent, _, _ = spawned ~parent task in
+    let agent, cancelled, _ = spawned ~parent task in
+    let own = child () in
+    Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
     let* { layouts; person; first } = t.arranged in
     let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
@@ -1039,7 +1061,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       append t (Goal_arranged { goal; ops; said = summary; before = Layout.Arrangement.sheets_json sheets });
       append t (Agent_finished { agent; summary })
     in
-    let meter = metered agent (stepped model settings.tuning.steps.arranger) in
+    let meter = metered agent own (stepped model settings.tuning.steps.arranger) in
     let rec attempt number history =
       noticed t agent (Began Awaiting_model);
       let* reply = Servers.Meter.turn meter ~cue:(Arranging { words = task.brief }) ~system history in
@@ -1049,7 +1071,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           append t (Agent_faulted { agent; fault = Model_unreachable { fault } });
           Lwt.return (Some Protocol.Plan_failed)
       | Error (`Killed _) ->
-          append t (Agent_stopped { agent; cause = (match Lwt.state halt.cause with Return cause -> cause | Sleep | Fail _ -> Person_stopped) });
+          append t (Agent_stopped { agent; cause = (match Lwt.state cancelled with Return cause -> cause | Sleep | Fail _ -> Person_stopped) });
           Lwt.return_none
       | Ok reply -> (
           match Layout.Arranging.read reply.text with
@@ -1144,7 +1166,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         incr merged;
                         append t (Diff_merged { diff; goal; commit }))
                   in
-                  let run = { model; settings; context; goal; trunk = goal_tree; meter = metered; merge } in
+                  let run = { model; settings; context; goal; trunk = goal_tree; child; meter = metered; merge } in
                   let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
                     let steps = ref taken in
                     let rec round number notes recorded =
@@ -1759,6 +1781,11 @@ let ask t ~thread ~recalled ~context text =
       let apis = usable t settings in
       let os = Os.only [ Os.Read; Grep ] (Os.granted t.project ~net:[] ~apis) in
       let workspace = Os.workspace os in
+      let job =
+        Job.root ~clock:Lwt_unix.sleep ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
+          (Servers.Meter.quota ~tokens:settings.budget)
+      in
+      let meter = Servers.Meter.metered model job ~charged:ignore in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
       let on (event : Session.event) =
         spent := event.spent.input + event.spent.cached + event.spent.written + event.spent.output;
@@ -1800,13 +1827,12 @@ let ask t ~thread ~recalled ~context text =
           Driver.ask =
             (fun ~system history ->
               let _, system = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps system in
-              Lwt.map
-                (function
-                  | Ok (reply : Llm.reply) -> Ok reply
-                  | Error (`Model (problem : Protocol.model_fault)) ->
-                      fault := Some problem;
-                      Error (`Llm (Llm.Transport "model")))
-                (Model.turn model ~cue:(Asking { question = text }) ~limit:Model.longest ~system history));
+              Lwt.bind (Servers.Meter.turn meter ~cue:(Asking { question = text }) ~system history) (function
+                | Ok reply -> Lwt.return_ok reply
+                | Error (`Model (problem : Protocol.model_fault)) ->
+                    fault := Some problem;
+                    Lwt.return_error (`Llm (Llm.Transport "model"))
+                | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
           approve = (fun _ -> Lwt.return Driver.Discard);
           person = answering t.hub ~apis ~asked:(fun _ -> Lwt.return Device.Declines);
           handler = reading (Handler.staged workspace Contained);
@@ -1847,7 +1873,7 @@ let ask t ~thread ~recalled ~context text =
         Telemetry.Span.lwt Entry "agents.ask" [ ("teaide.question", `String key) ] @@ fun _ ->
         let* () = Integration.Hub.connected t.hub in
         let+ report =
-          Session.solve world ~on ~cancelled:(fst (Lwt.wait ()))
+          Session.within job world ~on
             (String.concat "\n\n"
                (List.filter (fun part -> part <> "") [ recalled ]
                @ [
@@ -1864,7 +1890,9 @@ let ask t ~thread ~recalled ~context text =
         | Error stop ->
             let fault : Protocol.question_fault =
               match stop with
-              | Cancelled | Killed _ -> Ask_stopped { cause = Person_stopped }
+              | Cancelled | Killed _ ->
+                  Ask_stopped
+                    { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
               | Llm_failed problem ->
                   Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
               | Never_compiled report -> Ask_never_compiled { report }

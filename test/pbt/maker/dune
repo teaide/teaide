@@ -17,4 +17,5 @@
   unix
   yojson
   teagent.session
-  teagent.driver))
+  teagent.driver
+  teagent.job))
