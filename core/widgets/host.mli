@@ -87,6 +87,8 @@ val thoughts : t -> Thoughts.t
     own, up to its decoders and encoders. *)
 val outlines : t -> string list
 
+val displayed : Value.t -> (Yojson.Safe.t, Protocol.widget_failure) result
+
 (** What a widget shows once every source it listens to has answered, or once its patience ran out: its tree, the
     sources that fed it and those still silent, and what it shows after a press (a path of its tree, as the shell sends
     an event, with a field's text). A press runs on a copy of the widget and drops the commands it asks for: the widget

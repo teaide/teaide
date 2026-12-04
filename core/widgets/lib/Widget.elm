@@ -43,6 +43,7 @@ module Widget exposing
     , callout
     , choice
     , canvas
+    , drawing
     , card
     , chart
     , chartWith
@@ -198,6 +199,7 @@ module Widget exposing
 
 import Action exposing (Action)
 import Bus exposing (State(..))
+import Canvas
 import Live
 
 
@@ -638,6 +640,7 @@ type Widget msg
     | Sticky { kind : Support, text : String }
     | Screen { title : String, body : Widget msg }
     | Canvas { nodes : List (Node msg), edges : List Edge }
+    | Drawing (Canvas.Canvas msg)
     | Embed String
     | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
     | Card { title : String, body : Widget msg, footer : List (Widget msg) }
@@ -848,6 +851,11 @@ screen title body =
 canvas : List (Node msg) -> List Edge -> Widget msg
 canvas nodes edges =
     Canvas { nodes = nodes, edges = edges }
+
+
+drawing : Canvas.Canvas msg -> Widget msg
+drawing picture =
+    Drawing picture
 
 
 embed : String -> Widget msg

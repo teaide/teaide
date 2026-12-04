@@ -21,6 +21,7 @@
   teagent.value
   teagent.live
   teagent.wire
+  teagent.canvas
   teagent.handler
   teagent.device
   teagent.os

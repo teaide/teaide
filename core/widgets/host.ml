@@ -470,14 +470,33 @@ let failure_code : Protocol.widget_failure -> string = function
   | Endless_commands -> "endless_commands"
   | Restless_subscriptions -> "restless_subscriptions"
 
+let displayed value =
+  let all carried items = List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (carried item))) items (Ok []) in
+  let rec carried (value : Value.t) : (Value.t, Protocol.widget_failure) result =
+    match value with
+    | V_constr { constructor = { module_name = "Widget"; name = "Drawing" } as constructor; arguments = [ canvas ] } ->
+        Result.map_error
+          (fun report -> Protocol.Misshaped { report })
+          (Result.map (fun canvas -> Value.V_constr { constructor; arguments = [ V_json (Canvas.to_json canvas) ] }) (Canvas.of_value canvas))
+    | V_constr { constructor; arguments } -> Result.map (fun arguments -> Value.V_constr { constructor; arguments }) (all carried arguments)
+    | V_list items -> Result.map (fun items -> Value.V_list items) (all carried items)
+    | V_tuple items -> Result.map (fun items -> Value.V_tuple items) (all carried items)
+    | V_record fields ->
+        Result.map (fun fields -> Value.V_record fields) (all (fun (label, field) -> Result.map (fun field -> (label, field)) (carried field)) fields)
+    | V_labelled { sources; value } -> Result.map (fun value -> Value.V_labelled { sources; value }) (carried value)
+    | V_number _ | V_string _ | V_char _ | V_bool _ | V_unit | V_closure _ | V_task _ | V_json _ -> Ok value
+  in
+  Result.map Wire.json (carried value)
+
 let drew t name live previous =
   let widget_attribute = ("teaide.widget", `String name) in
   Telemetry.Span.run ~measure:{ histogram = Widget_view; attributes = [ widget_attribute ] } Nested "widget.view" [ widget_attribute ]
   @@ fun span ->
   Telemetry.Span.outcome span failure_code
-  @@ Result.map
-       (fun value ->
-         let tree = Wire.json value in
+  @@ Result.bind (Result.map_error failure (Live.drawn live))
+  @@ fun value ->
+  Result.map
+       (fun tree ->
          let rec parts found (json : Yojson.Safe.t) =
            match json with
            | `List [ `String "Markdown"; `String source ] ->
@@ -511,7 +530,7 @@ let drew t name live previous =
          if Some looks <> previous then append t (Widget_live { widget = Widget_id name; shape = looks.shape; parts = looks.parts });
          Display.publish t.display (Widget_id name) tree;
          { value; looks })
-       (Result.map_error failure (Live.drawn live))
+       (displayed value)
 
 let broken t name failure =
   Telemetry.Log.write Error "widget.failed" [ ("teaide.widget", `String name); ("teaide.failure", `String (failure_code failure)) ];
@@ -1092,7 +1111,7 @@ let view t ~call ~value ~reply =
                settled bus program live tasks))
          (Ok live) listens
      in
-     Lwt.return (Result.map_error failure (Result.map Wire.json (Live.drawn live))))
+     Lwt.return (Result.bind (Result.map_error failure (Live.drawn live)) displayed))
     (fun drawn ->
       reply
         (Result.fold
@@ -1120,7 +1139,7 @@ let programs t =
       {
         Self.Catalogue.module_name = name;
         doc = entry.doc;
-        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some (Wire.json drawn.value) | Broken -> None);
+        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Result.to_option (displayed drawn.value) | Broken -> None);
       }
       :: programs)
     t.entries []
@@ -1187,11 +1206,11 @@ let preview (t : t) ~scope ~source =
 type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list; pressed : Yojson.Safe.t -> string option -> sighting option }
 
 let rec seen live ~fed ~silent =
-  Result.to_option
-    (Result.map
-       (fun value ->
+  Option.bind (Result.to_option (Live.drawn live)) (fun value ->
+      Option.map
+        (fun tree ->
          {
-           tree = Wire.json value;
+           tree;
            fed;
            silent;
            pressed =
@@ -1204,7 +1223,7 @@ let rec seen live ~fed ~silent =
                            (Live.updated live)))
                      (fun (pressed, _) -> seen pressed ~fed ~silent)));
          })
-       (Live.drawn live))
+        (Result.to_option (displayed value)))
 
 let sighted t (Protocol.Widget_id name) ~patience =
   let deadline = Unix.gettimeofday () +. patience in
