@@ -280,76 +280,6 @@ parse value =
                 , Decode.null Null
                 ]
 
-        trailing piece =
-            if String.endsWith "\\" piece then
-                1 + trailing (String.dropRight 1 piece)
-
-            else
-                0
-
-        quoted prefix segments =
-            case segments of
-                [] ->
-                    Nothing
-
-                piece :: rest ->
-                    case modBy 2 (trailing piece) of
-                        1 ->
-                            quoted (prefix ++ piece ++ "\"") rest
-
-                        _ ->
-                            Just ( prefix ++ piece, rest )
-
-        nesting outside =
-            String.foldl
-                (\c depth ->
-                    case c of
-                        '{' ->
-                            depth + 1
-
-                        '[' ->
-                            depth + 1
-
-                        '}' ->
-                            depth - 1
-
-                        ']' ->
-                            depth - 1
-
-                        _ ->
-                            depth
-                )
-                0
-                outside
-
-        unescaped raw =
-            if String.contains "\\" raw then
-                Result.withDefault raw (Decode.decodeString Decode.string ("\"" ++ raw ++ "\""))
-
-            else
-                raw
-
-        walk depth segments found =
-            case segments of
-                [] ->
-                    List.reverse found
-
-                outside :: rest ->
-                    let
-                        level =
-                            depth + nesting outside
-                    in
-                    case quoted "" rest of
-                        Just ( raw, after ) ->
-                            if level == 1 && String.startsWith ":" (Maybe.withDefault "" (List.head after)) then
-                                walk level after (unescaped raw :: found)
-
-                            else
-                                walk level after found
-
-                        Nothing ->
-                            List.reverse found
-
         go current =
             case Decode.decodeValue scalar current of
                 Ok found ->
@@ -361,11 +291,7 @@ parse value =
                             Array (List.map go (List.take 500 items))
 
                         Err _ ->
-                            Object
-                                (List.map
-                                    (\key -> ( key, go (Result.withDefault Encode.null (Decode.decodeValue (Decode.field key Decode.value) current)) ))
-                                    (walk 0 (String.split "\"" (Encode.encode 0 current)) [])
-                                )
+                            Object (List.map (\( key, field ) -> ( key, go field )) (Result.withDefault [] (Decode.decodeValue (Decode.keyValuePairs Decode.value) current)))
     in
     go value
 
