@@ -1,6 +1,6 @@
 # teagent as TeaIDE's kernel
 
-Design, proposed 2026-12-02. Built so far: K1 (2026-12-02), K2, K2b and K6 (2026-12-04), on teagent 5a4d4dd, ABI 6 (R-T12 to R-T14, R-T140 to R-T142, R-T160, R-T163 to R-T175; see `docs/requests.md`).
+Design, proposed 2026-12-02. Built so far: K1 (2026-12-02), K2, K2b and K6 (2026-12-04), on teagent 2fef5e5, ABI 6 (R-T12 to R-T14, R-T140 to R-T142, R-T160, R-T163 to R-T175; see `docs/requests.md`).
 
 This note changes one line of `docs/os.md` §1: the kernel is teagent, not TeaIDE's core. TeaIDE becomes the compositor plus a set of servers. It continues teagent's `docs/micro-os.md` (in ~/Home/rune), which already turned teagent's call table into an OS value. Here that value becomes a capability system, built the way current small kernels are built.
 
