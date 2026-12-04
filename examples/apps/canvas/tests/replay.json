@@ -1,0 +1,8 @@
+{
+  "entry": "Plasma",
+  "steps": [
+    { "shows": "Centre at 50%, 50%" },
+    { "pointer": { "press": "down", "x": 80, "y": 50 } },
+    { "shows": "Centre at 25%, 75%" }
+  ]
+}

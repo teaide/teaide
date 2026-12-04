@@ -1,0 +1,11 @@
+; Only llms.txt is built here, from the real sources (docs/apps.md); the rest of docs/ is text dune never reads.
+
+(dirs)
+
+(rule
+ (mode promote)
+ (targets llms.txt)
+ (action
+  (with-stdout-to
+   llms.txt
+   (run %{exe:../test/pbt/apps/print_llms.exe}))))

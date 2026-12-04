@@ -1,0 +1,9 @@
+{
+  "entry": "Recipes",
+  "steps": [
+    { "shows": "tea.md" },
+    { "press": "tea.md" },
+    { "shows": "Boil water" },
+    { "hides": "Pick a recipe." }
+  ]
+}

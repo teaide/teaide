@@ -87,6 +87,10 @@ let cli =
       map (fun host -> Node.Cli.Disconnect { host }) text;
       map (fun output -> Node.Cli.Version output) output;
       map (fun out -> Node.Cli.Bundle { out }) text;
+      map3
+        (fun words starter within -> Node.Cli.New_app { name = Option.get (Apps.App.Name.of_string (String.concat "-" words)); starter; within })
+        (list_size (int_range 1 3) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6)))
+        (oneof_list Apps.Starter.all) (option text);
     ]
 
 let printed t = String.concat " " (List.map (Printf.sprintf "%S") (Node.Cli.arguments t))

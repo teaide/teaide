@@ -58,6 +58,7 @@ let () =
                   };
                 standing = (fun () -> Trust.Trusted);
                 trusted = (fun () -> Lwt.return_ok ());
+                pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));
               })
            (fun started ->

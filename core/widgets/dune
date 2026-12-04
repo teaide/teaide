@@ -22,6 +22,7 @@
   teagent.live
   teagent.wire
   teagent.canvas
+  teagent.agent
   teagent.handler
   teagent.device
   teagent.os
@@ -29,11 +30,12 @@
   servers
   sessions
   consent
-  self))
+  self
+  apps))
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Scheme.elm)
  (action
   (with-stdout-to
    library.ml
@@ -52,6 +54,53 @@
     (cat lib/Action.elm)
     (echo "|elm}\n\nlet desktop = {elm|")
     (cat lib/Desktop.elm)
+    (echo "|elm}\n\nlet scheme = {elm|")
+    (cat lib/Scheme.elm)
     (echo "|elm}\n")))))
+
+(rule
+ (targets examples.ml)
+ (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json)
+ (action
+  (with-stdout-to
+   examples.ml
+   (progn
+    (echo "(** The five example apps of examples/apps, as the build read them. *)\n\ntype t = { folder : string; kind : Apps.App.Kind.t; module_name : string; app : string; source : string; replay : string }\n\nlet all = [\n")
+    (echo "  { folder = \"panel\"; kind = Apps.App.Kind.View; module_name = \"AgentsAtWork\"; app = {json|")
+    (cat ../../examples/apps/panel/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/panel/AgentsAtWork.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/panel/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"canvas\"; kind = Apps.App.Kind.Canvas; module_name = \"Plasma\"; app = {json|")
+    (cat ../../examples/apps/canvas/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/canvas/Plasma.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/canvas/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"server\"; kind = Apps.App.Kind.Server; module_name = \"Recipes\"; app = {json|")
+    (cat ../../examples/apps/server/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/server/Recipes.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/server/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"filesystem\"; kind = Apps.App.Kind.Filesystem; module_name = \"ScratchFolder\"; app = {json|")
+    (cat ../../examples/apps/filesystem/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/filesystem/ScratchFolder.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/filesystem/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"game\"; kind = Apps.App.Kind.Game; module_name = \"Catch\"; app = {json|")
+    (cat ../../examples/apps/game/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/game/Catch.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/game/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "]\n")))))
 
 (data_only_dirs lib)

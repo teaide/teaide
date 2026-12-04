@@ -1,0 +1,2188 @@
+# TeaIDE apps
+
+> How to write software for TeaIDE: an app is a folder of Elm (Dartea) programs that teagent interprets, with an `app.json` that names it and the rights it asks for. Read this page whole before you write one. Every example below builds and passes its replay test in TeaIDE's CI.
+
+## What an app is
+
+A folder in the person's widgets folder (`~/.config/teaide/widgets/<name>/`), a project's `widgets/<name>/`, or a pack's folder:
+
+- `app.json`: the manifest (below).
+- One `.elm` file per module. Each module named in `entries` exposes `main : Live.Program model msg (Widget msg)` and runs as a program of its own; the other modules are shared code.
+- `tests/replay.json`: a replay test (below).
+
+Nothing is compiled into TeaIDE: the core type-checks the folder with teagent and runs it in teagent's interpreter. Saving a file reloads the app live. When a save does not load, the last good version keeps running and the app says why.
+Start one with `teaide new app <name> --kind view|canvas|server|filesystem|game` (or `--in <folder>`), or say "new app called <name>" to TeaIDE.
+
+## app.json
+
+```json
+{
+  "name": "star-field",                 // lowercase words joined by hyphens, at most 40 characters
+  "title": "Star field",                // what people see
+  "version": "0.1.0",                   // major.minor.patch
+  "author": "your-handle",              // an author TeaIDE does not know gets no network and no project writes until the person allows them
+  "kinds": [ "canvas" ],                // view, canvas, server, filesystem, agent, layer, game: at least one
+  "rights": {                           // every field optional; what is left out is not granted
+    "modules": { "listen": "reads" },  // module name to reads or acts: listen (feeds and the Bus), an integration's module such as jira, api.Github
+    "calls": [ "teaide.open_file" ],    // single calls by full name
+    "files": "none",                    // none, reads or acts
+    "commands": "none",                 // none or run
+    "network": "none"                   // none, or { "hosts": [ "api.example.com" ] }
+  },
+  "entries": [ "StarField" ]           // modules whose main runs
+}
+```
+
+The comments are for you to read here only: app.json is strict JSON, and a field it does not know is refused.
+
+## The rules
+
+- There are no plain calls. Everything an app does outside its own model goes through a module the core gives it (an integration's module, `Teaide`, the Bus), and each such module is a right in app.json.
+- The ceiling: an app may call only what its imports need and app.json grants, both. An app that imports a module app.json grants nothing of does not load, and the failure names the right to add, such as `"jira": "reads" (or "acts") in rights.modules`.
+- `reads` covers the calls that only read; `acts` covers the rest too, and each change still asks the person on a consent card.
+- On its first run the person sees the rights as one consent card. Until they allow them, an app from an author they do not know only reads: no network, no project writes, no commands. Deny keeps any app to that.
+- A widget's program has 32 MiB of text and lists and 5,000,000 interpreter steps per update; a canvas side is at most 16384 pixels.
+- Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.
+- Keys: `Widget.keys [ ( "ArrowLeft", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.
+- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.
+
+## Replay tests
+
+`tests/replay.json` is `{ "entry": "Module", "steps": [ ... ] }`. The steps run in order in teagent, with no integration and no person; after each step the view is checked as the display channel checks it (a canvas's shaders are compiled). A step is one of:
+
+- `{ "shows": "text" }`: some text of the view holds this.
+- `{ "hides": "text" }`: no text of the view holds this.
+- `{ "press": "Label" }`: the button with this label.
+- `{ "key": "ArrowRight" }`: a key bound with `Widget.keys`.
+- `{ "submit": { "field": "placeholder", "text": "..." } }`: the field with this placeholder, given this text.
+- `{ "pointer": { "press": "down", "x": 80, "y": 50 } }`: on the first canvas with `Canvas.onPointer` (down, up or move).
+- `{ "feed": { "source": "agents", "data": [ ... ] } }`: a source the program listens to answers this.
+
+## The scheme protocol for servers
+
+A server answers a scheme (`recipes:`, `game:`, `s3:`) with `Scheme.Server model = { scheme, answer : Request -> model -> ( Response, model ) }`. A request is `List folder`, `Read path`, `Write path text` or `Remove path`, paths relative to the scheme's root ("" is the root); a response is `Listing entries`, `Contents text`, `Done`, `Missing path` or `Refused why`. A filesystem is a server whose paths are files and folders.
+
+Not built yet: TeaIDE does not route a scheme to an app, and no one can mount an app's folder in a namespace. Until it does, expose `server` from the entry module and call `server.answer` from your own view, as the two examples below do; the same value is what the host will mount.
+
+## The modules an app imports
+
+### Widget
+
+What an app draws. A view is a `Widget msg`; compose patterns (panel, card, page) before components.
+
+```elm
+module Widget exposing
+    ( Axis(..)
+    , Branch
+    , Change(..)
+    , Chart(..)
+    , Check
+    , Color(..)
+    , Dialog
+    , Edge
+    , Empty(..)
+    , Entry
+    , Extent(..)
+    , FileTree
+    , Fold(..)
+    , Icon(..)
+    , Lane
+    , Loading(..)
+    , Mark(..)
+    , MenuItem
+    , Moment
+    , Node
+    , Notice
+    , Page
+    , Pane
+    , Pick(..)
+    , Point
+    , Ruling(..)
+    , Step(..)
+    , Support(..)
+    , Switch(..)
+    , TileSize(..)
+    , Tone(..)
+    , Widget
+    , accordion
+    , accordionOn
+    , act
+    , accordionWith
+    , avatar
+    , branch
+    , breadcrumb
+    , bullets
+    , button
+    , callout
+    , choice
+    , canvas
+    , drawing
+    , card
+    , chart
+    , chartWith
+    , checkbox
+    , clickableTile
+    , code
+    , codeDiff
+    , column
+    , columns
+    , comboBox
+    , composer
+    , prompt
+    , projects
+    , setup
+    , changed
+    , controlledToggle
+    , copy
+    , since
+    , ago
+    , thinking
+    , thought
+    , dashboard
+    , date
+    , details
+    , dangerDialog
+    , dialog
+    , diff
+    , dropdown
+    , editableEditor
+    , editor
+    , embed
+    , emptyState
+    , excerpt
+    , externalLink
+    , feed
+    , field
+    , secret
+    , file
+    , fileTree
+    , findInFiles
+    , folder
+    , form
+    , gauge
+    , grid
+    , heading
+    , icon
+    , iconBranch
+    , iconButton
+    , kanban
+    , keyValue
+    , keys
+    , keyValueWith
+    , keyed
+    , keyedTable
+    , label
+    , labelled
+    , line
+    , link
+    , list
+    , live
+    , liveTile
+    , loading
+    , masterDetail
+    , menu
+    , menuButton
+    , menuCopy
+    , menuItem
+    , menuOf
+    , metric
+    , multiSelect
+    , muted
+    , none
+    , notification
+    , notifications
+    , number
+    , numbered
+    , page
+    , pagination
+    , paneBar
+    , panel
+    , preview
+    , progress
+    , radio
+    , rail
+    , Ref
+    , refTo
+    , presenting
+    , said
+    , note
+    , turn
+    , chat
+    , replaceInFiles
+    , replacedExcerpt
+    , row
+    , participant
+    , ruling
+    , screen
+    , search
+    , searchable
+    , select
+    , skeleton
+    , slider
+    , split
+    , splitOn
+    , stat
+    , status
+    , statusList
+    , steps
+    , sticky
+    , structuredList
+    , switcher
+    , switcherOn
+    , table
+    , tabs
+    , tabsOn
+    , tabsWith
+    , tag
+    , terminal
+    , terminalNew
+    , text
+    , textArea
+    , textInput
+    , tile
+    , timeline
+    , timelineWith
+    , toggle
+    , toned
+    , tonedButton
+    , tonedMetric
+    , tonedStat
+    , toolbar
+    , tooltip
+    , tree
+    , Post(..)
+    , Side(..)
+    , Being(..)
+    , Warm(..)
+    , warmth
+    , Face
+    , faces
+    , spotlight
+    , byline
+    , evidence
+    , wheel
+    , conversation
+    , labelTag
+    , markdown
+    , reviewDiff
+    , tabNav
+    )
+
+{-| How text or a button stands out.
+-}
+type Tone
+    = Normal
+    | Muted
+    | Accent
+    | Good
+    | Attention
+    | Danger
+
+{-| A Carbon support role: Info is blue, Success green, Warning yellow, Error red.
+-}
+type Support
+    = Info
+    | Success
+    | Warning
+    | Error
+
+{-| A Carbon tag colour.
+-}
+type Color
+    = Red
+    | Magenta
+    | Purple
+    | Blue
+    | Cyan
+    | Teal
+    | Green
+    | Gray
+    | CoolGray
+    | WarmGray
+
+{-| Where a step of a progress indicator stands.
+-}
+type Step
+    = Complete
+    | Current
+    | Incomplete
+    | Invalid
+
+{-| What an inline loading shows.
+-}
+type Loading
+    = Active
+    | Finished
+    | Errored
+    | Inactive
+
+{-| A toggle or a checkbox.
+-}
+type Switch
+    = On
+    | Off
+
+{-| A chart of @carbon/charts.
+-}
+type Chart
+    = BarChart
+    | GroupedBarChart
+    | StackedBarChart
+    | LineChart
+    | AreaChart
+    | StackedAreaChart
+    | ScatterChart
+    | LollipopChart
+    | DonutChart
+    | PieChart
+    | GaugeChart
+    | MeterChart
+    | RadarChart
+    | HeatmapChart
+
+{-| A Carbon icon from @carbon/icons; the status icons (success, failure, running, skipped, not run) carry their status colour.
+-}
+type Icon
+    = FolderIcon
+    | DocumentIcon
+    | CodeIcon
+    | ChartIcon
+    | UserIcon
+    | SettingsIcon
+    | WarningIcon
+    | CheckIcon
+    | InfoIcon
+    | LaunchIcon
+    | AddIcon
+    | EditIcon
+    | DeleteIcon
+    | SearchIcon
+    | TimeIcon
+    | SuccessIcon
+    | FailureIcon
+    | RunningIcon
+    | SkippedIcon
+    | NotRunIcon
+    | AttentionIcon
+    | BranchIcon
+    | BotIcon
+    | DebugIcon
+    | TestIcon
+    | DashboardIcon
+    | PlugIcon
+    | TerminalIcon
+    | RefreshIcon
+    | MaximizeIcon
+    | CloseIcon
+    | SplitIcon
+    | MoreIcon
+    | UpIcon
+    | DownIcon
+    | RevertIcon
+    | CommentIcon
+    | PlayIcon
+    | HistoryIcon
+    | FilterIcon
+    | SyncIcon
+    | MeterIcon
+    | ModelIcon
+    | ConnectIcon
+    | BellIcon
+    | ListIcon
+    | CompareIcon
+    | RuleIcon
+    | ViewIcon
+    | PanelIcon
+    | CollapseIcon
+    | NewFileIcon
+    | NewFolderIcon
+    | ScriptIcon
+    | DataIcon
+    | TableIcon
+    | RemoveIcon
+    | LeftPanelIcon
+    | BottomPanelIcon
+    | KeyboardIcon
+    | PinIcon
+    | PinnedIcon
+    | UndoIcon
+
+{-| What an empty state says is missing.
+-}
+type Empty
+    = NoData
+    | NotFound
+    | Unexpected
+    | Unauthorized
+    | NoNotifications
+    | NoTags
+
+{-| A chart threshold: a line at a value (`AtValue 80 "SLO"`) or at a key (`AtKey "08:44" "deploy"`).
+-}
+type Mark
+    = AtValue Float String
+    | AtKey String String
+
+{-| A node of a tree view; built with `branch`, `folder` or `file`, and marked with `changed`.
+-}
+type Branch
+
+{-| What source control says of a tree entry: a coloured letter after its name (M, A, U, D, R, C); a folder with changes inside takes the colour alone.
+-}
+type Change
+    = Unchanged
+    | Modified
+    | Added
+    | Untracked
+    | Deleted
+    | Renamed
+    | Conflicted
+    | Inside
+
+{-| A tree of project files the person works in: the selected entry, the entry whose name is being typed (`naming`, its label is the text to start from), folds that `onFold` reports, and entries dragged onto others.
+-}
+type alias FileTree msg =
+    { label : String
+    , branches : List Branch
+    , selected : Maybe String
+    , naming : Maybe String
+    , onSelect : String -> msg
+    , onFold : Fold -> String -> msg
+    , onName : String -> msg
+    , onCancel : msg
+    , onDrag : String -> msg
+    , onDrop : String -> msg
+    }
+
+{-| Whether a tree node shows its children from the start.
+-}
+type Fold
+    = Expanded
+    | Collapsed
+
+{-| One data point of a chart: `group` is the series, `key` the x label.
+-}
+type alias Point =
+    { group : String, key : String, value : Float }
+
+{-| A card on a canvas, placed at an explicit position.
+-}
+type alias Node msg =
+    { id : String, x : Int, y : Int, width : Int, height : Int, body : Widget msg }
+
+{-| An arrow between two canvas nodes.
+-}
+type alias Edge =
+    { from : String, to : String, label : String }
+
+{-| A whole page: Carbon page header with title, subtitle and actions over the body; put it under a screen.
+-}
+type alias Page msg =
+    { title : String, subtitle : String, actions : List (Widget msg), body : Widget msg }
+
+{-| A kanban lane: a titled column of cards, one lane per status.
+-}
+type alias Lane msg =
+    { title : String, cards : List (Widget msg) }
+
+{-| An entry of an overflow menu: a message to the program, or text the shell puts on the clipboard.
+-}
+type MenuItem msg
+
+{-| One feed entry: what happened, details, and when or who.
+-}
+type alias Entry =
+    { title : String, text : String, meta : String }
+
+{-| Who a face stands for: a person, drawn as a circle in a warm colour, or an agent, drawn as a square in a cool one.
+-}
+type Being
+    = Person Warm
+    | Agent Color
+
+{-| A person's colour, from Carbon's warm hues only, so a person never looks like an agent; `warmth` gives each person theirs.
+-}
+type Warm
+    = Orange
+    | Rose
+    | Coral
+    | Gold
+    | Clay
+
+{-| A participant's face: their name, who they are with their colour, their state as a badge, a line of what they do, and whether what happens now is about them.
+-}
+type alias Face =
+    { name : String, being : Being, state : Maybe Icon, detail : String, lit : Pick }
+
+{-| One timeline event and where it stands.
+-}
+type alias Moment =
+    { label : String, note : String, step : Step }
+
+{-| One row of a status list: a thing, its state and a note.
+-}
+type alias Check =
+    { label : String, state : State, note : String }
+
+{-| One notification of a notifications stack.
+-}
+type alias Notice =
+    { kind : Support, title : String, text : String }
+
+{-| A modal dialog: open while `open` is On; asks to confirm one action or close.
+-}
+type alias Dialog msg =
+    { title : String, open : Switch, body : Widget msg, confirm : String, onConfirm : msg, onClose : msg }
+
+{-| Which way a split lays its panes: side by side, or one above the other.
+-}
+type Axis
+    = Across
+    | Down
+
+{-| How much a pane of a split takes before the person drags it: pixels, or a share of what the other panes leave.
+-}
+type Extent
+    = Pixels Int
+    | Share Int
+
+{-| A pane of a split: its key (the person's size for it is kept by this key, wherever the pane moves), its first size, the least and the most pixels it may take, and what it holds.
+-}
+type alias Pane msg =
+    { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }
+
+{-| Whether a row is the one picked in its list.
+-}
+type Pick
+    = Picked
+    | Unpicked
+
+{-| A decision only the person makes. A program places it; the shell draws its words from the decision itself and sends it to the core as the person's, so no program can make it or disguise it: accept a staged diff, ask its agent for changes, answer a question with one of its options, allow or deny a call that waits for consent, settle a merge conflict by keeping the goal branch or taking the agent's change, approve a pull request from GitHub or ask its author for changes, raise the budget of a goal its budget stopped and let it go on (the shell asks how much), stop a running goal or one of its agents (the shell asks to confirm), try the turn of an agent that is not responding again.
+-}
+type Ruling
+    = Accept String
+    | Return String
+    | Sign String
+    | Answer String String
+    | Allow String
+    | Deny String
+    | KeepBranch String
+    | TakeChange String
+    | AcceptPull String
+    | ReturnPull String
+    | Continue String
+    | StopGoal String
+    | StopAgent String
+    | Retry String
+    | Rewind String
+    | HandOff String
+    | TakeWheel String
+    | HandWheel String String String
+    | LetIn String
+    | Instruct String
+    | Tune String
+    | Pin String
+    | NewGoal
+    | Unarrange String
+    | PlaceWidget String
+    | PinWidget String
+
+type Widget msg
+
+{-| The size of a live tile on a start screen, in cells of its grid: small (1×1), medium (2×2), wide (4×2), large (4×4).
+-}
+type TileSize
+    = Small
+    | Medium
+    | Wide
+    | Large
+
+liveTile : { badge : Maybe Int, faces : List ( TileSize, List (Widget msg) ) } -> Widget msg -> Widget msg
+
+panel : String -> List (Widget msg) -> Widget msg
+
+column : List (Widget msg) -> Widget msg
+
+line : List (Widget msg) -> Widget msg
+
+tile : List (Widget msg) -> Widget msg
+
+{-| What the body draws, taking keys while the person's focus is in it (a click into it gives it the focus), each key
+named as the browser names it: `"ArrowLeft"`, `"ArrowUp"`, `" "` for Space, `"Enter"`, `"r"`. A game, a board or anything
+played with the keyboard binds its keys here; every other key goes on as usual. On a touch screen a swipe across it is
+the arrow key in its direction, so a game bound to the arrows plays on a phone too: its help says "arrow keys or swipe".
+
+    Widget.keys
+        [ ( "ArrowLeft", Move Left ), ( "ArrowRight", Move Right ), ( "ArrowUp", Move Up ), ( "ArrowDown", Move Down ) ]
+        (board model)
+
+-}
+keys : List ( String, msg ) -> Widget msg -> Widget msg
+
+clickableTile : msg -> List (Widget msg) -> Widget msg
+
+grid : List ( Int, Widget msg ) -> Widget msg
+
+columns : List (Widget msg) -> Widget msg
+
+tabs : List ( String, Widget msg ) -> Widget msg
+
+tabsWith : List { label : String, aside : List (Widget msg), body : Widget msg } -> Widget msg
+
+tabsOn : List { label : String, aside : List (Widget msg), body : Widget msg } -> (String -> msg) -> Widget msg
+
+accordion : List ( String, Widget msg ) -> Widget msg
+
+accordionWith : List { label : String, aside : List (Widget msg), body : Widget msg } -> Widget msg
+
+accordionOn : List { label : String, aside : List (Widget msg), body : Widget msg } -> (String -> msg) -> Widget msg
+
+switcher : List ( String, Widget msg ) -> Widget msg
+
+switcherOn : List ( String, Widget msg ) -> (String -> msg) -> Widget msg
+
+screen : String -> Widget msg -> Widget msg
+
+canvas : List (Node msg) -> List Edge -> Widget msg
+
+drawing : Canvas.Canvas msg -> Widget msg
+
+labelled : { pitch : Int, rows : List { label : String, note : String } } -> Widget msg -> Widget msg
+
+embed : String -> Widget msg
+
+preview : { url : String, title : String } -> Widget msg
+
+terminal : { session : String } -> Widget msg
+
+terminalNew : Widget msg
+
+sticky : Support -> String -> Widget msg
+
+heading : String -> Widget msg
+
+text : String -> Widget msg
+
+muted : String -> Widget msg
+
+toned : Tone -> String -> Widget msg
+
+label : String -> Widget msg
+
+link : String -> msg -> Widget msg
+
+externalLink : String -> String -> Widget msg
+
+icon : Icon -> Widget msg
+
+tag : Color -> String -> Widget msg
+
+notification : Support -> String -> String -> Widget msg
+
+code : String -> Widget msg
+
+tooltip : String -> String -> Widget msg
+
+avatar : String -> Widget msg
+
+stat : String -> String -> Widget msg
+
+tonedStat : Tone -> String -> String -> Widget msg
+
+status : State -> String -> Widget msg
+
+gauge : Int -> Int -> Widget msg
+
+progress : String -> Int -> Int -> Widget msg
+
+steps : List ( String, Step ) -> Widget msg
+
+loading : Loading -> String -> Widget msg
+
+skeleton : Int -> Widget msg
+
+table : List String -> List (List (Widget msg)) -> Widget msg
+
+{-| A column whose items carry keys (an issue's number, a file's path): when items move, are added or go away, the others keep their place on screen. Use it for any list whose order changes.
+-}
+keyed : List ( String, Widget msg ) -> Widget msg
+
+{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
+-}
+keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
+
+structuredList : List String -> List (List (Widget msg)) -> Widget msg
+
+list : String -> List (Widget msg) -> Widget msg
+
+bullets : List (Widget msg) -> Widget msg
+
+numbered : List (Widget msg) -> Widget msg
+
+tree : String -> List Branch -> (String -> msg) -> Widget msg
+
+branch : String -> String -> List Branch -> Branch
+
+folder : String -> String -> List Branch -> Branch
+
+file : String -> String -> Branch
+
+iconBranch : Icon -> Fold -> String -> String -> List Branch -> Branch
+
+changed : Change -> Branch -> Branch
+
+fileTree : FileTree msg -> Widget msg
+
+excerpt : String -> String -> String -> Widget msg
+
+replacedExcerpt : String -> String -> String -> String -> Widget msg
+
+textInput : String -> String -> (String -> msg) -> Widget msg
+
+findInFiles : String -> (String -> msg) -> Widget msg
+
+replaceInFiles : String -> (String -> msg) -> Widget msg
+
+copy : String -> String -> Widget msg
+
+{-| A calm live line: what something is doing and how long it has been at it, such as "Reading doc/sql/ddl.md · turn 2 · 14 s". The time is the core's clock in seconds, as the Bus gives it; the shell counts on from it.
+-}
+since : String -> Float -> Widget msg
+
+{-| A model turn as it streams: its thinking and what it wrote so far, open under "Thinking" and how long it has thought; `since` is the core's clock in seconds, as the Bus gives it.
+-}
+thinking : { thinking : String, said : String, since : Float } -> Widget msg
+
+{-| A model turn's thinking once the turn is over, closed under "Thought for 40 s"; the person opens it to read it again.
+-}
+thought : { thinking : String, seconds : Float } -> Widget msg
+
+{-| What happened and how long ago, such as "Asked 31 min ago"; the time is the core's clock in seconds, and the shell keeps it current.
+-}
+ago : String -> Float -> Widget msg
+
+pagination : { page : Int, size : Int, total : Int } -> (Int -> msg) -> Widget msg
+
+breadcrumb : List ( String, msg ) -> Widget msg
+
+button : String -> msg -> Widget msg
+
+tonedButton : Tone -> String -> msg -> Widget msg
+
+field : String -> (String -> msg) -> Widget msg
+
+secret : { integration : String, variable : String, about : String } -> Widget msg
+
+textArea : String -> (String -> msg) -> Widget msg
+
+search : String -> (String -> msg) -> Widget msg
+
+toggle : String -> Switch -> (Switch -> msg) -> Widget msg
+
+controlledToggle : String -> Switch -> (Switch -> msg) -> Widget msg
+
+checkbox : String -> Switch -> (Switch -> msg) -> Widget msg
+
+radio : String -> List String -> String -> (String -> msg) -> Widget msg
+
+select : String -> List String -> String -> (String -> msg) -> Widget msg
+
+dropdown : String -> List String -> String -> (String -> msg) -> Widget msg
+
+comboBox : String -> List String -> String -> (String -> msg) -> Widget msg
+
+multiSelect : String -> List String -> List String -> (List String -> msg) -> Widget msg
+
+number : String -> { value : Float, min : Float, max : Float, step : Float } -> (Float -> msg) -> Widget msg
+
+slider : String -> { value : Float, min : Float, max : Float, step : Float } -> (Float -> msg) -> Widget msg
+
+date : String -> String -> (String -> msg) -> Widget msg
+
+menu : List ( String, msg ) -> Widget msg
+
+menuOf : List (MenuItem msg) -> Widget msg
+
+menuItem : String -> msg -> MenuItem msg
+
+menuCopy : String -> String -> MenuItem msg
+
+menuButton : String -> List ( String, msg ) -> Widget msg
+
+chart : Chart -> String -> List Point -> Widget msg
+
+chartWith : Chart -> String -> List Point -> List Mark -> Widget msg
+
+editor : String -> String -> String -> Widget msg
+
+editableEditor : String -> String -> String -> (String -> msg) -> (String -> msg) -> Widget msg
+
+diff : String -> String -> String -> Widget msg
+
+codeDiff : String -> String -> String -> String -> Widget msg
+
+page : Page msg -> Widget msg
+
+dashboard : List (Widget msg) -> Widget msg
+
+card : String -> Widget msg -> List (Widget msg) -> Widget msg
+
+metric : String -> Float -> Widget msg
+
+tonedMetric : Tone -> String -> Float -> String -> Widget msg
+
+none : Widget msg
+
+masterDetail : Widget msg -> Widget msg -> Widget msg
+
+emptyState : Empty -> String -> String -> List (Widget msg) -> Widget msg
+
+feed : List Entry -> Widget msg
+
+timeline : List Moment -> Widget msg
+
+timelineWith : List { label : String, note : String, step : Step, actions : List (Widget msg) } -> Widget msg
+
+kanban : List (Lane msg) -> Widget msg
+
+form : List (Widget msg) -> String -> msg -> Widget msg
+
+toolbar : List (Widget msg) -> Widget msg
+
+statusList : List Check -> Widget msg
+
+keyValue : List ( String, String ) -> Widget msg
+
+keyValueWith : List ( String, Widget msg ) -> Widget msg
+
+notifications : List Notice -> Widget msg
+
+dialog : Dialog msg -> Widget msg
+
+dangerDialog : Dialog msg -> Widget msg
+
+details : String -> Widget msg -> Widget msg
+
+searchable : String -> (String -> msg) -> List (Widget msg) -> Widget msg
+
+live : Bus.Source a -> (a -> Widget a) -> Live.Program (Maybe a) a (Widget a)
+
+{-| Which file of a diff a line belongs to: the old one (Before, GitHub's LEFT) or the new one (After, RIGHT).
+-}
+type Side
+    = Before
+    | After
+
+{-| One entry of a conversation: something a person wrote, or an event on the item.
+-}
+type Post msg
+    = Said { author : String, at : String, body : Widget msg, aside : List (Widget msg) }
+    | Happened { icon : Icon, text : String, at : String }
+
+markdown : String -> Widget msg
+
+reviewDiff : { path : String, patch : String, threads : List { side : Side, line : Int, body : Widget msg }, onLine : Side -> Int -> msg } -> Widget msg
+
+tabNav : List String -> String -> (String -> msg) -> Widget msg
+
+conversation : List (Post msg) -> Widget msg
+
+labelTag : String -> String -> Widget msg
+
+split : String -> Axis -> List (Pane msg) -> Widget msg
+
+splitOn : String -> Axis -> List (Pane msg) -> (List ( String, Int ) -> msg) -> Widget msg
+
+row : { icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+
+participant : { name : String, color : Color, state : Icon, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+
+callout : Support -> String -> List (Widget msg) -> Widget msg
+
+choice : String -> String -> List ( String, Widget msg ) -> Widget msg
+
+ruling : Ruling -> Widget msg
+
+composer : String -> Widget msg
+
+prompt : String -> Widget msg
+
+projects : Widget msg
+
+setup : Widget msg
+
+iconButton : Icon -> String -> Action msg -> Widget msg
+
+act : Action msg -> String -> Widget msg
+
+said : String -> Float -> Widget msg
+
+note : String -> Float -> Widget msg
+
+turn : String -> List (Widget msg) -> Widget msg
+
+chat : { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe (Action msg) } -> Widget msg
+
+rail : String -> Widget msg -> Widget msg
+
+{-| A thing of TeaIDE, by its kind's word (file, diff, thread, goal, agent, person, widget, view, layout, command, integration, setting, evidence) and its id: `teaide:<kind>/<id>`.
+-}
+type Ref
+
+refTo : String -> String -> Ref
+
+presenting : Ref -> Widget msg -> Widget msg
+
+paneBar : List (Widget msg) -> Widget msg
+
+faces : List Face -> Widget msg
+
+{-| The warm colour of the person with this key (their id) among everyone in the room. Each key prefers a hue of its own; the first key, in key order, that prefers a hue keeps it, and the others who prefer it take the next hue nobody holds. So a room of at most five never shares a colour, and who came first, or where anyone stands in a list, changes nothing.
+-}
+warmth : List String -> String -> Warm
+
+spotlight : { face : Face, label : String, words : String, body : List (Widget msg) } -> Widget msg
+
+byline : Face -> String -> Widget msg
+
+evidence : { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) } -> Widget msg
+
+wheel : { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } } -> Widget msg
+```
+
+### Live
+
+A long-lived program: `Live.program { init, update, view, subscriptions }`, the Elm architecture. `Live.attempt` runs a task and gives its result as a message; `Live.listen` follows a source.
+
+```elm
+module Live exposing (Program, program, perform, attempt, listen)
+
+type Program model msg view
+
+program :
+    { init : ( model, Cmd msg )
+    , update : msg -> model -> ( model, Cmd msg )
+    , view : model -> view
+    , subscriptions : model -> Sub msg
+    }
+    -> Program model msg view
+
+perform : (a -> msg) -> Task Never a -> Cmd msg
+
+attempt : (Result e a -> msg) -> Task e a -> Cmd msg
+
+listen : String -> (Json.Decode.Value -> msg) -> Sub msg
+```
+
+### Canvas
+
+A drawing in a view, through `Widget.drawing`: `Canvas.gl` for WebGL with GLSL shaders as strings, `Canvas.draw` for 2D paths, text and images (data: URLs only). `Time` is the shell's clock, set on every frame; `Canvas.onPointer` gets presses, releases and moves in the canvas's coordinates.
+
+```elm
+module Canvas exposing
+    ( Attribute
+    , Canvas
+    , Color
+    , Mesh
+    , Mode(..)
+    , Pointer
+    , Press(..)
+    , Segment(..)
+    , Shape(..)
+    , Uniform(..)
+    , draw
+    , gl
+    , onPointer
+    )
+
+type Canvas msg
+
+type Mode
+    = Triangles
+    | TriangleStrip
+    | TriangleFan
+    | Lines
+    | LineStrip
+    | Points
+
+type alias Attribute =
+    { name : String, size : Int, data : List Float }
+
+type alias Mesh =
+    { mode : Mode, attributes : List Attribute }
+
+type Uniform
+    = Float Float
+    | Vec2 Float Float
+    | Vec3 Float Float Float
+    | Vec4 Float Float Float Float
+    | Mat4 (List Float)
+    | Time
+
+type alias Color =
+    { red : Float, green : Float, blue : Float, alpha : Float }
+
+type Segment
+    = MoveTo Float Float
+    | LineTo Float Float
+    | QuadTo Float Float Float Float
+    | CubicTo Float Float Float Float Float Float
+    | Arc { x : Float, y : Float, radius : Float, from : Float, to : Float }
+    | Close
+
+type Shape
+    = Path { segments : List Segment, fill : Maybe Color, stroke : Maybe { color : Color, width : Float } }
+    | Text { x : Float, y : Float, text : String, size : Float, color : Color }
+    | Image { x : Float, y : Float, width : Float, height : Float, source : String }
+
+type Press
+    = Down
+    | Up
+    | Move
+
+type alias Pointer =
+    { press : Press, x : Float, y : Float }
+
+gl :
+    { width : Int
+    , height : Int
+    , vertex : String
+    , fragment : String
+    , meshes : List Mesh
+    , uniforms : List ( String, Uniform )
+    }
+    -> Canvas msg
+
+draw : { width : Int, height : Int } -> List Shape -> Canvas msg
+
+onPointer : (Pointer -> msg) -> Canvas msg -> Canvas msg
+```
+
+### Bus
+
+What TeaIDE tells a widget: agents, goals, sessions, people and more. `Bus.on Bus.agents GotAgents` in subscriptions; it needs `"listen": "reads"` in app.json.
+
+```elm
+module Bus exposing
+    ( Agent
+    , Answer
+    , Branch
+    , Budget
+    , Built(..)
+    , Shape(..)
+    , Decision
+    , Fault
+    , Next(..)
+    , Goal
+    , Measure
+    , Hosted
+    , Pull
+    , Note
+    , Session
+    , Turn
+    , Source
+    , Staged
+    , StagedFile
+    , State(..)
+    , Trail
+    , Thought
+    , Thinking
+    , Counted(..)
+    , Verdict(..)
+    , Waiting(..)
+    , Present
+    , Member
+    , Evidence
+    , Person
+    , Approval(..)
+    , Standing(..)
+    , Writer
+    , Hunk
+    , Comment
+    , Wheel
+    , Interjection
+    , Entry(..)
+    , wheel
+    , agents
+    , people
+    , members
+    , evidence
+    , branches
+    , budget
+    , decisions
+    , goals
+    , on
+    , pulls
+    , sessions
+    , staged
+    , trails
+    , thinking
+    , widgets
+    )
+
+{-| Where an agent stands; `NotResponding` carries why the watchdog holds it to hang.
+-}
+type State
+    = Running
+    | Queued
+    | Done
+    | NeedsYou
+    | Failed
+    | Stopped
+    | NotResponding String
+
+{-| How an agent's tokens were counted: as the provider reported them, or some of them estimated from the length of the text (a provider that reports no usage).
+-}
+type Counted
+    = Reported
+    | Estimated
+
+{-| An agent; `counted` says whether its `tokens` are reported or partly estimated; `title` is a few words for its row, `task` its whole brief in Markdown, `parent` the agent that planned it or that it goes on from ("" for a goal's planner or a goal's only agent), `since` when it last started something (seconds of the core's clock, for `Widget.since`), `turns` its model turns, `reading` the files it read last, `turn` the turn of its goal's session it works in (0 for the goal itself, then each follow-up).
+-}
+type alias Agent =
+    { id : String, title : String, task : String, goal : String, parent : String, state : State, step : Int, doing : String, tokens : Int, counted : Counted, since : Float, turns : Int, reading : List String, turn : Int, fault : Maybe Fault }
+
+{-| What failed an agent, in plain words, and the step that can mend it.
+-}
+type alias Fault =
+    { said : String, next : Next }
+
+{-| The step to take after a failure: run it again, set up a model, or read the log.
+-}
+type Next
+    = Retry
+    | SetUpModel
+    | OpenLog
+
+{-| One turn of a goal's session: 0 is the goal's own words, then each follow-up; `voice` is "person" for the person's words, "handoff" for a hand-off they asked for; `at` when (seconds of the core's clock).
+-}
+type alias Turn =
+    { number : Int, text : String, voice : String, at : Float }
+
+{-| A line of what a session did besides the person's words (a raised budget), after the turn numbered `after`.
+-}
+type alias Note =
+    { after : Int, text : String, at : Float }
+
+{-| A session to go on with, a goal or an Ask thread: `kind` is "goal" or "thread", `standing` running, needs-you, done, failed or stopped, `turns` a goal's turns.
+-}
+type alias Session =
+    { kind : String, id : String, title : String, standing : String, turns : Int, pinned : Bool, since : Float }
+
+type Waiting
+    = Question
+    | Review
+    | Consent
+    | Conflict
+
+{-| What waits for the person; a question carries its options.
+-}
+type alias Decision =
+    { id : String, agent : String, title : String, waiting : Waiting, options : List String }
+
+{-| A goal; `budget` and `branch` are known once agents run it, `ended` is "" while it runs (else done, stopped, over-budget, no-work, no-toolchain or failed), `target` is "workspace" for the person's TeaIDE, "project" for its code, "" until known; `turns` its session's turns, oldest first; `made` the widget its maker made last, or ""; `why` in Markdown why it could not start and how to fix that, or ""; `over` the tokens its last turn went past the budget when that stopped it, else 0; `measured` what its runs took, once one ended.
+-}
+type alias Goal =
+    { id : String, text : String, agents : Int, done : Int, failed : Int, tokens : Int, budget : Int, branch : String, ended : String, target : String, turns : List Turn, made : String, notes : List Note, why : String, over : Int, measured : Maybe Measure }
+
+{-| What a goal's runs took together: model turns, fresh input tokens, cached input tokens, output tokens, and seconds.
+-}
+type alias Measure =
+    { turns : Int, input : Int, cached : Int, output : Int, seconds : Float }
+
+{-| What one agent did: its steps in order, its summary when it finished, the rules it was given, the files it changed, the person's answers to its questions, and the thinking of each of its model turns, oldest first.
+-}
+type alias Trail =
+    { agent : String, steps : List String, summary : String, rules : List String, changed : List String, answers : List Answer, thoughts : List Thought }
+
+{-| One finished model turn: the thinking the model showed ("" when it showed none) and how long the turn took, in seconds.
+-}
+type alias Thought =
+    { thinking : String, seconds : Float }
+
+{-| A model turn an agent is in the middle of, as it streams: the thinking and the text so far (the newest end of long text), and when it began (seconds of the core's clock).
+-}
+type alias Thinking =
+    { agent : String, thinking : String, said : String, since : Float }
+
+type alias Answer =
+    { question : String, choice : String }
+
+{-| What became of a staged diff.
+-}
+type Verdict
+    = Pending
+    | Accepted
+    | Returned String
+    | Merged
+    | Conflicted
+
+{-| A diff an agent staged: its claim, its files with the lines added and removed, and what became of it.
+-}
+type alias Staged =
+    { id : String, agent : String, claim : String, files : List StagedFile, verdict : Verdict }
+
+type alias StagedFile =
+    { path : String, added : Int, removed : Int }
+
+{-| A pull request from GitHub in the review queue: who wrote it (`vendor` is claude_code, codex, cursor, copilot, devin, other_bot or human; `agent` its name), the signal that told, who asked and the task when it says, where it stands (waiting, approved, changes_requested, merged or closed), its lines and failed checks.
+-}
+type alias Pull =
+    { pull : String
+    , number : Int
+    , title : String
+    , vendor : String
+    , agent : String
+    , signal : String
+    , askedBy : String
+    , task : String
+    , standing : String
+    , additions : Int
+    , deletions : Int
+    , failed : Int
+    }
+
+{-| Whether a widget builds.
+-}
+type Built
+    = Healthy
+    | Building
+    | Broken
+
+{-| Whether a widget's root is a whole screen or a card.
+-}
+type Shape
+    = Screen
+    | Card
+
+{-| A widget of the project: its name, whether it builds, and whether its root is a screen.
+-}
+type alias Hosted =
+    { name : String, built : Built, shape : Shape }
+
+type alias Budget =
+    { tokens : Int, running : Int, waiting : Int }
+
+type Source a
+
+{-| Someone in the session now, as their own client says: their id, name, colour (a Carbon tag colour's name), their role as the roster has it ("guest", "member", "builder" or "approver"; "guest" when the roster does not list them) and their handle there ("" when it does not), and where they are (`screen`, `file`, the review `item` they look at, and `doing`: "looking" or "answering"; each "" when unsaid).
+-}
+type alias Present =
+    { person : String, name : String, colour : String, role : String, handle : String, screen : String, file : String, item : String, doing : String }
+
+{-| A person of the roster, the owner first, here or not: their handle, name, role ("guest", "member", "builder" or "approver") and what the role lets them do ("view", "comment", "ask", "start_goal", "steer", "rule", "answer_consent", "invite").
+-}
+type alias Member =
+    { handle : String, name : String, role : String, rights : List String }
+
+{-| What the journal proves about a change an agent staged: who asked for it and when (`asked`, seconds of the core's clock), which agent wrote it with which model, who approved it, where it stands, its hunks, and what people said on its files. A row the journal cannot prove is absent.
+-}
+type alias Evidence =
+    { change : String, goal : String, claim : String, asker : Maybe Person, asked : Float, writer : Writer, approvals : List Approval, standing : Standing, hunks : List Hunk, comments : List Comment }
+
+type alias Person =
+    { handle : String, name : String }
+
+{-| An approval, marked not the author only when the journal proves the approver is not the one who asked.
+-}
+type Approval
+    = NotTheAuthor Person
+    | ApprovedBy Person
+
+{-| Where a change stands; `Landed` carries the commit that took it in, which a revert takes back.
+-}
+type Standing
+    = Draft
+    | Signed
+    | SentBack
+    | Landed String
+
+type alias Writer =
+    { agent : String, title : String, model : Maybe String }
+
+type alias Hunk =
+    { file : String, before : String, after : String }
+
+{-| A comment on a file of the change: its id, where, its author's id and name, what they said and when, and the follow-up of the change's goal it became once made an instruction after the goal ended.
+-}
+type alias Comment =
+    { id : String, path : String, quote : String, person : String, author : String, text : String, at : Float, followed : Maybe Int }
+
+{-| A running goal's shared wheel: who holds it (the asker until someone takes it), and the words people said to its agents while they work, in the order said.
+-}
+type alias Wheel =
+    { goal : String, holder : Maybe Person, interjections : List Interjection }
+
+{-| Words someone said to a running goal: who said them, when, the comment they came from if one did, the agent they were meant for, and how far they got.
+-}
+type alias Interjection =
+    { id : String, by : Person, text : String, at : Float, comment : Maybe String, agent : Maybe String, entry : Entry }
+
+{-| How far an interjection got: waiting in the queue for the person at the wheel, let in, or written to this agent's channel.
+-}
+type Entry
+    = Held
+    | Entered
+    | Reached String
+
+on : Source a -> (a -> msg) -> Sub msg
+
+agents : Source (List Agent)
+
+decisions : Source (List Decision)
+
+goals : Source (List Goal)
+
+sessions : Source (List Session)
+
+budget : Source Budget
+
+trails : Source (List Trail)
+
+{-| The model turns agents are in the middle of, streaming; a turn leaves it when it is over and its thinking moves to the agent's trail.
+-}
+thinking : Source (List Thinking)
+
+pulls : Source (List Pull)
+
+staged : Source (List Staged)
+
+widgets : Source (List Hosted)
+
+{-| What one of the agents' branches is: the goal it belongs to and the goal's words, and for an agent's own branch the agent, its title and its worktree (the goal's branch has "" for the agent).
+-}
+type alias Branch =
+    { branch : String, goal : String, title : String, agent : String, agentTitle : String, worktree : String }
+
+branches : Source (List Branch)
+
+people : Source (List Present)
+
+members : Source (List Member)
+
+evidence : Source (List Evidence)
+
+wheel : Source (List Wheel)
+```
+
+### Scheme
+
+The protocol of a server for a scheme, and of a filesystem.
+
+```elm
+module Scheme exposing (Entry, Kind(..), Request(..), Response(..), Server)
+
+{-| What is asked of a server: the entries of a folder, a file's text, a write of a file's whole text, or a removal.
+-}
+type Request
+    = List String
+    | Read String
+    | Write String String
+    | Remove String
+
+{-| What a server answers: a folder's entries, a file's text, that a write or a removal is done, that nothing is at
+the path, or that the server does not allow it, with why.
+-}
+type Response
+    = Listing (List Entry)
+    | Contents String
+    | Done
+    | Missing String
+    | Refused String
+
+{-| Whether an entry is a file or a folder.
+-}
+type Kind
+    = File
+    | Folder
+
+{-| One entry of a folder: its name within the folder, its kind and its size in bytes (0 for a folder).
+-}
+type alias Entry =
+    { name : String, kind : Kind, size : Int }
+
+{-| A server: the scheme it answers, and how it answers a request from its model.
+-}
+type alias Server model =
+    { scheme : String, answer : Request -> model -> ( Response, model ) }
+```
+
+## Five complete examples
+
+### A panel (examples/apps/panel)
+
+`app.json`:
+
+```json
+{
+  "name": "agents-at-work",
+  "title": "Agents at work",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": { "listen": "reads" },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "AgentsAtWork" ]
+}
+```
+
+`AgentsAtWork.elm`:
+
+```elm
+module AgentsAtWork exposing (main)
+
+{-| Agents at work: what each agent of the session is doing now, and a filter for the ones that wait for you.
+-}
+
+import Bus
+import Live
+import Widget exposing (Widget)
+
+
+type Filter
+    = Everyone
+    | WaitingForYou
+
+
+type alias Model =
+    { agents : List Bus.Agent, filter : Filter }
+
+
+type Msg
+    = GotAgents (List Bus.Agent)
+    | Show Filter
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { agents = [], filter = Everyone }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Bus.on Bus.agents GotAgents
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotAgents agents ->
+            ( { model | agents = agents }, Cmd.none )
+
+        Show filter ->
+            ( { model | filter = filter }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    let
+        shown =
+            case model.filter of
+                Everyone ->
+                    model.agents
+
+                WaitingForYou ->
+                    List.filter (\agent -> agent.state == Bus.NeedsYou) model.agents
+    in
+    Widget.panel "Agents at work"
+        [ Widget.line
+            [ Widget.button "Everyone" (Show Everyone)
+            , Widget.button "Waiting for you" (Show WaitingForYou)
+            ]
+        , if List.isEmpty shown then
+            Widget.muted "No agent here."
+
+          else
+            Widget.keyValue (List.map (\agent -> ( agent.title, agent.doing )) shown)
+        ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "AgentsAtWork",
+  "steps": [
+    { "shows": "No agent here." },
+    {
+      "feed": {
+        "source": "agents",
+        "data": [
+          { "id": "a1", "task": "Fix the parser", "goal": "g1", "state": "running", "step": 2, "doing": "Reading parser.ml", "tokens": 1200 },
+          { "id": "a2", "task": "Write the changelog", "goal": "g1", "state": "needs-you", "step": 1, "doing": "Waiting for your yes", "tokens": 300 }
+        ]
+      }
+    },
+    { "shows": "Reading parser.ml" },
+    { "press": "Waiting for you" },
+    { "shows": "Waiting for your yes" },
+    { "hides": "Reading parser.ml" }
+  ]
+}
+```
+
+### A shader canvas (examples/apps/canvas)
+
+`app.json`:
+
+```json
+{
+  "name": "plasma",
+  "title": "Plasma",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "canvas" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "Plasma" ]
+}
+```
+
+`Plasma.elm`:
+
+```elm
+module Plasma exposing (main)
+
+{-| Plasma: a GLSL shader whose rings ripple with time out of a centre; press the canvas to move the centre.
+-}
+
+import Canvas
+import Live
+import Widget exposing (Widget)
+
+
+type alias Model =
+    { x : Float, y : Float }
+
+
+type Msg
+    = Pointed Canvas.Pointer
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { x = 0.5, y = 0.5 }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Pointed pointer ->
+            case pointer.press of
+                Canvas.Up ->
+                    ( model, Cmd.none )
+
+                _ ->
+                    ( { x = pointer.x / 320, y = 1 - pointer.y / 200 }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    Widget.column
+        [ Widget.heading "Plasma"
+        , Widget.drawing
+            (Canvas.gl
+                { width = 320
+                , height = 200
+                , vertex = vertex
+                , fragment = fragment
+                , meshes = [ { mode = Canvas.TriangleStrip, attributes = [ { name = "position", size = 2, data = [ -1, -1, 1, -1, -1, 1, 1, 1 ] } ] } ]
+                , uniforms = [ ( "time", Canvas.Time ), ( "centre", Canvas.Vec2 model.x model.y ) ]
+                }
+                |> Canvas.onPointer Pointed
+            )
+        , Widget.muted ("Centre at " ++ String.fromInt (round (model.x * 100)) ++ "%, " ++ String.fromInt (round (model.y * 100)) ++ "%")
+        ]
+
+
+vertex : String
+vertex =
+    String.join "\n"
+        [ "attribute vec2 position;"
+        , "varying vec2 place;"
+        , "void main() {"
+        , "    place = position * 0.5 + 0.5;"
+        , "    gl_Position = vec4(position, 0.0, 1.0);"
+        , "}"
+        ]
+
+
+fragment : String
+fragment =
+    String.join "\n"
+        [ "precision mediump float;"
+        , "uniform float time;"
+        , "uniform vec2 centre;"
+        , "varying vec2 place;"
+        , "void main() {"
+        , "    float rings = sin(distance(place, centre) * 24.0 - time * 3.0) * 0.5 + 0.5;"
+        , "    gl_FragColor = vec4(mix(vec3(0.06, 0.38, 0.99), vec3(0.93, 0.33, 0.62), rings), 1.0);"
+        , "}"
+        ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "Plasma",
+  "steps": [
+    { "shows": "Centre at 50%, 50%" },
+    { "pointer": { "press": "down", "x": 80, "y": 50 } },
+    { "shows": "Centre at 25%, 75%" }
+  ]
+}
+```
+
+### A server for a scheme (examples/apps/server)
+
+`app.json`:
+
+```json
+{
+  "name": "recipes",
+  "title": "Recipes",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "server", "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "Recipes" ]
+}
+```
+
+`Recipes.elm`:
+
+```elm
+module Recipes exposing (main, server)
+
+{-| Recipes: a server for the `recipes:` scheme, a read-only folder of recipes, with a view that browses it.
+-}
+
+import Live
+import Scheme
+import Widget exposing (Widget)
+
+
+book : List ( String, String )
+book =
+    [ ( "tea.md", "Boil water, pour it over the leaves, wait three minutes." )
+    , ( "toast.md", "Slice the bread, toast it until golden, butter it while warm." )
+    ]
+
+
+server : Scheme.Server ()
+server =
+    { scheme = "recipes"
+    , answer = \request model -> ( answer request, model )
+    }
+
+
+answer : Scheme.Request -> Scheme.Response
+answer request =
+    case request of
+        Scheme.List "" ->
+            Scheme.Listing (List.map (\( name, text ) -> { name = name, kind = Scheme.File, size = String.length text }) book)
+
+        Scheme.List path ->
+            Scheme.Missing path
+
+        Scheme.Read path ->
+            case List.filter (\( name, _ ) -> name == path) book of
+                ( _, text ) :: _ ->
+                    Scheme.Contents text
+
+                [] ->
+                    Scheme.Missing path
+
+        Scheme.Write _ _ ->
+            Scheme.Refused "recipes: is read-only"
+
+        Scheme.Remove _ ->
+            Scheme.Refused "recipes: is read-only"
+
+
+type alias Model =
+    { listing : Scheme.Response, opened : Maybe ( String, Scheme.Response ) }
+
+
+type Msg
+    = Open String
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { listing = Tuple.first (server.answer (Scheme.List "") ()), opened = Nothing }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Open path ->
+            ( { model | opened = Just ( path, Tuple.first (server.answer (Scheme.Read path) ()) ) }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    Widget.panel (server.scheme ++ ":")
+        [ case model.listing of
+            Scheme.Listing entries ->
+                Widget.line (List.map (\entry -> Widget.button entry.name (Open entry.name)) entries)
+
+            _ ->
+                Widget.muted "Nothing to list."
+        , case model.opened of
+            Just ( path, Scheme.Contents text ) ->
+                Widget.column [ Widget.heading path, Widget.text text ]
+
+            Just ( path, _ ) ->
+                Widget.muted ("Nothing at " ++ path)
+
+            Nothing ->
+                Widget.muted "Pick a recipe."
+        ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "Recipes",
+  "steps": [
+    { "shows": "tea.md" },
+    { "press": "tea.md" },
+    { "shows": "Boil water" },
+    { "hides": "Pick a recipe." }
+  ]
+}
+```
+
+### A filesystem served as a folder, in memory (examples/apps/filesystem)
+
+`app.json`:
+
+```json
+{
+  "name": "scratch-folder",
+  "title": "Scratch folder",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "filesystem", "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "ScratchFolder" ]
+}
+```
+
+`ScratchFolder.elm`:
+
+```elm
+module ScratchFolder exposing (main, server)
+
+{-| Scratch folder: a filesystem kept in memory, served as the `scratch:` scheme, with a view to browse, write and
+remove its files.
+-}
+
+import Dict exposing (Dict)
+import Live
+import Scheme
+import Widget exposing (Widget)
+
+
+type alias Files =
+    Dict String String
+
+
+server : Scheme.Server Files
+server =
+    { scheme = "scratch", answer = answer }
+
+
+answer : Scheme.Request -> Files -> ( Scheme.Response, Files )
+answer request files =
+    case request of
+        Scheme.List folder ->
+            case ( children folder files, folder ) of
+                ( [], "" ) ->
+                    ( Scheme.Listing [], files )
+
+                ( [], _ ) ->
+                    ( Scheme.Missing folder, files )
+
+                ( entries, _ ) ->
+                    ( Scheme.Listing entries, files )
+
+        Scheme.Read path ->
+            ( Maybe.withDefault (Scheme.Missing path) (Maybe.map Scheme.Contents (Dict.get path files)), files )
+
+        Scheme.Write path text ->
+            if String.isEmpty path || String.endsWith "/" path then
+                ( Scheme.Refused "a file needs a name", files )
+
+            else
+                ( Scheme.Done, Dict.insert path text files )
+
+        Scheme.Remove path ->
+            if Dict.member path files then
+                ( Scheme.Done, Dict.remove path files )
+
+            else
+                ( Scheme.Missing path, files )
+
+
+children : String -> Files -> List Scheme.Entry
+children folder files =
+    let
+        entry ( path, text ) =
+            if String.startsWith (within folder) path then
+                case String.split "/" (String.dropLeft (String.length (within folder)) path) of
+                    [ name ] ->
+                        Just { name = name, kind = Scheme.File, size = String.length text }
+
+                    name :: _ ->
+                        Just { name = name, kind = Scheme.Folder, size = 0 }
+
+                    [] ->
+                        Nothing
+
+            else
+                Nothing
+    in
+    List.foldr
+        (\found kept ->
+            if List.any (\known -> known.name == found.name) kept then
+                kept
+
+            else
+                found :: kept
+        )
+        []
+        (List.filterMap entry (Dict.toList files))
+
+
+within : String -> String
+within folder =
+    if folder == "" then
+        ""
+
+    else
+        folder ++ "/"
+
+
+type alias Model =
+    { files : Files, folder : String, opened : Maybe String, said : String }
+
+
+type Msg
+    = Enter String
+    | Up
+    | Open String
+    | Wrote String
+    | Removed String
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init =
+            ( { files = Dict.fromList [ ( "hello.txt", "Hello from memory." ), ( "notes/todo.txt", "Buy tea." ) ]
+              , folder = ""
+              , opened = Nothing
+              , said = ""
+              }
+            , Cmd.none
+            )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    let
+        asked request =
+            let
+                ( response, files ) =
+                    server.answer request model.files
+            in
+            ( response, { model | files = files } )
+    in
+    case msg of
+        Enter name ->
+            ( { model | folder = within model.folder ++ name, opened = Nothing, said = "" }, Cmd.none )
+
+        Up ->
+            ( { model | folder = String.join "/" (List.reverse (List.drop 1 (List.reverse (String.split "/" model.folder)))), opened = Nothing, said = "" }, Cmd.none )
+
+        Open path ->
+            ( { model | opened = Just path, said = "" }, Cmd.none )
+
+        Wrote line ->
+            case String.split ": " line of
+                name :: rest ->
+                    case asked (Scheme.Write (within model.folder ++ String.trim name) (String.join ": " rest)) of
+                        ( Scheme.Refused why, next ) ->
+                            ( { next | said = why }, Cmd.none )
+
+                        ( _, next ) ->
+                            ( { next | said = "Wrote " ++ String.trim name ++ "." }, Cmd.none )
+
+                [] ->
+                    ( model, Cmd.none )
+
+        Removed path ->
+            let
+                ( _, next ) =
+                    asked (Scheme.Remove path)
+            in
+            ( { next | opened = Nothing, said = "Removed it." }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    Widget.panel (server.scheme ++ ":/" ++ model.folder)
+        [ case Tuple.first (server.answer (Scheme.List model.folder) model.files) of
+            Scheme.Listing entries ->
+                Widget.line
+                    ((if model.folder == "" then
+                        []
+
+                      else
+                        [ Widget.button "Up" Up ]
+                     )
+                        ++ List.map
+                            (\entry ->
+                                case entry.kind of
+                                    Scheme.Folder ->
+                                        Widget.button (entry.name ++ "/") (Enter entry.name)
+
+                                    Scheme.File ->
+                                        Widget.button entry.name (Open (within model.folder ++ entry.name))
+                            )
+                            entries
+                    )
+
+            _ ->
+                Widget.muted "This folder is empty."
+        , Widget.field "name.txt: text" Wrote
+        , case Maybe.map (\path -> ( path, Tuple.first (server.answer (Scheme.Read path) model.files) )) model.opened of
+            Just ( path, Scheme.Contents text ) ->
+                Widget.column [ Widget.heading path, Widget.text text, Widget.button ("Remove " ++ path) (Removed path) ]
+
+            _ ->
+                Widget.muted model.said
+        ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "ScratchFolder",
+  "steps": [
+    { "shows": "notes/" },
+    { "press": "notes/" },
+    { "shows": "todo.txt" },
+    { "submit": { "field": "name.txt: text", "text": "plan.txt: Write the app" } },
+    { "press": "plan.txt" },
+    { "shows": "Write the app" },
+    { "press": "Remove notes/plan.txt" },
+    { "hides": "plan.txt" }
+  ]
+}
+```
+
+### A small game, keys and swipe (examples/apps/game)
+
+`app.json`:
+
+```json
+{
+  "name": "catch",
+  "title": "Catch",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "game" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "Catch" ]
+}
+```
+
+`Catch.elm`:
+
+```elm
+module Catch exposing (main)
+
+{-| Catch: move the square onto the star with the arrow keys, or swipe on a phone; each star caught scores one.
+-}
+
+import Canvas
+import Live
+import Widget exposing (Widget)
+
+
+type Direction
+    = Left
+    | Right
+    | Up
+    | Down
+
+
+type alias Model =
+    { player : ( Int, Int ), caught : Int }
+
+
+type Msg
+    = Move Direction
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { player = ( 0, 0 ), caught = 0 }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+side : Int
+side =
+    8
+
+
+stars : List ( Int, Int )
+stars =
+    [ ( 2, 0 ), ( 5, 3 ), ( 1, 6 ), ( 7, 7 ), ( 3, 4 ) ]
+
+
+star : Int -> ( Int, Int )
+star caught =
+    Maybe.withDefault ( 0, 0 ) (List.head (List.drop (modBy (List.length stars) caught) stars))
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        Move direction ->
+            let
+                ( x, y ) =
+                    model.player
+
+                moved =
+                    case direction of
+                        Left ->
+                            ( max 0 (x - 1), y )
+
+                        Right ->
+                            ( min (side - 1) (x + 1), y )
+
+                        Up ->
+                            ( x, max 0 (y - 1) )
+
+                        Down ->
+                            ( x, min (side - 1) (y + 1) )
+            in
+            if moved == star model.caught then
+                ( { player = moved, caught = model.caught + 1 }, Cmd.none )
+
+            else
+                ( { model | player = moved }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    Widget.keys
+        [ ( "ArrowLeft", Move Left ), ( "ArrowRight", Move Right ), ( "ArrowUp", Move Up ), ( "ArrowDown", Move Down ) ]
+        (Widget.column
+            [ Widget.heading ("Caught " ++ String.fromInt model.caught)
+            , Widget.drawing (Canvas.draw { width = 256, height = 256 } (board model))
+            , Widget.muted "Arrow keys or swipe."
+            ]
+        )
+
+
+board : Model -> List Canvas.Shape
+board model =
+    let
+        cell =
+            32
+
+        square ( x, y ) color =
+            Canvas.Path
+                { segments =
+                    [ Canvas.MoveTo (toFloat (x * cell) + 4) (toFloat (y * cell) + 4)
+                    , Canvas.LineTo (toFloat (x * cell + cell) - 4) (toFloat (y * cell) + 4)
+                    , Canvas.LineTo (toFloat (x * cell + cell) - 4) (toFloat (y * cell + cell) - 4)
+                    , Canvas.LineTo (toFloat (x * cell) + 4) (toFloat (y * cell + cell) - 4)
+                    , Canvas.Close
+                    ]
+                , fill = Just color
+                , stroke = Nothing
+                }
+
+        ( starX, starY ) =
+            star model.caught
+    in
+    List.concatMap (\y -> List.map (\x -> square ( x, y ) { red = 0.94, green = 0.94, blue = 0.94, alpha = 1 }) (List.range 0 (side - 1))) (List.range 0 (side - 1))
+        ++ [ Canvas.Path
+                { segments = [ Canvas.Arc { x = toFloat (starX * cell + cell // 2), y = toFloat (starY * cell + cell // 2), radius = 10, from = 0, to = 6.2832 } ]
+                , fill = Just { red = 0.95, green = 0.76, blue = 0.07, alpha = 1 }
+                , stroke = Nothing
+                }
+           , square model.player { red = 0.06, green = 0.38, blue = 0.99, alpha = 1 }
+           ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "Catch",
+  "steps": [
+    { "shows": "Caught 0" },
+    { "key": "ArrowRight" },
+    { "key": "ArrowRight" },
+    { "shows": "Caught 1" },
+    { "key": "ArrowDown" },
+    { "shows": "Caught 1" }
+  ]
+}
+```

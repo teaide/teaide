@@ -1,3 +1,14 @@
+let owner_name () =
+  Option.value ~default:"owner"
+    (List.find_map
+       (fun variable -> Option.bind (Sys.getenv_opt variable) (fun text -> Result.to_option (Result.map Collab.Person.Name.to_string (Collab.Person.Name.of_string text))))
+       [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
+
+let owner_handle profile name =
+  Option.fold ~none:(Team.Handle.of_name name)
+    ~some:(fun (profile : Onboarding.Profile.t) -> Result.value ~default:(Team.Handle.of_name name) (Team.Handle.of_string profile.person))
+    profile
+
 let () =
   match Node.Cli.parse (List.tl (Array.to_list Sys.argv)) with
   | Error failure ->
@@ -114,12 +125,7 @@ let () =
           let door =
             let profile = Result.to_option (Onboarding.Profile.read ~config) in
             let org_folder = Filename.concat config "org" in
-            let owner_name =
-              Option.value ~default:"owner"
-                (List.find_map
-                   (fun variable -> Option.bind (Sys.getenv_opt variable) (fun text -> Result.to_option (Result.map Collab.Person.Name.to_string (Collab.Person.Name.of_string text))))
-                   [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
-            in
+            let owner_name = owner_name () in
             Team.Door.create log ~session ~project:root_dir
               ~org:
                 (match profile with
@@ -127,10 +133,7 @@ let () =
                 | Some _ | None -> List.fold_left Filename.concat root_dir [ ".teaide"; "team" ])
               ~owner:
                 {
-                  handle =
-                    Option.fold ~none:(Team.Handle.of_name owner_name)
-                      ~some:(fun (profile : Onboarding.Profile.t) -> Result.value ~default:(Team.Handle.of_name owner_name) (Team.Handle.of_string profile.person))
-                      profile;
+                  handle = owner_handle profile owner_name;
                   name = owner_name;
                   email = "";
                   team = Option.fold ~none:"" ~some:(fun (profile : Onboarding.Profile.t) -> profile.team) profile;
@@ -267,6 +270,9 @@ let () =
           Result.iter_error
             (fun (`Hub problem) -> prerr_endline ("teaide: the os integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Widgets.Proposals.host host log ~session hub);
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the apps integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Widgets.Scaffold.host hub ~within:(Filename.concat config "widgets") ~author:(Team.Handle.to_string (Team.Door.owner door).profile.handle));
           let onboarding =
             match Onboarding.Host.start log ~session ~config ~owner hub with
             | Ok onboarding -> Some onboarding
@@ -306,9 +312,20 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit =
                 (fun ~by ~text ~reply ->
-                  match Widgets.Blueprint.asked text with
-                  | Some order -> Widgets.Host.make host order ~reply
-                  | None ->
+                  match (Self.New_app.read text, Widgets.Blueprint.asked text) with
+                  | Some { name; starter }, _ ->
+                      let widget = Protocol.Widget_id (Apps.App.Name.module_name name) in
+                      reply
+                        (Result.fold
+                           ~ok:(fun _ -> Protocol.Info { info = Widget_created { widget } })
+                           ~error:(function
+                             | `Scaffold (Widgets.Scaffold.Exists _) -> Protocol.Problem { problem = Widget_exists { widget } }
+                             | `Scaffold (Widgets.Scaffold.Unwritable _ | Unmade _) -> Protocol.Problem { problem = Widget_unwritable { widget } })
+                           (Widgets.Scaffold.write
+                              { name; starter; author = Team.Handle.to_string (Team.Door.owner door).profile.handle }
+                              ~within:(Filename.concat config "widgets")))
+                  | None, Some order -> Widgets.Host.make host order ~reply
+                  | None, None ->
                       reply
                         (Result.fold
                            ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
@@ -430,6 +447,7 @@ let () =
                         | Ok () ->
                             ignore (adopted ());
                             Lwt.map Result.ok (Integration.Hub.reload hub));
+                    pages = [ ("/llms.txt", Widgets.Llms.page) ];
                     secret =
                       (fun ~integration ~variable value ->
                         Lwt.map
@@ -449,4 +467,16 @@ let () =
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);
                  started.stopped)))
+  | Ok (New_app { name; starter; within }) -> (
+      let config = Layers.Stack.config () in
+      let author = Team.Handle.to_string (owner_handle (Result.to_option (Onboarding.Profile.read ~config)) (owner_name ())) in
+      match Widgets.Scaffold.write { name; starter; author } ~within:(Option.value within ~default:(Filename.concat config "widgets")) with
+      | Ok { app; folder } ->
+          Printf.printf "%s: %s, a %s app; TeaIDE loads it live from there, and asks you once for its rights:\n%s\n" folder app.title
+            (Apps.Starter.to_string starter)
+            (String.concat "\n" (List.map (fun line -> "  " ^ line) (Apps.App.lines app.rights)));
+          exit 0
+      | Error (`Scaffold refusal) ->
+          prerr_endline ("teaide: " ^ Widgets.Scaffold.explained refusal);
+          exit 1)
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

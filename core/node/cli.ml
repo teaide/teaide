@@ -38,6 +38,7 @@ type t =
   | Hosts of output
   | Disconnect of { host : string }
   | Version of output
+  | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
   | Bundle of { out : string }
   | Help
 
@@ -73,12 +74,13 @@ let usage =
       "  teaide thread ID [--project P] [--host H]";
       "  teaide usage [--project P] [--host H]";
       "  teaide remote [user@]host[:port][/path]|[user@]host:path [--ssh-config F] [--remote-home D] [--accept-new] [--jump HOST]... [--env NAME=VALUE]...";
+      "  teaide new app NAME [--kind view|canvas|server|filesystem|game] [--in FOLDER]   an app's folder, loaded live";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "help" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "help" ] in
   let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
@@ -283,6 +285,20 @@ let parse arguments =
   | "bundle" ->
       let* () = allowed [] in
       exactly [ "file" ] (fun positional -> Ok (Bundle { out = List.hd positional }))
+  | "new" -> (
+      let* () = allowed [ "kind"; "in" ] in
+      let kind = Option.value ~default:"view" (value "kind") in
+      match (positional, Apps.Starter.of_string kind) with
+      | [ "app"; name ], Some starter ->
+          Option.fold
+            ~none:(fail (Bad_value { flag = "name"; value = name; expected = "lowercase words joined by hyphens, such as star-field" }))
+            ~some:(fun name -> Ok (New_app { name; starter; within = value "in" }))
+            (Apps.App.Name.of_string name)
+      | [ "app"; _ ], None ->
+          fail (Bad_value { flag = "kind"; value = kind; expected = String.concat ", " (List.map Apps.Starter.to_string Apps.Starter.all) })
+      | [ "app" ], _ -> fail (Missing_argument { verb; argument = "name" })
+      | [], _ -> fail (Missing_argument { verb; argument = "app" })
+      | _ :: _, _ -> fail (Bad_value { flag = "new"; value = String.concat " " positional; expected = "app NAME" }))
   | other -> fail (Unknown_verb other)
 
 let arguments t =
@@ -341,6 +357,7 @@ let arguments t =
   | Disconnect { host } -> line "disconnect" [] [ host ]
   | Version output -> "version" :: json output
   | Bundle { out } -> line "bundle" [] [ out ]
+  | New_app { name; starter; within } -> line "new" ([ "--kind"; Apps.Starter.to_string starter ] @ given "in" within) [ "app"; Apps.App.Name.to_string name ]
 
 let json_of_error error =
   let coded code fields = `Assoc (("code", `String code) :: fields) in

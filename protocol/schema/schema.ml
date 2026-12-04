@@ -270,6 +270,8 @@ let protocol =
               case "hole_reached" [];
               case "endless_commands" [];
               case "restless_subscriptions" [];
+              case "app_unreadable" [ field "report" String ];
+              case "right_missing" [ field "module_name" String; field "right" String ];
             ];
         };
         {
@@ -314,8 +316,18 @@ let protocol =
             [
               case "integration_call" [ field "integration" String; field "tool" String; field "arguments" Json ];
               case "teagent_question" [ field "question" String ];
+              case "app_rights"
+                [
+                  field "app" String;
+                  field "title" String;
+                  field "version" String;
+                  field "author" String;
+                  field "standing" (Variant "author_standing");
+                  field "rights" (List String);
+                ];
             ];
         };
+        { name = "author_standing"; cases = [ named "known" "known_author" []; named "unknown" "unknown_author" [] ] };
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
         { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
@@ -923,6 +935,7 @@ let protocol =
           kind = "widget.failed";
           fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
         };
+        { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
         {
           kind = "widget.live";
           fields = [ field "widget" (Id "widget"); field "shape" (Variant "widget_shape"); field "parts" (List (Variant "widget_part")) ];

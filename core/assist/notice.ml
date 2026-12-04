@@ -77,7 +77,8 @@ let json events notices =
             (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ -> `Null),
             match call with
             | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
-            | Teagent_question { question } -> `String question )
+            | Teagent_question { question } -> `String question
+            | App_rights { title; _ } -> `String ("Rights for " ^ title) )
       | Staged { diff = Diff_id id; agent; claim } -> (target "diff" id, agent_json agent, owner agent, `String claim)
       | Clashed { diff = Diff_id id; goal; files } -> (target "conflict" id, `Null, goal_json goal, `List (List.map (fun file -> `String file) files))
       | Finished { agent = Agent_id id as agent; summary } -> (target "agent" id, agent_json agent, owner agent, `String summary)

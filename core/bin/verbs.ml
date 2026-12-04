@@ -134,7 +134,7 @@ let run (command : Node.Cli.t) =
   | Help ->
       print_endline Node.Cli.usage;
       Lwt.return Done
-  | Core _ -> Lwt.return Usage
+  | Core _ | New_app _ -> Lwt.return Usage
   | Daemon Start -> started Text (fun () -> Lwt.map (fun status -> print status; Done) (Lwt.map (Result.value ~default:`Null) (ask Status)))
   | Daemon (Stop cores) -> (
       let* answered = ask (Stop cores) in

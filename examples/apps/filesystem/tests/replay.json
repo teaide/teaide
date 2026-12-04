@@ -1,0 +1,13 @@
+{
+  "entry": "ScratchFolder",
+  "steps": [
+    { "shows": "notes/" },
+    { "press": "notes/" },
+    { "shows": "todo.txt" },
+    { "submit": { "field": "name.txt: text", "text": "plan.txt: Write the app" } },
+    { "press": "plan.txt" },
+    { "shows": "Write the app" },
+    { "press": "Remove notes/plan.txt" },
+    { "hides": "plan.txt" }
+  ]
+}

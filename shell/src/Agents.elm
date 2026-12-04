@@ -216,6 +216,9 @@ canvas goals agents diffs decisions consents conflicts order =
 
                                 TeagentQuestion asked ->
                                     asked.question
+
+                                AppRights app ->
+                                    app.title ++ " asks for its rights"
                             )
                         , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
                             [ button "tertiary" "Allow once" (Consented consent.id Once)

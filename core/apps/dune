@@ -1,0 +1,4 @@
+(library
+ (name apps)
+ (public_name teaide.apps)
+ (libraries yojson teagent.handler))

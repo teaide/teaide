@@ -1,0 +1,15 @@
+{
+  "name": "agents-at-work",
+  "title": "Agents at work",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": { "listen": "reads" },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "AgentsAtWork" ]
+}

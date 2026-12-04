@@ -1,0 +1,175 @@
+let page =
+  let outline source =
+    let lines = String.split_on_char '\n' source in
+    let top line = line <> "" && line.[0] <> ' ' && not (String.starts_with ~prefix:"--" line) in
+    let rec blocks found = function
+      | [] -> List.rev found
+      | line :: rest when String.starts_with ~prefix:"{-" line ->
+          let rec comment taken = function
+            | [] -> (List.rev taken, [])
+            | line :: rest when String.ends_with ~suffix:"-}" (String.trim line) -> (List.rev (line :: taken), rest)
+            | line :: rest -> comment (line :: taken) rest
+          in
+          let text, rest = if String.ends_with ~suffix:"-}" (String.trim line) && String.length (String.trim line) > 3 then ([ line ], rest) else comment [ line ] rest in
+          blocks ((if String.starts_with ~prefix:"{-|" line then `Doc text else `Other) :: found) rest
+      | line :: rest when top line ->
+          let rec body taken = function
+            | next :: rest when not (top next || String.starts_with ~prefix:"{-" next) -> body (next :: taken) rest
+            | rest -> (List.rev taken, rest)
+          in
+          let taken, rest = body [ line ] rest in
+          let rec trimmed = function "" :: rest -> trimmed rest | lines -> lines in
+          blocks (`Declaration (List.rev (trimmed (List.rev taken))) :: found) rest
+      | _ :: rest -> blocks found rest
+    in
+    let found = blocks [] lines in
+    let header = List.find_map (function `Declaration (first :: _ as lines) when String.starts_with ~prefix:"module " first -> Some lines | _ -> None) found in
+    let exposed =
+      Option.fold ~none:[] ~some:(fun lines ->
+          let text = String.concat " " lines in
+          match (String.index_opt text '(', String.rindex_opt text ')') with
+          | Some opening, Some closing when closing > opening ->
+              List.map
+                (fun item ->
+                  let item = String.trim item in
+                  match String.index_opt item '(' with Some at -> (String.sub item 0 at, `Open) | None -> (item, `Closed))
+                (String.split_on_char ',' (String.sub text (opening + 1) (closing - opening - 1)))
+          | _ -> [])
+        header
+    in
+    let everything = List.mem ("..", `Closed) exposed || List.mem ("", `Open) exposed in
+    let named first =
+      match String.split_on_char ' ' first with
+      | "type" :: "alias" :: name :: _ -> Some (`Alias name)
+      | "type" :: name :: _ -> Some (`Type name)
+      | name :: ":" :: _ -> Some (`Signature name)
+      | _ -> None
+    in
+    let shown lines =
+      match lines with
+      | first :: _ -> (
+          match named first with
+          | Some (`Alias name | `Signature name) when everything || List.mem_assoc name exposed -> Some lines
+          | Some (`Type name) when everything || List.assoc_opt name exposed = Some `Open -> Some lines
+          | Some (`Type name) when List.assoc_opt name exposed = Some `Closed -> Some [ first ]
+          | Some _ | None -> None)
+      | [] -> None
+    in
+    let rec kept doc = function
+      | [] -> []
+      | `Doc text :: rest -> kept (Some text) rest
+      | `Other :: rest -> kept None rest
+      | `Declaration lines :: rest -> (
+          match shown lines with
+          | Some lines -> String.concat "\n" (Option.value ~default:[] doc @ lines) :: kept None rest
+          | None -> kept None rest)
+    in
+    String.concat "\n\n" (String.concat "\n" (Option.value ~default:[] header) :: kept None found)
+
+  in
+  let fenced language text = "```" ^ language ^ "\n" ^ String.trim text ^ "\n```" in
+  let modules =
+    [
+      ("Widget", "What an app draws. A view is a `Widget msg`; compose patterns (panel, card, page) before components.", Library.widget);
+      ("Live", "A long-lived program: `Live.program { init, update, view, subscriptions }`, the Elm architecture. `Live.attempt` runs a task and gives its result as a message; `Live.listen` follows a source.", Agent.live);
+      ("Canvas", "A drawing in a view, through `Widget.drawing`: `Canvas.gl` for WebGL with GLSL shaders as strings, `Canvas.draw` for 2D paths, text and images (data: URLs only). `Time` is the shell's clock, set on every frame; `Canvas.onPointer` gets presses, releases and moves in the canvas's coordinates.", Agent.canvas);
+      ("Bus", "What TeaIDE tells a widget: agents, goals, sessions, people and more. `Bus.on Bus.agents GotAgents` in subscriptions; it needs `\"listen\": \"reads\"` in app.json.", Library.bus);
+      ("Scheme", "The protocol of a server for a scheme, and of a filesystem.", Library.scheme);
+    ]
+  in
+  let example (example : Examples.t) =
+    let heading =
+      match example.kind with
+      | View -> "A panel"
+      | Canvas -> "A shader canvas"
+      | Server -> "A server for a scheme"
+      | Filesystem -> "A filesystem served as a folder, in memory"
+      | Game -> "A small game, keys and swipe"
+      | Agent | Layer -> "An app"
+    in
+    String.concat "\n\n"
+      [
+        "### " ^ heading ^ " (examples/apps/" ^ example.folder ^ ")";
+        "`app.json`:";
+        fenced "json" example.app;
+        "`" ^ example.module_name ^ ".elm`:";
+        fenced "elm" example.source;
+        "`tests/replay.json`:";
+        fenced "json" example.replay;
+      ]
+  in
+  String.concat "\n\n"
+    ([
+       "# TeaIDE apps";
+       "> How to write software for TeaIDE: an app is a folder of Elm (Dartea) programs that teagent interprets, with an `app.json` that names it and the rights it asks for. Read this page whole before you write one. Every example below builds and passes its replay test in TeaIDE's CI.";
+       "## What an app is";
+       String.concat "\n"
+         [
+           "A folder in the person's widgets folder (`~/.config/teaide/widgets/<name>/`), a project's `widgets/<name>/`, or a pack's folder:";
+           "";
+           "- `app.json`: the manifest (below).";
+           "- One `.elm` file per module. Each module named in `entries` exposes `main : Live.Program model msg (Widget msg)` and runs as a program of its own; the other modules are shared code.";
+           "- `tests/replay.json`: a replay test (below).";
+           "";
+           "Nothing is compiled into TeaIDE: the core type-checks the folder with teagent and runs it in teagent's interpreter. Saving a file reloads the app live. When a save does not load, the last good version keeps running and the app says why.";
+           "Start one with `teaide new app <name> --kind view|canvas|server|filesystem|game` (or `--in <folder>`), or say \"new app called <name>\" to TeaIDE.";
+         ];
+       "## app.json";
+       fenced "json"
+         (String.concat "\n"
+            [
+              "{";
+              "  \"name\": \"star-field\",                 // lowercase words joined by hyphens, at most 40 characters";
+              "  \"title\": \"Star field\",                // what people see";
+              "  \"version\": \"0.1.0\",                   // major.minor.patch";
+              "  \"author\": \"your-handle\",              // an author TeaIDE does not know gets no network and no project writes until the person allows them";
+              "  \"kinds\": [ \"canvas\" ],                // view, canvas, server, filesystem, agent, layer, game: at least one";
+              "  \"rights\": {                           // every field optional; what is left out is not granted";
+              "    \"modules\": { \"listen\": \"reads\" },  // module name to reads or acts: listen (feeds and the Bus), an integration's module such as jira, api.Github";
+              "    \"calls\": [ \"teaide.open_file\" ],    // single calls by full name";
+              "    \"files\": \"none\",                    // none, reads or acts";
+              "    \"commands\": \"none\",                 // none or run";
+              "    \"network\": \"none\"                   // none, or { \"hosts\": [ \"api.example.com\" ] }";
+              "  },";
+              "  \"entries\": [ \"StarField\" ]           // modules whose main runs";
+              "}";
+            ]);
+       "The comments are for you to read here only: app.json is strict JSON, and a field it does not know is refused.";
+       "## The rules";
+       String.concat "\n"
+         [
+           "- There are no plain calls. Everything an app does outside its own model goes through a module the core gives it (an integration's module, `Teaide`, the Bus), and each such module is a right in app.json.";
+           "- The ceiling: an app may call only what its imports need and app.json grants, both. An app that imports a module app.json grants nothing of does not load, and the failure names the right to add, such as `\"jira\": \"reads\" (or \"acts\") in rights.modules`.";
+           "- `reads` covers the calls that only read; `acts` covers the rest too, and each change still asks the person on a consent card.";
+           "- On its first run the person sees the rights as one consent card. Until they allow them, an app from an author they do not know only reads: no network, no project writes, no commands. Deny keeps any app to that.";
+           "- A widget's program has 32 MiB of text and lists and 5,000,000 interpreter steps per update; a canvas side is at most 16384 pixels.";
+           "- Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.";
+           "- Keys: `Widget.keys [ ( \"ArrowLeft\", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.";
+           "- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.";
+         ];
+       "## Replay tests";
+       String.concat "\n"
+         [
+           "`tests/replay.json` is `{ \"entry\": \"Module\", \"steps\": [ ... ] }`. The steps run in order in teagent, with no integration and no person; after each step the view is checked as the display channel checks it (a canvas's shaders are compiled). A step is one of:";
+           "";
+           "- `{ \"shows\": \"text\" }`: some text of the view holds this.";
+           "- `{ \"hides\": \"text\" }`: no text of the view holds this.";
+           "- `{ \"press\": \"Label\" }`: the button with this label.";
+           "- `{ \"key\": \"ArrowRight\" }`: a key bound with `Widget.keys`.";
+           "- `{ \"submit\": { \"field\": \"placeholder\", \"text\": \"...\" } }`: the field with this placeholder, given this text.";
+           "- `{ \"pointer\": { \"press\": \"down\", \"x\": 80, \"y\": 50 } }`: on the first canvas with `Canvas.onPointer` (down, up or move).";
+           "- `{ \"feed\": { \"source\": \"agents\", \"data\": [ ... ] } }`: a source the program listens to answers this.";
+         ];
+       "## The scheme protocol for servers";
+       String.concat "\n"
+         [
+           "A server answers a scheme (`recipes:`, `game:`, `s3:`) with `Scheme.Server model = { scheme, answer : Request -> model -> ( Response, model ) }`. A request is `List folder`, `Read path`, `Write path text` or `Remove path`, paths relative to the scheme's root (\"\" is the root); a response is `Listing entries`, `Contents text`, `Done`, `Missing path` or `Refused why`. A filesystem is a server whose paths are files and folders.";
+           "";
+           "Not built yet: TeaIDE does not route a scheme to an app, and no one can mount an app's folder in a namespace. Until it does, expose `server` from the entry module and call `server.answer` from your own view, as the two examples below do; the same value is what the host will mount.";
+         ];
+       "## The modules an app imports";
+     ]
+    @ List.concat_map (fun (name, about, source) -> [ "### " ^ name; about; fenced "elm" (outline source) ]) modules
+    @ [ "## Five complete examples" ]
+    @ List.map example Examples.all)
+  ^ "\n"

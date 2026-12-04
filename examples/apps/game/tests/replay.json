@@ -1,0 +1,11 @@
+{
+  "entry": "Catch",
+  "steps": [
+    { "shows": "Caught 0" },
+    { "key": "ArrowRight" },
+    { "key": "ArrowRight" },
+    { "shows": "Caught 1" },
+    { "key": "ArrowDown" },
+    { "shows": "Caught 1" }
+  ]
+}

@@ -43,7 +43,14 @@ let reach = function
       match Option.map reads (Option.bind (Yojson.Safe.Util.(to_string_option (member "command" arguments))) (fun command -> words [] "" `None (List.of_seq (String.to_seq command)))) with
       | Some true -> Protocol.Call_reads
       | Some false | None -> Call_changes)
-  | Integration_call _ | Teagent_question _ -> Call_changes
+  | Integration_call _ | Teagent_question _ | App_rights _ -> Call_changes
+
+let offered log ~session asker call steered =
+  let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
+  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call) }));
+  consent
+
+let offer log ~session asker call = ignore (offered log ~session asker call None)
 
 let ask log ~session (asker : Protocol.asker) question =
   let events = Log.since log 0 in
@@ -63,6 +70,7 @@ let ask log ~session (asker : Protocol.asker) question =
         `Command (tool, Yojson.Safe.to_string (Yojson.Safe.Util.member "command" arguments))
     | Protocol.Integration_call { integration; tool; _ } -> `Tool (integration, tool)
     | Teagent_question { question } -> `Question question
+    | App_rights { app; rights; _ } -> `Rights (app, rights)
   in
   let granted =
     List.filter_map
@@ -87,9 +95,8 @@ let ask log ~session (asker : Protocol.asker) question =
   match remembered with
   | Some _ -> Lwt.return Device.Agrees
   | None ->
-      let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
       let from = Log.last log in
-      ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call) }));
+      let consent = offered log ~session asker call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Device.Declines

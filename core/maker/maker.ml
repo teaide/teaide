@@ -259,6 +259,8 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     | Hole_reached -> "The widget reached a hole in the program."
     | Endless_commands -> "The widget keeps producing commands without end."
     | Restless_subscriptions -> "The widget's subscriptions never settle."
+    | App_unreadable { report } -> report
+    | Right_missing { module_name; right } -> "It imports " ^ module_name ^ ", which app.json does not grant: add " ^ right ^ "."
   in
   let code answer =
     let lines = String.split_on_char '\n' answer in

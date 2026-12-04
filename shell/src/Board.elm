@@ -153,6 +153,7 @@ type Shown
     = Building
     | Live
     | Broken WidgetFailure
+    | Kept WidgetFailure
 
 
 {-| A widget as the log tells it, with the latest tree the display channel delivered.
@@ -864,6 +865,13 @@ settle body board =
                     else
                         board.hostedOrder ++ [ failed.widget ]
             }
+
+        WidgetKept kept ->
+            let
+                key =
+                    widgetIdToString kept.widget
+            in
+            { board | hosted = Dict.update key (Maybe.map (\previous -> { previous | shown = Kept kept.failure })) board.hosted }
 
         WidgetLive live ->
             let

@@ -1,6 +1,8 @@
 type t = Handler.Ceiling.grant list
+type standing = Granted | Withheld
+type missing = { imported : string; right : string }
 
-let declared devices sources =
+let needed devices sources =
   let imported =
     List.concat_map
       (fun source ->
@@ -9,12 +11,59 @@ let declared devices sources =
           (String.split_on_char '\n' source))
       sources
   in
-  Handler.Ceiling.Module { name = "listen"; access = Reads }
-  :: List.concat_map
-       (function
-         | Device.Hosted hosted when List.mem hosted.name imported -> List.map (fun (call, _) -> Handler.Ceiling.Call call) hosted.calls
-         | Device.Api api when List.mem (Api.name api) imported -> [ Handler.Ceiling.Module { name = "api." ^ Api.name api; access = Acts } ]
-         | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> [])
-       devices
+  List.filter_map
+    (function
+      | Device.Hosted hosted when List.mem hosted.name imported -> Some (hosted.name, List.map (fun (call, _) -> Handler.Ceiling.Call call) hosted.calls)
+      | Device.Api api when List.mem (Api.name api) imported -> Some (Api.name api, [ Handler.Ceiling.Module { name = "api." ^ Api.name api; access = Acts } ])
+      | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> None)
+    devices
+
+let declared devices sources = Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd (needed devices sources)
+
+let within rights standing devices sources =
+  let pure call = Handler.class_of devices (Value.Call { name = call; argument = V_unit }) = Value.Pure in
+  let under prefix name = String.equal prefix name || String.starts_with ~prefix:(prefix ^ ".") name in
+  let least (a : Handler.Ceiling.access) (b : Handler.Ceiling.access) : Handler.Ceiling.access = match (a, b) with Acts, Acts -> Acts | _ -> Reads in
+  let meet (a : Handler.Ceiling.grant) (b : Handler.Ceiling.grant) : Handler.Ceiling.grant option =
+    match (a, b) with
+    | Call x, Call y when String.equal x y -> Some (Call x)
+    | Call call, Module { name; access } | Module { name; access }, Call call ->
+        if String.starts_with ~prefix:(name ^ ".") call && (access = Acts || pure call) then Some (Call call) else None
+    | Module m, Module n when under m.name n.name -> Some (Module { name = n.name; access = least m.access n.access })
+    | Module m, Module n when under n.name m.name -> Some (Module { name = m.name; access = least m.access n.access })
+    | Files x, Files y -> Some (Files (least x y))
+    | Commands, Commands -> Some Commands
+    | (Call _ | Module _ | Files _ | Commands), _ -> None
+  in
+  let asked = Apps.App.grants rights in
+  let held =
+    match standing with
+    | Granted -> asked
+    | Withheld ->
+        List.filter_map
+          (fun (grant : Handler.Ceiling.grant) ->
+            match grant with
+            | Module { name; _ } -> Some (Handler.Ceiling.Module { name; access = Reads })
+            | Call call when pure call -> Some grant
+            | Call _ | Commands -> None
+            | Files _ -> Some (Files Reads))
+          asked
+  in
+  let met wanted granted = List.concat_map (fun want -> List.filter_map (meet want) granted) wanted in
+  let imports = needed devices sources in
+  Option.fold
+    ~none:(Ok (met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held))
+    ~some:(fun (imported, wanted) ->
+      Error
+        (`Manifest
+          {
+            imported;
+            right =
+              (match wanted with
+              | Handler.Ceiling.Call call :: _ -> Printf.sprintf "\"%s\": \"reads\" (or \"acts\") in rights.modules" (List.hd (String.split_on_char '.' call))
+              | Module { name; _ } :: _ -> Printf.sprintf "\"%s\": \"acts\" in rights.modules" name
+              | (Files _ | Commands) :: _ | [] -> "rights.modules");
+          }))
+    (List.find_opt (fun (_, wanted) -> wanted <> [] && met wanted asked = []) imports)
 
 let ceiled t devices handler = Handler.ceiled t ~class_of:(Handler.class_of devices) handler

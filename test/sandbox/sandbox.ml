@@ -270,6 +270,7 @@ let () =
                     match Trust.grant ~project with
                     | Error (`Trust (Trust.Unwritable { path; report })) -> Lwt.return_error (Protocol.Trust_unsaved { path; report })
                     | Ok () -> Lwt.map Result.ok (Integration.Hub.reload hub));
+                pages = [ ("/llms.txt", Widgets.Llms.page) ];
                 secret =
                   (fun ~integration ~variable value ->
                     Lwt.map

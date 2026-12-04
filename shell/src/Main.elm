@@ -1523,6 +1523,9 @@ update msg model =
                         Protocol.TeagentQuestion _ ->
                             Cmd.none
 
+                        Protocol.AppRights _ ->
+                            Cmd.none
+
                 _ ->
                     Cmd.none
             )
@@ -6280,6 +6283,9 @@ waitingForYou model widget =
 
                                             Protocol.TeagentQuestion _ ->
                                                 "Its next call runs once you allow it."
+
+                                            Protocol.AppRights app ->
+                                                app.title ++ " runs with its rights once you allow them."
                                         )
                                     ]
                                     []
@@ -7311,6 +7317,12 @@ failureText failure =
         Protocol.RestlessSubscriptions ->
             "The widget's subscriptions never settle."
 
+        Protocol.AppUnreadable p ->
+            p.report
+
+        Protocol.RightMissing p ->
+            "It imports " ++ p.moduleName ++ ", which app.json does not grant: add " ++ p.right ++ "."
+
 
 send : Command -> Cmd Msg
 send command =
@@ -7945,6 +7957,9 @@ workbench model =
                         Board.Live ->
                             ( live + 1, failed )
 
+                        Kept _ ->
+                            ( live + 1, failed )
+
                         Broken _ ->
                             ( live, failed + 1 )
 
@@ -8077,6 +8092,9 @@ workbench model =
 
                                                                 Protocol.TeagentQuestion asked ->
                                                                     asked.question
+
+                                                                Protocol.AppRights app ->
+                                                                    "Allow " ++ app.title ++ " its rights?"
                                                             )
 
                                                     Board.Review _ ->
@@ -9164,6 +9182,15 @@ drawn drawing scope hosted =
 
                 ( Board.Live, Just tree ) ->
                     wired drawing scope hosted tree
+
+                ( Kept _, Nothing ) ->
+                    Skeleton 4
+
+                ( Kept failure, Just tree ) ->
+                    Stack Column
+                        [ Notification { kind = Widget.Warning, title = "The last good version runs", subtitle = "The new source did not load: " ++ failureText failure }
+                        , wired drawing scope hosted tree
+                        ]
 
                 ( Broken failure, _ ) ->
                     case failure of

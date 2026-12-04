@@ -1,0 +1,131 @@
+type order = { name : Apps.App.Name.t; starter : Apps.Starter.t; author : string }
+type refusal = Exists of string | Unwritable of { path : string; report : string } | Unmade of string
+type made = { app : Apps.App.t; folder : string }
+
+let write order ~within =
+  let ( let* ) = Result.bind in
+  let replaced ~old ~by text =
+    let n = String.length old in
+    let buffer = Buffer.create (String.length text) in
+    let rec go i =
+      if i > String.length text - n then Buffer.add_string buffer (String.sub text i (String.length text - i))
+      else if String.sub text i n = old then begin
+        Buffer.add_string buffer by;
+        go (i + n)
+      end
+      else begin
+        Buffer.add_char buffer text.[i];
+        go (i + 1)
+      end
+    in
+    go 0;
+    Buffer.contents buffer
+  in
+  let* (example : Examples.t) =
+    Option.fold ~none:(Error (`Scaffold (Unmade (Apps.Starter.to_string order.starter)))) ~some:Result.ok
+      (List.find_opt (fun (example : Examples.t) -> example.kind = Apps.Starter.kind order.starter) Examples.all)
+  in
+  let unmade report = `Scaffold (Unmade (example.folder ^ ": " ^ report)) in
+  let* (base : Apps.App.t) = Result.map_error (fun (`App error) -> unmade (Apps.App.explained error)) (Apps.App.parse example.app) in
+  let module_name = Apps.App.Name.module_name order.name in
+  let title =
+    String.capitalize_ascii (String.concat " " (String.split_on_char '-' (Apps.App.Name.to_string order.name)))
+  in
+  let* app =
+    Result.map_error
+      (fun (`App error) -> unmade (Apps.App.explained error))
+      (Apps.App.make ~name:order.name ~title ~version:base.version ~author:order.author ~kinds:base.kinds ~rights:base.rights ~entries:(module_name, []))
+  in
+  let* replay =
+    match Yojson.Safe.from_string example.replay with
+    | `Assoc fields -> Ok (Yojson.Safe.pretty_to_string (`Assoc (List.map (fun (key, value) -> if key = "entry" then (key, `String module_name) else (key, value)) fields)) ^ "\n")
+    | _ | (exception Yojson.Json_error _) -> Error (unmade "its replay is not a JSON object")
+  in
+  let source =
+    example.source
+    |> replaced ~old:("module " ^ example.module_name ^ " exposing") ~by:("module " ^ module_name ^ " exposing")
+    |> replaced ~old:("{-| " ^ base.title ^ ":") ~by:("{-| " ^ title ^ ":")
+    |> replaced ~old:("\"" ^ base.title ^ "\"") ~by:("\"" ^ title ^ "\"")
+  in
+  let folder = Filename.concat within (Apps.App.Name.to_string order.name) in
+  let rec made dir =
+    if not (Sys.file_exists dir) then begin
+      made (Filename.dirname dir);
+      Sys.mkdir dir 0o755
+    end
+  in
+  if Sys.file_exists folder then Error (`Scaffold (Exists folder))
+  else
+    try
+      made (Filename.concat folder "tests");
+      List.iter
+        (fun (path, text) -> Out_channel.with_open_bin (Filename.concat folder path) (fun channel -> Out_channel.output_string channel text))
+        [ (module_name ^ ".elm", source); (Filename.concat "tests" "replay.json", replay); ("app.json", Apps.App.print app) ];
+      Ok { app; folder }
+    with Sys_error report -> Error (`Scaffold (Unwritable { path = folder; report }))
+
+let explained = function
+  | Exists folder -> folder ^ " is there already; pick another name or another folder."
+  | Unwritable { path; report } -> "Could not write " ^ path ^ ": " ^ report
+  | Unmade report -> "The example did not give an app: " ^ report
+
+let host hub ~within ~author =
+  let failed code fields = `Assoc (("code", `String code) :: fields) in
+  let make arguments =
+    let text key = Yojson.Safe.Util.(to_string_option (member key arguments)) in
+    Lwt.return
+      (match
+         ( Option.bind (text "name") Apps.App.Name.of_string,
+           Apps.Starter.of_string (Option.value (text "kind") ~default:"view") )
+       with
+      | None, _ -> Error (failed "bad_name" [ ("expected", `String "lowercase words joined by hyphens, such as star-field") ])
+      | _, None -> Error (failed "unknown_kind" [ ("kinds", `List (List.map (fun starter -> `String (Apps.Starter.to_string starter)) Apps.Starter.all)) ])
+      | Some name, Some starter ->
+          Result.fold
+            ~ok:(fun { app; folder } ->
+              Ok
+                (`Assoc
+                   [
+                     ("folder", `String folder);
+                     ("app", Apps.App.to_json app);
+                     ("next", `String "The core loads it live from there and asks the person once for its rights.");
+                   ]))
+            ~error:(fun (`Scaffold refusal) -> Error (failed "not_made" [ ("why", `String (explained refusal)) ]))
+            (write { name; starter; author } ~within))
+  in
+  Integration.Hub.host hub ~name:"apps" ~title:"Apps" ~category:"TeaIDE"
+    ~changed:(fun () -> fst (Lwt.wait ()))
+    [
+      {
+        tool =
+          {
+            name = "new_app";
+            about =
+              "Makes a new app in the person's widgets folder from the example of its kind: app.json, its entry module and \
+               a replay test (docs/llms.txt). The core loads it live and asks the person once for its rights. Answers \
+               {folder, app}.";
+            access = Integration.Client.Changes;
+            schema =
+              `Assoc
+                [
+                  ("type", `String "object");
+                  ( "properties",
+                    `Assoc
+                      [
+                        ("name", `Assoc [ ("type", `String "string"); ("description", `String "Lowercase words joined by hyphens, such as star-field.") ]);
+                        ( "kind",
+                          `Assoc
+                            [
+                              ("type", `String "string");
+                              ("enum", `List (List.map (fun starter -> `String (Apps.Starter.to_string starter)) Apps.Starter.all));
+                              ("default", `String "view");
+                              ("description", `String "The example it starts from.");
+                            ] );
+                      ] );
+                  ("required", `List [ `String "name" ]);
+                ];
+            answer = None;
+          };
+        serve = make;
+      };
+    ]

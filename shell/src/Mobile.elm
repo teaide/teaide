@@ -575,6 +575,9 @@ inbox ctx =
 
                                 TeagentQuestion _ ->
                                     "Allow this?"
+
+                                AppRights app ->
+                                    "Allow " ++ app.title ++ " its rights?"
                             )
                             (case consent.asker of
                                 ForAgent agent ->
@@ -700,18 +703,29 @@ item ctx model key =
                             "Asked by your ruling on a pull request; it writes one review to GitHub"
 
                 always =
-                    case ( consent.steered, consent.asker ) of
-                        ( Just _, _ ) ->
+                    case ( consent.call, consent.steered, consent.asker ) of
+                        ( AppRights _, _, _ ) ->
                             Nothing
 
-                        ( Nothing, ForAgent _ ) ->
+                        ( _, Just _, _ ) ->
+                            Nothing
+
+                        ( _, Nothing, ForAgent _ ) ->
                             Just "Always for this goal"
 
-                        ( Nothing, ForWidget _ ) ->
+                        ( _, Nothing, ForWidget _ ) ->
                             Just "Always for this widget"
 
-                        ( Nothing, ForReview _ ) ->
+                        ( _, Nothing, ForReview _ ) ->
                             Nothing
+
+                allowing =
+                    case consent.call of
+                        AppRights _ ->
+                            "Allow"
+
+                        _ ->
+                            "Allow once"
 
                 steering =
                     case consent.steered of
@@ -769,13 +783,28 @@ item ctx model key =
 
                         TeagentQuestion asked ->
                             ( "Allow this?", [ snippet asked.question ] )
+
+                        AppRights app ->
+                            ( "Allow " ++ app.title ++ " these rights?"
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "App" app.app, field "Author" app.author ]
+                              , Html.ul [ class "cds--list--unordered consent-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) app.rights)
+                              ]
+                            )
             in
             [ top { back = back, label = asker, title = heading, description = "", aside = [] }
             , body
                 (watchers
                     :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
-                        (case consent.reach of
-                            Just Protocol.CallReads ->
+                        (case ( consent.call, consent.reach ) of
+                            ( AppRights app, _ ) ->
+                                case app.standing of
+                                    Protocol.UnknownAuthor ->
+                                        ( "warning", "From an author you do not know.", "Until you allow these rights it runs with no network and no project writes: it only reads." )
+
+                                    Protocol.KnownAuthor ->
+                                        ( "info", "From " ++ app.author ++ ".", "It runs with these rights. Deny keeps it to reading, with no network and no project writes." )
+
+                            ( _, Just Protocol.CallReads ) ->
                                 ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )
 
                             _ ->
@@ -786,7 +815,7 @@ item ctx model key =
                 )
             , bar
                 [ Html.div [ class "mobile-bar-stack" ]
-                    (button "primary" "Allow once" [ id "mobile-allow" ] (ctx.actions.consent consent.id Once)
+                    (button "primary" allowing [ id "mobile-allow" ] (ctx.actions.consent consent.id Once)
                         :: List.map (\label -> button "secondary" label [ id "mobile-always" ] (ctx.actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton always))
                         ++ [ button "danger" "Deny" [ id "mobile-deny" ] (ctx.actions.consent consent.id Deny) ]
                     )

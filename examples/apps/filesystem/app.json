@@ -1,0 +1,15 @@
+{
+  "name": "scratch-folder",
+  "title": "Scratch folder",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "filesystem", "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "entries": [ "ScratchFolder" ]
+}

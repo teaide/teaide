@@ -992,6 +992,8 @@ type WidgetFailure
     | HoleReached
     | EndlessCommands
     | RestlessSubscriptions
+    | AppUnreadable { report : String }
+    | RightMissing { moduleName : String, right : String }
 
 widgetFailureDecoder : Decode.Decoder WidgetFailure
 widgetFailureDecoder =
@@ -1053,6 +1055,17 @@ widgetFailureDecoder =
 
                     "restless_subscriptions" ->
                         Decode.succeed RestlessSubscriptions
+
+                    "app_unreadable" ->
+                        Decode.map
+                            (\report -> AppUnreadable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "right_missing" ->
+                        Decode.map2
+                            (\moduleName right -> RightMissing { moduleName = moduleName, right = right })
+                            (Decode.field "module_name" Decode.string)
+                            (Decode.field "right" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown widget_failure " ++ tag)
@@ -1195,6 +1208,7 @@ askerDecoder =
 type ConsentCall
     = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
     | TeagentQuestion { question : String }
+    | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, rights : List String }
 
 consentCallDecoder : Decode.Decoder ConsentCall
 consentCallDecoder =
@@ -1214,8 +1228,38 @@ consentCallDecoder =
                             (\question -> TeagentQuestion { question = question })
                             (Decode.field "question" Decode.string)
 
+                    "app_rights" ->
+                        Decode.map6
+                            (\app title version author standing rights -> AppRights { app = app, title = title, version = version, author = author, standing = standing, rights = rights })
+                            (Decode.field "app" Decode.string)
+                            (Decode.field "title" Decode.string)
+                            (Decode.field "version" Decode.string)
+                            (Decode.field "author" Decode.string)
+                            (Decode.field "standing" authorStandingDecoder)
+                            (Decode.field "rights" (Decode.list Decode.string))
+
                     _ ->
                         Decode.fail ("unknown consent_call " ++ tag)
+            )
+
+type AuthorStanding
+    = KnownAuthor
+    | UnknownAuthor
+
+authorStandingDecoder : Decode.Decoder AuthorStanding
+authorStandingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "known" ->
+                        Decode.succeed KnownAuthor
+
+                    "unknown" ->
+                        Decode.succeed UnknownAuthor
+
+                    _ ->
+                        Decode.fail ("unknown author_standing " ++ tag)
             )
 
 type Grant
@@ -4371,6 +4415,7 @@ type Body
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
+    | WidgetKept { widget : WidgetId, failure : WidgetFailure }
     | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
@@ -4633,6 +4678,11 @@ bodyDecoder kind =
         "widget.failed" ->
             Decode.map2
                 (\widget failure -> WidgetFailed { widget = widget, failure = failure })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "failure" widgetFailureDecoder)
+        "widget.kept" ->
+            Decode.map2
+                (\widget failure -> WidgetKept { widget = widget, failure = failure })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "failure" widgetFailureDecoder)
         "widget.live" ->

@@ -97,6 +97,8 @@ val thoughts : t -> Thoughts.t
 val outlines : t -> string list
 
 val displayed : Value.t -> (Yojson.Safe.t, Protocol.widget_failure) result
+val failure_code : Protocol.widget_failure -> string
+val libraries : string list -> (string * string) list
 
 (** What a widget shows once every source it listens to has answered, or once its patience ran out: its tree, the
     sources that fed it and those still silent, and what it shows after a press (a path of its tree, as the shell sends

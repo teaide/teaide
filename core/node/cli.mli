@@ -59,6 +59,8 @@ type t =
   | Hosts of output
   | Disconnect of { host : string }
   | Version of output
+  | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
+      (** Makes an app's folder from the example of its kind, in the person's widgets folder or [within]. *)
   | Bundle of { out : string }  (** Writes this build as a tar, for a remote of this platform that cannot get it over ssh. *)
   | Help
 

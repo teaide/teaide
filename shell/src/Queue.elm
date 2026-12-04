@@ -294,18 +294,29 @@ view actions at drawn board =
                                 ++ ". It writes one review to GitHub."
 
                 scope =
-                    case ( consent.steered, consent.asker ) of
-                        ( Just _, _ ) ->
+                    case ( consent.call, consent.steered, consent.asker ) of
+                        ( AppRights _, _, _ ) ->
                             Nothing
 
-                        ( Nothing, ForAgent _ ) ->
+                        ( _, Just _, _ ) ->
+                            Nothing
+
+                        ( _, Nothing, ForAgent _ ) ->
                             Just "Always for this goal"
 
-                        ( Nothing, ForWidget _ ) ->
+                        ( _, Nothing, ForWidget _ ) ->
                             Just "Always for this widget"
 
-                        ( Nothing, ForReview _ ) ->
+                        ( _, Nothing, ForReview _ ) ->
                             Nothing
+
+                allowing =
+                    case consent.call of
+                        AppRights _ ->
+                            "Allow"
+
+                        _ ->
+                            "Allow once"
 
                 steering =
                     case consent.steered of
@@ -374,14 +385,30 @@ view actions at drawn board =
                         TeagentQuestion asked ->
                             ( "Allow this?", [ snippet asked.question ] )
 
+                        AppRights app ->
+                            ( "Allow " ++ app.title ++ " these rights?"
+                            , [ Html.div [ class "cds--stack-horizontal cds--stack-scale-7" ] [ field "App" app.app, field "Version" app.version, field "Author" app.author ]
+                              , Html.p [ class "cds--type-label-01 tone-muted" ] [ Html.text "It asks for" ]
+                              , Html.ul [ class "cds--list--unordered consent-rights" ] (List.map (\line -> Html.li [ class "cds--list__item" ] [ Html.text line ]) app.rights)
+                              ]
+                            )
+
             in
             modal { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     (Widget.view (Text Muted asker)
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
                         :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
-                            (case consent.reach of
-                                Just Protocol.CallReads ->
+                            (case ( consent.call, consent.reach ) of
+                                ( AppRights app, _ ) ->
+                                    case app.standing of
+                                        Protocol.UnknownAuthor ->
+                                            ( "warning", "From an author you do not know.", "Until you allow these rights it runs with no network and no project writes: it only reads." )
+
+                                        Protocol.KnownAuthor ->
+                                            ( "info", "From " ++ app.author ++ ".", "It runs with these rights. Deny keeps it to reading, with no network and no project writes." )
+
+                                ( _, Just Protocol.CallReads ) ->
                                     ( "info", "It only reads.", "This command reads and changes nothing outside TeaIDE. Nothing runs until you allow it." )
 
                                 _ ->
@@ -394,7 +421,7 @@ view actions at drawn board =
                 ]
                 (footerButton "danger" "Deny" (actions.consent consent.id Deny)
                     :: List.map (\label -> footerButton "secondary" label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton scope))
-                    ++ [ footerButton "primary" "Allow once" (actions.consent consent.id Once) ]
+                    ++ [ footerButton "primary" allowing (actions.consent consent.id Once) ]
                 )
 
         Just (Clash conflict) ->

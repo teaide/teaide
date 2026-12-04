@@ -19,6 +19,8 @@ val teagent : Device.question -> question
     quotes; every other call changes something. *)
 val reach : Protocol.consent_call -> Protocol.call_reach
 
+val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
+
 val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t
 
 val gated :

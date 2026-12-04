@@ -19,6 +19,7 @@ type commands = {
   standing : unit -> Trust.standing;
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
+  pages : (string * string) list;
 }
 type push_key = { key : string; note : string option }
 
@@ -387,6 +388,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
         }
       in
       let serve_file output (request : Request.t) =
+        match List.assoc_opt request.path commands.pages with
+        | Some text -> respond output "200 OK" [ ("Content-Type", "text/plain; charset=utf-8"); ("Cache-Control", "no-store"); ("X-Content-Type-Options", "nosniff") ] text
+        | None ->
         let path = if request.path = "/" then "/index.html" else request.path in
         let parts = String.split_on_char '/' path |> List.filter (fun part -> part <> "") in
         let file = List.fold_left Filename.concat root parts in

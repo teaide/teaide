@@ -1,0 +1,9 @@
+(tests
+ (names test_examples pbt_apps)
+ (modules test_examples pbt_apps)
+ (libraries pbt apps self widgets unix lwt lwt.unix yojson qcheck-core teagent.handler teagent.value teagent.device))
+
+(executable
+ (name print_llms)
+ (modules print_llms)
+ (libraries widgets))

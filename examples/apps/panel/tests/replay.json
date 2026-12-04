@@ -1,0 +1,19 @@
+{
+  "entry": "AgentsAtWork",
+  "steps": [
+    { "shows": "No agent here." },
+    {
+      "feed": {
+        "source": "agents",
+        "data": [
+          { "id": "a1", "task": "Fix the parser", "goal": "g1", "state": "running", "step": 2, "doing": "Reading parser.ml", "tokens": 1200 },
+          { "id": "a2", "task": "Write the changelog", "goal": "g1", "state": "needs-you", "step": 1, "doing": "Waiting for your yes", "tokens": 300 }
+        ]
+      }
+    },
+    { "shows": "Reading parser.ml" },
+    { "press": "Waiting for you" },
+    { "shows": "Waiting for your yes" },
+    { "hides": "Reading parser.ml" }
+  ]
+}

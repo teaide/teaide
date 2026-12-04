@@ -16,7 +16,10 @@ type running = { program : Interp.t; manifest : Manifest.t; live : Live.t; fed :
 type built = Running of running | Broken
 
 (** A widget file as last built, with the digest of its source and of the integrations it imports, and its module's doc comment. *)
-type entry = { stamp : float; generation : int; key : Digest.t; built : built; doc : string option }
+type entry = { stamp : string; generation : int; key : Digest.t; built : built; doc : string option }
+
+(** Where a widget's program comes from: a file of its own, an entry of an app's folder, or an app whose [app.json] does not parse. *)
+type making = Alone of string | Entry of { folder : string; app : Apps.App.t } | Unreadable of { folder : string; report : string }
 
 (** Whether the sources moved a widget's model on. *)
 type course = Still | Moved
@@ -469,6 +472,8 @@ let failure_code : Protocol.widget_failure -> string = function
   | Hole_reached -> "hole_reached"
   | Endless_commands -> "endless_commands"
   | Restless_subscriptions -> "restless_subscriptions"
+  | App_unreadable _ -> "app_unreadable"
+  | Right_missing { module_name; _ } -> "right_missing " ^ module_name
 
 let displayed value =
   let all carried items = List.fold_right (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (carried item))) items (Ok []) in
@@ -600,7 +605,7 @@ let moved t name (running : running) =
     (listened t name running.manifest running.program running.live running.fed)
 
 let libraries sources =
-  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ] in
+  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Scheme", Library.scheme) ] in
   let imports text =
     List.filter_map
       (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
@@ -616,28 +621,26 @@ let libraries sources =
   [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
   @ List.filter (fun (name, _) -> List.mem_assoc name picked) optional
 
-let build (t : t) name source =
+let build (t : t) name modules ceiling =
   Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
   Lwt.map (fun built ->
-      ignore (Telemetry.Span.outcome span Fun.id (match built with Running _ -> Ok () | Broken -> Error "widget.failed"));
+      ignore (Telemetry.Span.outcome span Fun.id (Result.map_error (fun _ -> "widget.failed") (Result.map ignore built)));
       built)
   @@
   let main = { Value.module_name = name; name = "main" } in
   if List.mem name (taken t) then
-    Lwt.return (broken t name Name_taken)
+    Lwt.return_error Protocol.Name_taken
   else
-    let sources = libraries [ source ] @ [ (name, source) ] in
-    match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ] with
-    | Error report -> Lwt.return (broken t name (Compile_failed { report }))
-    | Ok modules -> (
-        let program = Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget modules
-        and manifest = Manifest.declared (devices t) (List.map snd sources) in
+    let sources = libraries (List.map snd modules) @ modules in
+    match (ceiling (List.map snd sources), Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) sources ~entries:[ main ]) with
+    | Error failure, _ -> Lwt.return_error failure
+    | Ok _, Error report -> Lwt.return_error (Protocol.Compile_failed { report })
+    | Ok manifest, Ok modules -> (
+        let program = Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget modules in
         match Live.started program main with
-        | Error error -> Lwt.return (broken t name (failure error))
+        | Error error -> Lwt.return_error (failure error)
         | Ok (live, tasks) ->
             let open Lwt_result.Syntax in
-            Lwt.map
-              (Result.fold ~error:(broken t name) ~ok:(fun running -> Running running))
               (let* live = settled (bus t name manifest) program live tasks in
                let sources =
                  Result.fold ~error:(fun _ -> [])
@@ -778,7 +781,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None })
+                         { stamp = ""; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; manifest = chosen.manifest; live; fed; view = Current drawn }; doc = None })
                      (drew t name live previous)))
               (listened t name chosen.manifest chosen.compiled chosen.started chosen.fed_with)
           in
@@ -788,19 +791,81 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
 
 let run (t : t) =
   let listed folder = match Sys.readdir folder with exception Sys_error _ -> [] | names -> Array.to_list names in
-  let files folder origin =
+  let elm folder =
     List.filter_map
       (fun file ->
         let name = Filename.remove_extension file in
-        if Filename.extension file = ".elm" && String.length name > 0 && Char.uppercase_ascii name.[0] = name.[0] then
-          Some (name, Filename.concat folder file, origin)
-        else None)
+        if Filename.extension file = ".elm" && String.length name > 0 && Char.uppercase_ascii name.[0] = name.[0] then Some (name, Filename.concat folder file) else None)
       (listed folder)
   in
+  let app folder origin =
+    Option.map
+      (fun text ->
+        Result.fold
+          ~ok:(fun (app : Apps.App.t) -> List.map (fun entry -> (entry, Entry { folder; app }, origin)) (fst app.entries :: snd app.entries))
+          ~error:(fun (`App error) -> [ (starter_module (Filename.basename folder), Unreadable { folder; report = Apps.App.explained error }, origin) ])
+          (Apps.App.parse text))
+      (match In_channel.with_open_bin (Filename.concat folder "app.json") In_channel.input_all with text -> Some text | exception Sys_error _ -> None)
+  in
+  let files folder origin =
+    Option.value (app folder origin)
+      ~default:
+        (List.map (fun (name, path) -> (name, Alone path, origin)) (elm folder)
+        @ List.concat_map (fun inner -> Option.value ~default:[] (app (Filename.concat folder inner) origin)) (listed folder))
+  in
   let scan () =
+    let events = lazy (Log.since t.log 0) in
+    let standings = Hashtbl.create 4 in
+    let standing name (app : Apps.App.t) =
+      match Hashtbl.find_opt standings (Apps.App.Name.to_string app.name) with
+      | Some standing -> standing
+      | None ->
+          let rights = Apps.App.lines app.rights in
+          let known =
+            List.mem app.author ("teaide" :: List.map (fun (member : member) -> member.handle) (Option.to_list (List.nth_opt (t.workspace.members ()) 0)))
+          in
+          let held = if known then Manifest.Granted else Withheld in
+          let asked =
+            List.find_map
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Consent_asked { consent; call = App_rights { app = named; author; rights = asked; _ }; _ }
+                  when named = Apps.App.Name.to_string app.name && author = app.author && asked = rights ->
+                    Some consent
+                | _ -> None)
+              (Lazy.force events)
+          in
+          let standing =
+            Option.fold
+              ~none:
+                (Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
+                   (App_rights
+                      {
+                        app = Apps.App.Name.to_string app.name;
+                        title = app.title;
+                        version = Apps.App.Version.to_string app.version;
+                        author = app.author;
+                        standing = (if known then Known_author else Unknown_author);
+                        rights;
+                      });
+                 held)
+              ~some:(fun consent ->
+                Option.value ~default:held
+                  (List.find_map
+                     (fun (event : Protocol.event) ->
+                       match event.body with
+                       | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Manifest.Granted
+                       | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Manifest.Withheld
+                       | _ -> None)
+                     (Lazy.force events)))
+              asked
+          in
+          Hashtbl.replace standings (Apps.App.Name.to_string app.name) standing;
+          standing
+    in
     let found =
       List.fold_left
-        (fun found (name, path, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, path, origin) ])
+        (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
         (List.concat_map (fun folder -> files folder Project) t.folders)
         (List.filter
            (fun (name, _, origin) ->
@@ -835,50 +900,87 @@ let run (t : t) =
         (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
         (String.split_on_char '\n' text)
     in
+    let read path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
     Lwt_list.iter_s
-      (fun (name, path, origin) ->
-        match (Unix.stat path).st_mtime with
-        | stamp -> (
-            (match origin with
-            | Pack pack when Hashtbl.find_opt t.packed name <> Some pack ->
-                Hashtbl.replace t.packed name pack;
-                append t (Pack_installed { widget = Widget_id name; pack })
-            | Pack _ | Project -> ());
-            let generation = Integration.Hub.generation t.hub in
-            match Hashtbl.find_opt t.entries name with
-            | Some entry when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
-            | known -> (
-                match In_channel.with_open_bin path In_channel.input_all with
-                | exception Sys_error _ -> Lwt.return_unit
-                | source -> (
-                    let sources, links = Lazy.force integrations in
-                    let modules =
-                      List.sort_uniq compare
-                        (List.concat_map
-                           (fun module_name ->
-                             module_name
-                             :: Option.fold ~none:[] ~some:imports
-                                  (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ]))
-                           (imports source))
-                    in
-                    let key =
-                      Digest.string
-                        (String.concat "\000"
-                           (source
-                           :: String.concat "," (List.filter (String.equal name) (taken t))
-                           :: List.concat_map
-                                (fun module_name ->
-                                  [ module_name; Option.value ~default:"" (List.assoc_opt module_name sources); Option.value ~default:"" (List.assoc_opt module_name links) ])
-                                modules))
-                    in
-                    match known with
-                    | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
-                        Hashtbl.replace t.entries name { entry with stamp; generation };
-                        Lwt.return_unit
-                    | Some _ | None ->
-                        Lwt.bind (Lwt.pause ()) (fun () ->
-                            Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built; doc = Self.Names.doc_of_source source }) (build t name source)))))
-        | exception Unix.Unix_error _ -> Lwt.return_unit)
+      (fun (name, making, origin) ->
+        (match origin with
+        | Pack pack when Hashtbl.find_opt t.packed name <> Some pack ->
+            Hashtbl.replace t.packed name pack;
+            append t (Pack_installed { widget = Widget_id name; pack })
+        | Pack _ | Project -> ());
+        let generation = Integration.Hub.generation t.hub in
+        let times paths =
+          List.filter_map (fun path -> match (Unix.stat path).st_mtime with time -> Some (Printf.sprintf "%h" time) | exception Unix.Unix_error _ -> None) paths
+        in
+        let held = function Manifest.Granted -> "granted" | Withheld -> "withheld" in
+        let stamp =
+          String.concat " "
+            (match making with
+            | Alone path -> times [ path ]
+            | Unreadable { folder; _ } -> times [ Filename.concat folder "app.json" ]
+            | Entry { folder; app } -> held (standing name app) :: times (Filename.concat folder "app.json" :: List.map snd (elm folder)))
+        in
+        let modules =
+          match making with
+          | Alone path -> Option.fold ~none:[] ~some:(fun source -> [ (name, source) ]) (read path)
+          | Entry { folder; _ } -> List.filter_map (fun (module_name, path) -> Option.map (fun source -> (module_name, source)) (read path)) (elm folder)
+          | Unreadable _ -> []
+        in
+        match (Hashtbl.find_opt t.entries name, making, modules) with
+        | Some entry, _, _ when entry.stamp = stamp && entry.generation = generation -> Lwt.return_unit
+        | _, Unreadable { report; _ }, _ ->
+            Hashtbl.replace t.entries name { stamp; generation; key = Digest.string report; built = broken t name (App_unreadable { report }); doc = None };
+            Lwt.return_unit
+        | _, (Alone _ | Entry _), [] -> Lwt.return_unit
+        | known, (Alone _ | Entry _), _ :: _ -> (
+            let sources, links = Lazy.force integrations in
+            let imported =
+              List.sort_uniq compare
+                (List.concat_map
+                   (fun module_name ->
+                     module_name
+                     :: Option.fold ~none:[] ~some:imports
+                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ]))
+                   (List.concat_map (fun (_, source) -> imports source) modules))
+            in
+            let key =
+              Digest.string
+                (String.concat "\000"
+                   ((match making with Entry { app; _ } -> [ Apps.App.print app; held (standing name app) ] | Alone _ | Unreadable _ -> [])
+                   @ List.concat_map (fun (module_name, source) -> [ module_name; source ]) modules
+                   @ (String.concat "," (List.filter (String.equal name) (taken t))
+                     :: List.concat_map
+                          (fun module_name ->
+                            [ module_name; Option.value ~default:"" (List.assoc_opt module_name sources); Option.value ~default:"" (List.assoc_opt module_name links) ])
+                          imported)))
+            in
+            let doc = Option.bind (List.assoc_opt name modules) Self.Names.doc_of_source in
+            match known with
+            | Some ({ built = Running _; _ } as entry) when Digest.equal entry.key key ->
+                Hashtbl.replace t.entries name { entry with stamp; generation };
+                Lwt.return_unit
+            | Some _ | None ->
+                let ceiling sources =
+                  match making with
+                  | Entry { app; _ } ->
+                      Result.map_error
+                        (fun (`Manifest ({ imported; right } : Manifest.missing)) -> Protocol.Right_missing { module_name = imported; right })
+                        (Manifest.within app.rights (standing name app) (devices t) sources)
+                  | Alone _ | Unreadable _ -> Ok (Manifest.declared (devices t) sources)
+                in
+                Lwt.bind (Lwt.pause ()) (fun () ->
+                    Lwt.map
+                      (fun built ->
+                        let built =
+                          match (built, known, making) with
+                          | Ok running, _, _ -> Running running
+                          | Error failure, Some { built = Running running; _ }, Entry _ ->
+                              append t (Widget_kept { widget = Widget_id name; failure });
+                              Running running
+                          | Error failure, _, _ -> broken t name failure
+                        in
+                        Hashtbl.replace t.entries name { stamp; generation; key; built; doc })
+                      (build t name modules ceiling))))
       found
   in
   let draw () =
