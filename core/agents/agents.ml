@@ -4,15 +4,15 @@ open Lwt.Syntax
 type halt = { cause : Protocol.stop_cause Lwt.t; stop : Protocol.stop_cause Lwt.u }
 
 (** One goal as its agents run it: the model, the settings read when it started, the goal's worktree, how an accepted
-    diff merges into it, a fresh job under the goal's job for an agent, and its model behind teagent's server, charging
-    an agent's turns to such a job. *)
+    diff merges into it, a fresh job under the goal's job with an OS made from the goal's, and its model behind
+    teagent's server, charging an agent's turns to such a job. *)
 type run = {
   model : Model.t;
   settings : Sessions.Settings.t;
   context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
   trunk : Worktree.t;
-  child : unit -> Job.t;
+  child : (Os.t -> (Os.t, string) result) -> Job.t;
   meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
   merge :
     diff:Protocol.diff_id ->
@@ -309,9 +309,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     [ ("teaide.goal", `String goal_key); ("teaide.agent", `String agent_key); ("teaide.task", `String task) ]
   @@ fun _ ->
   let apis = usable t run.settings in
-  let granted = Os.only calls (Os.granted (Worktree.directory tree) ~net:[] ~apis) in
-  let os = Result.value ~default:granted (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] granted) in
-  let workspace = Os.workspace os in
   let steer = { goal = run.goal; channels = Kernel.Channels.make (); unread = ref 0 } in
   let fault = ref None and step = ref None and span = ref None and staged = ref None in
   let model =
@@ -472,7 +469,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     }
   in
   let world own =
-    let meter = run.meter agent own model in
+    let meter = run.meter agent own model and workspace = Os.workspace (Job.os own) in
     {
       Driver.ask =
         (fun ~system history ->
@@ -559,7 +556,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
              in
              Option.fold ~none:(Lwt.return_ok ()) ~some:(fun diff -> waited_on_person t agent (run.merge ~diff ~cancelled tree)) !staged));
       keep = Tools.keep workspace;
-      os;
+      os = Job.os own;
       recorded;
     }
   in
@@ -569,35 +566,20 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     kept := journaled t agent;
     let retried, retry = Lwt.wait () in
     Hashtbl.replace t.retries agent_key retry;
-    let own = run.child () in
-    let session = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept os Job.Quota.unlimited in
+    let own = run.child (fun goal -> Result.map (Os.only calls) (Os.moved (Worktree.directory tree) goal)) in
+    let session = Result.value ~default:own (Job.child own ~journal:Job.Journal.unkept (Job.os own) Job.Quota.unlimited) in
     Lwt.on_success (Lwt.choose [ Lwt.map halted_by cancelled; Lwt.map (fun () -> "Retried by the person.") retried ]) (Job.kill session);
-    Lwt.on_success (Job.ended own) (fun ending -> Job.kill session (Job.explained ending));
-    let mirrored = ref [] in
-    let charged () =
-      List.iter
-        (fun counted ->
-          let used = max_int - Job.left session counted in
-          Job.charge own counted (used - Option.value ~default:0 (List.assoc_opt counted !mirrored));
-          mirrored := (counted, used) :: List.remove_assoc counted !mirrored)
-        [ Job.Steps; Shells ]
-    in
     let* ran =
       Lwt.finalize
         (fun () ->
           Lwt.catch
             (fun () ->
               let+ report =
-                Session.within session { (world own) with recorded }
-                  ~on:(fun event ->
-                    charged ();
-                    on event)
-                  task
+                Session.within session { (world own) with recorded } ~on task
               in
               Reported { report; fault = !fault })
             (fun problem -> Lwt.return (Broke (Printexc.to_string problem))))
         (fun () ->
-          charged ();
           Job.kill own "The agent's session ended.";
           Lwt.return_unit)
     in
@@ -773,19 +755,22 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   and merging = Lwt_mutex.create () in
   let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
-    Job.root ~clock:Lwt_unix.sleep ~journal:turns (Os.only [ Os.Model ] (Os.granted t.project ~net:[])) (Servers.Meter.quota ~tokens:settings.budget)
+    let granted = Os.granted t.project ~net:[] ~apis:(usable t settings) in
+    Job.root ~clock:Lwt_unix.sleep ~journal:turns
+      (Result.value ~default:granted (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] granted))
+      (Servers.Meter.quota ~tokens:settings.budget)
   in
   let spending ending = match (ending : Job.ending) with Spent _ | Overtime -> ignore (stopped t.goals goal_key Budget_spent) | Killed _ | Exhausted _ -> () in
   Job.charge job Tokens !spent;
   Lwt.on_success halt.cause (fun cause -> Job.kill job (halted_by cause));
   Lwt.on_success (Job.ended job) spending;
-  let child () =
-    match Job.child job ~journal:turns (Job.os job) Job.Quota.unlimited with
+  let child made =
+    match Result.bind (made (Job.os job)) (fun os -> Job.child job ~journal:turns os Job.Quota.unlimited) with
     | Ok own ->
         Lwt.on_success (Job.ended own) spending;
         own
     | Error report ->
-        let own = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Job.os job) Job.Quota.unlimited in
+        let own = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [] (Job.os job)) Job.Quota.unlimited in
         Job.kill own report;
         own
   in
@@ -910,7 +895,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt_condition.broadcast retried ())
     in
     armed ();
-    let own = child () in
+    let own = child Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     let caller = Studio.Agent { agent; tree = t.project; staged = []; meter = metered agent own } in
     let bench : Maker.bench =
@@ -1073,7 +1058,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   in
   let arranged ~parent (task : Plan.Task.t) =
     let agent, cancelled, _ = spawned ~parent task in
-    let own = child () in
+    let own = child Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
     let* { layouts; person; first } = t.arranged in
