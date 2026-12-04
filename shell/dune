@@ -9,3 +9,13 @@
   dartea.pin)
  (action
   (run %{exe:pin/check.exe} dartea.pin dartea.stamp dartea.path)))
+
+(rule
+ (targets main.dartea.js)
+ (deps
+  (source_tree src)
+  src/Protocol.elm
+  dartea.json
+  dartea.stamp)
+ (action
+  (run %{read:dartea.path} make src/Main.elm --output=main.dartea.js)))

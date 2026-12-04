@@ -641,8 +641,14 @@ update context msg model =
                     ( model, Stay [] )
 
 
-view : Context action -> { close : msg, wrap : Msg -> msg, placement : Placement } -> Model -> Html msg
-view context wiring model =
+{-| One result of the list with its place in it, so a row compares itself with the chosen place.
+-}
+type alias Numbered action =
+    { index : Int, entry : Entry action }
+
+
+option : Placement -> Int -> Numbered action -> Html Msg
+option placement chosen numbered =
     let
         chips keys =
             Html.span [ class "palette-keys" ]
@@ -668,79 +674,91 @@ view context wiring model =
                     (String.words (Maybe.withDefault "" (List.head (String.split " · " keys))))
                 )
 
+        tag tone text =
+            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ tone) ] [ Html.span [ class "cds--tag__label" ] [ Html.text text ] ]
+
+        muted text =
+            Html.span [ class "cds--type-label-01 tone-muted palette-detail" ] [ Html.text text ]
+
+        line entry =
+            case entry of
+                Run command ->
+                    case placement of
+                        Centred ->
+                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], muted command.keys ]
+
+                        Dropped ->
+                            [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]
+
+                Use tool ->
+                    [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
+                    , tag "outline" tool.integration
+                    , case tool.access of
+                        Reads ->
+                            tag "green" "reads"
+
+                        Changes ->
+                            tag "magenta" "changes"
+                    , muted tool.about
+                    ]
+
+                Visit path ->
+                    [ Html.span [ class "cds--type-code-02" ] [ Html.text path ] ]
+
+                Jump symbol ->
+                    [ Html.span [ class "cds--type-code-02" ] [ Html.text symbol.name ]
+                    , muted (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line)
+                    ]
+
+                Reach number ->
+                    [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text ("Line " ++ String.fromInt number) ] ]
+    in
+    Html.div
+        [ class
+            (if chosen == numbered.index then
+                "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
+
+             else
+                "cds--list-box__menu-item"
+            )
+        , attribute "role" "option"
+        , attribute "id" ("palette-option-" ++ String.fromInt numbered.index)
+        , attribute "aria-selected"
+            (if chosen == numbered.index then
+                "true"
+
+             else
+                "false"
+            )
+        , attribute "data-command"
+            (case numbered.entry of
+                Run command ->
+                    command.id
+
+                Use _ ->
+                    ""
+
+                Visit _ ->
+                    ""
+
+                Jump _ ->
+                    ""
+
+                Reach _ ->
+                    ""
+            )
+        , Html.Events.onClick (Picked numbered.index)
+        ]
+        [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line numbered.entry) ]
+
+
+view : Context action -> { close : msg, wrap : Msg -> msg, placement : Placement } -> Model -> Html msg
+view context wiring model =
+    let
         choosing =
             let
                 shown =
                     entries context model
-
-                option index entry =
-                    Html.div
-                        ([ class
-                            (if index == model.chosen then
-                                "cds--list-box__menu-item cds--list-box__menu-item--highlighted"
-
-                             else
-                                "cds--list-box__menu-item"
-                            )
-                        , attribute "role" "option"
-                        , attribute "id" ("palette-option-" ++ String.fromInt index)
-                        , attribute "aria-selected"
-                            (if index == model.chosen then
-                                "true"
-
-                             else
-                                "false"
-                            )
-                        , Html.Events.onClick (Picked index)
-                        ]
-                        ++ (case entry of
-                                Run command ->
-                                    [ attribute "data-command" command.id ]
-
-                                _ ->
-                                    []
-                           )
-                        )
-                        [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line entry) ]
-
-                tag tone text =
-                    Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ tone) ] [ Html.span [ class "cds--tag__label" ] [ Html.text text ] ]
-
-                muted text =
-                    Html.span [ class "cds--type-label-01 tone-muted palette-detail" ] [ Html.text text ]
-
-                line entry =
-                    case entry of
-                        Run command ->
-                            case wiring.placement of
-                                Centred ->
-                                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], muted command.keys ]
-
-                                Dropped ->
-                                    [ Html.span [ class "cds--type-body-compact-01 palette-name" ] [ Html.text command.name ], chips command.keys ]
-
-                        Use tool ->
-                            [ Html.span [ class "cds--type-code-02" ] [ Html.text tool.name ]
-                            , tag "outline" tool.integration
-                            , case tool.access of
-                                Reads ->
-                                    tag "green" "reads"
-
-                                Changes ->
-                                    tag "magenta" "changes"
-                            , muted tool.about
-                            ]
-
-                        Visit path ->
-                            [ Html.span [ class "cds--type-code-02" ] [ Html.text path ] ]
-
-                        Jump symbol ->
-                            [ Html.span [ class "cds--type-code-02" ] [ Html.text symbol.name ]
-                            , muted (symbol.kind ++ " · " ++ symbol.path ++ ":" ++ String.fromInt symbol.line)
-                            ]
-
-                        Reach number ->
-                            [ Html.span [ class "cds--type-body-compact-01" ] [ Html.text ("Line " ++ String.fromInt number) ] ]
 
                 empty title =
                     Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
@@ -844,7 +862,7 @@ view context wiring model =
                                             )
                                     )
                                 ]
-                                (List.indexedMap option (List.take 60 shown)) ]
+                                (List.map (option wiring.placement model.chosen) (List.indexedMap (\index entry -> { index = index, entry = entry }) (List.take 60 shown))) ]
                 , Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "↑ ↓ to choose · Enter to open · > commands and tools · @ symbol in file · # workspace symbol · : line · Esc to close" ]
                 ]
 

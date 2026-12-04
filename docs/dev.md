@@ -29,6 +29,11 @@ depends on it, so dune compiles the shell again whenever the compiler's binary c
 the pin: build the new Dartea commit, write its hash (or its version) into `shell/dartea.pin`, rebuild. The check's
 property tests: `dune build @test/pbt/pin/runtest --force`.
 
+Dartea writes `_build/default/shell/main.dartea.js`, unminified; the served `shell/www/main.js` is that file minified by
+`shell/node_modules/esbuild` inside an IIFE (so `npm install` in `shell/` comes before the first build). To debug with
+readable code, copy `main.dartea.js` over a copy of `www/main.js`. Nothing outside the program reads its top-level
+names: `connect.js` reaches it through `globalThis.Dartea` and the ports' keys.
+
 `teaide` prints an address like `http://127.0.0.1:PORT/?token=…`; open it in a browser. The project log is written to `PROJECT/.teaide/log/`.
 
 The macOS app, `TeaIDE.app` and its disk image: `make app` (`scripts/package-mac.sh`), then `make app-smoke` (`node test/e2e/app.mjs`); `docs/release.md` says what is inside, how it runs and how it is released. A core finds its shell, packs and skills beside its program: in a macOS app's `Contents/Resources`, at an installed tree's root (`bin/teaide` beside `www/`, `packs/`, `skills/`), else in `_build/default`; `--shell`, `--packs` and `TEAIDE_SKILLS` override them. `teaide version` names the release in `VERSION`.
