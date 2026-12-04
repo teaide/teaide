@@ -329,6 +329,16 @@ let protocol =
         };
         { name = "author_standing"; cases = [ named "known" "known_author" []; named "unknown" "unknown_author" [] ] };
         { name = "grant"; cases = [ case "once" []; case "always" []; case "deny" [] ] };
+        {
+          name = "evidence_scope";
+          cases =
+            [
+              named "this_month" "evidence_this_month" [];
+              named "last_month" "evidence_last_month" [];
+              named "period" "evidence_period" [ field "from" String; field "until" String ];
+              named "change" "evidence_change" [ field "diff" (Id "diff") ];
+            ];
+        };
         { name = "call_reach"; cases = [ named "reads" "call_reads" []; named "changes" "call_changes" [] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
@@ -571,6 +581,7 @@ let protocol =
               case "invite_unknown" [ field "invite" String ];
               case "invite_role_unknown" [ field "role" String ];
               case "roster_unwritten" [ field "path" String; field "report" String ];
+              case "evidence_unexported" [ field "report" String ];
             ];
         };
         {
@@ -587,6 +598,8 @@ let protocol =
               case "ruling_recorded" [ field "item" (Variant "review_item"); field "standing" (Variant "review_standing") ];
               case "github_saved" [ field "login" String ];
               case "secret_kept" [ field "integration" String; field "variable" String ];
+              case "evidence_exported"
+                [ field "html" String; field "json" String; field "changes" Int; field "independent" Int; field "exceptions" Int ];
             ];
         };
         {
@@ -983,6 +996,7 @@ let protocol =
           kind = "agent.touched";
           fields = [ field "agent" (Id "agent"); field "read" (List String); field "changed" (List String) ];
         };
+        { kind = "agent.ran"; fields = [ field "agent" (Id "agent"); field "command" String; field "code" Int ] };
         { kind = "agent.stopped"; fields = [ field "agent" (Id "agent"); field "cause" (Variant "stop_cause") ] };
         {
           kind = "goal.budget_raised";
@@ -1006,7 +1020,7 @@ let protocol =
               field "reach" (Option (Variant "call_reach"));
             ];
         };
-        { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant") ] };
+        { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant"); field "by" (Option (Record "steerer")) ] };
         { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call") ] };
         { kind = "diff.merged"; fields = [ field "diff" (Id "diff"); field "goal" (Id "goal"); field "commit" String ] };
         {
@@ -1293,6 +1307,7 @@ let protocol =
         { kind = "pull.rule"; fields = [ field "pull" (Id "pull"); field "ruling" (Variant "pull_ruling") ] };
         { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
         { kind = "trust.grant"; fields = [ field "runs" (List String) ] };
+        { kind = "evidence.export"; fields = [ field "scope" (Variant "evidence_scope") ] };
       ];
     replies =
       [

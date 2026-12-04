@@ -135,6 +135,50 @@ let run (command : Node.Cli.t) =
       print_endline Node.Cli.usage;
       Lwt.return Done
   | Core _ | New_app _ -> Lwt.return Usage
+  | Evidence_export { project; period; filters; format; out } ->
+      Lwt.return
+        (match
+           Result.bind (Evidence.Export.pack ~project:(absolute project) ~now:(Unix.gettimeofday ()) (Period period) filters) (fun pack ->
+               Result.map (fun () -> pack) (Evidence.Export.file out (Evidence.Export.text format pack)))
+         with
+        | Error (`Export error) ->
+            prerr_endline ("teaide: " ^ Evidence.Export.explained error);
+            Failed
+        | Ok pack ->
+            Printf.printf "%s: %d changes, %d with independent approval, %d exceptions; chain head %s\n" out pack.summary.changes pack.summary.independent
+              (List.length pack.summary.exceptions) pack.head;
+            Done)
+  | Evidence_verify { pack; project } ->
+      Lwt.return
+        (match In_channel.with_open_bin pack In_channel.input_all with
+        | exception Sys_error report ->
+            prerr_endline ("teaide: " ^ report);
+            Failed
+        | text -> (
+            match
+              Option.fold
+                ~none:(match Yojson.Safe.from_string text with exception Yojson.Json_error _ -> None | json -> Some json)
+                ~some:Option.some (Evidence.Report.embedded text)
+            with
+            | None ->
+                prerr_endline ("teaide: " ^ pack ^ " holds no evidence pack");
+                Failed
+            | Some json -> (
+                match Option.fold ~none:(Evidence.Pack.folder json) ~some:(fun folder -> Some (absolute folder)) project with
+                | None ->
+                    prerr_endline "teaide: the pack names no project; give --project";
+                    Failed
+                | Some folder -> (
+                    match Result.bind (Evidence.Journal.read (Evidence.Journal.path ~project:folder)) (Evidence.Pack.verify json) with
+                    | Ok verified ->
+                        Printf.printf "verified: %d changes, %d cited journal events, chain head %s\n" verified.changes verified.cited verified.head;
+                        Done
+                    | Error (`Journal error) ->
+                        prerr_endline ("teaide: " ^ Evidence.Journal.explained error);
+                        Failed
+                    | Error (`Verify failures) ->
+                        List.iter (fun failure -> prerr_endline ("not verified: " ^ Evidence.Pack.explained failure)) failures;
+                        Failed))))
   | Daemon Start -> started Text (fun () -> Lwt.map (fun status -> print status; Done) (Lwt.map (Result.value ~default:`Null) (ask Status)))
   | Daemon (Stop cores) -> (
       let* answered = ask (Stop cores) in

@@ -561,9 +561,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                   steer.unread := max 0 (!(steer.unread) - 1);
                   performed)
                 (inner.perform tool sources state)
-          | Shell _ ->
+          | Shell command ->
               Lwt.bind (inner.perform tool sources state) (function
                 | Handler.Performed (result, after) ->
+                    (match result with
+                    | Ok (Value.V_record fields) ->
+                        Option.iter
+                          (function Value.V_number code -> append t (Agent_ran { agent; command; code = Float.to_int code }) | _ -> ())
+                          (List.assoc_opt "code" fields)
+                    | Ok _ | Error _ -> ());
                     let fresh = Handler.Overlay.since state after in
                     let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
                     Lwt.map

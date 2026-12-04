@@ -1,7 +1,7 @@
 (library
  (name node)
  (public_name teaide.node)
- (libraries protocol integration design apps yojson lwt lwt.unix unix re digestif.c base64))
+ (libraries protocol integration design apps evidence yojson lwt lwt.unix unix re digestif.c base64))
 
 (rule
  (target release.ml)

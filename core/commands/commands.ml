@@ -36,6 +36,7 @@ type elsewhere = {
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   editor_focused : path:string option -> unit Lwt.t;
   ref_focused : ref:string option -> unit Lwt.t;
+  evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -151,6 +152,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
   | Agent_retry { agent } -> elsewhere.agent_retry ~agent ~reply
+  | Evidence_export { scope } -> elsewhere.evidence_export ~scope ~reply
   | Consent_answer { consent; grant } -> (
       match
         ( List.assoc_opt grant [ ("once", Protocol.Once); ("always", Protocol.Always); ("deny", Protocol.Deny) ],
@@ -161,7 +163,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
               | _ -> `Other) )
       with
       | None, _ -> problem (Command_unreadable { fault = Unknown_tag { variant = "grant"; given = grant } })
-      | Some grant, Open () -> append (Consent_answered { consent; grant })
+      | Some grant, Open () -> append (Consent_answered { consent; grant; by = Some by })
       | Some _, Closed Settled -> problem (Consent_settled { consent })
       | Some _, Closed Missing -> problem (Consent_not_found { consent }))
   | Merge_resolve { diff; side } -> (

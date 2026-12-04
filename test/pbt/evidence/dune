@@ -1,0 +1,3 @@
+(test
+ (name pbt_evidence_pack)
+ (libraries pbt protocol evidence yojson qcheck-core))

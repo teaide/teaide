@@ -42,7 +42,7 @@ let live_bodies : Protocol.body list =
         steered = None;
         reach = None;
       };
-    Consent_answered { consent = Consent_id "c9"; grant = Always };
+    Consent_answered { consent = Consent_id "c9"; grant = Always; by = None };
     Diff_merged { diff = Diff_id "d4"; goal; commit = "a2e7454" };
     Merge_conflicted { diff = Diff_id "d4"; goal; files = [ "app/api/posts/route.ts" ] };
     Merge_resolved { diff = Diff_id "d4"; side = Theirs };
@@ -187,6 +187,7 @@ let () =
           agent_retry = (fun ~agent:_ -> unrouted);
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
           ref_focused = (fun ~ref:_ -> Lwt.return_unit);
+          evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
         }
       in
       let answered command =

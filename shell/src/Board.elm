@@ -672,6 +672,9 @@ settle body board =
         IntegrationCalled _ ->
             board
 
+        AgentRan _ ->
+            board
+
         SessionMarked marked ->
             case marked.session of
                 Protocol.GoalSession pinned ->

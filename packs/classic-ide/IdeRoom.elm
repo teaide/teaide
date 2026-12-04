@@ -1,6 +1,6 @@
 module IdeRoom exposing (main)
 
-{-| The Classic IDE's review room (docs/design/DESIGN.md §13, The session): the session screen once a second person is present or a change reaches review. The room bar shows everyone in the change, each in a warm colour of their own: the people present and those who took part (asked for it, commented on it, approved it, steer it), with their role and what they are doing, then the goal's agents. The wheel says who steers the goal's agents, lets the person with the steer right take it or its holder hand it over to any member with that right, here or not (it then waits in their name until they arrive), and lists the words waiting for the holder in order, each to let in. The agent at the wheel is in the spotlight with its live thinking, folded once its turn is over. The change under review is drawn file by file with what people said on its lines; a comment can become an instruction to the agent that wrote the change, into the same queue, or, once the goal ended, a follow-up, and then reads as done with a link to it. The evidence card holds what the journal proves (asked by, written by, approved by, roll back) with the decision to approve and sign through the person's own ruling and the record to open. Every part is a widget, so a person's layer can replace or hide any of it.
+{-| The Classic IDE's review room (docs/design/DESIGN.md §13, The session): the session screen once a second person is present or a change reaches review. The room bar shows everyone in the change, each in a warm colour of their own: the people present and those who took part (asked for it, commented on it, approved it, steer it), with their role and what they are doing, then the goal's agents. The wheel says who steers the goal's agents, lets the person with the steer right take it or its holder hand it over to any member with that right, here or not (it then waits in their name until they arrive), and lists the words waiting for the holder in order, each to let in. The agent at the wheel is in the spotlight with its live thinking, folded once its turn is over. The change under review is drawn file by file with what people said on its lines; a comment can become an instruction to the agent that wrote the change, into the same queue, or, once the goal ended, a follow-up, and then reads as done with a link to it. The evidence card holds what the journal proves (asked by, written by, approved by, roll back) with the decision to approve and sign through the person's own ruling, the record to open, and its export for an auditor. Every part is a widget, so a person's layer can replace or hide any of it.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -667,7 +667,7 @@ view model =
                                 Bus.SentBack ->
                                     []
                            )
-                , actions = [ Widget.act (Open (Review found.change)) "Open the record", Widget.ruling (Widget.Sign found.change) ]
+                , actions = [ Widget.act (Open (Review found.change)) "Open the record", Widget.ruling (Widget.ExportEvidence found.change), Widget.ruling (Widget.Sign found.change) ]
                 }
     in
     Widget.column

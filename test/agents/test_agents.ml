@@ -222,7 +222,7 @@ let () =
       let consent =
         List.find_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log 0)
       in
-      Option.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always }))) consent;
+      Option.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always; by = None }))) consent;
       check "Always lets the call through" (match run asked with Device.Agrees -> Ok () | Declines -> Error "declined");
       check "Always holds for another agent of the goal"
         (match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a2")) (Plain call)) with Return Agrees -> Ok () | _ -> Error "asked again");

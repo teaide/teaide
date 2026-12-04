@@ -76,7 +76,7 @@ let ask log ~session (asker : Protocol.asker) question =
     List.filter_map
       (fun (event : Protocol.event) ->
         match event.body with
-        | Consent_answered { consent; grant = Always } ->
+        | Consent_answered { consent; grant = Always; _ } ->
             List.find_map
               (fun (asked : Protocol.event) ->
                 match asked.body with
@@ -98,8 +98,8 @@ let ask log ~session (asker : Protocol.asker) question =
       let from = Log.last log in
       let consent = offered log ~session asker call steered in
       Log.awaited log ~from (function
-        | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Device.Agrees
-        | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Device.Declines
+        | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
+        | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines
         | _ -> None)
 
 let gated log ~session asker question run =

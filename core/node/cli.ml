@@ -40,6 +40,8 @@ type t =
   | Version of output
   | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
   | Bundle of { out : string }
+  | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
+  | Evidence_verify of { pack : string; project : string option }
   | Help
 
 type error =
@@ -75,13 +77,15 @@ let usage =
       "  teaide usage [--project P] [--host H]";
       "  teaide remote [user@]host[:port][/path]|[user@]host:path [--ssh-config F] [--remote-home D] [--accept-new] [--jump HOST]... [--env NAME=VALUE]...";
       "  teaide new app NAME [--kind view|canvas|server|filesystem|game] [--in FOLDER]   an app's folder, loaded live";
+      "  teaide evidence export --project P --from YYYY-MM-DD --to YYYY-MM-DD [--merged] [--agents] [--format json|html] --out FILE";
+      "  teaide evidence verify FILE [--project P]          check a pack against the journal it cites";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "help" ] in
-  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "help" ] in
+  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -299,6 +303,49 @@ let parse arguments =
       | [ "app" ], _ -> fail (Missing_argument { verb; argument = "name" })
       | [], _ -> fail (Missing_argument { verb; argument = "app" })
       | _ :: _, _ -> fail (Bad_value { flag = "new"; value = String.concat " " positional; expected = "app NAME" }))
+  | "evidence" -> (
+      match positional with
+      | [ "export" ] -> (
+          let* () = allowed [ "project"; "from"; "to"; "format"; "out"; "merged"; "agents" ] in
+          let required flag = Option.fold ~none:(fail (Missing_value flag)) ~some:(fun given -> Ok given) (value flag) in
+          let day flag =
+            let* given = required flag in
+            Option.fold ~none:(fail (Bad_value { flag; value = given; expected = "a day written YYYY-MM-DD" })) ~some:(fun day -> Ok day) (Evidence.Day.of_string given)
+          in
+          let* project = required "project" in
+          let* from = day "from" in
+          let* until = day "to" in
+          let* out = required "out" in
+          let* format =
+            match (value "format", Filename.extension out) with
+            | Some "json", _ -> Ok Evidence.Export.Json
+            | Some "html", _ -> Ok Evidence.Export.Html
+            | Some given, _ -> fail (Bad_value { flag = "format"; value = given; expected = "json or html" })
+            | None, (".html" | ".htm") -> Ok Evidence.Export.Html
+            | None, _ -> Ok Evidence.Export.Json
+          in
+          match Evidence.Period.make ~from ~until with
+          | Error (`Period error) -> fail (Bad_value { flag = "to"; value = Evidence.Day.to_string until; expected = Evidence.Period.explained error })
+          | Ok period ->
+              Ok
+                (Evidence_export
+                   {
+                     project;
+                     period;
+                     filters =
+                       {
+                         authors = (match List.mem "agents" on with true -> Agents_only | false -> Any_author);
+                         standing = (match List.mem "merged" on with true -> Merged_only | false -> Any_standing);
+                       };
+                     format;
+                     out;
+                   }))
+      | [ "verify"; pack ] ->
+          let* () = allowed [ "project" ] in
+          Ok (Evidence_verify { pack; project = value "project" })
+      | [ "verify" ] -> fail (Missing_argument { verb; argument = "pack" })
+      | [] -> fail (Missing_argument { verb; argument = "export or verify" })
+      | _ :: _ -> fail (Bad_value { flag = "evidence"; value = String.concat " " positional; expected = "export or verify FILE" }))
   | other -> fail (Unknown_verb other)
 
 let arguments t =
@@ -357,6 +404,14 @@ let arguments t =
   | Disconnect { host } -> line "disconnect" [] [ host ]
   | Version output -> "version" :: json output
   | Bundle { out } -> line "bundle" [] [ out ]
+  | Evidence_export { project; period; filters; format; out } ->
+      line "evidence"
+        ([ "--project"; project; "--from"; Evidence.Day.to_string period.from; "--to"; Evidence.Day.to_string period.until ]
+        @ (match filters.standing with Merged_only -> [ "--merged" ] | Any_standing -> [])
+        @ (match filters.authors with Agents_only -> [ "--agents" ] | Any_author -> [])
+        @ [ "--format"; (match format with Json -> "json" | Html -> "html"); "--out"; out ])
+        [ "export" ]
+  | Evidence_verify { pack; project } -> line "evidence" (given "project" project) [ "verify"; pack ]
   | New_app { name; starter; within } -> line "new" ([ "--kind"; Apps.Starter.to_string starter ] @ given "in" within) [ "app"; Apps.App.Name.to_string name ]
 
 let json_of_error error =

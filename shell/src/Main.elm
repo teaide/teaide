@@ -316,6 +316,7 @@ type Action
     | SaveLayoutCode
     | MoveView String String
     | PairPhones
+    | Exporting Protocol.EvidenceScope
     | Running Msg
     | Safely Safety
 
@@ -3035,6 +3036,9 @@ update msg model =
                     in
                     Tuple.mapSecond (\showing -> Cmd.batch [ placing, showing ]) (rearranged "" [ Arrange.Toggled "code" Arrange.Shown ] placed)
 
+                Widget.ExportEvidence change ->
+                    ( model, send (EvidenceExport { scope = Protocol.EvidenceChange { diff = Protocol.DiffId change } }) )
+
                 Widget.PinWidget name ->
                     rearranged "Agents" [ Arrange.Placed ("widget:" ++ name) (Placement.InStack "right" 0), Arrange.Picked "right" ("widget:" ++ name), Arrange.Toggled "right" Arrange.Shown ] model
 
@@ -5544,6 +5548,9 @@ ruling pending decision =
         Widget.PlaceWidget _ ->
             Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Place in sidebar", Html.Events.onClick (Ruled decision) ] [ Html.text "Place in sidebar" ]
 
+        Widget.ExportEvidence _ ->
+            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Export evidence", Html.Events.onClick (Ruled decision) ] [ Html.text "Export evidence" ]
+
         Widget.PinWidget _ ->
             Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Pin to Agents", Html.Events.onClick (Ruled decision) ] [ Html.text "Pin to Agents" ]
 
@@ -6496,6 +6503,9 @@ performed action model =
         PairPhones ->
             update OpenPhones model
 
+        Exporting scope ->
+            ( model, send (EvidenceExport { scope = scope }) )
+
         ShowThreads ->
             ( { model
                 | panel =
@@ -6703,6 +6713,8 @@ paletteContext model =
         , command "code" "Show Code" "" (Navigate OnCode)
         , command "projects" "Show Projects" "" (Navigate OnHosts)
         , command "phones" "Pair a phone or a tablet" "" PairPhones
+        , command "evidence-this-month" "Export evidence for this month" "" (Exporting Protocol.EvidenceThisMonth)
+        , command "evidence-last-month" "Export evidence for last month" "" (Exporting Protocol.EvidenceLastMonth)
         , command "goal" "Give the agents a goal" "⌘I" (Running FocusComposer)
         , command "model-setup" "Set up a model" "" (Running SetUpTheModel)
         ]
@@ -7237,6 +7249,9 @@ problemText problem =
         Protocol.RosterUnwritten p ->
             "The organization's roster was not written to " ++ p.path ++ ": " ++ p.report
 
+        Protocol.EvidenceUnexported p ->
+            "The evidence was not exported: " ++ p.report
+
 
 infoText : Protocol.Info -> String
 infoText info =
@@ -7270,6 +7285,18 @@ infoText info =
 
         Protocol.FolderTrusted ->
             "This folder is trusted: its integrations, toolchain and model start now."
+
+        Protocol.EvidenceExported p ->
+            "Evidence for "
+                ++ String.fromInt p.changes
+                ++ (if p.changes == 1 then " change" else " changes")
+                ++ ", "
+                ++ String.fromInt p.independent
+                ++ " independently approved, "
+                ++ String.fromInt p.exceptions
+                ++ (if p.exceptions == 1 then " exception" else " exceptions")
+                ++ ": "
+                ++ p.html
 
 
 failureText : Protocol.WidgetFailure -> String

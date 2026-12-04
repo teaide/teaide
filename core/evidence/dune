@@ -1,0 +1,4 @@
+(library
+ (name evidence)
+ (public_name teaide.evidence)
+ (libraries protocol yojson digestif unix))

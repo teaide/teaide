@@ -377,6 +377,7 @@ type Ruling
     | Unarrange String
     | PlaceWidget String
     | PinWidget String
+    | ExportEvidence String
 
 
 {-| Which way a split lays its panes.
@@ -3858,6 +3859,9 @@ decoded depth wiring path =
 
                                             "PinWidget" ->
                                                 Decode.map PinWidget (at 1 Decode.string)
+
+                                            "ExportEvidence" ->
+                                                Decode.map ExportEvidence (at 1 Decode.string)
 
                                             "NewGoal" ->
                                                 Decode.succeed NewGoal

@@ -854,8 +854,8 @@ let run (t : t) =
                   (List.find_map
                      (fun (event : Protocol.event) ->
                        match event.body with
-                       | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Manifest.Granted
-                       | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Manifest.Withheld
+                       | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Manifest.Granted
+                       | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Manifest.Withheld
                        | _ -> None)
                      (Lazy.force events)))
               asked

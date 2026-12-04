@@ -301,6 +301,24 @@ let () =
             | Error (`Proposal (Layers.Proposal.Settled proposal)) -> Error (Protocol.Proposal_settled { proposal })
             | Error (`Proposal (Layers.Proposal.Unwritten { path; report })) -> Error (Protocol.Layer_unwritten { path; report })
           in
+          let exported scope =
+            Result.fold
+              ~ok:(fun (written : Evidence.Export.written) ->
+                Protocol.Info
+                  {
+                    info =
+                      Evidence_exported
+                        {
+                          html = written.html;
+                          json = written.json;
+                          changes = written.pack.summary.changes;
+                          independent = written.pack.summary.independent;
+                          exceptions = List.length written.pack.summary.exceptions;
+                        };
+                  })
+              ~error:(fun (`Export error) -> Protocol.Problem { problem = Evidence_unexported { report = Evidence.Export.explained error } })
+              (Result.bind scope (fun scope -> Evidence.Export.beside ~project:root_dir ~now:(Unix.gettimeofday ()) scope { authors = Any_author; standing = Any_standing }))
+          in
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
@@ -312,8 +330,9 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit =
                 (fun ~by ~text ~reply ->
-                  match (Self.New_app.read text, Widgets.Blueprint.asked text) with
-                  | Some { name; starter }, _ ->
+                  match (Self.New_app.read text, Widgets.Blueprint.asked text, Evidence.Asked.read ~now:(Unix.gettimeofday ()) text) with
+                  | None, None, Some period -> reply (exported (Ok (Evidence.Pack.Period period)))
+                  | Some { name; starter }, _, _ ->
                       let widget = Protocol.Widget_id (Apps.App.Name.module_name name) in
                       reply
                         (Result.fold
@@ -324,8 +343,8 @@ let () =
                            (Widgets.Scaffold.write
                               { name; starter; author = Team.Handle.to_string (Team.Door.owner door).profile.handle }
                               ~within:(Filename.concat config "widgets")))
-                  | None, Some order -> Widgets.Host.make host order ~reply
-                  | None, None ->
+                  | None, Some order, _ -> Widgets.Host.make host order ~reply
+                  | None, None, None ->
                       reply
                         (Result.fold
                            ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
@@ -358,6 +377,7 @@ let () =
                 (fun ~ref ->
                   Seen.focused_ref seen ref;
                   Lwt.return_unit);
+              evidence_export = (fun ~scope ~reply -> reply (exported (Evidence.Export.scope ~now:(Unix.gettimeofday ()) scope)));
             }
           in
           let team =

@@ -3519,7 +3519,29 @@ view handlers parts arrangement current desktop =
                     ]
                 , case canvasView of
                     Just _ ->
-                        Html.text ""
+                        Html.Keyed.node "div"
+                            [ class "wb-canvas-said" ]
+                            (Maybe.withDefault []
+                                (Maybe.map
+                                    (\said ->
+                                        let
+                                            ( number, text ) =
+                                                case said of
+                                                    Told told words ->
+                                                        ( told, words )
+
+                                                    Warned told words ->
+                                                        ( told, words )
+                                        in
+                                        [ ( String.fromInt number
+                                          , Html.span [ class "wb-status-message cds--type-label-01", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
+                                                [ Html.span [] [ Html.text text ] ]
+                                          )
+                                        ]
+                                    )
+                                    parts.said
+                                )
+                            )
 
                     Nothing ->
                         Html.footer [ class "wb-status", attribute "aria-label" "Status" ]

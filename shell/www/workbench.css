@@ -354,7 +354,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 /* The evidence card: Carbon's structured list anatomy, square, on the layer: a 48 px head (its glyph, the title, the
    standing as a tag), rows of a label and what the journal proves, then the decision pair, secondary then primary,
    touching. In a narrow place the labels go above their values and the pair stays pinned to the scroller's foot. */
-.w-evidence { container: evidence / inline-size; display: grid; background: var(--cds-layer-01); }
+.w-evidence { container: evidence / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); background: var(--cds-layer-01); }
 .w-evidence-head { display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--cds-spacing-09); padding-inline: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .w-evidence-title { flex: 1 1 auto; margin: 0; }
 .w-evidence-head > .cds--tag { margin: 0; }
@@ -363,9 +363,9 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-evidence-label { margin: 0; padding-block-start: var(--cds-spacing-01); color: var(--cds-text-secondary); }
 .w-evidence-value { display: grid; gap: var(--cds-spacing-03); margin: 0; min-inline-size: 0; }
 .w-evidence-value > p { margin: 0; }
-.w-evidence-actions { display: flex; }
+.w-evidence-actions { display: flex; flex-wrap: wrap; }
 .w-evidence-actions:empty { display: none; }
-.w-evidence-actions > * { flex: 1 1 0; min-inline-size: 0; }
+.w-evidence-actions > * { flex: 1 1 9rem; min-inline-size: 0; }
 @container evidence (max-width: 20rem) {
   .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
   .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }
@@ -623,6 +623,11 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .wb-status-message { max-inline-size: 32rem; overflow: hidden; animation: wb-said 8110ms linear forwards; }
 .wb-status-message > span { overflow: hidden; text-overflow: ellipsis; }
 @keyframes wb-said { 0%, 98.6% { opacity: 1; } 100% { opacity: 0; visibility: hidden; } }
+/* A layout whose centre is a canvas has no status bar: the routine event floats over the canvas's foot instead */
+.wb-canvas-said { position: fixed; inset-block-end: var(--cds-spacing-05); inset-inline: var(--cds-spacing-05); z-index: 8; display: flex; justify-content: center; pointer-events: none; }
+.wb-canvas-said:empty { display: none; }
+.wb-canvas-said > .wb-status-message { display: block; max-inline-size: min(40rem, 100%); padding: var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-02); color: var(--cds-text-primary); box-shadow: 0 2px 6px rgb(0 0 0 / 30%); pointer-events: auto; }
+.wb-canvas-said > .wb-status-message > span { display: block; overflow-wrap: anywhere; }
 /* On a narrower window the message takes the room of the widget and token counts while it shows */
 @media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"]) { display: none; } }
 

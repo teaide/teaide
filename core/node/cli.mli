@@ -62,6 +62,10 @@ type t =
   | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
       (** Makes an app's folder from the example of its kind, in the person's widgets folder or [within]. *)
   | Bundle of { out : string }  (** Writes this build as a tar, for a remote of this platform that cannot get it over ssh. *)
+  | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
+      (** Writes the evidence pack of a project's changes in a period, read from its journal with no core. *)
+  | Evidence_verify of { pack : string; project : string option }
+      (** Checks a pack against the journal it cites: the project it names, or [project]. *)
   | Help
 
 type error =

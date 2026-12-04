@@ -231,6 +231,7 @@ let () =
           agent_retry = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           editor_focused = Widgets.Host.focus host;
           ref_focused = (fun ~ref:_ -> Lwt.return_unit);
+          evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
         }
       in
       Lwt_main.run

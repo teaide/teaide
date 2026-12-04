@@ -153,7 +153,7 @@ let () =
           ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None }));
           let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
           ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted; steered = None; reach = None }));
-          ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always }));
+          ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
           match (Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (Plain (call asked))), granted = asked) with
           | Return Agrees, true | Sleep, false -> true
           | _ -> false);
@@ -189,7 +189,7 @@ let () =
             (fun (before, granted, grant) ->
               let consent = Protocol.Consent_id (Printf.sprintf "past%d" (Log.last log)) in
               ignore (Log.append log ~session (Consent_asked { consent; asker = before; call = granted; steered = None; reach = None }));
-              Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant }))) grant)
+              Option.iter (fun grant -> ignore (Log.append log ~session (Consent_answered { consent; grant; by = None }))) grant)
             past;
           match (Lwt.state (Consent.ask log ~session asker (Plain call)), always) with
           | Return Agrees, true | Sleep, false -> true

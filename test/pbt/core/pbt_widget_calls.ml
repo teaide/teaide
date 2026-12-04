@@ -69,7 +69,7 @@ let () =
                  let asked =
                    List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; steered; _ } -> Some (consent, steered) | _ -> None) (Log.since log from)
                  in
-                 List.iter (fun (consent, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = call.answer }))) asked;
+                 List.iter (fun (consent, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = call.answer; by = None }))) asked;
                  let _ = Lwt_main.run pending in
                  let journaled =
                    List.filter_map

@@ -1286,6 +1286,39 @@ grantDecoder =
                         Decode.fail ("unknown grant " ++ tag)
             )
 
+type EvidenceScope
+    = EvidenceThisMonth
+    | EvidenceLastMonth
+    | EvidencePeriod { from : String, until : String }
+    | EvidenceChange { diff : DiffId }
+
+evidenceScopeDecoder : Decode.Decoder EvidenceScope
+evidenceScopeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "this_month" ->
+                        Decode.succeed EvidenceThisMonth
+
+                    "last_month" ->
+                        Decode.succeed EvidenceLastMonth
+
+                    "period" ->
+                        Decode.map2
+                            (\from until -> EvidencePeriod { from = from, until = until })
+                            (Decode.field "from" Decode.string)
+                            (Decode.field "until" Decode.string)
+
+                    "change" ->
+                        Decode.map
+                            (\diff -> EvidenceChange { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown evidence_scope " ++ tag)
+            )
+
 type CallReach
     = CallReads
     | CallChanges
@@ -2084,6 +2117,7 @@ type Problem
     | InviteUnknown { invite : String }
     | InviteRoleUnknown { role : String }
     | RosterUnwritten { path : String, report : String }
+    | EvidenceUnexported { report : String }
 
 problemDecoder : Decode.Decoder Problem
 problemDecoder =
@@ -2667,6 +2701,11 @@ problemDecoder =
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
+                    "evidence_unexported" ->
+                        Decode.map
+                            (\report -> EvidenceUnexported { report = report })
+                            (Decode.field "report" Decode.string)
+
                     _ ->
                         Decode.fail ("unknown problem " ++ tag)
             )
@@ -2682,6 +2721,7 @@ type Info
     | RulingRecorded { item : ReviewItem, standing : ReviewStanding }
     | GithubSaved { login : String }
     | SecretKept { integration : String, variable : String }
+    | EvidenceExported { html : String, json : String, changes : Int, independent : Int, exceptions : Int }
 
 infoDecoder : Decode.Decoder Info
 infoDecoder =
@@ -2739,6 +2779,15 @@ infoDecoder =
                             (\integration variable -> SecretKept { integration = integration, variable = variable })
                             (Decode.field "integration" Decode.string)
                             (Decode.field "variable" Decode.string)
+
+                    "evidence_exported" ->
+                        Decode.map5
+                            (\html json changes independent exceptions -> EvidenceExported { html = html, json = json, changes = changes, independent = independent, exceptions = exceptions })
+                            (Decode.field "html" Decode.string)
+                            (Decode.field "json" Decode.string)
+                            (Decode.field "changes" Decode.int)
+                            (Decode.field "independent" Decode.int)
+                            (Decode.field "exceptions" Decode.int)
 
                     _ ->
                         Decode.fail ("unknown info " ++ tag)
@@ -4154,6 +4203,22 @@ encodeAccessAnswer value =
             Encode.object [ ( "tag", Encode.string "deny" ) ]
 
 
+encodeEvidenceScope : EvidenceScope -> Encode.Value
+encodeEvidenceScope value =
+    case value of
+        EvidenceThisMonth ->
+            Encode.object [ ( "tag", Encode.string "this_month" ) ]
+
+        EvidenceLastMonth ->
+            Encode.object [ ( "tag", Encode.string "last_month" ) ]
+
+        EvidencePeriod fields ->
+            Encode.object [ ( "tag", Encode.string "period" ), ( "from", Encode.string fields.from ), ( "until", Encode.string fields.until ) ]
+
+        EvidenceChange fields ->
+            Encode.object [ ( "tag", Encode.string "change" ), ( "diff", Encode.string (diffIdToString fields.diff) ) ]
+
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -4428,6 +4493,7 @@ type Body
     | GoalEnded { goal : GoalId, ending : GoalEnding }
     | GoalMeasured { goal : GoalId, turns : Int, inputTokens : Int, cachedTokens : Int, outputTokens : Int, seconds : Float, waitedSeconds : Maybe Float }
     | AgentTouched { agent : AgentId, read : List String, changed : List String }
+    | AgentRan { agent : AgentId, command : String, code : Int }
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
     | AgentResumed { agent : AgentId, replayed : Int }
@@ -4435,7 +4501,7 @@ type Body
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach }
-    | ConsentAnswered { consent : ConsentId, grant : Grant }
+    | ConsentAnswered { consent : ConsentId, grant : Grant, by : Maybe Steerer }
     | IntegrationCalled { asker : Asker, call : ConsentCall }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
     | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
@@ -4554,6 +4620,7 @@ type Command
     | PullRule { pull : PullId, ruling : PullRuling }
     | AccessAnswer { access : AccessId, answer : AccessAnswer, note : String }
     | TrustGrant { runs : List String }
+    | EvidenceExport { scope : EvidenceScope }
 
 type Reply
     = Problem { problem : Problem }
@@ -4759,6 +4826,12 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "read" (Decode.list Decode.string))
                 (Decode.field "changed" (Decode.list Decode.string))
+        "agent.ran" ->
+            Decode.map3
+                (\agent command code -> AgentRan { agent = agent, command = command, code = code })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "command" Decode.string)
+                (Decode.field "code" Decode.int)
         "agent.stopped" ->
             Decode.map2
                 (\agent cause -> AgentStopped { agent = agent, cause = cause })
@@ -4802,10 +4875,11 @@ bodyDecoder kind =
                 (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
         "consent.answered" ->
-            Decode.map2
-                (\consent grant -> ConsentAnswered { consent = consent, grant = grant })
+            Decode.map3
+                (\consent grant by -> ConsentAnswered { consent = consent, grant = grant, by = by })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "grant" grantDecoder)
+                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "integration.called" ->
             Decode.map2
                 (\asker call -> IntegrationCalled { asker = asker, call = call })
@@ -5567,4 +5641,9 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "trust.grant" )
                 , ( "payload", Encode.object [ ( "runs", (Encode.list (\item -> Encode.string item) payload.runs) ) ] )
+                ]
+        EvidenceExport payload ->
+            Encode.object
+                [ ( "kind", Encode.string "evidence.export" )
+                , ( "payload", Encode.object [ ( "scope", (encodeEvidenceScope payload.scope) ) ] )
                 ]

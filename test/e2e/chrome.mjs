@@ -133,7 +133,7 @@ export const said = (page) =>
   page.evaluate(
     (packed) =>
       packed
-        ? (document.querySelector(".wb-status .wb-status-message, .st-startbar .st-said[role=status], .st-appbar .st-said[role=status]")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
+        ? (document.querySelector(".wb-status .wb-status-message, .wb-canvas-said .wb-status-message, .st-startbar .st-said[role=status], .st-appbar .st-said[role=status]")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
         : [...document.querySelectorAll("#notices cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? "").join(" | "),
     packed,
   );

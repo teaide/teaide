@@ -33,7 +33,7 @@ let told index story =
              | `Question -> (Protocol.Decision_asked { decision = Decision_id key; agent; question = "Which one?"; options = [ "A"; "B" ] }, Protocol.Decision_answered { decision = Decision_id key; choice = "A" })
              | `Consent ->
                  ( Protocol.Consent_asked { consent = Consent_id key; asker = For_agent agent; call = Teagent_question { question = "Send it?" }; steered = None; reach = None },
-                   Protocol.Consent_answered { consent = Consent_id key; grant = Once } )
+                   Protocol.Consent_answered { consent = Consent_id key; grant = Once; by = None } )
            in
            match answer with `Answered -> [ opened; closed ] | `Open -> [ opened ])
          story.asks)
