@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "author": "teaide",
   "kinds": [ "server", "view" ],
+  "scheme": "recipes",
   "rights": {
     "modules": {},
     "calls": [],

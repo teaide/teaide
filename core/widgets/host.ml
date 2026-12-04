@@ -68,6 +68,8 @@ type candidate = { compiled : Interp.t; manifest : Manifest.t; started : Live.t;
 type t = {
   log : Log.t;
   hub : Integration.Hub.t;
+  core : Servers.Core.t;  (** The core's root job, parent of each app server's job, and the mounts the servers answer. *)
+  serving : (string, Job.t) Hashtbl.t;  (** The job of each app server running now, by its scheme. *)
   project : string;
   folders : string list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
   packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
@@ -121,8 +123,10 @@ let last_good_file (workspace : workspace) pack =
 
 let fresh_stack last_good = { found = None; standing = Partial; states = []; context = `Null; generation = -1; last_good }
 
-let create log ~hub ~project ~session ~packs ~display ~workspace =
+let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
   {
+    core;
+    serving = Hashtbl.create 2;
     workspace;
     requested = Hashtbl.create 2;
     stacked =
@@ -151,8 +155,12 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     packs = Filename.concat project "packs" :: packs;
     packed = Hashtbl.create 4;
     teaide =
-      Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
-        (Device.hosted ~name:"Teaide"
+      List.concat_map
+        (Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> []))
+        [
+          Device.hosted ~name:"Schemes" ~source:Library.schemes
+            ~calls:[ ("schemes.list", Value.Pure); ("schemes.read", Value.Pure) ];
+          Device.hosted ~name:"Teaide"
            ~source:
              (String.concat "\n"
                 [
@@ -186,7 +194,8 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
              [
                ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" });
                ("teaide.open_file", Value.Pure);
-             ]);
+             ];
+        ];
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
     active = ref (`Assoc [ ("path", `Null) ]);
@@ -247,7 +256,7 @@ let failure : [< Live.error ] -> Protocol.widget_failure = function
   | `Undeclared (global : Value.global) -> Undeclared { module_name = global.module_name; name = global.name }
   | `Live report -> Misshaped { report }
 
-let devices t = t.teaide @ Integration.Hub.devices t.hub
+let devices t = (Device.Fetch :: t.teaide) @ Integration.Hub.devices t.hub
 
 let outlines t =
   List.filter_map
@@ -354,7 +363,7 @@ let called log ~session widget ~asked (bound : Integration.Hub.bound) =
         (Consent.gated log ~session (For_widget widget) (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
-  let devices = devices bus.host and untrusted = Integration.Hub.untrusted bus.host.hub in
+  let devices = devices bus.host and untrusted = "fetch" :: Integration.Hub.untrusted bus.host.hub in
   let answered ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
     let asked = Consent.steering ~untrusted sources in
@@ -382,6 +391,35 @@ let ran bus program task =
                 (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
                 (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
         (Option.bind Yojson.Safe.Util.(to_string_option (member "path" json)) (fun path -> Option.map (fun changes -> (path, changes)) changes))
+    else if name = "schemes.list" || name = "schemes.read" then
+      let field key = match snd (Value.plain argument) with Value.V_record fields -> Option.bind (List.assoc_opt key fields) (function Value.V_string text -> Some text | _ -> None) | _ -> None in
+      Option.fold
+        ~none:(Lwt.return_error (Value.V_string "malformed"))
+        ~some:(fun (scheme, path) ->
+          Lwt.map
+            (fun (response : Scheme.response) ->
+              match (response, name) with
+              | Listing entries, "schemes.list" ->
+                  Ok
+                    (Value.V_list
+                       (List.map
+                          (fun ({ name; kind; size } : Scheme.entry) ->
+                            Value.V_record
+                              [
+                                ("kind", V_constr { constructor = { module_name = "Scheme"; name = (match kind with File -> "File" | Folder -> "Folder") }; arguments = [] });
+                                ("name", V_string name);
+                                ("size", V_number (Float.of_int size));
+                              ])
+                          entries))
+              | Contents { text; _ }, "schemes.read" -> Ok (Value.V_string text)
+              | Missing path, _ -> Error (Value.V_string ("missing: " ^ path))
+              | Refused why, _ -> Error (Value.V_string ("refused: " ^ why))
+              | Unavailable why, _ -> Error (Value.V_string ("offline: " ^ why))
+              | (Listing _ | Contents _ | Done | Found _ | Stated _ | Unsupported), _ -> Error (Value.V_string ("refused: " ^ scheme ^ ": does not answer that")))
+            (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme
+               (if name = "schemes.list" then Scheme.List path else Scheme.Read path)))
+        (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
+    else if name = "fetch.get" || name = "fetch.post" then Device.fetched ~hosts:(Manifest.hosts bus.manifest) ~name argument
     else if name = "teaide.create_widget" then
       let json = match snd (Value.plain argument) with Value.V_json json -> json | _ -> `Null in
       Yojson.Safe.Util.(
@@ -605,7 +643,7 @@ let moved t name (running : running) =
     (listened t name running.manifest running.program running.live running.fed)
 
 let libraries sources =
-  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Scheme", Library.scheme) ] in
+  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer) ] in
   let imports text =
     List.filter_map
       (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
@@ -836,20 +874,20 @@ let run (t : t) =
               (Lazy.force events)
           in
           let standing =
-            Option.fold
-              ~none:
-                (Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
-                   (App_rights
-                      {
-                        app = Apps.App.Name.to_string app.name;
-                        title = app.title;
-                        version = Apps.App.Version.to_string app.version;
-                        author = app.author;
-                        standing = (if known then Known_author else Unknown_author);
-                        rights;
-                      });
-                 held)
-              ~some:(fun consent ->
+            match asked with
+            | None ->
+                Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
+                  (App_rights
+                     {
+                       app = Apps.App.Name.to_string app.name;
+                       title = app.title;
+                       version = Apps.App.Version.to_string app.version;
+                       author = app.author;
+                       standing = (if known then Known_author else Unknown_author);
+                       rights;
+                     });
+                held
+            | Some consent ->
                 Option.value ~default:held
                   (List.find_map
                      (fun (event : Protocol.event) ->
@@ -857,8 +895,7 @@ let run (t : t) =
                        | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Manifest.Granted
                        | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Manifest.Withheld
                        | _ -> None)
-                     (Lazy.force events)))
-              asked
+                     (Lazy.force events))
           in
           Hashtbl.replace standings (Apps.App.Name.to_string app.name) standing;
           standing
@@ -971,6 +1008,49 @@ let run (t : t) =
                 Lwt.bind (Lwt.pause ()) (fun () ->
                     Lwt.map
                       (fun built ->
+                        (match (making, built, known) with
+                        | Entry { app = { scheme = Some scheme; _ } as app; _ }, _, _ when name = fst app.entries -> (
+                            let scheme = Apps.App.Scheme_name.to_string scheme in
+                            let heard (state : Servers.Mounts.state) =
+                              append t
+                                (match state with
+                                | Online -> Mount_online { mount = scheme; widget = Some (Widget_id name) }
+                                | Offline why -> Mount_offline { mount = scheme; widget = Some (Widget_id name); why })
+                            in
+                            let mounted serving =
+                              Option.iter (fun job -> Job.kill job (app.title ^ " was loaded again")) (Hashtbl.find_opt t.serving scheme);
+                              Hashtbl.remove t.serving scheme;
+                              Servers.Mounts.mounted (Servers.Core.mounts t.core) ~name:scheme
+                                (Option.value ~default:Servers.Mounts.Reads
+                                   (List.find_map (function Apps.App.Kind.Filesystem -> Some Servers.Mounts.Writes | View | Canvas | Server | Agent | Layer | Game -> None) (fst app.kinds :: snd app.kinds)))
+                                ~heard serving
+                            in
+                            match (standing name app, built, known) with
+                            | Withheld, _, _ -> mounted (Stopped (app.title ^ " waits for you to allow the rights it asks for"))
+                            | Granted, Error _, Some { built = Running _; _ } -> ()
+                            | Granted, Error failure, (Some { built = Broken; _ } | None) -> mounted (Stopped (app.title ^ " does not load: " ^ failure_code failure))
+                            | Granted, Ok _, _ -> (
+                                let global = { Value.module_name = name; name = "server" } in
+                                match Lang.compile_modules (Lang.Calls.plugging (devices t) Lang.Calls.pure) (libraries (List.map snd modules) @ modules) ~entries:[ global ] with
+                                | Error report -> mounted (Stopped ("its server does not build: " ^ report))
+                                | Ok compiled -> (
+                                    let job =
+                                      Servers.Core.child t.core ~name:("app " ^ Apps.App.Name.to_string app.name ^ ", serving " ^ scheme ^ ":") ~journal:Job.Journal.unkept
+                                        (Os.only [] (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]))
+                                        Job.Quota.unlimited
+                                    in
+                                    let stopped why =
+                                      Job.kill job why;
+                                      mounted (Stopped why)
+                                    in
+                                    match Server.Program.started (Interp.load ~budget:(Each 5_000_000) ~space:(space t).widget compiled) global job with
+                                    | Error error -> stopped ("its server does not start: " ^ failure_code (failure error))
+                                    | Ok served when Server.Program.scheme served <> scheme ->
+                                        stopped (Printf.sprintf "its server answers %s:, and app.json says %s:" (Server.Program.scheme served) scheme)
+                                    | Ok served ->
+                                        mounted (Answering (Server.Program.answered served));
+                                        Hashtbl.replace t.serving scheme job)))
+                        | (Entry _ | Alone _ | Unreadable _), _, _ -> ());
                         let built =
                           match (built, known, making) with
                           | Ok running, _, _ -> Running running

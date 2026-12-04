@@ -15,6 +15,7 @@ let needed devices sources =
     (function
       | Device.Hosted hosted when List.mem hosted.name imported -> Some (hosted.name, List.map (fun (call, _) -> Handler.Ceiling.Call call) hosted.calls)
       | Device.Api api when List.mem (Api.name api) imported -> Some (Api.name api, [ Handler.Ceiling.Module { name = "api." ^ Api.name api; access = Acts } ])
+      | Device.Fetch when List.mem "Fetch" imported -> Some ("Fetch", [ Handler.Ceiling.Hosts [] ])
       | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> None)
     devices
 
@@ -33,7 +34,8 @@ let within rights standing devices sources =
     | Module m, Module n when under n.name m.name -> Some (Module { name = m.name; access = least m.access n.access })
     | Files x, Files y -> Some (Files (least x y))
     | Commands, Commands -> Some Commands
-    | (Call _ | Module _ | Files _ | Commands), _ -> None
+    | Hosts _, Hosts granted -> Some (Hosts granted)
+    | (Call _ | Module _ | Files _ | Commands | Hosts _), _ -> None
   in
   let asked = Apps.App.grants rights in
   let held =
@@ -45,7 +47,7 @@ let within rights standing devices sources =
             match grant with
             | Module { name; _ } -> Some (Handler.Ceiling.Module { name; access = Reads })
             | Call call when pure call -> Some grant
-            | Call _ | Commands -> None
+            | Call _ | Commands | Hosts _ -> None
             | Files _ -> Some (Files Reads))
           asked
   in
@@ -62,8 +64,10 @@ let within rights standing devices sources =
               (match wanted with
               | Handler.Ceiling.Call call :: _ -> Printf.sprintf "\"%s\": \"reads\" (or \"acts\") in rights.modules" (List.hd (String.split_on_char '.' call))
               | Module { name; _ } :: _ -> Printf.sprintf "\"%s\": \"acts\" in rights.modules" name
+              | Hosts _ :: _ -> "\"network\": { \"hosts\": [ ... ] } in rights"
               | (Files _ | Commands) :: _ | [] -> "rights.modules");
           }))
     (List.find_opt (fun (_, wanted) -> wanted <> [] && met wanted asked = []) imports)
 
 let ceiled t devices handler = Handler.ceiled t ~class_of:(Handler.class_of devices) handler
+let hosts t = List.concat_map (function Handler.Ceiling.Hosts hosts -> hosts | Module _ | Call _ | Files _ | Commands -> []) t

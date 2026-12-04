@@ -177,10 +177,11 @@ type Shown
     | Kept WidgetFailure
 
 
-{-| A widget as the log tells it, with the latest tree the display channel delivered.
+{-| A widget as the log tells it, with the latest tree the display channel delivered, and the folders its app serves that
+did not answer the last time they were asked, each with why.
 -}
 type alias Hosted =
-    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart }
+    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ) }
 
 
 {-| A surface's tree as the display channel delivered it.
@@ -287,6 +288,9 @@ settle body board =
                         )
                         board.goals
             }
+
+        mounted widget change =
+            Maybe.withDefault board (Maybe.map (\id -> { board | hosted = Dict.update (widgetIdToString id) (Maybe.map (\hosted -> { hosted | offline = change hosted.offline })) board.hosted }) widget)
 
         resolveDiff id resolution =
             { board | diffs = Dict.update (diffIdToString id) (Maybe.map (\d -> { d | resolution = resolution })) board.diffs }
@@ -893,6 +897,12 @@ settle body board =
                         board.hostedOrder ++ [ failed.widget ]
             }
 
+        MountOnline online ->
+            mounted online.widget (List.filter (\( mount, _ ) -> mount /= online.mount))
+
+        MountOffline offline ->
+            mounted offline.widget (\known -> List.filter (\( mount, _ ) -> mount /= offline.mount) known ++ [ ( offline.mount, offline.why ) ])
+
         WidgetKept kept ->
             let
                 key =
@@ -984,7 +994,7 @@ settle body board =
 
 unknown : WidgetId -> Hosted
 unknown id =
-    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [] }
+    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [], offline = [] }
 
 
 displayed : List Frame -> Board -> Board

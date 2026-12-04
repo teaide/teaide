@@ -202,7 +202,7 @@ let () =
           List.iter (fun body -> ignore (Log.append log ~session body)) bodies;
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-          let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project:dir hub) in
+          let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
           let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
           ignore (Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ()) ~person:dir ~arranged:(fst (Lwt.wait ())));
           let after = Log.since log 0 in

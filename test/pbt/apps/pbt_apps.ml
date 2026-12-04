@@ -74,7 +74,12 @@ let () =
           Result.bind rights (fun rights ->
               Apps.App.make ~name ~title ~author
                 ~version:(Option.get (Apps.App.Version.make ~major ~minor ~patch))
-                ~kinds:(List.hd kinds, List.tl kinds) ~rights ~entries:(List.hd entries, List.tl entries)))
+                ~kinds:(List.hd kinds, List.tl kinds)
+                ~scheme:
+                  (match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with
+                  | true -> Apps.App.Scheme_name.of_string (String.concat "" (String.split_on_char '-' (Apps.App.Name.to_string name)))
+                  | false -> None)
+                ~rights ~entries:(List.hd entries, List.tl entries)))
         (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries rights))) in
   Pbt.run
     [
@@ -93,6 +98,48 @@ let () =
           match Self.New_app.read text with
           | Some { name; starter } -> (Apps.App.Name.to_string name = hyphened && starter = expected) || Test.fail_reportf "%S read as %s, %s" text (Apps.App.Name.to_string name) (Apps.Starter.to_string starter)
           | None -> Test.fail_reportf "%S was not read as a new app" text);
+      Test.make
+        ~name:
+          "a widget's fetch reaches only the hosts its app.json lists, and only once the rights are granted: any other \
+           host is refused by the ceiling before anyone is asked, and by the fetch device too"
+        ~count:(Pbt.count 500)
+        ~print:(fun ((first, rest), host, standing, post) ->
+          Printf.sprintf "hosts %s; %s %s; %s" (String.concat ", " (first :: rest)) (match post with `Get -> "get" | `Post -> "post") host
+            (match standing with Widgets.Manifest.Granted -> "granted" | Withheld -> "withheld"))
+        Gen.(
+          quad
+            (pair (oneof_list [ "api.example.com"; "*.example.org"; "localhost:8080" ]) (map (List.sort_uniq compare) (list_size (int_range 0 2) (oneof_list [ "s3.example.com"; "*.example.org"; "data.example.net" ]))))
+            (oneof_list [ "api.example.com"; "evil.example.com"; "x.example.org"; "a.b.example.org"; "example.org"; "api.example.com.evil.net"; "localhost:8080"; "localhost:9090"; "s3.example.com"; "data.example.net"; "evil.net" ])
+            (oneof_list [ Widgets.Manifest.Granted; Withheld ])
+            (oneof_list [ `Get; `Post ]))
+        (fun ((first, rest), host, standing, post) ->
+          let listed = List.sort_uniq compare (first :: rest) in
+          let devices = [ Device.Fetch ] in
+          match
+            Result.bind
+              (Apps.App.rights ~modules:[] ~calls:[] ~files:No_files ~commands:No_commands ~network:(Hosts (List.hd listed, List.tl listed)))
+              (fun rights -> Widgets.Manifest.within rights standing devices [ "module Mine exposing (main)\n\nimport Fetch\n\nmain = 1" ])
+          with
+          | Error (`App error) -> Test.fail_reportf "the rights were refused: %s" (Apps.App.explained error)
+          | Error (`Manifest _) -> Test.fail_reportf "an app importing Fetch with network hosts did not load"
+          | Ok ceiling -> (
+              let url = "https://" ^ host ^ "/data" in
+              let name, argument =
+                match post with
+                | `Get -> ("fetch.get", Value.V_string url)
+                | `Post -> ("fetch.post", Value.V_record [ ("body", V_string "x"); ("url", V_string url) ])
+              in
+              let allowed = Result.is_ok (Tools.aimed ~hosts:listed url) in
+              let through = reached (fun _ handler -> Widgets.Manifest.ceiled ceiling devices handler) (Handler.class_of devices) (Value.Call { name; argument }) in
+              let hosts = Widgets.Manifest.hosts ceiling in
+              match (through, standing, allowed) with
+              | `Passed, Widgets.Manifest.Granted, true -> hosts = listed || Test.fail_reportf "the device would reach %s, not app.json's list" (String.concat ", " hosts)
+              | `Passed, _, _ -> Test.fail_reportf "%s reached the person or the network" url
+              | `Stopped, Granted, true -> Test.fail_reportf "%s, which app.json lists, was refused" url
+              | `Stopped, _, _ -> (
+                  match Lwt_main.run (Device.fetched ~hosts ~name argument) with
+                  | Error (Value.V_constr { constructor = { name = "NotGranted"; _ }; _ }) -> true
+                  | Ok _ | Error _ -> Test.fail_reportf "the fetch device did not refuse %s with hosts %s" url (String.concat ", " hosts))));
       Test.make ~name:"app.json prints and parses back to the same manifest" ~count:(Pbt.count 500)
         ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
         app

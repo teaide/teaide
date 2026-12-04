@@ -117,7 +117,7 @@ let () =
               ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> beside Skills [ "skills" ])
           in
           let shell_address, located = Lwt.wait () in
-          let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project:root_dir hub) in
+          let core = Servers.Core.started ~widest:(Agents.widest ~project:root_dir hub) in
           Servers.Core.served core ~project:root_dir;
           let studio =
             Studio.create log ~session ~project:root_dir ~core ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:shell_address
@@ -161,7 +161,7 @@ let () =
                    (Team.Roster.entries (Team.Door.roster door)))
           in
           let host =
-            Widgets.Host.create log ~hub ~project:root_dir ~session
+            Widgets.Host.create log ~hub ~core ~project:root_dir ~session
               ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ]
               ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door; members }
           in

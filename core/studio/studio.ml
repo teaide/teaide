@@ -41,7 +41,7 @@ let kept t caller ~(target : Protocol.design_target) ~label (viewport : Design.S
   let id = Design.Shot.id ~seq:(Log.last t.log + 1) viewport in
   let stored path content =
     Result.fold ~error:Lwt.return_error
-      ~ok:(fun (os, file) -> Lwt.map (Result.map_error (fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> `Store report)) (Tools.write (Os.workspace os) file content))
+      ~ok:(fun (os, file) -> Lwt.map (Result.map_error (fun (`Tools (Tools.Not_found report | Denied report | Conflict report | Unavailable report)) -> `Store report)) (Tools.write (Os.workspace os) file content))
       (Result.bind
          (Result.map_error (fun (`Root report) -> `Store report) (Servers.Root.granted ~project:t.project (Inside Design.Shot.folder)))
          (fun (os, folder) ->

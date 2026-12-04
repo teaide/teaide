@@ -9,7 +9,7 @@ type t
     besides the journal, for the self map. *)
 type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
-val widest : project:string -> Integration.Hub.t -> Os.t
+val widest : project:string -> Integration.Hub.t -> Servers.Mounts.t -> Os.t
 
 val create :
   Log.t ->

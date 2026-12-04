@@ -1,7 +1,28 @@
 (tests
- (names test_examples pbt_apps)
- (modules test_examples pbt_apps)
- (libraries pbt apps self widgets unix lwt lwt.unix yojson qcheck-core teagent.handler teagent.value teagent.device))
+ (names test_examples pbt_apps pbt_mounts)
+ (modules test_examples pbt_apps pbt_mounts)
+ (libraries
+  pbt
+  apps
+  self
+  servers
+  widgets
+  unix
+  lwt
+  lwt.unix
+  yojson
+  qcheck-core
+  teagent.handler
+  teagent.value
+  teagent.device
+  teagent.tools
+  teagent.lang
+  teagent.interp
+  teagent.job
+  teagent.os
+  teagent.run
+  teagent.scheme
+  teagent.server))
 
 (executable
  (name print_llms)

@@ -27,6 +27,9 @@
   teagent.device
   teagent.os
   teagent.tools
+  teagent.server
+  teagent.job
+  teagent.scheme
   servers
   sessions
   consent
@@ -36,7 +39,7 @@
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Scheme.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm)
  (action
   (with-stdout-to
    library.ml
@@ -55,8 +58,8 @@
     (cat lib/Action.elm)
     (echo "|elm}\n\nlet desktop = {elm|")
     (cat lib/Desktop.elm)
-    (echo "|elm}\n\nlet scheme = {elm|")
-    (cat lib/Scheme.elm)
+    (echo "|elm}\n\nlet schemes = {elm|")
+    (cat lib/Schemes.elm)
     (echo "|elm}\n")))))
 
 (rule

@@ -193,7 +193,7 @@ let waited_on_person t (Protocol.Goal_id key) agent promise =
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let steer_end side = { Kernel.End.channel = Hosted { name = "steer"; protocol = "String" }; side }
 let steered os = Result.value ~default:os (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] os)
-let widest ~project hub = Os.spaced max_int (steered (Servers.granted ~project ~apis:(Integration.Hub.apis hub) ~untrusted:[]))
+let widest ~project hub mounts = Os.spaced max_int (steered (Servers.Mounts.granted mounts ~project ~apis:(Integration.Hub.apis hub) ~untrusted:[]))
 
 let delivered t goal =
   let events = Log.since t.log 0 in
@@ -444,6 +444,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                "agents.step");
         append t (Agent_step { agent; step = !steps; description = now })
     | None, _, _, _, _ -> ());
+    (match event.happened with
+    | Logged (Performed { tool = Read path | Write { path; _ } | Edit { path; _ } | Grep { glob = path; _ }; result = Error _; _ }) ->
+        Option.iter
+          (fun (mount, why) ->
+            incr steps;
+            append t (Agent_step { agent; step = !steps; description = "offline: " ^ mount ^ ": " ^ why }))
+          (Servers.Mounts.offline (Servers.Core.mounts t.core) path)
+    | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> ());
     (match event.touched with
     | { read = []; changed = [] } -> ()
     | { read; changed } -> (
@@ -915,7 +923,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
     Servers.Core.child t.core ~name:("goal " ^ goal_key) ~journal:turns
-      (Os.spaced settings.tuning.space.agent (steered (Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub))))
+      (Os.spaced settings.tuning.space.agent (steered (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub))))
       (Servers.Meter.quota ~tokens:settings.budget)
   in
   let ran_out = ref None in
@@ -2159,7 +2167,7 @@ let ask t ~thread ~recalled ~context text =
            });
       let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
       let apis = usable t settings in
-      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.granted ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
+      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
       let workspace = Os.workspace os in
       let job =
         Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os

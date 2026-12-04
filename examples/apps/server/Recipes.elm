@@ -1,6 +1,7 @@
 module Recipes exposing (main, server)
 
-{-| Recipes: a server for the `recipes:` scheme, a read-only folder of recipes, with a view that browses it.
+{-| Recipes: a server for the `recipes:` scheme, a read-only folder of recipes mounted as `/recipes`, with a view that
+browses it.
 -}
 
 import Live
@@ -15,11 +16,9 @@ book =
     ]
 
 
-server : Scheme.Server ()
+server : Scheme.Server () Never
 server =
-    { scheme = "recipes"
-    , answer = \request model -> ( answer request, model )
-    }
+    Scheme.server { scheme = "recipes", init = (), answer = \request model -> ( answer request, model, Cmd.none ) }
 
 
 answer : Scheme.Request -> Scheme.Response
@@ -57,7 +56,7 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { listing = Tuple.first (server.answer (Scheme.List "") ()), opened = Nothing }, Cmd.none )
+        { init = ( { listing = answer (Scheme.List ""), opened = Nothing }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.none
@@ -68,12 +67,12 @@ update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
     case msg of
         Open path ->
-            ( { model | opened = Just ( path, Tuple.first (server.answer (Scheme.Read path) ()) ) }, Cmd.none )
+            ( { model | opened = Just ( path, answer (Scheme.Read path) ) }, Cmd.none )
 
 
 view : Model -> Widget Msg
 view model =
-    Widget.panel (server.scheme ++ ":")
+    Widget.panel "recipes:"
         [ case model.listing of
             Scheme.Listing entries ->
                 Widget.line (List.map (\entry -> Widget.button entry.name (Open entry.name)) entries)

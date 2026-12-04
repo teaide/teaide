@@ -14,3 +14,6 @@ type missing = { imported : string; right : string }
 val declared : Device.t list -> string list -> t
 val within : Apps.App.rights -> standing -> Device.t list -> string list -> (t, [> `Manifest of missing ]) result
 val ceiled : t -> Device.t list -> 'state Handler.t -> 'state Handler.t
+
+(** The hosts [fetch] may reach: app.json's [rights.network] when the app imports [Fetch] and holds its rights, else none. *)
+val hosts : t -> string list

@@ -41,7 +41,7 @@ let reached layer name =
            (fun (`Tools _) -> `Layer ("not a widget file: " ^ Name.to_string name))
            (Tools.Path.of_rooted ((folder :> string) ^ "/" ^ Name.to_string name ^ ".elm"))))
 
-let failed (`Tools (Tools.Not_found report | Denied report | Conflict report)) = `Layer report
+let failed (`Tools (Tools.Not_found report | Denied report | Conflict report | Unavailable report)) = `Layer report
 
 let written layer name source =
   Result.fold ~error:Lwt.return_error

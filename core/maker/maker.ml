@@ -704,7 +704,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
             (fun changes ->
               Lwt.map
                 (fun committed ->
-                  wrote := Result.fold ~ok:(fun () -> Committed) ~error:(fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> Refused report) committed;
+                  wrote := Result.fold ~ok:(fun () -> Committed) ~error:(fun (`Tools (Tools.Not_found report | Denied report | Conflict report | Unavailable report)) -> Refused report) committed;
                   committed)
                 (Tools.commit workspace changes));
           keep = (fun ~name _ -> Lwt.return_error (`Tools (Tools.Denied name)));

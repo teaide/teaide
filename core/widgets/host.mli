@@ -39,6 +39,7 @@ type refusal = Unproposable of Protocol.layer_scope | No_stack | Unbuilt of Prot
 val create :
   Log.t ->
   hub:Integration.Hub.t ->
+  core:Servers.Core.t ->
   project:string ->
   session:Protocol.session_id ->
   packs:string list ->

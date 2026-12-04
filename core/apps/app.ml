@@ -43,6 +43,18 @@ module Kind = struct
   let of_string text = List.find_opt (fun kind -> to_string kind = text) all
 end
 
+module Scheme_name = struct
+  type t = string
+
+  let of_string text =
+    match String.length text with
+    | 0 -> None
+    | length when length <= 40 && (match text.[0] with 'a' .. 'z' -> true | _ -> false) && String.for_all (function 'a' .. 'z' | '0' .. '9' -> true | _ -> false) text -> Some text
+    | _ -> None
+
+  let to_string name = name
+end
+
 type network = No_network | Hosts of string * string list
 type files = No_files | Files of Handler.Ceiling.access
 type commands = No_commands | Commands
@@ -61,6 +73,7 @@ type t = {
   version : Version.t;
   author : string;
   kinds : Kind.t * Kind.t list;
+  scheme : Scheme_name.t option;
   rights : rights;
   entries : string * string list;
 }
@@ -122,8 +135,14 @@ let rights ~modules ~calls ~files ~commands ~network =
   in
   Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network }
 
-let make ~name ~title ~version ~author ~kinds ~rights ~entries =
+let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~entries =
   let ( let* ) = Result.bind in
+  let* () =
+    match (List.find_map (function Kind.Server | Filesystem as kind -> Some kind | View | Canvas | Agent | Layer | Game -> None) (fst kinds :: snd kinds), scheme) with
+    | Some _, Some _ | None, None -> Ok ()
+    | Some _, None -> Error (`App (Missing "scheme"))
+    | None, Some _ -> misshaped "scheme" "left out: only a server or a filesystem answers a scheme"
+  in
   let line text = String.trim text <> "" && not (String.contains text '\n') in
   let* () = if line title then Ok () else misshaped "title" "one line of text" in
   let* () = if line author then Ok () else misshaped "author" "one line of text" in
@@ -140,18 +159,21 @@ let make ~name ~title ~version ~author ~kinds ~rights ~entries =
     then Ok ()
     else misshaped "entries" "module names such as StarField"
   in
-  Ok { name; title; version; author; kinds; rights; entries }
+  Ok { name; title; version; author; kinds; scheme; rights; entries }
 
 let to_json t =
   let access_to_string : Handler.Ceiling.access -> string = function Reads -> "reads" | Acts -> "acts" in
   let strings items = `List (List.map (fun item -> `String item) items) in
   `Assoc
-    [
+    ([
       ("name", `String (Name.to_string t.name));
       ("title", `String t.title);
       ("version", `String (Version.to_string t.version));
       ("author", `String t.author);
       ("kinds", strings (List.map Kind.to_string (fst t.kinds :: snd t.kinds)));
+    ]
+    @ Option.fold ~none:[] ~some:(fun scheme -> [ ("scheme", `String (Scheme_name.to_string scheme)) ]) t.scheme
+    @ [
       ( "rights",
         `Assoc
           [
@@ -162,7 +184,7 @@ let to_json t =
             ("network", match t.rights.network with No_network -> `String "none" | Hosts (first, rest) -> `Assoc [ ("hosts", strings (first :: rest)) ]);
           ] );
       ("entries", strings (fst t.entries :: snd t.entries));
-    ]
+    ])
 
 let of_json json =
   let ( let* ) = Result.bind in
@@ -187,7 +209,7 @@ let of_json json =
   in
   let some_of field = function [] -> misshaped field "at least one" | first :: rest -> Ok (first, rest) in
   let access field = text field "reads or acts" (function "reads" -> Some Handler.Ceiling.Reads | "acts" -> Some Acts | _ -> None) in
-  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "rights"; "entries" ] json in
+  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "entries" ] json in
   let required field = Option.fold ~none:(Error (`App (Missing field))) ~some:Result.ok (List.assoc_opt field top) in
   let* name = Result.bind (required "name") (text "name" "lowercase words joined by hyphens, such as star-field" Name.of_string) in
   let* title = Result.bind (required "title") (text "title" "text" Option.some) in
@@ -198,6 +220,11 @@ let of_json json =
         Result.bind
           (texts "kinds" (String.concat ", " (List.map Kind.to_string Kind.all)) Kind.of_string kinds)
           (some_of "kinds"))
+  in
+  let* scheme =
+    Option.fold ~none:(Ok None)
+      ~some:(fun scheme -> Result.map Option.some (text "scheme" "lowercase letters and digits starting with a letter, such as recipes" Scheme_name.of_string scheme))
+      (List.assoc_opt "scheme" top)
   in
   let* entries = Result.bind (required "entries") (fun entries -> Result.bind (texts "entries" "module names" Option.some entries) (some_of "entries")) in
   let* given = fields "rights" [ "modules"; "calls"; "files"; "commands"; "network" ] (Option.value ~default:(`Assoc []) (List.assoc_opt "rights" top)) in
@@ -232,7 +259,7 @@ let of_json json =
     | Some _ -> misshaped "rights.network" "none, or {\"hosts\": [...]}"
   in
   let* rights = rights ~modules ~calls ~files ~commands ~network in
-  make ~name ~title ~version ~author ~kinds ~rights ~entries
+  make ~name ~title ~version ~author ~kinds ~scheme ~rights ~entries
 
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`App (Not_json report))
 let print t = Yojson.Safe.pretty_to_string (to_json t) ^ "\n"
@@ -241,7 +268,8 @@ let grants rights =
   List.map (fun (name, access) -> Handler.Ceiling.Module { name; access }) rights.modules
   @ List.map (fun call -> Handler.Ceiling.Call call) rights.calls
   @ (match rights.files with No_files -> [] | Files access -> [ Handler.Ceiling.Files access ])
-  @ match rights.commands with No_commands -> [] | Commands -> [ Handler.Ceiling.Commands ]
+  @ (match rights.commands with No_commands -> [] | Commands -> [ Handler.Ceiling.Commands ])
+  @ match rights.network with No_network -> [] | Hosts (first, rest) -> [ Handler.Ceiling.Hosts (first :: rest) ]
 
 let lines rights =
   List.map

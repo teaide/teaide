@@ -203,7 +203,7 @@ let observed ?(asked = wish) plan =
       (Lwt.pick
          [
            (let open Lwt.Syntax in
-            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning (Servers.Meter.bounded (Servers.Core.started ~widest:(fun () -> Servers.granted ~project:(at "model") ~apis:[] ~untrusted:[])) ~name:"maker trial" ~project:(at "model") ~journal:Job.Journal.unkept ~tokens:max_int model) asked in
+            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning (Servers.Meter.bounded (Servers.Core.started ~widest:(fun _ -> Servers.granted ~project:(at "model") ~apis:[] ~untrusted:[])) ~name:"maker trial" ~project:(at "model") ~journal:Job.Journal.unkept ~tokens:max_int model) asked in
             let+ () = Lwt_unix.sleep 0.05 in
             ended);
            Lwt.map (fun () -> Maker.Cut "the test gave up after 20 s") (Lwt_unix.sleep 20.);

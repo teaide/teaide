@@ -950,6 +950,8 @@ let protocol =
           fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
         };
         { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
+        { kind = "mount.online"; fields = [ field "mount" String; field "widget" (Option (Id "widget")) ] };
+        { kind = "mount.offline"; fields = [ field "mount" String; field "widget" (Option (Id "widget")); field "why" String ] };
         {
           kind = "widget.live";
           fields = [ field "widget" (Id "widget"); field "shape" (Variant "widget_shape"); field "parts" (List (Variant "widget_part")) ];

@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "author": "teaide",
   "kinds": [ "filesystem", "view" ],
+  "scheme": "scratch",
   "rights": {
     "modules": {},
     "calls": [],

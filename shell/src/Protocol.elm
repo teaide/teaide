@@ -4482,6 +4482,8 @@ type Body
     | WidgetInstalled { widget : WidgetId, title : String, source : String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
+    | MountOnline { mount : String, widget : Maybe WidgetId }
+    | MountOffline { mount : String, widget : Maybe WidgetId, why : String }
     | WidgetLive { widget : WidgetId, shape : WidgetShape, parts : List WidgetPart }
     | PersonInvited { person : PersonId, name : String, colour : String, role : Role }
     | DevicePaired { device : DeviceId, name : String, pairing : String }
@@ -4758,6 +4760,17 @@ bodyDecoder kind =
                 (\widget failure -> WidgetKept { widget = widget, failure = failure })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "failure" widgetFailureDecoder)
+        "mount.online" ->
+            Decode.map2
+                (\mount widget -> MountOnline { mount = mount, widget = widget })
+                (Decode.field "mount" Decode.string)
+                (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
+        "mount.offline" ->
+            Decode.map3
+                (\mount widget why -> MountOffline { mount = mount, widget = widget, why = why })
+                (Decode.field "mount" Decode.string)
+                (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
+                (Decode.field "why" Decode.string)
         "widget.live" ->
             Decode.map3
                 (\widget shape parts -> WidgetLive { widget = widget, shape = shape, parts = parts })

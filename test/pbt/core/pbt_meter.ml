@@ -29,7 +29,7 @@ let agents_in dir =
   let log = Result.get_ok (Log.open_ ~dir) in
   let hub = Integration.Hub.start ~project:dir ~path:[] in
   let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-  let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project:dir hub) in
+  let core = Servers.Core.started ~widest:(Agents.widest ~project:dir hub) in
   let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
   let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir in
   ( log,

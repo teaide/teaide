@@ -50,14 +50,99 @@ let confined ~opened os =
 
 let granted ~project ~apis ~untrusted = Os.untrusting untrusted (confined ~opened:[] (Os.granted project ~net:[] ~apis))
 
+module Mounts = struct
+  type access = Reads | Writes
+  type state = Online | Offline of string
+  type serving = Answering of (Scheme.request -> Scheme.response Lwt.t) | Stopped of string
+
+  (** One mount: what agents may do in it, what answers it now, how it last answered, and who hears when that changes. *)
+  type mount = { access : access; mutable serving : serving; mutable state : state; heard : state -> unit }
+
+  (** The mounts in the order they came, and each OS built over them so far, by project and APIs, until the mounts change. *)
+  type t = { mutable mounts : (string * mount) list; mutable built : ((string * string list) * Os.t) list }
+
+  let settled mount state =
+    match mount.state = state with
+    | true -> ()
+    | false ->
+        mount.state <- state;
+        mount.heard state
+
+  let mounted t ~name access ~heard serving =
+    let state = match serving with Answering _ -> Online | Stopped why -> Offline why in
+    match List.assoc_opt name t.mounts with
+    | Some mount when mount.access = access ->
+        mount.serving <- serving;
+        settled mount state
+    | Some _ | None ->
+        t.mounts <- List.remove_assoc name t.mounts @ [ (name, { access; serving; state; heard }) ];
+        t.built <- [];
+        heard state
+
+  let unmounted t ~name =
+    if List.mem_assoc name t.mounts then begin
+      t.mounts <- List.remove_assoc name t.mounts;
+      t.built <- []
+    end
+
+  let answered t ~name request =
+    Option.fold
+      ~none:(Lwt.return (Scheme.Unavailable ("nothing is mounted as /" ^ name)))
+      ~some:(fun mount ->
+        Lwt.map
+          (fun (response : Scheme.response) ->
+            settled mount (match response with Unavailable why -> Offline why | Listing _ | Contents _ | Done | Found _ | Stated _ | Missing _ | Refused _ | Unsupported -> Online);
+            response)
+          (match mount.serving with Answering answer -> answer request | Stopped why -> Lwt.return (Scheme.Unavailable why)))
+      (List.assoc_opt name t.mounts)
+
+  let offline t path =
+    List.find_map
+      (fun (name, mount) ->
+        match (mount.state, String.equal path ("/" ^ name) || String.starts_with ~prefix:("/" ^ name ^ "/") path) with
+        | Offline why, true -> Some ("/" ^ name, why)
+        | (Online | Offline _), _ -> None)
+      t.mounts
+
+  let granted t ~project ~apis ~untrusted =
+    let key = (project, List.map Api.name apis) in
+    let mounted =
+      match List.assoc_opt key t.built with
+      | Some os -> os
+      | None ->
+          let os =
+            List.fold_left
+              (fun os (name, mount) ->
+                Result.fold ~ok:Fun.id
+                  ~error:(fun why ->
+                    settled mount (Offline why);
+                    os)
+                  (match name with
+                  | "steer" | "layer" -> Error ("/" ^ name ^ " is a name the core keeps for itself")
+                  | _ ->
+                      Result.bind (Os.serving name (fun request -> answered t ~name request) os) (fun (os, path) ->
+                          Os.granting [ (name, Kernel.Handle.granted (Under path) (match mount.access with Reads -> [ Read ] | Writes -> [ Read; Write ])) ] os)))
+              (Os.granted project ~net:[] ~apis) t.mounts
+          in
+          t.built <- (key, os) :: t.built;
+          os
+    in
+    Os.untrusting untrusted (confined ~opened:[] mounted)
+end
+
 module Core = struct
   (** Whether the root is served to [teagent --attach], and where. *)
   type serving = Unserved | Serving of { socket : string; server : unit Lwt.t }
 
-  type t = { widest : unit -> Os.t; mutable root : Job.t; mutable serving : serving }
+  type t = { widest : Mounts.t -> Os.t; mounts : Mounts.t; mutable root : Job.t; mutable serving : serving }
 
   let rooted os = Job.root ~name:"teaide" ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept os Job.Quota.unlimited
-  let started ~widest = { widest; root = rooted (widest ()); serving = Unserved }
+
+  let started ~widest =
+    let mounts = { Mounts.mounts = []; built = [] } in
+    { widest; mounts; root = rooted (widest mounts); serving = Unserved }
+
+  let mounts t = t.mounts
 
   let listened t socket =
     (match t.serving with Unserved -> () | Serving { server; _ } -> Lwt.cancel server);
@@ -93,7 +178,7 @@ module Core = struct
     match under t.root with
     | Ok job -> job
     | Error _ -> (
-        let widest = t.widest () in
+        let widest = t.widest t.mounts in
         match Os.within ~parent:widest os with
         | Error _ -> own ()
         | Ok _ ->
@@ -216,7 +301,7 @@ module Root = struct
              Result.map
                (fun path -> (os, path))
                (Result.map_error
-                  (fun (`Tools (Tools.Not_found report | Denied report | Conflict report)) -> "not a folder of the project: " ^ report)
+                  (fun (`Tools (Tools.Not_found report | Denied report | Conflict report | Unavailable report)) -> "not a folder of the project: " ^ report)
                   (Tools.Path.of_string (String.concat "/" names)))
          | Outside directory -> Os.binding "layer" directory os)
          (fun (os, path) ->

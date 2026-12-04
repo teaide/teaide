@@ -31,10 +31,13 @@ let write order ~within =
   let title =
     String.capitalize_ascii (String.concat " " (String.split_on_char '-' (Apps.App.Name.to_string order.name)))
   in
+  let scheme =
+    Option.bind base.scheme (fun _ -> Apps.App.Scheme_name.of_string (String.concat "" (String.split_on_char '-' (Apps.App.Name.to_string order.name))))
+  in
   let* app =
     Result.map_error
       (fun (`App error) -> unmade (Apps.App.explained error))
-      (Apps.App.make ~name:order.name ~title ~version:base.version ~author:order.author ~kinds:base.kinds ~rights:base.rights ~entries:(module_name, []))
+      (Apps.App.make ~name:order.name ~title ~version:base.version ~author:order.author ~kinds:base.kinds ~scheme ~rights:base.rights ~entries:(module_name, []))
   in
   let* replay =
     match Yojson.Safe.from_string example.replay with
@@ -46,6 +49,16 @@ let write order ~within =
     |> replaced ~old:("module " ^ example.module_name ^ " exposing") ~by:("module " ^ module_name ^ " exposing")
     |> replaced ~old:("{-| " ^ base.title ^ ":") ~by:("{-| " ^ title ^ ":")
     |> replaced ~old:("\"" ^ base.title ^ "\"") ~by:("\"" ^ title ^ "\"")
+    |> fun source ->
+    Option.fold ~none:source
+      ~some:(fun (was, now) ->
+        let was = Apps.App.Scheme_name.to_string was and now = Apps.App.Scheme_name.to_string now in
+        source
+        |> replaced ~old:("scheme = \"" ^ was ^ "\"") ~by:("scheme = \"" ^ now ^ "\"")
+        |> replaced ~old:("\"" ^ was ^ ":") ~by:("\"" ^ now ^ ":")
+        |> replaced ~old:("`" ^ was ^ ":`") ~by:("`" ^ now ^ ":`")
+        |> replaced ~old:("`/" ^ was ^ "`") ~by:("`/" ^ now ^ "`"))
+      (Option.bind base.scheme (fun was -> Option.map (fun now -> (was, now)) app.scheme))
   in
   let folder = Filename.concat within (Apps.App.Name.to_string order.name) in
   let rec made dir =

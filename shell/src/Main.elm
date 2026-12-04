@@ -9377,16 +9377,27 @@ drawn drawing scope hosted =
 
                         _ ->
                             Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+
+        mounts =
+            case hosted.offline of
+                [] ->
+                    own
+
+                offline ->
+                    Stack Column
+                        (List.map (\( mount, why ) -> Notification { kind = Widget.Warning, title = "offline: " ++ why, subtitle = "/" ++ mount ++ " does not answer; agents that read it are told to try again later." }) offline
+                            ++ [ own ]
+                        )
     in
-    Maybe.withDefault own
+    Maybe.withDefault mounts
         (Maybe.map
             (\notice ->
-                case own of
+                case mounts of
                     Skeleton _ ->
                         notice
 
                     _ ->
-                        Stack Column [ notice, own ]
+                        Stack Column [ notice, mounts ]
             )
             (Outage.shown drawing.catalog hosted.source KeepSecret)
         )

@@ -177,8 +177,9 @@ let () =
       let kernel = Commands.create log (Workspace.at project) ~toolchain ~session in
       let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
       let display = Display.create () in
+      let core = Servers.Core.started ~widest:(Agents.widest ~project hub) in
       let host =
-        Widgets.Host.create log ~hub ~project ~session
+        Widgets.Host.create log ~hub ~core ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
           ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []) }
@@ -187,7 +188,6 @@ let () =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
           ~built_in:(List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "skills" ])
       in
-      let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project hub) in
       let studio = Studio.create log ~session ~project ~core ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:(fst (Lwt.wait ())) in
       ignore (Studio.host studio hub);
       let agents = Agents.create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:(Filename.concat project ".teaide-person") ~arranged:(fst (Lwt.wait ())) in

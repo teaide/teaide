@@ -30,6 +30,15 @@ module Kind : sig
   val to_string : t -> string
 end
 
+(** The scheme a server or filesystem app answers, and the folder [/<scheme>] it is mounted as: lowercase letters and
+    digits starting with a letter, at most 40 characters, such as [recipes]. *)
+module Scheme_name : sig
+  type t
+
+  val of_string : string -> t option
+  val to_string : t -> string
+end
+
 (** Whether an app may reach the network, and where. *)
 type network = No_network | Hosts of string * string list
 
@@ -54,6 +63,7 @@ type t = private {
   version : Version.t;
   author : string;
   kinds : Kind.t * Kind.t list;
+  scheme : Scheme_name.t option;  (** Present exactly when [kinds] holds [server] or [filesystem]. *)
   rights : rights;
   entries : string * string list;  (** The modules whose [main] runs, each a program of its own. *)
 }
@@ -80,6 +90,7 @@ val make :
   version:Version.t ->
   author:string ->
   kinds:Kind.t * Kind.t list ->
+  scheme:Scheme_name.t option ->
   rights:rights ->
   entries:string * string list ->
   (t, [> `App of error ]) result

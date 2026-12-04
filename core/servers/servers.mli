@@ -16,11 +16,36 @@ module Journal : sig
   val recorded : string -> Driver.event list
 end
 
+(** Folders that programs or the host serve with the scheme protocol, mounted as [/<name>] in the OS of every goal,
+    question and the core's root through a handle of that name (R-T168, docs/apps.md): an app's server or filesystem,
+    later a machine over ssh. Each answers through here, so a server that restarts keeps its mount, a stopped one
+    answers [Unavailable], and whoever mounted it hears when it goes offline or comes back. *)
+module Mounts : sig
+  type t
+
+  (** What a mount's handle lets agents do: read it, or write it too, each write staged until the person approves it. *)
+  type access = Reads | Writes
+
+  (** How a mount answered last. *)
+  type state = Online | Offline of string
+
+  (** What answers a mount now: a server, or nothing, and why. *)
+  type serving = Answering of (Scheme.request -> Scheme.response Lwt.t) | Stopped of string
+
+  val mounted : t -> name:string -> access -> heard:(state -> unit) -> serving -> unit
+  val unmounted : t -> name:string -> unit
+  val answered : t -> name:string -> Scheme.request -> Scheme.response Lwt.t
+  val offline : t -> string -> (string * string) option
+
+  val granted : t -> project:string -> apis:Api.t list -> untrusted:string list -> Os.t
+end
+
 (** The core's root job, parent of every goal's, question's and review's, served to [teagent --attach] (K6). *)
 module Core : sig
   type t
 
-  val started : widest:(unit -> Os.t) -> t
+  val started : widest:(Mounts.t -> Os.t) -> t
+  val mounts : t -> Mounts.t
   val served : t -> project:string -> unit
   val child : t -> name:string -> journal:Job.Journal.t -> Os.t -> Job.Quota.t -> Job.t
 end

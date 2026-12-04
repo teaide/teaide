@@ -74,7 +74,9 @@ let page =
       ("Live", "A long-lived program: `Live.program { init, update, view, subscriptions }`, the Elm architecture. `Live.attempt` runs a task and gives its result as a message; `Live.listen` follows a source.", Agent.live);
       ("Canvas", "A drawing in a view, through `Widget.drawing`: `Canvas.gl` for WebGL with GLSL shaders as strings, `Canvas.draw` for 2D paths, text and images (data: URLs only). `Time` is the shell's clock, set on every frame; `Canvas.onPointer` gets presses, releases and moves in the canvas's coordinates.", Agent.canvas);
       ("Bus", "What TeaIDE tells a widget: agents, goals, sessions, people and more. `Bus.on Bus.agents GotAgents` in subscriptions; it needs `\"listen\": \"reads\"` in app.json.", Library.bus);
-      ("Scheme", "The protocol of a server for a scheme, and of a filesystem.", Library.scheme);
+      ("Scheme", "The protocol of a server for a scheme, and of a filesystem: build one with `Scheme.server { scheme, init, answer }`.", Agent.scheme);
+      ("Schemes", "Another app's scheme, read from a widget: `Schemes.list \"recipes\" \"\"` and `Schemes.read \"recipes\" \"tea.md\"`, tasks you run with `Live.attempt`. It needs `\"schemes\": \"reads\"` in app.json.", Library.schemes);
+      ("Fetch", "The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.", Device.source Device.Fetch);
     ]
   in
   let example (example : Examples.t) =
@@ -124,8 +126,9 @@ let page =
               "  \"version\": \"0.1.0\",                   // major.minor.patch";
               "  \"author\": \"your-handle\",              // an author TeaIDE does not know gets no network and no project writes until the person allows them";
               "  \"kinds\": [ \"canvas\" ],                // view, canvas, server, filesystem, agent, layer, game: at least one";
+              "  \"scheme\": \"stars\",                    // only with server or filesystem: the scheme it answers and its folder /stars";
               "  \"rights\": {                           // every field optional; what is left out is not granted";
-              "    \"modules\": { \"listen\": \"reads\" },  // module name to reads or acts: listen (feeds and the Bus), an integration's module such as jira, api.Github";
+              "    \"modules\": { \"listen\": \"reads\" },  // module name to reads or acts: listen (feeds and the Bus), schemes, an integration's module such as jira, api.Github";
               "    \"calls\": [ \"teaide.open_file\" ],    // single calls by full name";
               "    \"files\": \"none\",                    // none, reads or acts";
               "    \"commands\": \"none\",                 // none or run";
@@ -145,7 +148,8 @@ let page =
            "- A widget's program has 32 MiB of text and lists and 5,000,000 interpreter steps per update; a canvas side is at most 16384 pixels.";
            "- Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.";
            "- Keys: `Widget.keys [ ( \"ArrowLeft\", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.";
-           "- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.";
+           "- The network: import `Fetch` and list the hosts in `rights.network` (`api.example.com`, or `*.example.com` for every name under it). Nothing else is reachable, a redirect is not followed, and an app from an author the person does not know has no network until they allow it.";
+           "- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Schemes`, `Fetch`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.";
          ];
        "## Replay tests";
        String.concat "\n"
@@ -163,9 +167,11 @@ let page =
        "## The scheme protocol for servers";
        String.concat "\n"
          [
-           "A server answers a scheme (`recipes:`, `game:`, `s3:`) with `Scheme.Server model = { scheme, answer : Request -> model -> ( Response, model ) }`. A request is `List folder`, `Read path`, `Write path text` or `Remove path`, paths relative to the scheme's root (\"\" is the root); a response is `Listing entries`, `Contents text`, `Done`, `Missing path` or `Refused why`. A filesystem is a server whose paths are files and folders.";
+           "A server answers a scheme (`recipes:`, `game:`, `s3:`). Expose `server : Scheme.Server model Never` from the first module in `entries`, built with `Scheme.server { scheme, init, answer }`, where `answer : Scheme.Request -> model -> ( Scheme.Response, model, Cmd msg )`. A request is `List folder`, `Read path`, `Write path text` or `Remove path`, paths relative to the scheme's root (\"\" is the root); a response is `Listing entries`, `Contents text`, `Done`, `Missing path` or `Refused why`. A filesystem is a server whose paths are files and folders. Answer with `Cmd.none`: an answer with commands is refused for now.";
            "";
-           "Not built yet: TeaIDE does not route a scheme to an app, and no one can mount an app's folder in a namespace. Until it does, expose `server` from the entry module and call `server.answer` from your own view, as the two examples below do; the same value is what the host will mount.";
+           "An app whose `kinds` hold `server` or `filesystem` names its scheme in app.json's `scheme`, the same as the server's. Once the person allows its rights, TeaIDE runs `server` on its own, keeps its model between requests, and mounts it as the folder `/<scheme>` for every agent, through a handle named after the scheme: an agent reads and greps it like a folder of the project (`readIn recipes \"tea.md\"`, `grepIn recipes { pattern = \"tea\", glob = \"**\" }`). A `server` app is mounted read-only. A `filesystem` app is writable: an agent's writes wait in its diff, and your server sees `Write` or `Remove` only after the person approves it. Other widgets read it with the `Schemes` module. Each request has the program's 5,000,000 steps. While the server does not run (the app does not load, or the person has not allowed it yet) the folder is offline, and its card says why.";
+           "";
+           "The server and the view are two programs: the view does not reach the served model. The examples below call their own `answer` on a copy in their view, which is what a replay test can check.";
          ];
        "## The modules an app imports";
      ]

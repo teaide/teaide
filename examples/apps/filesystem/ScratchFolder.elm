@@ -1,7 +1,7 @@
 module ScratchFolder exposing (main, server)
 
-{-| Scratch folder: a filesystem kept in memory, served as the `scratch:` scheme, with a view to browse, write and
-remove its files.
+{-| Scratch folder: a filesystem kept in memory, served as the `scratch:` scheme and mounted as the folder `/scratch`,
+with a view to browse, write and remove the files of a copy of its own.
 -}
 
 import Dict exposing (Dict)
@@ -14,41 +14,46 @@ type alias Files =
     Dict String String
 
 
-server : Scheme.Server Files
+seed : Files
+seed =
+    Dict.fromList [ ( "hello.txt", "Hello from memory." ), ( "notes/todo.txt", "Buy tea." ) ]
+
+
+server : Scheme.Server Files Never
 server =
-    { scheme = "scratch", answer = answer }
+    Scheme.server { scheme = "scratch", init = seed, answer = answer }
 
 
-answer : Scheme.Request -> Files -> ( Scheme.Response, Files )
+answer : Scheme.Request -> Files -> ( Scheme.Response, Files, Cmd msg )
 answer request files =
     case request of
         Scheme.List folder ->
             case ( children folder files, folder ) of
                 ( [], "" ) ->
-                    ( Scheme.Listing [], files )
+                    ( Scheme.Listing [], files, Cmd.none )
 
                 ( [], _ ) ->
-                    ( Scheme.Missing folder, files )
+                    ( Scheme.Missing folder, files, Cmd.none )
 
                 ( entries, _ ) ->
-                    ( Scheme.Listing entries, files )
+                    ( Scheme.Listing entries, files, Cmd.none )
 
         Scheme.Read path ->
-            ( Maybe.withDefault (Scheme.Missing path) (Maybe.map Scheme.Contents (Dict.get path files)), files )
+            ( Maybe.withDefault (Scheme.Missing path) (Maybe.map Scheme.Contents (Dict.get path files)), files, Cmd.none )
 
         Scheme.Write path text ->
             if String.isEmpty path || String.endsWith "/" path then
-                ( Scheme.Refused "a file needs a name", files )
+                ( Scheme.Refused "a file needs a name", files, Cmd.none )
 
             else
-                ( Scheme.Done, Dict.insert path text files )
+                ( Scheme.Done, Dict.insert path text files, Cmd.none )
 
         Scheme.Remove path ->
             if Dict.member path files then
-                ( Scheme.Done, Dict.remove path files )
+                ( Scheme.Done, Dict.remove path files, Cmd.none )
 
             else
-                ( Scheme.Missing path, files )
+                ( Scheme.Missing path, files, Cmd.none )
 
 
 children : String -> Files -> List Scheme.Entry
@@ -106,7 +111,7 @@ main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
         { init =
-            ( { files = Dict.fromList [ ( "hello.txt", "Hello from memory." ), ( "notes/todo.txt", "Buy tea." ) ]
+            ( { files = seed
               , folder = ""
               , opened = Nothing
               , said = ""
@@ -124,8 +129,8 @@ update msg model =
     let
         asked request =
             let
-                ( response, files ) =
-                    server.answer request model.files
+                ( response, files, _ ) =
+                    answer request model.files
             in
             ( response, { model | files = files } )
     in
@@ -162,8 +167,16 @@ update msg model =
 
 view : Model -> Widget Msg
 view model =
-    Widget.panel (server.scheme ++ ":/" ++ model.folder)
-        [ case Tuple.first (server.answer (Scheme.List model.folder) model.files) of
+    let
+        answered request =
+            let
+                ( response, _, _ ) =
+                    answer request model.files
+            in
+            response
+    in
+    Widget.panel ("scratch:/" ++ model.folder)
+        [ case answered (Scheme.List model.folder) of
             Scheme.Listing entries ->
                 Widget.line
                     ((if model.folder == "" then
@@ -187,7 +200,7 @@ view model =
             _ ->
                 Widget.muted "This folder is empty."
         , Widget.field "name.txt: text" Wrote
-        , case Maybe.map (\path -> ( path, Tuple.first (server.answer (Scheme.Read path) model.files) )) model.opened of
+        , case Maybe.map (\path -> ( path, answered (Scheme.Read path) )) model.opened of
             Just ( path, Scheme.Contents text ) ->
                 Widget.column [ Widget.heading path, Widget.text text, Widget.button ("Remove " ++ path) (Removed path) ]
 

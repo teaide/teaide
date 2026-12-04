@@ -33,7 +33,9 @@ let () =
           (fun folder ->
             let hub = Integration.Hub.start ~project ~path:(Integration.Hub.near Sys.executable_name) in
             ignore (Node.Served.host hub ~project ~room:Node.Served.Project);
-            Widgets.Host.create log ~hub ~project ~session ~packs:[ folder ] ~display
+            Widgets.Host.create log ~hub
+              ~core:(Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]))
+              ~project ~session ~packs:[ folder ] ~display
               ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []) })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
