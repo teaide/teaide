@@ -908,6 +908,18 @@ let protocol =
         };
         { kind = "goal.ended"; fields = [ field "goal" (Id "goal"); field "ending" (Variant "goal_ending") ] };
         {
+          kind = "goal.measured";
+          fields =
+            [
+              field "goal" (Id "goal");
+              field "turns" Int;
+              field "input_tokens" Int;
+              field "cached_tokens" Int;
+              field "output_tokens" Int;
+              field "seconds" Float;
+            ];
+        };
+        {
           kind = "agent.touched";
           fields = [ field "agent" (Id "agent"); field "read" (List String); field "changed" (List String) ];
         };

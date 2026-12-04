@@ -35,6 +35,10 @@ let defaults ~project ~person =
       tuning = Tuning.stock;
     }
     [
+      (match read (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) with
+      | `Assoc fields -> (
+          match List.assoc_opt "steps" fields with Some (`Assoc _ as steps) -> `Assoc [ ("tuning", `Assoc [ ("steps", steps) ]) ] | _ -> `Assoc [])
+      | _ -> `Assoc []);
       (match Trust.standing ~project with Trusted -> read (List.fold_left Filename.concat project [ ".teaide"; "agents.json" ]) | Untrusted _ -> `Assoc []);
       read (Filename.concat person "agents.json");
     ]

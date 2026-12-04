@@ -745,6 +745,9 @@ settle body board =
         AgentThought _ ->
             board
 
+        GoalMeasured _ ->
+            board
+
         DiffStaged staged ->
             let
                 diff =

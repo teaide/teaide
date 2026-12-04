@@ -703,6 +703,28 @@ view model =
                                 else
                                     []
                                )
+                            ++ (case goal.measured of
+                                    Just measure ->
+                                        [ Widget.muted
+                                            (String.join " · "
+                                                [ String.fromInt measure.turns
+                                                    ++ (if measure.turns == 1 then
+                                                            " turn"
+
+                                                        else
+                                                            " turns"
+                                                       )
+                                                , compact measure.input ++ " in"
+                                                , compact measure.cached ++ " cached"
+                                                , compact measure.output ++ " out"
+                                                , String.fromInt (round measure.seconds) ++ " s"
+                                                ]
+                                            )
+                                        ]
+
+                                    Nothing ->
+                                        []
+                               )
                         )
                     ]
                 , stage

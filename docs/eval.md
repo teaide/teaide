@@ -165,6 +165,7 @@ Each from the journal (`.teaide/log/events.jsonl`) of the task's goal and its ag
 | estimated in / out | a quarter of the characters of every prompt the core built and every reply: `.teaide/replay/received.jsonl` on replay, the tape on a live run |
 | turns | the number of `budget.tick` (one per model turn) |
 | seconds | from `goal.created` to `goal.ended` |
+| measured | each run's `goal.measured`: model turns, fresh input, cached input and output tokens, and seconds from launch |
 | agents | `agent.spawned` |
 | asks | the person's questions (`decision.asked`, but not a widget's Keep or Discard) and every `consent.asked` |
 | false consents | each `consent.asked` the task's `consents` do not list |
@@ -203,7 +204,8 @@ is trusted, then the person's own `agents.json` over it); a variant file is that
 | `hints` | The routing words: `"stock"`, `"planner_only"` (none: the planner places every goal) or `{ "workspace": [...], "project": [...] }`, the stock words and these (each the start of a word). | `"stock"` |
 | `maker_attempts`, `maker_fixes` | The widget maker's attempts at a widget that builds and runs (at least 1), and its rounds of fixing what the self-review found. Each write is one program of the maker's teagent session, which the maker writes itself (R-T170), so there is no cap. | 3, 2 |
 | `rules_cap`, `skills_cap` | The most bytes of the project's rules and of the skills inlined into a session's prompt (and the maker's). | 16384, 24576 |
-| `steps` | `{ "planner", "part", "maker", "arranger" }`: the model each kind of step runs on, when named. | the goal's model |
+| `map_tokens` | The most tokens of the repository map that opens every agent session's and question's prompt. | 2500 |
+| `steps` | `{ "planner", "part", "maker", "arranger", "critic" }`: the model each kind of step runs on, when named (also read from `steps` in `.teaide/model.json`, under `agents.json`); `null` for the goal's model. Unless the person named a model for the session. | planner and maker Sonnet, arranger and critic Haiku, part the goal's model |
 
 A knob the core cannot read (a relative or missing `planner` file, `maker_attempts` of 0) keeps its default.
 

@@ -4171,6 +4171,7 @@ type Body
     | ThreadResolved { thread : CommentId, by : PersonId }
     | GoalLaunched { goal : GoalId, budget : Int, branch : String, model : String }
     | GoalEnded { goal : GoalId, ending : GoalEnding }
+    | GoalMeasured { goal : GoalId, turns : Int, inputTokens : Int, cachedTokens : Int, outputTokens : Int, seconds : Float }
     | AgentTouched { agent : AgentId, read : List String, changed : List String }
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
@@ -4472,6 +4473,15 @@ bodyDecoder kind =
                 (\goal ending -> GoalEnded { goal = goal, ending = ending })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "ending" goalEndingDecoder)
+        "goal.measured" ->
+            Decode.map6
+                (\goal turns inputTokens cachedTokens outputTokens seconds -> GoalMeasured { goal = goal, turns = turns, inputTokens = inputTokens, cachedTokens = cachedTokens, outputTokens = outputTokens, seconds = seconds })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "turns" Decode.int)
+                (Decode.field "input_tokens" Decode.int)
+                (Decode.field "cached_tokens" Decode.int)
+                (Decode.field "output_tokens" Decode.int)
+                (Decode.field "seconds" Decode.float)
         "agent.touched" ->
             Decode.map3
                 (\agent read changed -> AgentTouched { agent = agent, read = read, changed = changed })

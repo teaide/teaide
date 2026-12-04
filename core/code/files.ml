@@ -1,0 +1,28 @@
+let listed root =
+  let regular path = match (Unix.stat (Filename.concat root path)).st_kind with S_REG -> true | _ -> false | exception Unix.Unix_error _ -> false in
+  let ours path = not (List.exists (fun prefix -> String.starts_with ~prefix path) [ ".git/"; ".teaide/" ]) in
+  let walked () =
+    let rec walk relative =
+      match Sys.readdir (Filename.concat root relative) with
+      | exception Sys_error _ -> []
+      | names ->
+          List.concat_map
+            (fun name ->
+              let path = match relative with "" -> name | _ -> relative ^ "/" ^ name in
+              match (Unix.lstat (Filename.concat root path)).st_kind with
+              | exception Unix.Unix_error _ -> []
+              | S_DIR -> (
+                  match name.[0] = '.' || List.mem name [ "_build"; "node_modules"; "_opam"; "target" ] with true -> [] | false -> walk path)
+              | S_REG -> [ path ]
+              | S_LNK | S_CHR | S_BLK | S_FIFO | S_SOCK -> [])
+            (Array.to_list names)
+    in
+    walk ""
+  in
+  let found =
+    Option.fold ~none:(walked ())
+      ~some:(fun ({ out; _ } : Program.t) -> List.filter (fun path -> path <> "" && regular path) (String.split_on_char '\000' out))
+      (Option.bind (Program.run "git" [ "-C"; root; "ls-files"; "-z"; "--cached"; "--others"; "--exclude-standard" ]) (fun (ran : Program.t) ->
+           match ran.code with 0 -> Some ran | _ -> None))
+  in
+  List.sort_uniq String.compare (List.filter ours found)

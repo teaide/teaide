@@ -40,6 +40,9 @@ type turn = { number : int; said : string; voice : voice; at : float }
 (** A line of what the session did besides the person's words, after the turn it came in. *)
 type note = { after : int; line : string; noted : float }
 
+(** What a goal's runs took together: model turns, fresh input tokens, cached input tokens, output tokens, seconds. *)
+type measure = { turns : int; input : int; cached : int; output : int; seconds : float }
+
 (** A goal as the log tells it: its words, its token budget and branch once agents run it, and how it ended. *)
 type goal = {
   id : string;
@@ -53,6 +56,7 @@ type goal = {
   made : string;  (** The widget its maker made last, or "". *)
   why : string;  (** In Markdown, why it could not start and how to fix that, or "". *)
   touched : float;  (** When anything of it last happened. *)
+  measured : measure option;  (** What its runs took, once one ended. *)
 }
 
 (** An Ask thread as the log tells it: its first question, how its newest one stands, and when. *)
@@ -132,7 +136,7 @@ let fold events =
     let latest_turn id = Option.fold ~none:0 ~some:(fun (g : goal) -> List.fold_left (fun _ (turn : turn) -> turn.number) 0 g.turns) (List.find_opt (fun (g : goal) -> g.id = id) folded.goals) in
     match event.body with
     | Goal_created { goal = Goal_id id; text } ->
-        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; touched = event.ts } ] }
+        { folded with goals = folded.goals @ [ { id; text; budget = 0; branch = ""; ended = ""; target = ""; turns = [ { number = 0; said = text; voice = Person; at = event.ts } ]; notes = []; made = ""; why = ""; touched = event.ts; measured = None } ] }
     | Goal_followed { goal = Goal_id id; turn; text; target; _ } ->
         let voice = match target with Handed_off _ -> Handoff | To_goal | To_agent _ -> Person in
         { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with ended = ""; why = ""; turns = g.turns @ [ { number = turn; said = text; voice; at = event.ts } ] } else g) folded.goals }
@@ -192,6 +196,12 @@ let fold events =
               phase =
                 Option.fold ~none:Spawned ~some:(fun doing -> Working { step = List.length steps; doing }) (List.nth_opt steps 0);
             })
+    | Goal_measured { goal = Goal_id id; turns; input_tokens; cached_tokens; output_tokens; seconds } ->
+        let added (measure : measure) =
+          { turns = measure.turns + turns; input = measure.input + input_tokens; cached = measure.cached + cached_tokens; output = measure.output + output_tokens; seconds = measure.seconds +. seconds }
+        in
+        let none = { turns = 0; input = 0; cached = 0; output = 0; seconds = 0. } in
+        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with measured = Some (added (Option.value ~default:none g.measured)) } else g) folded.goals }
     | Goal_ended { goal = Goal_id id; ending } ->
         let ended =
           match ending with
@@ -371,7 +381,7 @@ let sources events =
     ( "goals",
       `List
         (List.map
-           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; why; _ } : goal) ->
+           (fun ({ id = goal; text; budget; branch; ended; target; turns; notes; made; why; measured; _ } : goal) ->
              `Assoc
                [
                  ("id", `String goal);
@@ -391,6 +401,18 @@ let sources events =
                  ("notes", `List (List.map (fun (note : note) -> `Assoc [ ("after", `Int note.after); ("text", `String note.line); ("at", `Float note.noted) ]) notes));
                  ("made", `String made);
                  ("why", `String why);
+                 ( "measured",
+                   Option.fold ~none:`Null
+                     ~some:(fun (measure : measure) ->
+                       `Assoc
+                         [
+                           ("turns", `Int measure.turns);
+                           ("input", `Int measure.input);
+                           ("cached", `Int measure.cached);
+                           ("output", `Int measure.output);
+                           ("seconds", `Float measure.seconds);
+                         ])
+                     measured );
                  ("budget", `Int budget);
                  ("branch", `String branch);
                  ("ended", `String ended);

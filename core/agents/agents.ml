@@ -21,6 +21,10 @@ type run = {
     (unit, [ `Worktree of Worktree.error | `Stopped ]) result Lwt.t;
 }
 
+(** What a goal's run took so far: model turns, fresh input tokens (cache writes among them), cached input tokens read,
+    and output tokens. *)
+type took = { turns : int; fresh : int; cached : int; output : int }
+
 (** One agent: its worktree, what stops it, its steps so far, the note on a diff the person returned, and its
     session as its journal recorded it before the budget stopped it. *)
 type worker = {
@@ -60,6 +64,10 @@ type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first 
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
 
+(** What briefs agents on code: how [code.search] reads files, and the index of each folder a session was mapped in,
+    refreshed for the next. *)
+type code = { engine : Code.Search.engine Lazy.t; indexes : (string, Code.Index.t) Hashtbl.t }
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -78,6 +86,7 @@ type t = {
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
   retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
+  code : code;
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -134,7 +143,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outline
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 } }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -261,6 +270,48 @@ let briefed t ~context ~task ~touching ~(caps : Tuning.Caps.t) system =
            Assist.Context.prompt context;
          ]) )
 
+let found t ~root ~staged (asked : Code.Tool.asked) =
+  let engine = Lazy.force t.code.engine in
+  Lwt_preemptive.detach (fun () -> Code.Search.run engine ~root ~staged ~glob:asked.glob ~limit:asked.limit asked.query) ()
+
+let mapped t ~root ~task ~budget ~apis =
+  let kept = Hashtbl.find_opt t.code.indexes root in
+  let guidance =
+    match List.exists (fun api -> Api.name api = "Code") apis with
+    | true ->
+        "The map above is the project as it stands. Find where a name is defined and used with `Code.search { query = \
+         \"name\" } Code.searchOptions` (it answers JSON: hits with file, line, snippet and kind, definitions first) \
+         instead of reading whole files to look, and read only the files your task needs."
+    | false -> "The map above is the project as it stands; read only the files your task needs."
+  in
+  Lwt.catch
+    (fun () ->
+      let+ index, map =
+        Lwt_preemptive.detach
+          (fun () ->
+            let index = match kept with Some index -> Code.Index.refreshed index | None -> Code.Index.built root in
+            (index, Code.Repo_map.drawn index (Code.History.read root) ~goal:task ~budget))
+          ()
+      in
+      (match Hashtbl.length t.code.indexes >= 8 with true -> Hashtbl.reset t.code.indexes | false -> ());
+      Hashtbl.replace t.code.indexes root index;
+      match map.text with "" -> None | text -> Some (text ^ "\n\n" ^ guidance))
+    (fun _ -> Lwt.return_none)
+
+let host t =
+  Integration.Hub.host t.hub ~name:"code" ~title:"Code" ~category:"TeaIDE"
+    ~changed:(fun () -> fst (Lwt.wait ()))
+    [
+      {
+        tool = Code.Tool.tool;
+        serve =
+          (fun arguments ->
+            Result.fold ~error:Lwt.return_error
+              ~ok:(fun asked -> Lwt.map (fun searched -> Ok (Code.Search.json searched)) (found t ~root:t.project ~staged:[] asked))
+              (Code.Tool.asked arguments));
+      };
+    ]
+
 let answering hub ~apis ~asked question =
   let marker = " out with " in
   let called at =
@@ -314,6 +365,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
       | Asking _ | Critiquing _ -> None)
   in
   let seen = ref [] and ruled = ref [] in
+  let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None in
   let woken () = replay := Live in
   let closed () =
@@ -432,6 +484,32 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                              ~tool arguments)
                   in
                   Handler.Performed (result, state)
+              | Some { integration = "code"; tool = "search"; arguments; _ } -> (
+                  let os = Job.os own in
+                  match (List.filter (fun call -> call = Os.Read || call = Os.Grep) (Os.view os).offers, Code.Tool.asked arguments) with
+                  | [], _ -> Lwt.return (Handler.Performed (Error (Device.refused ~name "code.search reads the project's files, which this session is not given"), state))
+                  | _ :: _, Error json ->
+                      Lwt.return
+                        (Handler.Performed
+                           ( Error (Value.V_constr { constructor = { module_name = "Code"; name = "Failed" }; arguments = [ V_number 422.; V_string (Yojson.Safe.to_string json) ] }),
+                             state ))
+                  | _ :: _, Ok asked ->
+                      let workspace = Os.workspace os in
+                      let visible (hit : Code.Search.hit) =
+                        match Result.map (Tools.mounted workspace) (Tools.Path.of_string hit.path) with
+                        | Ok (Some Hidden) | Error _ -> false
+                        | Ok (Some (Readonly | Scratch) | None) -> true
+                      in
+                      let staged =
+                        List.map
+                          (fun (change : Tools.change) ->
+                            Option.fold ~none:(Code.Search.Deleted (change.path :> string)) ~some:(fun text -> Code.Search.Written { path = (change.path :> string); text }) change.after)
+                          (Handler.Overlay.changes state)
+                      in
+                      Lwt.map
+                        (fun (searched : Code.Search.t) ->
+                          Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string (Code.Search.json { searched with hits = List.filter visible searched.hits }))), state))
+                        (found t ~root:(Worktree.directory tree) ~staged asked))
               | Some { access; integration; tool; arguments; run = call; _ } ->
                   let allowed =
                     match (integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
@@ -476,7 +554,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
                   "%s\n\nPeople steering you sent %d message%s while you work; %s on `steer`. Begin your next program by taking each with `receive steer`, then follow them over your plan where they differ."
                   (system_with system) waiting (match waiting with 1 -> "" | _ -> "s") (match waiting with 1 -> "it waits" | _ -> "they wait")
           in
-          Lwt.bind (Servers.Meter.turn meter ~cue ~system:steered history) (fun replied ->
+          Lwt.bind (Lwt.bind (Lazy.force stable) (fun stable -> Servers.Meter.turn meter ~cue ?stable ~system:steered history)) (fun replied ->
               noticed t agent Heard;
               match replied with
               | Ok reply -> Lwt.return_ok reply
@@ -738,11 +816,15 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
   Hashtbl.replace t.goals goal_key halt;
-  let model, maker =
+  let model, maker, settings =
     match (opening, settings.model) with
-    | `Followed { chosen = Some name; _ }, _ | (`Fresh _ | `Raised _ | `Followed _), Named name -> (Model.named model name, Model.named model name)
-    | (`Fresh _ | `Raised _ | `Followed _), Project_model -> (model, stepped model settings.tuning.steps.maker)
+    | `Followed { chosen = Some name; _ }, _ | (`Fresh _ | `Raised _ | `Followed _), Named name ->
+        ( Model.named model name,
+          Model.named model name,
+          { settings with tuning = { settings.tuning with steps = { settings.tuning.steps with planner = None; part = None; arranger = None } } } )
+    | (`Fresh _ | `Raised _ | `Followed _), Project_model -> (model, stepped model settings.tuning.steps.maker, settings)
   in
+  let began = Unix.gettimeofday () and took = ref { turns = 0; fresh = 0; cached = 0; output = 0 } in
   let spent = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.spent)
   and merged = ref (match opening with `Fresh _ | `Followed _ -> 0 | `Raised (raised : Course.raised) -> raised.from.merged)
   and merging = Lwt_mutex.create () in
@@ -772,6 +854,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       ~charged:(fun ({ usage; counted; thinking; seconds } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written in
         spent := !spent + input + usage.output;
+        took := { turns = !took.turns + 1; fresh = !took.fresh + usage.input + usage.written; cached = !took.cached + usage.cached; output = !took.output + usage.output };
         (match input + usage.output with
         | 0 -> ()
         | _ ->
@@ -792,8 +875,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     | Return Budget_spent -> Over_budget { spent = !spent; budget = settings.budget }
     | Sleep -> Completed { merged = !merged }
   in
+  let closed ending =
+    append t
+      (Goal_measured { goal; turns = !took.turns; input_tokens = !took.fresh; cached_tokens = !took.cached; output_tokens = !took.output; seconds = Unix.gettimeofday () -. began });
+    append t (Goal_ended { goal; ending })
+  in
   let ended body =
-    append t (Goal_ended { goal; ending = body });
+    closed body;
     Lwt.return_unit
   in
   let here = ref [] in
@@ -1285,7 +1373,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                             begun)
                         parts
                     in
-                    append t (Goal_ended { goal; ending = ending () })
+                    closed (ending ())
                   in
                   let layered (task : Plan.Task.t) =
                     let agent, cancelled, recorded = spawned ~parent:None task in
@@ -1314,7 +1402,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                                   shortcut for the person's own TeaIDE, the IDE they work in; it changes none of this \
                                   project's files. project: a change to this project's code, tests, docs or build. \
                                   ambiguous: you cannot tell; then ask one short question.";
-                                 "For the project, look at it first, then size the plan to the ask: a simple request that \
+                                 "For the project, look at it first through the repository map at the top of your brief \
+                                  and Code.search, reading only the few files the plan rests on; then size the plan to \
+                                  the ask: a simple request that \
                                   touches one surface is one task for one agent. Split into more tasks, at most four, only \
                                   when they are independent and each is big, and say why in one line. Give each task a \
                                   short title of two to four words and a brief in Markdown that its agent can do alone: it \
@@ -1918,6 +2008,7 @@ let ask t ~thread ~recalled ~context text =
           (Servers.Meter.quota ~tokens:settings.budget)
       in
       let meter = Servers.Meter.metered model job ~charged:ignore ~heard:ignore in
+      let stable = lazy (mapped t ~root:t.project ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
       let on (event : Session.event) =
         spent := event.spent.input + event.spent.cached + event.spent.written + event.spent.output;
@@ -1959,7 +2050,7 @@ let ask t ~thread ~recalled ~context text =
           Driver.ask =
             (fun ~system history ->
               let _, system = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps system in
-              Lwt.bind (Servers.Meter.turn meter ~cue:(Asking { question = text }) ~system history) (function
+              Lwt.bind (Lwt.bind (Lazy.force stable) (fun stable -> Servers.Meter.turn meter ~cue:(Asking { question = text }) ?stable ~system history)) (function
                 | Ok reply -> Lwt.return_ok reply
                 | Error (`Model (problem : Protocol.model_fault)) ->
                     fault := Some problem;

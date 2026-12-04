@@ -24,6 +24,10 @@ val create :
   arranged:arranging Lwt.t ->
   t
 
+(** Hosts [code.search] as the core's [code] integration, over the project. An agent's own call searches its worktree
+    with the changes it staged, and only when its OS offers reading or searching the project, never in a hidden mount. *)
+val host : t -> (unit, [> `Hub of Integration.Hub.problem ]) result
+
 (** The thread a question belongs to, and the turn that asks it. *)
 type thread = { conversation : Protocol.conversation_id; turn : string }
 

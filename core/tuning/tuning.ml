@@ -8,10 +8,10 @@ module Effort = struct
 end
 
 module Caps = struct
-  type t = { rules : int; skills : int }
+  type t = { rules : int; skills : int; map : int }
 
-  let make ~rules ~skills = match (rules >= 0, skills >= 0) with true, true -> Some { rules; skills } | _ -> None
-  let stock = { rules = 16_384; skills = 24_576 }
+  let make ~rules ~skills ~map = match (rules >= 0, skills >= 0, map >= 0) with true, true, true -> Some { rules; skills; map } | _ -> None
+  let stock = { rules = 16_384; skills = 24_576; map = 2_500 }
 end
 
 type critic = Maker_model | Critic_named of string | No_critic
@@ -24,7 +24,14 @@ let stock =
     hints = Stock;
     effort = Effort.stock;
     caps = Caps.stock;
-    steps = { planner = None; part = None; maker = Some "claude-sonnet-5-5"; arranger = None; critic = Critic_named "claude-haiku-5-5" };
+    steps =
+      {
+        planner = Some "claude-sonnet-5-5";
+        part = None;
+        maker = Some "claude-sonnet-5-5";
+        arranger = Some "claude-haiku-5-5";
+        critic = Critic_named "claude-haiku-5-5";
+      };
   }
 
 let overlaid t json =
@@ -45,7 +52,7 @@ let overlaid t json =
     effort =
       Option.value ~default:t.effort
         (Effort.make ~attempts:(whole t.effort.attempts "maker_attempts") ~fixes:(whole t.effort.fixes "maker_fixes"));
-    caps = Option.value ~default:t.caps (Caps.make ~rules:(whole t.caps.rules "rules_cap") ~skills:(whole t.caps.skills "skills_cap"));
+    caps = Option.value ~default:t.caps (Caps.make ~rules:(whole t.caps.rules "rules_cap") ~skills:(whole t.caps.skills "skills_cap") ~map:(whole t.caps.map "map_tokens"));
     steps =
       (match member "steps" json with
       | `Assoc _ as models ->
@@ -77,6 +84,7 @@ let json t =
       ("maker_fixes", `Int t.effort.fixes);
       ("rules_cap", `Int t.caps.rules);
       ("skills_cap", `Int t.caps.skills);
+      ("map_tokens", `Int t.caps.map);
       ( "steps",
         `Assoc
           [

@@ -1,0 +1,4 @@
+(library
+ (name code)
+ (public_name teaide.code)
+ (libraries assist integration unix yojson))

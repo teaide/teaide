@@ -258,6 +258,10 @@ let () =
             (Studio.host studio hub);
           Result.iter_error
             (fun (`Hub problem) ->
+              prerr_endline ("teaide: the code integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Agents.host agents);
+          Result.iter_error
+            (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Node.Served.host hub ~project:root_dir ~room);
           Result.iter_error

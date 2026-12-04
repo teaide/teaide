@@ -16,11 +16,12 @@ module Effort : sig
   val stock : t
 end
 
-(** The most bytes of the project's rules and of the skills that go inline into a session's prompt. *)
+(** The most bytes of the project's rules and of the skills that go inline into a session's prompt, and the most tokens
+    of its repository map. *)
 module Caps : sig
-  type t = private { rules : int; skills : int }
+  type t = private { rules : int; skills : int; map : int }
 
-  val make : rules:int -> skills:int -> t option
+  val make : rules:int -> skills:int -> map:int -> t option
   val stock : t
 end
 
@@ -28,8 +29,9 @@ end
     writes with, a model named apart, or nobody. *)
 type critic = Maker_model | Critic_named of string | No_critic
 
-(** The model a kind of step runs on when one is named; the goal's model otherwise. The maker writes on Sonnet and its
-    critic is Haiku unless the person named a model for the session. *)
+(** The model a kind of step runs on when one is named; the goal's model otherwise. Unless the person named a model for
+    the session, the planner and the maker run on Sonnet, the arranger and the maker's critic on Haiku, and the parts
+    that change the project on the goal's model. *)
 type steps = { planner : string option; part : string option; maker : string option; arranger : string option; critic : critic }
 
 type t = { guidance : guidance; hints : Route.hints; effort : Effort.t; caps : Caps.t; steps : steps }

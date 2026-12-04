@@ -29,6 +29,7 @@
   unix
   yojson
   servers
+  code
   teagent.session
   teagent.driver
   teagent.job
