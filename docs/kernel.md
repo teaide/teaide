@@ -86,7 +86,7 @@ Keystrokes, drags, scrolls, PTY bytes, LSP traffic and display frames do not cro
 6. **R-T168, namespaces per process** (mounts and schemes), narrowed on `spawn`, routed by manifest.
 7. **R-T169, supervision.** A restart policy per server, and failure as a value to the parent.
 
-All seven are built in teagent bac778a (ABI 6), with R-T12, R-T13 and R-T14; there are no ports yet (`receive` waits on one end), routing by manifest is not built, and the APIs are still ambient. R-T30, R-T36 and R-T160 wait.
+All seven are built in teagent bac778a (ABI 6), with R-T12, R-T13 and R-T14; there are no ports yet (`receive` waits on one end), routing by manifest is not built, and the APIs are still ambient. R-T30 and R-T36 wait. R-T160 (images), R-T140 (withheld paths), R-T141 (space and manifest ceilings) and R-T142 (steered questions) are built in teagent `5030523`, vendored in TeaIDE; agents' session programs still have no space limit (R-T175).
 
 ### TeaIDE (K0 to K6)
 

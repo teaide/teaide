@@ -49,8 +49,8 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 | Collaboration feed (`core/collab`) | Person from the door | Feed messages parsed and checked by `door.may` | Comments in the log | Guests see the log (by design) | 32 MB frames | Same rights as `/ws` |
 | Integration hub | — | `integrations.json` honoured only in a trusted folder | `integration.call` spans | Sources only read; machine integrations need Steer | — | Changing tools need consent for agents and widgets (`Consent.ask`) |
 | Workspace file server (`integrations/files.ml`) | — | Every path resolved under the real root; temp files `O_EXCL` | — | Vault and `.git` refused | — | `.git/config` (fsmonitor) unreachable |
-| Agents and sessions | — | Diffs only through the queue | Every step journaled | Agent tools: teagent's own located paths | Budgets, watchdog | Allow-list: plain words that match exactly |
-| Layers and widgets | Proposal path re-checked at accept | `.elm` only, inside layer folders | `layer.proposed` / `layer.accepted` | — | teagent fuel (see R-T141) | Capabilities per manifest; R-T141 |
+| Agents and sessions | — | Diffs only through the queue | Every step journaled | Agent tools: `.teaide` withheld but rules, threads, workspace, brief (R-T140) | Budgets, watchdog | Allow-list: plain words that match exactly |
+| Layers and widgets | Proposal path re-checked at accept | `.elm` only, inside layer folders | `layer.proposed` / `layer.accepted` | — | teagent fuel and space (R-T141) | Calls ceiled by the imports (R-T141) |
 | Daemon and CLI | Socket in a 0700 folder; `lstat` | Remote home and variables are parsed types | `daemon.log` | Launch URLs in 0600 files | — | `node.*` sources need Steer |
 | Phones and push | Cookie, 40-bit single-use codes, lockout | — | `device.paired` / `device.revoked` | Cookie `HttpOnly`, `SameSite=Strict` | — | No terminals over LAN; only the computer trusts a folder |
 
@@ -75,4 +75,4 @@ These are accepted risks with their reasons. The red-team log has the full list.
 - A builder's `tool.call` runs changing tools without a consent card. The role is documented as "start goals, steer agents, call tools" (`docs/collaboration.md`); give it only to people you would let run things on your machine.
 - A paired phone holds the owner's review rights, and over `TEAIDE_LAN` its cookie travels in plain HTTP. Prefer `TEAIDE_ORIGIN` (HTTPS).
 - With the file store, secrets live under the project's `.teaide/` (git-ignored by `.teaide/.gitignore` and refused by every file tool). Moving them to `$TEAIDE_HOME` is a follow-up.
-- teagent and Dartea items are filed in `docs/requests.md`: R-T140 to R-T142, R-D120 and R-D121.
+- teagent and Dartea items are filed in `docs/requests.md`: R-T175, R-D120 and R-D121 (R-T140 to R-T142 are done).
