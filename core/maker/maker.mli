@@ -87,6 +87,10 @@ type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lw
 (** How a maker's session ended: with what making came to, stopped from outside, or cut short, with why. *)
 type ended = Ended of (made, Protocol.problem) result | Stopped | Cut of string
 
+(** The smallest whole widget, as the maker's brief shows it: a module, [main] built with [Live.program], its update
+    and its view. *)
+val skeleton : string
+
 val made :
   skills:Skills.Catalog.roots ->
   layer:Widgets.Layer.t ->

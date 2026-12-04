@@ -125,6 +125,39 @@ type drive = Undriven | Responds | Missing of string
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
+let skeleton =
+  {elm|module Counter exposing (main)
+
+import Live
+import Widget
+
+
+type Msg
+    = Added
+
+
+main : Live.Program Int Msg (Widget.Widget Msg)
+main =
+    Live.program
+        { init = ( 0, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.none
+        }
+
+
+update : Msg -> Int -> ( Int, Cmd Msg )
+update msg count =
+    case msg of
+        Added ->
+            ( count + 1, Cmd.none )
+
+
+view : Int -> Widget.Widget Msg
+view count =
+    Widget.column [ Widget.text (String.fromInt count ++ " added"), Widget.button "Add" Added ]
+|elm}
+
 let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   let live work = match Lwt.state session.cancelled with Sleep -> work () | Return () | Fail _ -> Lwt.fail Lwt.Canceled in
   let on progress = live (fun () -> session.on progress) in
@@ -180,6 +213,10 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
         "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
+        "Every widget exposes `main`, built with `Live.program`. The Live module is all of this; there is no `Live.element`, `Live.sandbox` or `Browser`:";
+        "```elm\nmodule Live exposing (Program, program, attempt, perform, listen)\n\nprogram :\n    { init : ( model, Cmd msg ), update : msg -> model -> ( model, Cmd msg ), view : model -> view, subscriptions : model -> Sub msg }\n    -> Program model msg view\n\nattempt : (Result e a -> msg) -> Task e a -> Cmd msg\n\nperform : (a -> msg) -> Task Never a -> Cmd msg\n\nlisten : String -> (Json.Decode.Value -> msg) -> Sub msg\n```";
+        "A whole widget at its smallest:";
+        "```elm\n" ^ skeleton ^ "```";
         "When no integration gives the data the person asks for, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a SQLite integration that lists the tables of a database file`.";
         "Integration answers are typed: a tool with a typed answer has `nameLive arguments ToMsg` (a Sub, for a tool that only reads) and `nameOnce arguments ToMsg` (a Cmd), and both hand your update a `Feed T` of the record type T its module declares. Use them, keep the Feed in your model and draw each of its states; never write a decoder for an integration's answer. A tool without a typed answer is drawn with `Auto.view` or `Auto.tool`.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (Carbon components before anything drawn by hand, density, the colour budget, every state with its copy, readable in a 17 rem dock, a live tile face).";
@@ -525,9 +562,19 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                 | Built (Breaks failure) when number < attempts ->
                     let* () = on (Broke { attempt = number; widget; failure }) in
                     let shown, text = reference (referenced (explained failure)) in
+                    let live =
+                      List.find_opt
+                        (fun name -> String.starts_with ~prefix:"Live." name && not (List.mem name [ "Live.program"; "Live.Program"; "Live.attempt"; "Live.perform"; "Live.listen" ]))
+                        (referenced (explained failure))
+                    in
                     attempt (number + 1)
                       (again
                          ("The core answered:\n" ^ explained failure
+                         ^ Option.fold ~none:""
+                             ~some:(fun name ->
+                               "\n\nLive has no " ^ name
+                               ^ ". It has program, attempt, perform and listen: `main = Live.program { init = ..., update = ..., view = ..., subscriptions = ... }`, as in the brief's smallest widget.")
+                             live
                          ^ (match text with "" -> "" | text -> "\n\nWhat it calls, as the modules declare it:\n\n" ^ text)
                          ^ "\n\nFix it: send the blocks of changes, or the whole module."))
                       { told with shown }

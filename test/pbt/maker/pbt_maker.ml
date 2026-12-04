@@ -430,4 +430,25 @@ let () =
           | _ :: _, [] -> true
           | [], _ -> Test.fail_report "the 2048 that takes no keys got no must-fix for behaviour"
           | _ :: _, _ :: _ -> Test.fail_report "the 2048 played with the arrows got a must-fix for behaviour");
+      Test.make ~name:"maker: the smallest widget the brief shows builds and runs as it stands" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let main = { Value.module_name = "Counter"; name = "main" } in
+          match
+            Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
+              [
+                ("Action", Widgets.Library.action);
+                ("Bus", Widgets.Library.bus);
+                ("Widget", Widgets.Library.widget);
+                ("Feed", Widgets.Library.feed);
+                ("Auto", Widgets.Library.auto);
+                ("Counter", Maker.skeleton);
+              ]
+              ~entries:[ main ]
+          with
+          | Error _ -> Test.fail_report "the brief's widget does not compile"
+          | Ok modules -> (
+              match Live.started (Interp.load ~budget:(Each 5_000_000) modules) main with
+              | Ok _ -> true
+              | Error _ -> Test.fail_report "the brief's widget does not start"));
     ]
