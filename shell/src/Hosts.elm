@@ -1,4 +1,4 @@
-module Hosts exposing (Model, Msg, Order(..), answered, empty, opened, update, view)
+module Hosts exposing (Model, Msg, Order(..), answered, empty, opened, skeleton, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -7,6 +7,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Command(..))
+import Skeleton
 import Widget
 
 
@@ -425,14 +426,23 @@ answered key outcome model =
 view : Model -> Html Msg
 view model =
     let
-        picked selection attributes =
+        picked selection pick attributes =
             Html.Events.stopPropagationOn "click" (Decode.succeed ( Pick selection, True ))
-                :: (if model.selected == selection then
-                        attribute "selected" "" :: attributes
+                :: (case pick of
+                        Widget.Picked ->
+                            attribute "selected" "" :: attributes
 
-                    else
-                        attributes
+                        Widget.Unpicked ->
+                            attributes
                    )
+
+        selectedHost =
+            case model.selected of
+                OnHost host ->
+                    Just host
+
+                _ ->
+                    Nothing
 
         stateOf word =
             case word of
@@ -487,12 +497,31 @@ view model =
                     lastPart worktree.path ++ " · " ++ worktree.branch
 
         worktreeNodes host project =
+            let
+                selectedPath =
+                    case model.selected of
+                        OnWorktree at owner path ->
+                            if at == host && owner == project.id then
+                                Just path
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
             case Dict.get (host ++ "/" ++ project.id) model.worktrees of
                 Just (Loaded worktrees) ->
                     List.map
                         (\worktree ->
                             Html.node "cds-tree-node"
                                 (picked (OnWorktree host project.id worktree.path)
+                                    (if selectedPath == Just worktree.path then
+                                        Widget.Picked
+
+                                     else
+                                        Widget.Unpicked
+                                    )
                                     [ attribute "label" (worktreeLabel worktree), attribute "data-kind" "worktree", attribute "data-path" worktree.relative ]
                                 )
                                 (List.map
@@ -527,6 +556,19 @@ view model =
                     [ Html.node "cds-tree-node" [ attribute "label" "Select the project to list its worktrees", attribute "disabled" "" ] [] ]
 
         projectNodes host =
+            let
+                selectedProject =
+                    case model.selected of
+                        OnProject at project ->
+                            if at == host then
+                                Just project
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
             case Dict.get host model.projects of
                 Just (Loaded []) ->
                     [ Html.node "cds-tree-node" [ attribute "label" "No projects open", attribute "disabled" "" ] [] ]
@@ -536,6 +578,12 @@ view model =
                         (\project ->
                             Html.node "cds-tree-node"
                                 (picked (OnProject host project.id)
+                                    (if selectedProject == Just project.id then
+                                        Widget.Picked
+
+                                     else
+                                        Widget.Unpicked
+                                    )
                                     ([ attribute "label" (lastPart project.path ++ " · " ++ project.id), attribute "data-kind" "project", attribute "data-project" project.id ]
                                         ++ (if Dict.member (host ++ "/" ++ project.id) model.worktrees then
                                                 [ attribute "is-expanded" "" ]
@@ -563,7 +611,14 @@ view model =
                         (List.map
                             (\host ->
                                 Html.node "cds-tree-node"
-                                    (picked (OnHost host.id) [ attribute "label" (host.name ++ " · " ++ host.state), attribute "is-expanded" "", attribute "data-kind" "host", attribute "data-host" host.id ])
+                                    (picked (OnHost host.id)
+                                        (if selectedHost == Just host.id then
+                                            Widget.Picked
+
+                                         else
+                                            Widget.Unpicked
+                                        )
+                                        [ attribute "label" (host.name ++ " · " ++ host.state), attribute "is-expanded" "", attribute "data-kind" "host", attribute "data-host" host.id ])
                                     (projectNodes host.id)
                             )
                             hosts
@@ -858,15 +913,35 @@ view model =
                                        ]
                                 )
     in
-    Html.div [ class "w-page", id "hosts" ]
+    page [ id "hosts" ]
+        { aside = Maybe.withDefault [] (Maybe.map (\text -> [ Html.p [ class "cds--type-body-compact-01", id "hosts-notice" ] [ Html.text text ] ]) model.notice)
+        , actions = [ button "ghost" "Refresh" "hosts-refresh" Refresh ]
+        , tree = tree
+        , detail = detail
+        }
+
+
+page : List (Html.Attribute msg) -> { aside : List (Html msg), actions : List (Html msg), tree : Html msg, detail : Html msg } -> Html msg
+page attributes parts =
+    Html.div (class "w-page" :: attributes)
         [ Widget.pageHeader
             { title = "Projects"
             , description = "Every machine you work on, its projects, and each project's worktrees: the main checkout and one per goal and agent."
-            , aside = Maybe.withDefault [] (Maybe.map (\text -> [ Html.p [ class "cds--type-body-compact-01", id "hosts-notice" ] [ Html.text text ] ]) model.notice)
-            , actions = [ button "ghost" "Refresh" "hosts-refresh" Refresh ]
+            , aside = parts.aside
+            , actions = parts.actions
             }
         , Html.div [ style "display" "flex", style "flex-wrap" "wrap", style "gap" "var(--cds-spacing-07)", style "padding" "var(--cds-spacing-05)" ]
-            [ Html.div [ style "flex" "1 1 16rem", style "max-width" "26rem", style "min-width" "0" ] [ tree ]
-            , Html.div [ style "flex" "3 1 28rem", style "min-width" "0" ] [ detail ]
+            [ Html.div [ style "flex" "1 1 16rem", style "max-width" "26rem", style "min-width" "0" ] [ parts.tree ]
+            , Html.div [ style "flex" "3 1 28rem", style "min-width" "0" ] [ parts.detail ]
             ]
         ]
+
+
+skeleton : Html msg
+skeleton =
+    page [ id "hosts-loading", attribute "aria-busy" "true" ]
+        { aside = []
+        , actions = []
+        , tree = Skeleton.rows 6
+        , detail = Html.div [ class "cds--stack-vertical cds--stack-scale-5" ] [ Skeleton.title Skeleton.Half, Skeleton.lines 5 ]
+        }

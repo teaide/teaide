@@ -29,6 +29,7 @@ import Html.Events
 import Html.Keyed
 import Hosts
 import Html.Lazy
+import Html.Split
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Mobile
@@ -4502,9 +4503,10 @@ composing reads =
                                     _ ->
                                         [ { label = "From this repository"
                                           , rows =
-                                                List.map
-                                                    (\suggestion ->
-                                                        { key = FirstRun.whereFrom suggestion.source
+                                                List.indexedMap
+                                                    (\index suggestion ->
+                                                        { index = index
+                                                        , key = FirstRun.whereFrom suggestion.source
                                                         , icon =
                                                             case suggestion.source of
                                                                 FirstRun.Marker _ ->
@@ -5578,7 +5580,7 @@ packView model name toasting =
                                 places =
                                     [ ( "board", { title = "Agents board", icon = "bot", body = Html.div [ class "wb-board" ] [ boardCanvas ] } )
                                     , ( "gallery", { title = "Widgets", icon = "dashboard", body = Html.div (class "wb-gallery" :: front "gallery") [ gallery model (cardsOf model) ] } )
-                                    , ( "projects", { title = "Projects", icon = "folder", body = Html.div (class "wb-projects" :: front "projects") [ Html.map FromHosts (Hosts.view model.hosts) ] } )
+                                    , ( "projects", { title = "Projects", icon = "folder", body = Html.div (class "wb-projects" :: front "projects") [ Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts) ] } )
                                     ]
 
                                 active =
@@ -5798,7 +5800,7 @@ packView model name toasting =
                                 , start = started
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
-                                , threads = Threads.pane FromThreads model.threads
+                                , threads = Html.Split.view (Threads.skeleton Threads.Pane) (Threads.view Threads.Pane FromThreads) model.threads
                                 , toasts = toasting
                                 , outline = docked.outline
                                 , diagnostics = docked.problems
@@ -7958,18 +7960,18 @@ workbench model =
                         ]
 
                     Searching palette ->
-                        [ Palette.view (paletteContext model)
-                            { close = Pressing Leave
-                            , wrap = Paletted
-                            , placement =
+                        let
+                            placement =
                                 case model.workspace of
                                     Builtin ->
                                         Palette.Centred
 
                                     Packed _ ->
                                         Palette.Dropped
-                            }
-                            palette
+                        in
+                        [ Html.Split.view (Palette.skeleton { close = Pressing Leave, placement = placement })
+                            (\( context, placed, shown ) -> Palette.view context { close = Pressing Leave, wrap = Paletted, placement = placed } shown)
+                            ( paletteContext model, placement, palette )
                         ]
 
                     Viewing portal ->
@@ -7986,7 +7988,10 @@ workbench model =
                         ]
 
                     Conversing talk ->
-                        [ Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talk model.thread ]
+                        [ Html.Split.view (Conversation.skeleton (Pressing Leave))
+                            (\( talking, shown ) -> Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talking shown)
+                            ( talk, model.thread )
+                        ]
 
                     Renaming renaming ->
                         [ Html.node "cds-modal"
@@ -8233,7 +8238,10 @@ workbench model =
                         ]
 
                     Phones offer ->
-                        [ Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offer model.devices ]
+                        [ Html.Split.view (Devices.skeleton (Pressing Leave))
+                            (\( offered, devices ) -> Devices.view { close = Pressing Leave, pair = Pair, revoke = Revoke, test = TestPush, back = OpenPhones } offered devices)
+                            ( offer, model.devices )
+                        ]
 
                     Mapping query ->
                         [ let
@@ -8485,10 +8493,10 @@ workbench model =
                         packView model pack toasting
                             ++ (case model.panel of
                                     PanelOpen seen ->
-                                        [ Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices ]
+                                        [ Html.Split.view Notices.skeleton (\( permission, ( settings, read ), known ) -> Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } permission settings read known) ( model.permission, ( model.settings, seen ), model.notices ) ]
 
                                     ThreadsShown ->
-                                        [ Threads.view FromThreads model.threads ]
+                                        [ Html.Split.view (Threads.skeleton Threads.HeaderPanel) (Threads.view Threads.HeaderPanel FromThreads) model.threads ]
 
                                     PanelShut ->
                                         []
@@ -8634,10 +8642,10 @@ workbench model =
                                 ]
                             , case model.panel of
                                 PanelOpen seen ->
-                                    Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } model.permission model.settings seen model.notices
+                                    Html.Split.view Notices.skeleton (\( permission, ( settings, read ), known ) -> Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } permission settings read known) ( model.permission, ( model.settings, seen ), model.notices )
 
                                 ThreadsShown ->
-                                    Threads.view FromThreads model.threads
+                                    Html.Split.view (Threads.skeleton Threads.HeaderPanel) (Threads.view Threads.HeaderPanel FromThreads) model.threads
 
                                 PanelShut ->
                                     Html.text ""
@@ -8676,7 +8684,7 @@ workbench model =
                          , Html.div [ class "place screen", id "screen" ]
                             (case ( current, shown ) of
                                 ( OnHosts, _ ) ->
-                                    [ Html.map FromHosts (Hosts.view model.hosts) ]
+                                    [ Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts) ]
 
                                 ( OnWidgets, _ ) ->
                                     [ Html.div [ class "w-page" ]

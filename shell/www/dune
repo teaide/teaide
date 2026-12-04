@@ -1,9 +1,23 @@
 ; The served main.js is Dartea's own minified build of the shell (../main.dartea.js is the same program unminified, for
 ; debugging): wrapped in a function, so only globalThis.Dartea is global, with the licence header kept, and the licences
 ; it names in dartea.LICENSE.txt beside it. connect.js reaches the program through globalThis.Dartea and its ports' keys,
-; and the elements read the $$aim property, which the minifier keeps.
+; and the elements read the $$aim property, which the minifier keeps. Each screen behind Html.Split is a chunk beside it,
+; main.<screen>.js, which main.js loads by import() the first time the screen shows. Every chunk is declared here and
+; in ../dune, so a screen put behind Html.Split or taken from it adds or removes its file in both (the build fails on a
+; declared chunk Dartea did not write).
 (rule
- (targets main.js dartea.LICENSE.txt)
+ (targets
+  main.js
+  main.Conversation.view.js
+  main.Devices.view.js
+  main.Hosts.view.js
+  main.Mobile.alerts.js
+  main.Mobile.settings.js
+  main.Mobile.threads.js
+  main.Notices.view.js
+  main.Palette.view.js
+  main.Threads.view.js
+  dartea.LICENSE.txt)
  (deps
   (source_tree ../src)
   ../src/Protocol.elm
@@ -37,4 +51,13 @@
   kit.css
   (source_tree fonts)
   main.js
+  main.Conversation.view.js
+  main.Devices.view.js
+  main.Hosts.view.js
+  main.Mobile.alerts.js
+  main.Mobile.settings.js
+  main.Mobile.threads.js
+  main.Notices.view.js
+  main.Palette.view.js
+  main.Threads.view.js
   dartea.LICENSE.txt))

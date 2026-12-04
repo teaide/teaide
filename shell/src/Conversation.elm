@@ -1,4 +1,4 @@
-module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Place, Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, place, placeText, sharedThread, source, view)
+module Conversation exposing (Author(..), Body(..), Pending, Pin(..), Place, Shelf(..), Talk(..), Thread, Turn, Visibility(..), author, decode, place, placeText, sharedThread, skeleton, source, view)
 
 {-| One Ask thread as the core's `agents.thread` tool reads it, and the modal that shows it: every turn under its author's colour tag, answers with their sources, the session that is answering now, who else is in the thread, and a follow-up field.
 -}
@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Markdown
 import Modal
+import Skeleton
 import Protocol exposing (Citation, ContextItem, QuestionFault(..))
 
 
@@ -176,6 +177,19 @@ decode =
             (Decode.field "file" (Decode.nullable Decode.string))
             (Decode.map2 Tuple.pair (Decode.field "origin" (Decode.nullable place)) (Decode.field "linked" (Decode.list place)))
         )
+
+
+skeleton : msg -> Html msg
+skeleton close =
+    Modal.view { name = "ask-loading", label = "Ask · read-only", heading = "Thread", size = Modal.Large, close = close }
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5", attribute "aria-busy" "true" ]
+            [ Skeleton.line Skeleton.Quarter
+            , Skeleton.items 2
+            , Skeleton.lines 6
+            , Skeleton.field
+            ]
+        ]
+        []
 
 
 view :

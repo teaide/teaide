@@ -14,12 +14,14 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Html.Keyed
+import Html.Split
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Notices
 import Patch
 import Phone
 import Threads
+import Skeleton
 import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, PullId, PullRuling(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
@@ -375,47 +377,60 @@ view ctx model =
                 ]
             ]
         , Html.main_ [ class "place mobile-place", id "mobile-place", attribute "data-screen" (path model.screen) ]
-            [ Html.div [ class "w-page mobile-page" ] (screen ctx model) ]
+            [ screen ctx model ]
         ]
 
 
-screen : Context msg -> Model -> List (Html msg)
+screen : Context msg -> Model -> Html msg
 screen ctx model =
+    let
+        skeleton title =
+            page
+                [ top { back = Nothing, label = "", title = title, description = "", aside = [] }
+                , body [ Skeleton.line Skeleton.ThreeQuarters, Skeleton.field, Skeleton.items 5 ]
+                ]
+    in
     case model.screen of
         Inbox ->
-            inbox ctx
+            page (inbox ctx)
 
         Item key ->
-            item ctx model key
+            page (item ctx model key)
 
         Change key file ->
-            change ctx model key file
+            page (change ctx model key file)
 
         Goals ->
-            goals ctx
+            page (goals ctx)
 
         Threads ->
-            threads ctx
+            Html.Split.view (skeleton "Threads") threads ctx
 
         Compose chosen ->
-            compose ctx chosen
+            page (compose ctx chosen)
 
         Picking chosen ->
-            picking ctx chosen
+            page (picking ctx chosen)
 
         Alerts ->
-            alerts ctx
+            Html.Split.view (skeleton "Notifications") alerts ctx
 
         Widgets ->
-            [ top { back = Nothing, label = "", title = "Widgets", description = "Live widgets from widgets/*.elm, one column. A card draws when it scrolls into view.", aside = [] }
-            , ctx.drawn
-            ]
+            page
+                [ top { back = Nothing, label = "", title = "Widgets", description = "Live widgets from widgets/*.elm, one column. A card draws when it scrolls into view.", aside = [] }
+                , ctx.drawn
+                ]
 
         Page _ ->
-            [ ctx.drawn ]
+            page [ ctx.drawn ]
 
         Settings ->
-            settings ctx
+            Html.Split.view (skeleton "This device") settings ctx
+
+
+page : List (Html msg) -> Html msg
+page children =
+    Html.div [ class "w-page mobile-page" ] children
 
 
 top : { back : Maybe ( String, msg ), label : String, title : String, description : String, aside : List (Html msg) } -> Html msg
@@ -1238,7 +1253,7 @@ goals ctx =
     ]
 
 
-threads : Context msg -> List (Html msg)
+threads : Context msg -> Html msg
 threads ctx =
     let
         name who =
@@ -1252,45 +1267,46 @@ threads ctx =
         when updated =
             String.replace "T" " " (String.left 16 updated)
     in
-    [ top { back = Nothing, label = "", title = "Threads", description = "Ask threads: read-only answers with their sources, and the follow-ups after them.", aside = [] }
-    , body
-        [ button "primary" "Ask a question" [ id "mobile-ask" ] (ctx.actions.wrap (Went (Compose Fresh)))
-        , Html.node "cds-search"
-            [ id "mobile-thread-search"
-            , attribute "size" "lg"
-            , attribute "label-text" "Search threads"
-            , attribute "placeholder" "Search threads"
-            , attribute "close-button-label-text" "Clear"
-            , Html.Events.on "cds-search-input" (Decode.map ctx.actions.searched (Decode.at [ "detail", "value" ] Decode.string))
-            ]
-            []
-        , if List.isEmpty ctx.threads then
-            empty "noData" "No threads yet" "Ask about the code; a read-only session answers with sources and changes nothing." []
+    page
+        [ top { back = Nothing, label = "", title = "Threads", description = "Ask threads: read-only answers with their sources, and the follow-ups after them.", aside = [] }
+        , body
+            [ button "primary" "Ask a question" [ id "mobile-ask" ] (ctx.actions.wrap (Went (Compose Fresh)))
+            , Html.node "cds-search"
+                [ id "mobile-thread-search"
+                , attribute "size" "lg"
+                , attribute "label-text" "Search threads"
+                , attribute "placeholder" "Search threads"
+                , attribute "close-button-label-text" "Clear"
+                , Html.Events.on "cds-search-input" (Decode.map ctx.actions.searched (Decode.at [ "detail", "value" ] Decode.string))
+                ]
+                []
+            , if List.isEmpty ctx.threads then
+                empty "noData" "No threads yet" "Ask about the code; a read-only session answers with sources and changes nothing." []
 
-          else
-            list "mobile-threads" "Recent"
-                (List.map
-                    (\thread ->
-                        row thread.id
-                            (ctx.actions.ask thread.id)
-                            [ Html.span [ class "cds--type-heading-compact-01 mobile-row-title" ] [ Html.text thread.title ]
-                            , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (name thread.starter ++ " · " ++ when thread.updated) ]
-                            , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                                (tag "gray" (counted thread.turns "turn")
-                                    :: (case thread.visibility of
-                                            Conversation.Shared ->
-                                                [ tag "teal" "Shared" ]
+              else
+                list "mobile-threads" "Recent"
+                    (List.map
+                        (\thread ->
+                            row thread.id
+                                (ctx.actions.ask thread.id)
+                                [ Html.span [ class "cds--type-heading-compact-01 mobile-row-title" ] [ Html.text thread.title ]
+                                , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (name thread.starter ++ " · " ++ when thread.updated) ]
+                                , Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                                    (tag "gray" (counted thread.turns "turn")
+                                        :: (case thread.visibility of
+                                                Conversation.Shared ->
+                                                    [ tag "teal" "Shared" ]
 
-                                            Conversation.Private ->
-                                                []
-                                       )
-                                )
-                            ]
+                                                Conversation.Private ->
+                                                    []
+                                           )
+                                    )
+                                ]
+                        )
+                        ctx.threads
                     )
-                    ctx.threads
-                )
+            ]
         ]
-    ]
 
 
 compose : Context msg -> Aim -> List (Html msg)
@@ -1557,41 +1573,42 @@ picking ctx chosen =
     ]
 
 
-alerts : Context msg -> List (Html msg)
+alerts : Context msg -> Html msg
 alerts ctx =
-    [ top { back = Nothing, label = "", title = "Notifications", description = "What the agents did while you looked elsewhere.", aside = [] }
-    , body
-        [ button "ghost" "Notification settings" [ id "mobile-alert-settings" ] (ctx.actions.wrap (Went Settings))
-        , if List.isEmpty ctx.notices then
-            empty "noData" "Nothing happened yet" "Questions, consents, diffs, conflicts, finished agents and answers show up here." []
+    page
+        [ top { back = Nothing, label = "", title = "Notifications", description = "What the agents did while you looked elsewhere.", aside = [] }
+        , body
+            [ button "ghost" "Notification settings" [ id "mobile-alert-settings" ] (ctx.actions.wrap (Went Settings))
+            , if List.isEmpty ctx.notices then
+                empty "noData" "Nothing happened yet" "Questions, consents, diffs, conflicts, finished agents and answers show up here." []
 
-          else
-            list "mobile-notices"
-                "Recent"
-                (List.map
-                    (\notice ->
-                        row (String.fromInt notice.seq)
-                            (ctx.actions.opened notice)
-                            [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                                (Html.span [ class "cds--type-heading-compact-01" ] [ Html.text (Notices.title notice) ]
-                                    :: (if notice.seq > ctx.seen then
-                                            [ tag "blue" "New" ]
+              else
+                list "mobile-notices"
+                    "Recent"
+                    (List.map
+                        (\notice ->
+                            row (String.fromInt notice.seq)
+                                (ctx.actions.opened notice)
+                                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
+                                    (Html.span [ class "cds--type-heading-compact-01" ] [ Html.text (Notices.title notice) ]
+                                        :: (if notice.seq > ctx.seen then
+                                                [ tag "blue" "New" ]
 
-                                        else
-                                            []
-                                       )
-                                )
-                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text (Notices.body notice) ]
-                            , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text notice.time ]
-                            ]
+                                            else
+                                                []
+                                           )
+                                    )
+                                , Html.span [ class "cds--type-body-compact-01" ] [ Html.text (Notices.body notice) ]
+                                , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text notice.time ]
+                                ]
+                        )
+                        (List.take 40 ctx.notices)
                     )
-                    (List.take 40 ctx.notices)
-                )
+            ]
         ]
-    ]
 
 
-settings : Context msg -> List (Html msg)
+settings : Context msg -> Html msg
 settings ctx =
     let
         kinds =
@@ -1657,27 +1674,28 @@ settings ctx =
                     ]
                 ]
     in
-    [ top
-        { back = Nothing
-        , label = ""
-        , title = "This device"
-        , description =
-            Maybe.withDefault "This browser opened TeaIDE with a link. To use a phone, pair it from Phones and tablets on your computer."
-                (Maybe.map (\device -> "Paired as " ++ device.name ++ ". It acts for you with a credential of its own.") ctx.device)
-        , aside = []
-        }
-    , body
-        (case ctx.device of
-            Just device ->
-                [ section "Notifications" (pushing device)
-                , list "mobile-kinds" "Notify me when" (List.map preference kinds)
-                , section "Pairing"
-                    [ Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "Unpairing deletes this device's credential; your computer can also revoke it." ]
-                    , button "danger" "Unpair this device" [ id "mobile-unpair" ] ctx.actions.unpair
+    page
+        [ top
+            { back = Nothing
+            , label = ""
+            , title = "This device"
+            , description =
+                Maybe.withDefault "This browser opened TeaIDE with a link. To use a phone, pair it from Phones and tablets on your computer."
+                    (Maybe.map (\device -> "Paired as " ++ device.name ++ ". It acts for you with a credential of its own.") ctx.device)
+            , aside = []
+            }
+        , body
+            (case ctx.device of
+                Just device ->
+                    [ section "Notifications" (pushing device)
+                    , list "mobile-kinds" "Notify me when" (List.map preference kinds)
+                    , section "Pairing"
+                        [ Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "Unpairing deletes this device's credential; your computer can also revoke it." ]
+                        , button "danger" "Unpair this device" [ id "mobile-unpair" ] ctx.actions.unpair
+                        ]
                     ]
-                ]
 
-            Nothing ->
-                [ list "mobile-kinds" "Notify me when" (List.map preference kinds) ]
-        )
-    ]
+                Nothing ->
+                    [ list "mobile-kinds" "Notify me when" (List.map preference kinds) ]
+            )
+        ]

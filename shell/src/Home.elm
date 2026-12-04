@@ -1288,7 +1288,7 @@ prompt model =
                                             ( title, detail ) =
                                                 rowLabel model item
                                         in
-                                        { key = title ++ ":" ++ detailText detail, icon = glyph item, title = title, detail = detail, chord = chordOf item, chosen = Chose (offset + at) SameTab }
+                                        { index = offset + at, key = title ++ ":" ++ detailText detail, icon = glyph item, title = title, detail = detail, chord = chordOf item, chosen = Chose (offset + at) SameTab }
                                     )
                                     entries
                              }

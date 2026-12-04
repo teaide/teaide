@@ -2360,17 +2360,17 @@ view handlers parts arrangement current desktop =
                     [ Html.span [ class "wb-rail-count cds--type-label-01" ] [ Html.text (String.fromInt count) ] ]
 
         railItem viewId =
+            let
+                pick =
+                    if leftShown == Just viewId then
+                        Widget.Picked
+
+                    else
+                        Widget.Unpicked
+            in
             Maybe.withDefault (Html.text "")
                 (Maybe.map
                     (\each ->
-                        let
-                            pick =
-                                if leftShown == Just each.id then
-                                    Widget.Picked
-
-                                else
-                                    Widget.Unpicked
-                        in
                         Html.div
                             [ class
                                 (case pick of
@@ -2393,7 +2393,7 @@ view handlers parts arrangement current desktop =
                                             handlers.act (OpenRef ref)
 
                                         ( Widget.Picked, _ ) ->
-                                            arrange [ Toggled "left" Hidden ]
+                                            handlers.arrange [ Toggled "left" Hidden ]
 
                                         ( Widget.Unpicked, _ ) ->
                                             handlers.act (ShowView each.id)

@@ -1,4 +1,4 @@
-module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Placement(..), Symbol, Tool, answered, catalog, listed, memorable, refused, start, update, view)
+module Palette exposing (Access(..), Command, Context, Model, Msg, Outcome(..), Placement(..), Symbol, Tool, answered, catalog, listed, memorable, refused, skeleton, start, update, view)
 
 {-| Quick Open and the command palette in one Carbon modal: files, then > commands and every integration tool, @ symbols of the open file, # workspace symbols and : a line.
 -}
@@ -11,6 +11,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Modal
 import Protocol
+import Skeleton
 
 
 {-| Where the palette floats: centred as a Carbon modal over the built-in screens, or dropped from a workspace pack's command centre as a floating layer with key chips (visual.md 2.11).
@@ -750,6 +751,28 @@ option placement chosen numbered =
         , Html.Events.onClick (Picked numbered.index)
         ]
         [ Html.div [ class "cds--list-box__menu-item__option palette-option" ] (line numbered.entry) ]
+
+
+skeleton : { close : msg, placement : Placement } -> Html msg
+skeleton wiring =
+    let
+        body =
+            [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 palette-skeleton" ]
+                [ Skeleton.field
+                , Skeleton.rows 8
+                , Skeleton.line Skeleton.ThreeQuarters
+                ]
+            ]
+    in
+    case wiring.placement of
+        Centred ->
+            Modal.view { name = "finder-loading", label = "Palette", heading = "Loading", size = Modal.Medium, close = wiring.close } body []
+
+        Dropped ->
+            Html.div [ class "wb-palette-layer" ]
+                [ Html.div [ class "wb-palette-scrim", Html.Events.onClick wiring.close ] []
+                , Html.div [ id "finder-loading", class "wb-palette", attribute "role" "dialog", attribute "aria-label" "Palette", attribute "aria-busy" "true" ] body
+                ]
 
 
 view : Context action -> { close : msg, wrap : Msg -> msg, placement : Placement } -> Model -> Html msg

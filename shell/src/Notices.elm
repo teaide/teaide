@@ -1,4 +1,4 @@
-module Notices exposing (Attention(..), Detail(..), Notice, Notices, Permission(..), Settings, Target(..), arrived, attention, body, decodeFeed, decodeSettings, decodeTarget, empty, encodeTarget, kindWord, permission, settled, title, view)
+module Notices exposing (Attention(..), Detail(..), Notice, Notices, Permission(..), Settings, Target(..), arrived, attention, body, decodeFeed, decodeSettings, decodeTarget, empty, encodeTarget, kindWord, permission, settled, skeleton, title, view)
 
 {-| What the person hears about, from the agents.notifications tool: the header's notification panel with its unread count, the per-kind choices of this viewer, and which new notices become OS notifications.
 -}
@@ -10,6 +10,7 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (CommandMode(..), NoticeKind(..), Notify(..))
+import Skeleton
 
 
 {-| What a notice opens when the person picks it.
@@ -354,6 +355,20 @@ body notice =
             said
 
 
+panel : List (Html.Attribute msg) -> List (Html msg) -> List (Html msg) -> Html msg
+panel attributes heading rest =
+    Html.node "cds-header-panel"
+        (attribute "expanded" "" :: attribute "aria-label" "Notifications" :: class "notices-panel" :: attributes)
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 notices-body" ]
+            (Html.div [ class "cds--stack-vertical cds--stack-scale-3" ] (Html.h2 [ class "cds--type-heading-compact-02" ] [ Html.text "Notifications" ] :: heading) :: rest)
+        ]
+
+
+skeleton : Html msg
+skeleton =
+    panel [ id "notifications-panel-loading", attribute "aria-busy" "true" ] [ Skeleton.line Skeleton.ThreeQuarters ] [ Skeleton.items 5, Skeleton.lines 8 ]
+
+
 view :
     { open : Notice -> msg, allow : msg, prefer : NoticeKind -> Notify -> msg }
     -> Permission
@@ -470,25 +485,20 @@ view actions allowed settings seen known =
                 )
                 [ Html.text (preferenceText kind) ]
     in
-    Html.node "cds-header-panel"
-        [ id "notifications-panel", attribute "expanded" "", attribute "aria-label" "Notifications", class "notices-panel" ]
-        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 notices-body" ]
-            [ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
-                (Html.h2 [ class "cds--type-heading-compact-02" ] [ Html.text "Notifications" ] :: permissionNote)
-            , if List.isEmpty notices then
-                Html.node "clabs-empty-state"
-                    [ attribute "title" "Nothing happened yet"
-                    , attribute "subtitle" "Questions, consents, diffs, conflicts, finished agents and answers show up here."
-                    , attribute "kind" "noData"
-                    , attribute "size" "sm"
-                    ]
-                    []
+    panel [ id "notifications-panel" ]
+        permissionNote
+        [ if List.isEmpty notices then
+            Html.node "clabs-empty-state"
+                [ attribute "title" "Nothing happened yet"
+                , attribute "subtitle" "Questions, consents, diffs, conflicts, finished agents and answers show up here."
+                , attribute "kind" "noData"
+                , attribute "size" "sm"
+                ]
+                []
 
-              else
-                Html.Keyed.node "cds-contained-list" [ attribute "label" "Recent", attribute "kind" "on-page", attribute "size" "sm" ] (List.map row (List.take 30 notices))
-            , Html.node "cds-checkbox-group"
-                [ attribute "legend-text" "Notify me when", class "notices-kinds" ]
-                (List.map preference kinds)
-            ]
+          else
+            Html.Keyed.node "cds-contained-list" [ attribute "label" "Recent", attribute "kind" "on-page", attribute "size" "sm" ] (List.map row (List.take 30 notices))
+        , Html.node "cds-checkbox-group"
+            [ attribute "legend-text" "Notify me when", class "notices-kinds" ]
+            (List.map preference kinds)
         ]
-

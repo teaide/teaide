@@ -86,6 +86,19 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 /* A card far from the viewport holds a skeleton of its last height (or 32 rem) until it comes near (x-lazy);
    offscreen skeletons are not rendered, so they do not animate */
 x-lazy { display: block; }
+/* A screen whose code is still loading (Html.Split): Carbon skeleton blocks in the screen's own frame, lines a part of
+   their column wide, a 40 px field under its label, lines 8 px apart, rows of one line 32 px high and items of two lines */
+.sk-line { margin: 0; }
+.sk-quarter { inline-size: 25%; }
+.sk-half { inline-size: 50%; }
+.sk-three-quarters { inline-size: 75%; }
+.sk-whole { inline-size: 100%; }
+.sk-field { display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+.sk-box { inline-size: 100%; block-size: var(--cds-spacing-08); }
+.sk-lines { display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+.sk-rows { display: flex; flex-direction: column; }
+.sk-row { display: flex; align-items: center; block-size: var(--cds-spacing-07); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.sk-item { display: flex; flex-direction: column; gap: var(--cds-spacing-03); padding-block: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
 /* A surface's marker for the display channel; it draws nothing (display.js). */
 x-surface { display: contents; }
 .w-unseen { block-size: var(--w-lazy-size, 32rem); max-block-size: 40rem; content-visibility: auto; }

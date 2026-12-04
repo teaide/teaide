@@ -1,4 +1,4 @@
-module Devices exposing (Actions, Device, Hearing(..), Minted, Offer(..), apply, empty, offered, view)
+module Devices exposing (Actions, Device, Hearing(..), Minted, Offer(..), apply, empty, offered, skeleton, view)
 
 {-| Paired phones and tablets, folded from the log, and the owner's "Phones and tablets" modal: the list with Revoke and a test notification, and pairing a new device by a QR code.
 -}
@@ -8,6 +8,7 @@ import Html.Attributes exposing (attribute, class, id)
 import Html.Events
 import Html.Keyed
 import Modal
+import Skeleton
 import Protocol exposing (Body(..), DeviceId, Event, Reach(..), deviceIdToString)
 
 
@@ -89,6 +90,15 @@ offered event offer =
 
         _ ->
             offer
+
+
+skeleton : msg -> Html msg
+skeleton close =
+    Modal.view { name = "devices-loading", label = "Phones and tablets", heading = "Phones and tablets", size = Modal.Medium, close = close }
+        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5", attribute "aria-busy" "true" ]
+            [ Skeleton.lines 2, Skeleton.items 2 ]
+        ]
+        []
 
 
 view : Actions msg -> Offer -> List Device -> Html msg

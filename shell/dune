@@ -10,9 +10,20 @@
  (action
   (run %{exe:pin/check.exe} dartea.pin dartea.stamp dartea.path)))
 
-; The shell unminified, for debugging (shell/www/dune serves the minified build)
+; The shell unminified, for debugging (shell/www/dune serves the minified build), with its chunks (shell/www/dune)
 (rule
- (targets main.dartea.js dartea.LICENSE.txt)
+ (targets
+  main.dartea.js
+  main.dartea.Conversation.view.js
+  main.dartea.Devices.view.js
+  main.dartea.Hosts.view.js
+  main.dartea.Mobile.alerts.js
+  main.dartea.Mobile.settings.js
+  main.dartea.Mobile.threads.js
+  main.dartea.Notices.view.js
+  main.dartea.Palette.view.js
+  main.dartea.Threads.view.js
+  dartea.LICENSE.txt)
  (deps
   (source_tree src)
   src/Protocol.elm

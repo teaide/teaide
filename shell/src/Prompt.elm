@@ -18,8 +18,10 @@ type Detail
     | Said String
 
 
+{-| One completion: its place among every group's rows (what `active` points at), what it shows, and what choosing it sends.
+-}
 type alias Completion msg =
-    { key : String, icon : String, title : String, detail : Maybe Detail, chord : List String, chosen : msg }
+    { index : Int, key : String, icon : String, title : String, detail : Maybe Detail, chord : List String, chosen : msg }
 
 
 type alias Group msg =
@@ -55,31 +57,31 @@ view config =
         optionId at =
             "sp-option-" ++ String.fromInt at
 
-        option numbered =
+        option row =
             Html.div
                 [ class
-                    (if config.completions.active == Just numbered.at then
+                    (if config.completions.active == Just row.index then
                         "sp-option sp-option--active"
 
                      else
                         "sp-option"
                     )
-                , id (optionId numbered.at)
+                , id (optionId row.index)
                 , attribute "role" "option"
-                , attribute "data-key" numbered.row.key
+                , attribute "data-key" row.key
                 , attribute "aria-selected"
-                    (if config.completions.active == Just numbered.at then
+                    (if config.completions.active == Just row.index then
                         "true"
 
                      else
                         "false"
                     )
-                , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( numbered.row.chosen, True ))
+                , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( row.chosen, True ))
                 ]
-                [ Widget.icon numbered.row.icon [ class "sp-option-icon" ]
-                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" numbered.row.title ] [ Html.text numbered.row.title ]
+                [ Widget.icon row.icon [ class "sp-option-icon" ]
+                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
                 , Html.span [ class "sp-option-end" ]
-                    ((case numbered.row.detail of
+                    ((case row.detail of
                         Just (Place text) ->
                             [ Html.span [ class "sp-option-detail cds--type-code-01" ] [ Html.text text ] ]
 
@@ -89,7 +91,7 @@ view config =
                         Nothing ->
                             []
                      )
-                        ++ (case numbered.row.chord of
+                        ++ (case row.chord of
                                 [] ->
                                     []
 
@@ -99,17 +101,9 @@ view config =
                     )
                 ]
 
-        ( _, groups ) =
-            List.foldl
-                (\group ( offset, built ) ->
-                    ( offset + List.length group.rows
-                    , built
-                        ++ [ Html.div [ class "sp-group", attribute "role" "group", attribute "aria-label" group.label, attribute "data-label" group.label ]
-                                (List.map option (List.indexedMap (\at row -> { at = offset + at, row = row }) group.rows))
-                           ]
-                    )
-                )
-                ( 0, [] )
+        groups =
+            List.map
+                (\group -> Html.div [ class "sp-group", attribute "role" "group", attribute "aria-label" group.label, attribute "data-label" group.label ] (List.map option group.rows))
                 config.completions.groups
 
         showing =

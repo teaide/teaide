@@ -606,6 +606,7 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 @keyframes wb-palette-in { from { opacity: 0; transform: translate(-50%, calc(-1 * var(--cds-spacing-02))); } }
 @media (prefers-reduced-motion: reduce) { .wb-palette { animation-name: wb-palette-fade; } @keyframes wb-palette-fade { from { opacity: 0; } } }
 .wb-palette > .cds--stack-vertical { gap: 0; min-block-size: 0; }
+.wb-palette > .palette-skeleton { gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
 .wb-palette .w-results .cds--list-box__menu { max-block-size: 50vh; }
 .wb-palette .cds--list-box__menu-item { block-size: var(--cds-spacing-07); }
 .wb-palette .cds--list-box__menu-item__option { display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-07); margin-inline: 0; padding-block: 0; padding-inline: var(--cds-spacing-05); border-block-start: 0; }
