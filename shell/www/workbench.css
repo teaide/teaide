@@ -716,3 +716,25 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .w-bounded { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-width: 0; }
 .w-bounded-details > summary { cursor: pointer; color: var(--cds-link-primary); }
 .w-bounded-text { max-height: 16rem; overflow: auto; margin: var(--cds-spacing-02) 0 0; padding: var(--cds-spacing-03); background: var(--cds-layer-01); white-space: pre-wrap; word-break: break-word; }
+
+/* Under 770 px the frame shows one region at a time (Chrome.Span): the rail, then a low-contrast switcher of the
+   regions shown (the left dock's view, the editor area, the bottom panel's view, the right dock's view) above the one
+   in front, which takes the whole frame. */
+.wb[data-span="narrow"] .wb-body { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.wb[data-span="narrow"] .wb-rail { grid-column: 1; grid-row: 1 / -1; }
+.wb[data-span="narrow"] .wb-fronts { grid-column: -2 / -1; grid-row: 1; min-inline-size: 0; border-block-end: 1px solid var(--wb-line); }
+.wb[data-span="narrow"] .wb-fronts > cds-content-switcher-item { flex: 1 1 auto; min-inline-size: 0; }
+.wb-front-icon { display: none; }
+.wb-front-label { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Under 30 rem each region is its view's 16 px glyph, its name a tooltip */
+@media (max-width: 29.98rem) {
+  .wb[data-span="narrow"] .wb-front-icon { display: block; margin-inline: auto; }
+  .wb[data-span="narrow"] .wb-front-label { display: none; }
+}
+.wb[data-span="narrow"] .wb-split-frame { grid-column: -2 / -1; grid-row: 2; }
+/* What the switcher and the palette carry leaves the header and the status bar: the dock toggles, the people (the
+   palette's Invite), and the status facts past the branch, the problems, what waits, the core and the bell; under 24 rem
+   the Agents and Diff switch too (the Layout menu and ⌘1, ⌘2 keep it). */
+.wb[data-span="narrow"] :is(.wb-summon, .wb-people) { display: none; }
+.wb[data-span="narrow"] .wb-status :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"]) { display: none; }
+@media (max-width: 23.98rem) { .wb[data-span="narrow"] .wb-modes { display: none; } .wb[data-span="narrow"] .wb-presets { margin-inline-end: auto; } }

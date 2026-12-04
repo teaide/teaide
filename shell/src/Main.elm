@@ -429,6 +429,7 @@ type alias Model =
     , restoring : Restoring
     , form : Protocol.DeviceForm
     , arrangement : Arrangement
+    , span : Chrome.Span
     , mobile : Mobile.Model
     , session : Phone.Session
     , devices : List Devices.Device
@@ -542,6 +543,7 @@ type Msg
     | Offered Offer
     | Tuned Tune
     | Heard Phone.Heard
+    | Fronted Protocol.FramePane
     | FromPhone Phone.Msg
     | FromMobile Mobile.Msg
     | Then Mobile.Screen Msg
@@ -1025,6 +1027,12 @@ main =
 
                         else
                             Workbench
+                  , span =
+                        if flag "span" "wide" == "narrow" then
+                            Chrome.Narrow Protocol.EditorsPane
+
+                        else
+                            Chrome.Wide
                   , mobile = Mobile.init (flag "screen" "")
                   , session =
                         if flag "session" "linked" == "device" then
@@ -1761,7 +1769,7 @@ update msg model =
                         (Maybe.map (\at -> { line = at, column = Maybe.withDefault 1 column }) line)
                         model.code
             in
-            ( { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
+            ( fronted Protocol.EditorsPane { model | code = code, place = OnCode }, Cmd.batch (List.map send commands) )
 
         FromSocket (Received (Replied (PersonAdmitted _))) ->
             ( model, Cmd.none )
@@ -2260,6 +2268,20 @@ update msg model =
 
         Heard (Phone.Navigated at) ->
             ( { model | mobile = Mobile.show (Mobile.route at) model.mobile }, Cmd.none )
+
+        Heard Phone.Narrowed ->
+            case model.span of
+                Chrome.Wide ->
+                    ( { model | span = Chrome.Narrow Protocol.EditorsPane }, Cmd.none )
+
+                Chrome.Narrow _ ->
+                    ( model, Cmd.none )
+
+        Heard Phone.Widened ->
+            ( { model | span = Chrome.Wide }, Cmd.none )
+
+        Fronted pane ->
+            ( fronted pane model, Cmd.none )
 
         FromPhone message ->
             case model.session of
@@ -4741,7 +4763,37 @@ acted act model =
                     in
                     case act of
                         Widget.ShowView viewId ->
-                            Maybe.withDefault (arranging (Chrome.showing viewId))
+                            Maybe.withDefault
+                                (Tuple.mapFirst
+                                    (\next ->
+                                        Maybe.withDefault next
+                                            (Maybe.andThen
+                                                (\current ->
+                                                    Maybe.map
+                                                        (\placed ->
+                                                            fronted
+                                                                (case placed.dock of
+                                                                    "left" ->
+                                                                        Protocol.LeftPane
+
+                                                                    "right" ->
+                                                                        Protocol.RightPane
+
+                                                                    "bottom" ->
+                                                                        Protocol.BottomPane
+
+                                                                    _ ->
+                                                                        Protocol.EditorsPane
+                                                                )
+                                                                next
+                                                        )
+                                                        (List.head (List.filter (\placed -> placed.id == viewId) (Chrome.placedViews current)))
+                                                )
+                                                (sceneOf next)
+                                            )
+                                    )
+                                    (arranging (Chrome.showing viewId))
+                                )
                                 (Maybe.map (\ref -> acted (Widget.OpenRef ref) model)
                                     (Maybe.andThen
                                         (\name -> Maybe.andThen (Chrome.opening viewId) (desktopOf name model))
@@ -5721,6 +5773,7 @@ packView model name toasting =
                                 , quieted = Quieted
                                 , tiles = FromTiles
                                 , start = FromStart
+                                , front = Fronted
                                 }
                                 { editors = editing.area
                                 , opened = List.length (Code.documentKeys model.code)
@@ -5774,6 +5827,7 @@ packView model name toasting =
                                             Html.text ""
                                 , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
                                 , presets = \place -> Presets.view { current = presetOf model, pick = PresetPicked, place = place }
+                                , span = model.span
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
                                     Maybe.map2
@@ -7214,6 +7268,16 @@ homeOrders orders =
 homeDid : (Home.Model -> ( Home.Model, List Home.Order )) -> Model -> ( Model, Cmd Msg )
 homeDid step model =
     Tuple.mapBoth (\next -> { model | home = next, homeTurn = model.homeTurn + 1 }) homeOrders (step model.home)
+
+
+fronted : Protocol.FramePane -> Model -> Model
+fronted pane model =
+    case model.span of
+        Chrome.Narrow _ ->
+            { model | span = Chrome.Narrow pane }
+
+        Chrome.Wide ->
+            model
 
 
 startOn : Model -> Maybe String

@@ -169,6 +169,9 @@ A start screen of square Carbon tiles on a 4 rem grid with 4 px gaps, grouped un
 ### Tiling WM
 No header and no rail: tiles split by hairlines, each with a 24 px title bar on `$background`; the focused tile has a 1 px accent edge and a 2 px accent line atop its bar; the status line carries the workspaces as tags, the current one selected with a 2 px underline.
 
+### Narrow workbench
+When the workbench is forced below its least widths (under 770 px: rail 48, left 160, editor area 320, right 240, two sashes), the frame shows one region at a time at its whole width. A low-contrast `sm` content switcher under the header names the regions shown (the left dock's view, the editor area or the canvas, the bottom panel's view, the right dock's view), each by its view's title; under 30 rem each is its view's 16 px glyph, the title its tooltip. The switcher is the only control: a rail item brings the left dock to front with its view, a file opened from anywhere brings the editor area, a view shown by name brings its dock. Under the switcher the header keeps the layout menu, the Agents/Diff switch (gone under 24 rem; the layout menu and ⌘1, ⌘2 keep it) and the queue and bell; the status bar keeps the branch, the problems, the core and the bell. Above 770 px nothing changes. This is not the Mobile arrangement: it is the same IDE, pane by pane, for a narrow window that asked for the workbench.
+
 ### Mobile arrangement
 Carbon's small-screen UI shell; the inbox first; every control at least 44 px; decisions in a sticky action bar; a change reads as a wrapped unified diff; g100 or g10 from the system.
 

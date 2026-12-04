@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), StartParts, TiledParts, View, When(..), chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), Span(..), StartParts, TiledParts, View, When(..), chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -158,6 +158,13 @@ type Indicator
     | Commands
 
 
+{-| How much room the frame has: enough for its docks beside the editor area, or too little for them at their least widths (under 770 px) so one region shows at a time, the one in front, picked from a switcher.
+-}
+type Span
+    = Wide
+    | Narrow FramePane
+
+
 {-| Whether the shell is connected to the core.
 -}
 type Link
@@ -188,6 +195,7 @@ type alias Handlers msg =
     , quieted : Int -> msg
     , tiles : Tiles.Event -> msg
     , start : Start.Event -> msg
+    , front : FramePane -> msg
     }
 
 
@@ -228,6 +236,7 @@ type alias Parts msg =
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
     , presets : Presets.Place -> Html msg
+    , span : Span
     }
 
 
@@ -1561,8 +1570,99 @@ view handlers parts arrangement current desktop =
         frame =
             layout.frame
 
+        regionStack tree =
+            case tree of
+                Placement.Stacked stack ->
+                    Just stack
+
+                Placement.Parted split ->
+                    List.head (List.filterMap (\( _, part ) -> regionStack part) split.parts)
+
+        docked =
+            List.filterMap
+                (\( pane, dockName, ( dock, tree ) ) ->
+                    case ( shownOf dockName dock, tree ) of
+                        ( Shown, Just found ) ->
+                            Just
+                                (Maybe.withDefault { pane = pane, title = dockName, glyph = "application" }
+                                    (Maybe.map (\each -> { pane = pane, title = each.title, glyph = Widget.iconName each.icon })
+                                        (Maybe.andThen (\stack -> viewOf (pickOf stack.key (stack.before ++ stack.shown :: stack.after) stack.shown)) (regionStack found))
+                                    )
+                                )
+
+                        _ ->
+                            Nothing
+                )
+
+        regions =
+            docked [ ( LeftPane, "left", ( frame.left, current.placed.left ) ) ]
+                ++ Maybe.withDefault { pane = EditorsPane, title = "Editor", glyph = "code" } (Maybe.map (\each -> { pane = EditorsPane, title = each.title, glyph = Widget.iconName each.icon }) canvasView)
+                :: docked [ ( BottomPane, "bottom", ( frame.bottom, current.placed.bottom ) ), ( RightPane, "right", ( frame.right, current.placed.right ) ) ]
+
         zoomed =
-            Arrange.maximized layout.name arrangement
+            case parts.span of
+                Narrow front ->
+                    if List.any (\region -> region.pane == front) regions then
+                        Just front
+
+                    else
+                        Just EditorsPane
+
+                Wide ->
+                    Arrange.maximized layout.name arrangement
+
+        paneKey pane =
+            case pane of
+                LeftPane ->
+                    "left"
+
+                RightPane ->
+                    "right"
+
+                BottomPane ->
+                    "bottom"
+
+                EditorsPane ->
+                    "editors"
+
+        fronts =
+            case ( parts.span, zoomed ) of
+                ( Narrow _, Just front ) ->
+                    Html.node "cds-content-switcher"
+                        [ class "wb-fronts"
+                        , attribute "aria-label" "Region in front"
+                        , attribute "low-contrast" ""
+                        , attribute "size" "sm"
+                        , attribute "value" (paneKey front)
+                        , Html.Events.on "cds-content-switcher-selected"
+                            (Decode.at [ "detail", "item", "value" ] Decode.string
+                                |> Decode.andThen
+                                    (\value ->
+                                        Maybe.withDefault (Decode.fail value)
+                                            (Maybe.map (\region -> Decode.succeed (handlers.front region.pane)) (List.head (List.filter (\region -> paneKey region.pane == value) regions)))
+                                    )
+                            )
+                        ]
+                        (List.map
+                            (\region ->
+                                Html.node "cds-content-switcher-item"
+                                    (attribute "value" (paneKey region.pane)
+                                        :: attribute "title" region.title
+                                        :: attribute "data-front" (paneKey region.pane)
+                                        :: (if region.pane == front then
+                                                [ attribute "selected" "" ]
+
+                                            else
+                                                []
+                                           )
+                                    )
+                                    [ Widget.icon region.glyph [ class "wb-front-icon" ], Html.span [ class "wb-front-label" ] [ Html.text region.title ] ]
+                            )
+                            regions
+                        )
+
+                _ ->
+                    Html.text ""
 
         arrange =
             handlers.arrange
@@ -1914,6 +2014,20 @@ view handlers parts arrangement current desktop =
                 _ ->
                     Shown
 
+        codeShown =
+            case ( parts.tabs, ( parts.span, zoomed ) ) of
+                ( 0, _ ) ->
+                    Hidden
+
+                ( _, ( Narrow _, Just EditorsPane ) ) ->
+                    canvasShown
+
+                ( _, ( Narrow _, _ ) ) ->
+                    Hidden
+
+                ( _, ( Wide, _ ) ) ->
+                    canvasShown
+
         documentsOrTiles =
             Maybe.withDefault parts.editors
                 (Maybe.map
@@ -2002,7 +2116,16 @@ view handlers parts arrangement current desktop =
                 )
                 (String.split "," text)
 
-        splitter splitKey axis panes =
+        splitter splitKey axis wanted =
+            let
+                panes =
+                    case parts.span of
+                        Narrow _ ->
+                            List.map (\pane -> { pane | least = 0, most = Nothing }) wanted
+
+                        Wide ->
+                            wanted
+            in
             Html.Keyed.node "x-split"
                 [ class ("wb-split wb-split-" ++ splitKey)
                 , property "layout"
@@ -2388,14 +2511,20 @@ view handlers parts arrangement current desktop =
                                  , class "wb-rail-item"
                                  , attribute "data-view" each.id
                                  , Html.Events.onClick
-                                    (case ( pick, each.shows ) of
-                                        ( _, Opening ref ) ->
+                                    (case ( pick, each.shows, ( parts.span, zoomed ) ) of
+                                        ( _, Opening ref, _ ) ->
                                             handlers.act (OpenRef ref)
 
-                                        ( Widget.Picked, _ ) ->
+                                        ( Widget.Picked, _, ( Narrow _, Just LeftPane ) ) ->
                                             handlers.arrange [ Toggled "left" Hidden ]
 
-                                        ( Widget.Unpicked, _ ) ->
+                                        ( Widget.Picked, _, ( Narrow _, _ ) ) ->
+                                            handlers.front LeftPane
+
+                                        ( Widget.Picked, _, ( Wide, _ ) ) ->
+                                            handlers.arrange [ Toggled "left" Hidden ]
+
+                                        ( Widget.Unpicked, _, _ ) ->
                                             handlers.act (ShowView each.id)
                                     )
                                  ]
@@ -3226,6 +3355,14 @@ view handlers parts arrangement current desktop =
                     )
                 , id "code"
                 , attribute "data-layout" layout.name
+                , attribute "data-span"
+                    (case parts.span of
+                        Narrow _ ->
+                            "narrow"
+
+                        Wide ->
+                            "wide"
+                    )
                 , attribute "data-canvas" (Maybe.withDefault "" (Maybe.map .id canvasView))
                 , attribute "data-code"
                     (case canvasShown of
@@ -3280,6 +3417,7 @@ view handlers parts arrangement current desktop =
                             [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
                             , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
                             ]
+                    , fronts
                     , splitter "frame"
                         Widget.Across
                         (List.filterMap identity
@@ -3305,13 +3443,7 @@ view handlers parts arrangement current desktop =
                                     , least = 320
                                     , most = Nothing
                                     , extent = ( "share", Encode.int 5 )
-                                    , shown =
-                                        case parts.tabs of
-                                            0 ->
-                                                Hidden
-
-                                            _ ->
-                                                canvasShown
+                                    , shown = codeShown
                                     , body =
                                         Html.div [ class "wb-code-panel", attribute "data-code-panel" "" ]
                                             [ Maybe.withDefault (Html.text "")
@@ -3345,11 +3477,14 @@ view handlers parts arrangement current desktop =
                                         )
                                     )
                                 , shown =
-                                    case zoomed of
-                                        Just LeftPane ->
+                                    case ( zoomed, ( parts.span, canvasView, codeShown ) ) of
+                                        ( Just LeftPane, _ ) ->
                                             Hidden
 
-                                        Just RightPane ->
+                                        ( Just RightPane, _ ) ->
+                                            Hidden
+
+                                        ( Just EditorsPane, ( Narrow _, Just _, Shown ) ) ->
                                             Hidden
 
                                         _ ->
