@@ -1199,7 +1199,7 @@ goals ctx =
                                 Board.Launched launched ->
                                     [ Html.node "cds-progress-bar"
                                         [ attribute "label" "Tokens"
-                                        , attribute "helper-text" (String.fromInt spent ++ " of " ++ String.fromInt launched.budget ++ " · " ++ launched.branch)
+                                        , attribute "helper-text" (String.fromInt spent ++ " of " ++ String.fromInt launched.budget ++ (if String.isEmpty launched.branch then "" else " · " ++ launched.branch))
                                         , attribute "max" (String.fromInt (max 1 launched.budget))
                                         , attribute "value" (String.fromInt (min spent launched.budget))
                                         , attribute "size" "small"
@@ -1227,6 +1227,35 @@ goals ctx =
                                     )
                                 ]
                            )
+                        ++ List.filterMap
+                            (\decision ->
+                                if decision.resolution == Board.Open && List.member decision.agent entry.agents then
+                                    Just
+                                        (Html.div [ class "cds--stack-vertical cds--stack-scale-3 mobile-goal-question", attribute "data-decision" (decisionIdToString decision.id) ]
+                                            [ Html.p [ class "cds--type-body-compact-01" ] [ Html.text decision.question ]
+                                            , Html.div [ class "cds--stack-horizontal cds--stack-scale-3 mobile-goal-choices" ]
+                                                (List.indexedMap
+                                                    (\at option ->
+                                                        button
+                                                            (if at == 0 then
+                                                                "primary"
+
+                                                             else
+                                                                "tertiary"
+                                                            )
+                                                            option
+                                                            [ class "mobile-goal-choice" ]
+                                                            (ctx.actions.answer decision.id option)
+                                                    )
+                                                    decision.options
+                                                )
+                                            ]
+                                        )
+
+                                else
+                                    Nothing
+                            )
+                            (Dict.values ctx.board.decisions)
                         ++ [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3 mobile-goal-actions" ]
                                 (button "tertiary" "Follow up" [ class "mobile-follow" ] (go (Compose (Following entry.id)))
                                     :: (case entry.course of

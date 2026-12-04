@@ -267,6 +267,10 @@ const registrations = await listed;
 await cdp.send("ServiceWorker.deliverPushMessage", { origin, registrationId: registrations[0].registrationId, data: JSON.stringify(asked.payload) });
 const shown = await until(() => phone.evaluate(async () => ((await (await navigator.serviceWorker.getRegistration()).getNotifications()).map((n) => n.title + " · " + n.body).join("\n") || null)));
 check("the service worker shows the push as a notification", /An agent asks you/.test(shown ?? ""), String(shown));
+check(
+  "the goal's card shows its open question with the choices to answer it (D79)",
+  !!(await until(() => phone.evaluate(() => [...document.querySelectorAll("#mobile-goals .mobile-goal-question .mobile-goal-choice")].some((choice) => /Yes, both routes/.test(choice.textContent))), 15000)),
+);
 
 // 5. The inbox: answer, allow, review.
 await tap("#mobile-inbox");

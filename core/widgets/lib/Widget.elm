@@ -779,7 +779,8 @@ tile children =
 
 {-| What the body draws, taking keys while the person's focus is in it (a click into it gives it the focus), each key
 named as the browser names it: `"ArrowLeft"`, `"ArrowUp"`, `" "` for Space, `"Enter"`, `"r"`. A game, a board or anything
-played with the keyboard binds its keys here; every other key goes on as usual.
+played with the keyboard binds its keys here; every other key goes on as usual. On a touch screen a swipe across it is
+the arrow key in its direction, so a game bound to the arrows plays on a phone too: its help says "arrow keys or swipe".
 
     Widget.keys
         [ ( "ArrowLeft", Move Left ), ( "ArrowRight", Move Right ), ( "ArrowUp", Move Up ), ( "ArrowDown", Move Down ) ]

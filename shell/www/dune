@@ -45,6 +45,7 @@
   layer.js
   drawing.js
   leader.js
+  swipe.js
   start.js
   shot.js
   sw.js
