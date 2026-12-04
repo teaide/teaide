@@ -14,7 +14,7 @@ type agent = {
   goal : string;
   parent : string;  (** The agent that planned this one, or "" for a goal's planner. *)
   phase : phase;
-  tokens : int;
+  tokens : int;  (** What its turns cost its goal's budget: tokens read from the provider's cache at a tenth. *)
   tally : tally;
   since : float;  (** When it last started something: spawned, a step, a model turn, a resume. *)
   turns : int;  (** The model turns it took. *)
@@ -260,9 +260,11 @@ let fold events =
           staged = judged key Conflicted;
         }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
-    | Budget_tick { agent = id; input_tokens; output_tokens; counted; _ } ->
+    | Budget_tick { agent = id; input_tokens; output_tokens; counted; cached_tokens; _ } ->
         let tally (a : agent) = match counted with Some Tokens_estimated -> Partly_estimated | Some Tokens_reported | None -> a.tally in
-        agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; tally = tally a; turns = a.turns + 1; since = event.ts; silence = Heard })
+        let cached = Option.value ~default:0 cached_tokens in
+        let charged = Servers.Meter.charged ~fresh:(input_tokens - cached) ~cached ~output:output_tokens in
+        agent id (fun a -> { a with tokens = a.tokens + charged; tally = tally a; turns = a.turns + 1; since = event.ts; silence = Heard })
     | Agent_thought { agent = Agent_id key; thinking; seconds } -> { folded with trails = traced key (fun t -> { t with thoughts = (thinking, seconds) :: t.thoughts }) folded.trails }
     | Agent_unresponsive { agent = id; waiting; _ } -> agent id (fun a -> { a with silence = Unheard waiting })
     | Agent_responding { agent = id } -> agent id (fun a -> { a with silence = Heard })

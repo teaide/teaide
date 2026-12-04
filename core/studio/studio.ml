@@ -3,10 +3,10 @@ open Lwt.Syntax
 type caller =
   | Person
   | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list; meter : Model.t -> Servers.Meter.t }
-type t = { log : Log.t; session : Protocol.session_id; project : string; search : Design.Search.t; shell : string Lwt.t }
+type t = { log : Log.t; session : Protocol.session_id; project : string; core : Servers.Core.t; search : Design.Search.t; shell : string Lwt.t }
 type shot = { id : Design.Shot.Id.t; viewport : Design.Shot.Viewport.t; findings : Design.Critique.finding list option; blocked : string list }
 
-let create log ~session ~project ~data ~shell = { log; session; project; search = Design.Search.open_ ~data; shell }
+let create log ~session ~project ~core ~data ~shell = { log; session; project; core; search = Design.Search.open_ ~data; shell }
 let png t name =
   Option.bind (Design.Shot.Id.of_string name) (fun id ->
       match In_channel.with_open_bin (Design.Shot.path ~project:t.project id) In_channel.input_all with
@@ -535,7 +535,7 @@ let serve t caller ~tool arguments =
             match caller with
             | Agent { meter; _ } -> meter read
             | Person ->
-                Servers.Meter.bounded ~project:t.project
+                Servers.Meter.bounded t.core ~name:("review " ^ Design.Shot.Id.to_string id) ~project:t.project
                   ~journal:(Servers.Journal.opened ~project:t.project (Review (Shot_id (Design.Shot.Id.to_string id))))
                   ~tokens:(4 * Model.longest) read
           in

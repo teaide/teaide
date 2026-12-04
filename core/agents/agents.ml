@@ -12,7 +12,7 @@ type run = {
   context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
   trunk : Worktree.t;
-  child : (Os.t -> (Os.t, string) result) -> Job.t;
+  child : name:string -> (Os.t -> (Os.t, string) result) -> Job.t;
   meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
   merge :
     diff:Protocol.diff_id ->
@@ -81,6 +81,7 @@ type t = {
   agents : (string, halt) Hashtbl.t;
   skills : Skills.Catalog.roots;
   studio : Studio.t;
+  core : Servers.Core.t;  (** The core's root job, the parent of every goal's and question's. *)
   sight : Protocol.widget_id -> Widgets.Host.sighting option Lwt.t;  (** What a widget shows once its sources answered. *)
   outlines : unit -> string list;  (** The Elm a model reads of the modules a widget calls besides the core's library. *)
   thoughts : Widgets.Thoughts.t;  (** Where each agent's model turn streams while it runs. *)
@@ -121,7 +122,7 @@ let reported t transitions =
            | Came_back agent -> Agent_responding { agent })))
     transitions
 
-let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outlines ~thoughts ~person ~arranged =
+let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~outlines ~thoughts ~person ~arranged =
   let events = Log.since log 0 in
   let running =
     List.fold_left
@@ -147,7 +148,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~sight ~outline
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 }; waits = Hashtbl.create 4 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4 }; waits = Hashtbl.create 4 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -186,6 +187,8 @@ let waited_on_person t (Protocol.Goal_id key) agent promise =
 
 let fresh t prefix = Printf.sprintf "%s%d" prefix (Log.last t.log + 1)
 let steer_end side = { Kernel.End.channel = Hosted { name = "steer"; protocol = "String" }; side }
+let steered os = Result.value ~default:os (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] os)
+let widest ~project hub = steered (Servers.granted ~project ~apis:(Integration.Hub.apis hub) ~untrusted:[])
 
 let delivered t goal =
   let events = Log.since t.log 0 in
@@ -671,8 +674,18 @@ let solved t (run : run) { agent; tree; cancelled; steps; returned; recorded } ~
     kept := journaled t agent;
     let retried, retry = Lwt.wait () in
     Hashtbl.replace t.retries agent_key retry;
-    let own = run.child (fun goal -> Result.map (Os.only calls) (Os.moved (Worktree.directory tree) goal)) in
-    let session = Result.value ~default:own (Job.child own ~journal:Job.Journal.unkept (Job.os own) Job.Quota.unlimited) in
+    let named =
+      Printf.sprintf "agent %s, %s" agent_key
+        (match cue with
+        | Model.Planning _ -> "planner"
+        | Doing { round; _ } -> Printf.sprintf "part, round %d" (round + 1)
+        | Widget _ -> "widget maker"
+        | Arranging _ -> "arranger"
+        | Asking _ -> "question"
+        | Critiquing _ -> "critic")
+    in
+    let own = run.child ~name:named (fun goal -> Result.map (Os.only calls) (Os.moved (Worktree.directory tree) goal)) in
+    let session = Result.value ~default:own (Job.child ~name:(named ^ ", session") own ~journal:Job.Journal.unkept (Job.os own) Job.Quota.unlimited) in
     Lwt.on_success (Lwt.choose [ Lwt.map halted_by cancelled; Lwt.map (fun () -> "Retried by the person.") retried ]) (Job.kill session);
     let* ran =
       Lwt.finalize
@@ -865,9 +878,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   and merging = Lwt_mutex.create () in
   let turns = Servers.Journal.opened ~project:t.project (Goal goal) in
   let job =
-    let granted = Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub) in
-    Job.root ~clock:Lwt_unix.sleep ~journal:turns
-      (Result.value ~default:granted (Os.granting [ ("steer", Kernel.Handle.granted (End (steer_end Second)) [ Receive ]) ] granted))
+    Servers.Core.child t.core ~name:("goal " ^ goal_key) ~journal:turns
+      (steered (Servers.granted ~project:t.project ~apis:(usable t settings) ~untrusted:(Integration.Hub.untrusted t.hub)))
       (Servers.Meter.quota ~tokens:settings.budget)
   in
   let ran_out = ref None in
@@ -886,14 +898,16 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   in
   Job.charge job Tokens !spent;
   Lwt.on_success halt.cause (fun cause -> Job.kill job (halted_by cause));
-  Lwt.on_success (Job.ended job) spending;
-  let child made =
-    match Result.bind (made (Job.os job)) (fun os -> Job.child job ~journal:turns os Job.Quota.unlimited) with
+  Lwt.on_success (Job.ended job) (fun ending ->
+      spending ending;
+      match ending with Killed _ -> ignore (stopped t.goals goal_key Person_stopped) | Spent _ | Overtime | Exhausted _ -> ());
+  let child ~name made =
+    match Result.bind (made (Job.os job)) (fun os -> Job.child ~name job ~journal:turns os Job.Quota.unlimited) with
     | Ok own ->
         Lwt.on_success (Job.ended own) spending;
         own
     | Error report ->
-        let own = Job.root ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [] (Job.os job)) Job.Quota.unlimited in
+        let own = Job.root ~name:(name ^ ", refused") ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept (Os.only [] (Job.os job)) Job.Quota.unlimited in
         Job.kill own report;
         own
   in
@@ -901,7 +915,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     Servers.Meter.metered model own
       ~charged:(fun ({ usage; counted; thinking; seconds; cue; model } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written in
-        spent := !spent + input + usage.output;
+        spent := !spent + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
         took := { turns = !took.turns + 1; fresh = !took.fresh + usage.input + usage.written; cached = !took.cached + usage.cached; output = !took.output + usage.output };
         (match input + usage.output with
         | 0 -> ()
@@ -1073,7 +1087,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt_condition.broadcast retried ())
     in
     armed ();
-    let own = child Result.ok in
+    let own = child ~name:(Printf.sprintf "agent %s, widget: %s" agent_key task.title) Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     let caller = Studio.Agent { agent; tree = t.project; staged = []; meter = metered agent own } in
     let bench : Maker.bench =
@@ -1243,8 +1257,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     ended (ending ())
   in
   let arranged ~parent (task : Plan.Task.t) =
-    let agent, cancelled, _ = spawned ~parent task in
-    let own = child Result.ok in
+    let ((Protocol.Agent_id agent_key as agent), cancelled, _) = spawned ~parent task in
+    let own = child ~name:("agent " ^ agent_key ^ ", arranger") Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
     let* { layouts; person; first; _ } = t.arranged in
@@ -2098,14 +2112,14 @@ let ask t ~thread ~recalled ~context text =
       let os = Os.only [ Os.Read; Grep ] (Servers.granted ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub)) in
       let workspace = Os.workspace os in
       let job =
-        Job.root ~clock:Lwt_unix.sleep ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
+        Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
           (Servers.Meter.quota ~tokens:settings.budget)
       in
       let meter = Servers.Meter.metered model job ~charged:ignore ~heard:ignore in
       let stable = lazy (mapped t ~root:t.project ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
       let on (event : Session.event) =
-        spent := event.spent.input + event.spent.cached + event.spent.written + event.spent.output;
+        spent := Servers.Meter.charged ~fresh:(event.spent.input + event.spent.written) ~cached:event.spent.cached ~output:event.spent.output;
         read :=
           List.fold_left
             (fun known (path : Tools.Path.t) -> match List.mem (path :> string) known with true -> known | false -> (path :> string) :: known)

@@ -16,9 +16,19 @@ module Journal : sig
   val recorded : string -> Driver.event list
 end
 
+(** The core's root job, parent of every goal's, question's and review's, served to [teagent --attach] (K6). *)
+module Core : sig
+  type t
+
+  val started : widest:(unit -> Os.t) -> t
+  val served : t -> project:string -> unit
+  val child : t -> name:string -> journal:Job.Journal.t -> Os.t -> Job.Quota.t -> Job.t
+end
+
 (** The model behind teagent's model server: each turn is held against one job's tokens before it starts, cut to what
     the job has left, ended when the job ends, journaled in the job, and charged what it used. [quota] bounds a job's tokens
-    and nothing else; [bounded] meters against a root job of its own over the project with such a quota. *)
+    and nothing else; [bounded] meters against a job of the core's root, named [name], over the project with such a
+    quota; [charged] is what a turn costs its job, tokens read from the provider's cache at a tenth. *)
 module Meter : sig
   type t
 
@@ -28,9 +38,11 @@ module Meter : sig
   (** What a charged turn took, what it was for and the model it ran on. *)
   type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
 
+  val charged : fresh:int -> cached:int -> output:int -> int
+
   val quota : tokens:int -> Job.Quota.t
   val metered : Model.t -> Job.t -> charged:(spent -> unit) -> heard:(heard -> unit) -> t
-  val bounded : project:string -> journal:Job.Journal.t -> tokens:int -> Model.t -> t
+  val bounded : Core.t -> name:string -> project:string -> journal:Job.Journal.t -> tokens:int -> Model.t -> t
   val named : t -> string -> t
 
   val turn :

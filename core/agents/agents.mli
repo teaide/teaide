@@ -9,6 +9,8 @@ type t
     besides the journal, for the self map. *)
 type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
+val widest : project:string -> Integration.Hub.t -> Os.t
+
 val create :
   Log.t ->
   session:Protocol.session_id ->
@@ -17,6 +19,7 @@ val create :
   hub:Integration.Hub.t ->
   skills:Skills.Catalog.roots ->
   studio:Studio.t ->
+  core:Servers.Core.t ->
   sight:(Protocol.widget_id -> Widgets.Host.sighting option Lwt.t) ->
   outlines:(unit -> string list) ->
   thoughts:Widgets.Thoughts.t ->

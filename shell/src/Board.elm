@@ -737,8 +737,11 @@ settle body board =
 
         BudgetTick tick ->
             let
+                cached =
+                    Maybe.withDefault 0 tick.cachedTokens
+
                 spent =
-                    tick.inputTokens + tick.outputTokens
+                    tick.inputTokens - cached + (cached + 9) // 10 + tick.outputTokens
 
                 charged =
                     agent tick.agent (\a -> { a | tokens = a.tokens + spent, silence = Heard })

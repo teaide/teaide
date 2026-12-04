@@ -50,6 +50,58 @@ let confined ~opened os =
 
 let granted ~project ~apis ~untrusted = Os.untrusting untrusted (confined ~opened:[] (Os.granted project ~net:[] ~apis))
 
+module Core = struct
+  (** Whether the root is served to [teagent --attach], and where. *)
+  type serving = Unserved | Serving of { socket : string; server : unit Lwt.t }
+
+  type t = { widest : unit -> Os.t; mutable root : Job.t; mutable serving : serving }
+
+  let rooted os = Job.root ~name:"teaide" ~clock:Lwt_unix.sleep ~journal:Job.Journal.unkept os Job.Quota.unlimited
+  let started ~widest = { widest; root = rooted (widest ()); serving = Unserved }
+
+  let listened t socket =
+    (match t.serving with Unserved -> () | Serving { server; _ } -> Lwt.cancel server);
+    t.serving <-
+      Serving
+        {
+          socket;
+          server =
+            Lwt.catch
+              (fun () -> Attach.served t.root ~socket)
+              (function
+                | Lwt.Canceled -> Lwt.return_unit
+                | error -> Lwt.return (prerr_endline ("teaide: nothing can attach to the core at " ^ socket ^ ": " ^ Printexc.to_string error)));
+        }
+
+  let served t ~project =
+    let folder = Filename.concat project ".teaide" in
+    let socket =
+      match Filename.concat folder "kernel.sock" with
+      | inside when String.length inside < 104 -> inside
+      | _ ->
+          Filename.concat
+            (Option.value ~default:(Filename.get_temp_dir_name ()) (Option.bind (Sys.getenv_opt "XDG_RUNTIME_DIR") (function "" -> None | runtime -> Some runtime)))
+            ("teaide-" ^ Digest.to_hex (Digest.string project) ^ ".sock")
+    in
+    (match Sys.mkdir folder 0o755 with () -> () | exception Sys_error _ -> ());
+    at_exit (fun () -> match Sys.remove socket with () -> () | exception Sys_error _ -> ());
+    listened t socket
+
+  let child t ~name ~journal os quota =
+    let own () = Job.root ~name ~clock:Lwt_unix.sleep ~journal os quota in
+    let under root = Job.child ~name root ~journal os quota in
+    match under t.root with
+    | Ok job -> job
+    | Error _ -> (
+        let widest = t.widest () in
+        match Os.within ~parent:widest os with
+        | Error _ -> own ()
+        | Ok _ ->
+            t.root <- rooted widest;
+            (match t.serving with Unserved -> () | Serving { socket; _ } -> listened t socket);
+            Result.fold ~ok:Fun.id ~error:(fun _ -> own ()) (under t.root))
+end
+
 module Meter = struct
   type heard = Began | Streamed of Streaming.Event.t | Over
   type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
@@ -67,11 +119,13 @@ module Meter = struct
 
   let metered model job ~charged ~heard = { model; job; charged; heard; conversations = [] }
 
+  let charged ~fresh ~cached ~output = fresh + output + ((cached + 9) / 10)
+
   let quota ~tokens =
     Result.value ~default:Job.Quota.unlimited (Job.Quota.of_limits ~steps:max_int ~tokens:(max 0 tokens) ~seconds:max_int ~shells:max_int)
 
-  let bounded ~project ~journal ~tokens model =
-    metered model (Job.root ~clock:Lwt_unix.sleep ~journal (Os.only [ Os.Model ] (granted ~project ~apis:[] ~untrusted:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
+  let bounded core ~name ~project ~journal ~tokens model =
+    metered model (Core.child core ~name ~journal (Os.only [ Os.Model ] (granted ~project ~apis:[] ~untrusted:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
 
   let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 

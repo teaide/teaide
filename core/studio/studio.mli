@@ -6,13 +6,13 @@
 
 type t
 
-(** Who calls: the person (the palette, widgets), whose critic turns run under a bounded job of their own; or an agent,
+(** Who calls: the person (the palette, widgets), whose critic turns run under a bounded job of the core's root; or an agent,
     with its tree, the changes it has staged there, and how its goal's job meters a model's turns. *)
 type caller =
   | Person
   | Agent of { agent : Protocol.agent_id; tree : string; staged : (string * string option) list; meter : Model.t -> Servers.Meter.t }
 
-val create : Log.t -> session:Protocol.session_id -> project:string -> data:string -> shell:string Lwt.t -> t
+val create : Log.t -> session:Protocol.session_id -> project:string -> core:Servers.Core.t -> data:string -> shell:string Lwt.t -> t
 val serve : t -> caller -> tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t
 
 (** A shot taken, kept and logged: its id, its viewport, what the critique found when it was measured, and the

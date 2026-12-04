@@ -720,7 +720,7 @@ view model =
                                                             " turns"
                                                        )
                                                 , compact measure.input ++ " in"
-                                                , compact measure.cached ++ " cached"
+                                                , compact measure.cached ++ " cached, a tenth of it charged"
                                                 , compact measure.output ++ " out"
                                                 , String.fromInt (round measure.seconds) ++ " s"
                                                 ]

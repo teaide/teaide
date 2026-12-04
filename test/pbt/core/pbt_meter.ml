@@ -29,10 +29,11 @@ let agents_in dir =
   let log = Result.get_ok (Log.open_ ~dir) in
   let hub = Integration.Hub.start ~project:dir ~path:[] in
   let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in
-  let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
+  let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project:dir hub) in
+  let studio = Studio.create log ~session ~project:dir ~core ~data:dir ~shell:(fst (Lwt.wait ())) in
   let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir in
   ( log,
-    Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none)
+    Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~core ~sight:(fun _ -> Lwt.return_none)
       ~outlines:(fun () -> []) ~thoughts:(Widgets.Thoughts.create ())
       ~person:dir
       ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents"; seen = (fun () -> Self.Catalogue.unseen) }) )
@@ -77,7 +78,10 @@ let () =
           | `Beside ->
               let folder = String.concat "/" ((project ^ "-other") :: names) in
               Servers.Root.placed ~project folder = Outside folder);
-      Test.make ~name:"a goal's job charges its turns no more than its quota, whatever the replayed turns take, and its meter reads the job"
+      Test.make
+        ~name:
+          "a goal's job charges each turn what it took, whatever the replayed turns take: a turn whose estimate missed passes the \
+           quota at most once and nothing is answered after it, and its meter reads the job"
         ~count:(Pbt.count 100)
         ~print:(fun (quota, turns) ->
           Printf.sprintf "quota %d: %s" quota
@@ -109,7 +113,8 @@ let () =
           let charged = ref 0 in
           let meter =
             Servers.Meter.metered model job
-              ~charged:(fun ({ usage; _ } : Servers.Meter.spent) -> charged := !charged + usage.input + usage.cached + usage.written + usage.output)
+              ~charged:(fun ({ usage; _ } : Servers.Meter.spent) ->
+                charged := !charged + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output)
               ~heard:ignore
           in
           let ended =
@@ -120,23 +125,31 @@ let () =
                   Lwt_main.run
                     (Servers.Meter.turn meter ~cue:(Critiquing { subject = subject index }) ~system [ { Llm.role = User; parts = [ Text (String.make turn.prompt 'x') ] } ])
                 in
-                match replied with
-                | Ok _ -> `Answered
-                | Error (`Killed _) when !charged = before -> `Killed
-                | Error (`Killed _) -> `Charged_when_killed
-                | Error (`Model _) -> `Failed)
+                ( (match replied with
+                  | Ok _ -> `Answered
+                  | Error (`Killed _) when !charged = before -> `Killed
+                  | Error (`Killed _) -> `Charged_when_killed
+                  | Error (`Model _) -> `Failed),
+                  !charged ))
               turns
           in
+          let outcomes = List.map fst ended in
           let rec settled = function
             | [] -> true
             | `Killed :: rest -> List.for_all (fun outcome -> outcome = `Killed) rest
             | `Answered :: rest -> settled rest
             | (`Charged_when_killed | `Failed) :: _ -> false
           in
-          (!charged <= quota || Test.fail_reportf "charged %d over the quota %d" !charged quota)
-          && (settled ended || Test.fail_report "a turn failed, was charged although killed, or answered after one was killed")
-          && (Job.left job Tokens = quota - !charged || Test.fail_reportf "the job has %d left, the meter says %d" (Job.left job Tokens) (quota - !charged))
-          && ((List.mem `Killed ended = (Lwt.state (Job.ended job) = Return (Job.Spent Tokens))) || Test.fail_report "a killed turn and a spent job do not go together"));
+          let rec once_past = function
+            | [] -> true
+            | (_, after) :: rest when after > quota -> List.for_all (fun (outcome, _) -> outcome = `Killed) rest
+            | _ :: rest -> once_past rest
+          in
+          (settled outcomes || Test.fail_report "a turn failed, was charged although killed, or answered after one was killed")
+          && (once_past ended || Test.fail_reportf "a turn ran after the job passed its quota %d" quota)
+          && (Job.left job Tokens = max 0 (quota - !charged) || Test.fail_reportf "the job has %d left, the meter says %d" (Job.left job Tokens) (quota - !charged))
+          && ((List.mem `Killed outcomes || !charged > quota) = (Lwt.state (Job.ended job) = Return (Job.Spent Tokens))
+             || Test.fail_report "a killed turn or a passed quota and a spent job do not go together"));
       Test.make ~name:"Stop during a pending model turn ends the goal as stopped, with nothing charged after the stop"
         ~count:(Pbt.count 20)
         ~print:(function On_first -> "stopped on the first turn" | On_second { input; output } -> Printf.sprintf "stopped on the second, after %d in and %d out" input output)

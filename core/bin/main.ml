@@ -112,8 +112,10 @@ let () =
               ~built_in:(match Sys.getenv_opt "TEAIDE_SKILLS" with Some folder when folder <> "" -> folder | Some _ | None -> beside Skills [ "skills" ])
           in
           let shell_address, located = Lwt.wait () in
+          let core = Servers.Core.started ~widest:(fun () -> Agents.widest ~project:root_dir hub) in
+          Servers.Core.served core ~project:root_dir;
           let studio =
-            Studio.create log ~session ~project:root_dir ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:shell_address
+            Studio.create log ~session ~project:root_dir ~core ~data:(List.fold_left Filename.concat skills.built_in [ "ui-ux-pro-max"; "data" ]) ~shell:shell_address
           in
           let door =
             let profile = Result.to_option (Onboarding.Profile.read ~config) in
@@ -168,7 +170,7 @@ let () =
           in
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
-          let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged in
+          let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged in
           let converse =
             match Converse.create log ~project:root_dir ~agents ~hub with
             | Ok converse -> converse
