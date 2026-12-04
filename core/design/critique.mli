@@ -23,6 +23,7 @@ type check =
   | Hand_made
       (** Something drawn with characters where Carbon has a component: a table of pipes, a board of box-drawing or
           block characters, a checkbox of brackets, a status of emoji. *)
+  | Behaviour  (** The maker's, not a page's: driven as the person's words ask (a game's keys), it does not respond. *)
 
 (** How much a finding matters. *)
 type severity =

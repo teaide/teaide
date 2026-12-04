@@ -118,6 +118,10 @@ type emptiness = Unasked | Asked_once
     showed, how many times it asked to see more, and the last module it has, which blocks of changes apply to. *)
 type told = { emptiness : emptiness; shown : Brief.Choice.t; looked : int; draft : string option }
 
+(** A made widget driven the way the person's words ask, with no model: nothing to drive, it responds, or what it
+    does not do, in a line for the model and the person. *)
+type drive = Undriven | Responds | Missing of string
+
 (** A version the self-review shot: its round, its source and what the critique found in it. *)
 type version = { round : int; source : string; findings : Design.Critique.finding list; shots : Design.Shot.Id.t list }
 
@@ -280,11 +284,67 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
       | Error (`Killed _) -> Lwt.fail Lwt.Canceled
       | Ok text -> Lwt.map (fun () -> Ok text) (on (Answered { attempt = number })))
   in
+  let driven (sighting : Widgets.Host.sighting) =
+    let words = String.lowercase_ascii wish in
+    let played =
+      List.find_map
+        (fun (piece, play) ->
+          let n = String.length piece in
+          let rec at i = match i + n <= String.length words with false -> None | true when String.sub words i n = piece -> Some play | true -> at (i + 1) in
+          at 0)
+        (List.map (fun piece -> (piece, `Arrows)) [ "2048"; "snake"; "tetris"; "sokoban"; "pacman"; "pac-man"; "maze"; "breakout"; "pong"; "arrow" ]
+        @ List.map (fun piece -> (piece, `Controls)) [ "game"; "puzzle"; "sudoku"; "minesweeper"; "chess"; "tic-tac-toe"; "tic tac toe"; "игр" ])
+    in
+    let arrows = [ "ArrowLeft"; "ArrowRight"; "ArrowUp"; "ArrowDown" ] in
+    let rec controls path (json : Yojson.Safe.t) =
+      let body fields = Option.fold ~none:[] ~some:(controls (path @ [ `Int 1; `String "body" ])) (List.assoc_opt "body" fields) in
+      match json with
+      | `List [ `String "Keys"; `Assoc fields ] ->
+          List.concat
+            (List.mapi
+               (fun index (binding : Yojson.Safe.t) ->
+                 match binding with
+                 | `Assoc members -> (
+                     match List.assoc_opt "key" members with
+                     | Some (`String key) -> [ (`Key key, `List (path @ [ `Int 1; `String "keys"; `Int index; `String "onKey" ])) ]
+                     | Some _ | None -> [])
+                 | _ -> [])
+               (match List.assoc_opt "keys" fields with Some (`List bindings) -> bindings | Some _ | None -> []))
+          @ body fields
+      | `List [ `String ("Button" | "ClickableTile"); `Assoc fields ] -> (`Button, `List (path @ [ `Int 1; `String "onPress" ])) :: body fields
+      | `List items -> List.concat (List.mapi (fun index item -> controls (path @ [ `Int index ]) item) items)
+      | `Assoc members -> List.concat_map (fun (name, value) -> controls (path @ [ `String name ]) value) members
+      | _ -> []
+    in
+    let responds presses missing =
+      let rec pressing (now : Widgets.Host.sighting) = function
+        | [] -> Missing missing
+        | (_, path) :: rest -> (
+            match now.pressed path None with
+            | Some next when not (Yojson.Safe.equal next.tree sighting.tree) -> Responds
+            | Some next -> pressing next rest
+            | None -> pressing now rest)
+      in
+      pressing sighting presses
+    in
+    let found = controls [] sighting.tree in
+    let keys = List.filter_map (function `Key key, _ -> Some key | `Button, _ -> None) found in
+    match (played, List.filter (fun arrow -> not (List.mem arrow keys)) arrows, found) with
+    | None, _, _ -> Undriven
+    | Some `Arrows, (_ :: _ as unbound), _ -> Missing ("it is played with the arrow keys, and it binds no " ^ String.concat ", " unbound ^ " (Widget.keys)")
+    | Some `Arrows, [], _ ->
+        responds (List.filter (function `Key key, _ -> List.mem key arrows | `Button, _ -> false) found) "pressing the arrow keys changes nothing it shows"
+    | Some `Controls, _, [] -> Missing "it has no controls: no keys (Widget.keys) and no buttons"
+    | Some `Controls, _, _ :: _ ->
+        List.fold_left
+          (fun drive control -> match drive with Responds -> Responds | Missing _ | Undriven -> responds [ control ] "none of its keys or buttons changes what it shows")
+          Undriven found
+  in
   let tried widget (watch : watch) =
     Lwt.map
       (Option.fold
-         ~none:(Option.fold ~none:(Trial.Silent []) ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()))
-         ~some:(fun (sighting : Widgets.Host.sighting) -> Trial.judged ~fed:sighting.fed ~silent:sighting.silent sighting.tree))
+         ~none:(Option.fold ~none:(Trial.Silent []) ~some:(fun failure -> Trial.Failing (explained failure)) (watch.failure ()), Undriven)
+         ~some:(fun (sighting : Widgets.Host.sighting) -> (Trial.judged ~fed:sighting.fed ~silent:sighting.silent sighting.tree, driven sighting)))
       (anew (fun () -> bench.sight widget))
   in
   let reviewed name ~trial ~source ~history =
@@ -361,7 +421,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
           in
           let judgement (finding : Design.Critique.finding) =
             match finding.check with
-            | States | Gaps | Inset | Alignment | Hand_made -> weighty finding
+            | States | Gaps | Inset | Alignment | Hand_made | Behaviour -> weighty finding
             | Contrast | Hierarchy | Spacing | Type_scale | Overflow | Density | Word_breaks | Clipped_text | Field_icons | Accessibility -> false
           in
           let* criticised =
@@ -472,18 +532,37 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                       { told with shown }
                 | Built (Breaks failure) -> Lwt.return (Finished (Error (Protocol.Widget_build_failed { widget; attempts = number; failure })))
                 | Built Runs -> (
-                    let* trial = tried widget watch in
+                    let* trial, drive = tried widget watch in
                     let* () = on (Tried { attempt = number; widget; trial }) in
                     let kept = history @ [ Servers.Turn.model answer ] in
                     let review () =
                       let** made = reviewed name ~trial ~source ~history:kept in
-                      Lwt.return (Finished (Ok made))
+                      Lwt.return
+                        (Finished
+                           (Ok
+                              (match (made, drive) with
+                              | Made made, Missing missing ->
+                                  Made
+                                    {
+                                      made with
+                                      checked =
+                                        Left
+                                          ({ check = Behaviour; severity = Must_fix; summary = missing; places = [] }
+                                          :: (match made.checked with Left findings -> findings | Clean | Unchecked _ -> []));
+                                    }
+                              | Made _, (Undriven | Responds) | Needs _, _ -> made)))
                     in
-                    match (trial, Trial.retry trial, told.emptiness) with
-                    | Trial.Empty _, Some _, Asked_once -> review ()
-                    | _, Some note, _ when number < attempts ->
+                    match (trial, Trial.retry trial, told.emptiness, drive) with
+                    | Trial.Empty _, Some _, Asked_once, _ -> review ()
+                    | _, Some note, _, _ when number < attempts ->
                         attempt (number + 1) (again (note ^ "\n\nFix it: send the blocks of changes, or the whole module.")) (match trial with Empty _ -> { told with emptiness = Asked_once } | _ -> told)
-                    | _, (Some _ | None), _ -> review ()))))
+                    | _, None, _, Missing missing when number < attempts ->
+                        attempt (number + 1)
+                          (again
+                             ("The core drove the widget the way the person's words ask, as a person would play it: " ^ missing
+                            ^ ". Wrap what is played in Widget.keys with a message for each key, and make every press change the model.\n\nFix it: send the blocks of changes, or the whole module."))
+                          told
+                    | _, (Some _ | None), _, _ -> review ()))))
   in
   let begun () =
     attempt 1

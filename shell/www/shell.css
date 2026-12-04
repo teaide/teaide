@@ -292,3 +292,7 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .w-presenting:hover > .w-presenting-menu,
 .w-presenting:focus-within > .w-presenting-menu { opacity: 1; }
 @media (hover: none) { .w-presenting > .w-presenting-menu { opacity: 1; } }
+
+/* A widget part that takes keys (Widget.keys): it takes the focus on a click, and shows it */
+.w-keys { outline: none; }
+.w-keys:focus-visible, .w-keys:focus-within { outline: 2px solid var(--cds-focus); outline-offset: 2px; }

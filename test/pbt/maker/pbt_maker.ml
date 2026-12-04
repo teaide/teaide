@@ -3,8 +3,8 @@ open QCheck2
 (** What the replayed model answers at one turn: a whole module under some name, a missing integration, or prose. *)
 type answer = Module of { name : string; body : string } | Needing of string | Prose of string
 
-(** What the fake host shows once a widget's sources answered. *)
-type sight = Sighted | Unsighted
+(** What the fake host shows once a widget's sources answered; [Driven] runs the module the maker wrote, to be pressed. *)
+type sight = Sighted | Unsighted | Driven
 
 (** What the fake studio does with a shot: no browser, or shots with findings of these severities. *)
 type shooting = No_browser | Shot of Design.Critique.severity list
@@ -74,7 +74,7 @@ let output command =
   ignore (Unix.close_process_in channel);
   String.trim text
 
-let observed plan =
+let observed ?(asked = wish) plan =
   let root = Filename.temp_dir "teaide-pbt-maker" "" in
   let at path = Filename.concat root path in
   let quoted = Filename.quote in
@@ -100,7 +100,7 @@ let observed plan =
   in
   put "model/.teaide/model.json" {|{"provider": "replay", "script": "replay.json"}|};
   Yojson.Safe.to_file (at "model/replay.json")
-    (`Assoc [ ("widgets", `List [ `Assoc [ ("widget", `String wish); ("turns", `List (List.map (fun answer -> `Assoc [ ("reply", `String (reply answer)) ]) plan.answers)) ] ]) ]);
+    (`Assoc [ ("widgets", `List [ `Assoc [ ("widget", `String asked); ("turns", `List (List.map (fun answer -> `Assoc [ ("reply", `String (reply answer)) ]) plan.answers)) ] ]) ]);
   let model = match Model.read ~project:(at "model") with Ok model -> model | Error _ -> failwith "the replay model did not load" in
   let layer = Widgets.Layer.personal ~config:(at "config") ~project:(at "project") in
   let outside () = snapshot ~except:[ "config/widgets"; "model" ] root in
@@ -133,11 +133,29 @@ let observed plan =
     {
       watched = (fun _ -> { built = (fun () -> answered (next builds Maker.Runs)); failure = (fun () -> None) });
       sight =
-        (fun _ ->
+        (fun (Protocol.Widget_id name) ->
           answered
             (match next sights Sighted with
-            | Sighted -> Some { Widgets.Host.tree = `Null; fed = [ "todos" ]; silent = [] }
-            | Unsighted -> None));
+            | Sighted -> Some { Widgets.Host.tree = `Null; fed = [ "todos" ]; silent = []; pressed = (fun _ _ -> None) }
+            | Unsighted -> None
+            | Driven ->
+                let main = { Value.module_name = name; name = "main" } in
+                Option.bind
+                  (Result.to_option
+                     (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure)
+                        [
+                          ("Action", Widgets.Library.action);
+                          ("Bus", Widgets.Library.bus);
+                          ("Widget", Widgets.Library.widget);
+                          ("Feed", Widgets.Library.feed);
+                          ("Auto", Widgets.Library.auto);
+                          (name, In_channel.with_open_bin (at ("config/widgets/" ^ name ^ ".elm")) In_channel.input_all);
+                        ]
+                        ~entries:[ main ]))
+                  (fun modules ->
+                    Option.bind
+                      (Result.to_option (Live.started (Interp.load ~budget:(Each 5_000_000) modules) main))
+                      (fun (live, _) -> Widgets.Host.seen live ~fed:[] ~silent:[]))));
       outlines = (fun () -> []);
       shoot =
         (fun _ ~label:_ _ ->
@@ -183,7 +201,7 @@ let observed plan =
       (Lwt.pick
          [
            (let open Lwt.Syntax in
-            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning (Servers.Meter.bounded ~project:(at "model") ~journal:Job.Journal.unkept ~tokens:max_int model) wish in
+            let* ended = Maker.made ~skills ~layer ~session ~basis ~bench ~tuning (Servers.Meter.bounded ~project:(at "model") ~journal:Job.Journal.unkept ~tokens:max_int model) asked in
             let+ () = Lwt_unix.sleep 0.05 in
             ended);
            Lwt.map (fun () -> Maker.Cut "the test gave up after 20 s") (Lwt_unix.sleep 20.);
@@ -279,6 +297,32 @@ let shown plan =
       (match plan.stop with Not_stopped -> "not stopped" | Stopped_at { call; hang } -> Printf.sprintf "stopped at call %d (%s)" call (match hang with Returns -> "returns" | Hangs -> "hangs"));
     ]
 
+let game ~keyed =
+  String.concat "\n"
+    [
+      "import Live";
+      "import Widget";
+      "";
+      "";
+      "type Msg";
+      "    = Move Int";
+      "";
+      "";
+      "main : Live.Program (List Int) Msg (Widget.Widget Msg)";
+      "main =";
+      "    Live.program";
+      "        { init = ( [ 2, 0, 0, 2 ], Cmd.none )";
+      "        , update = \\(Move by) cells -> ( List.map (\\cell -> cell + by) cells, Cmd.none )";
+      "        , view =";
+      "            \\cells ->";
+      (match keyed with
+      | `Keyed -> "                Widget.keys [ ( \"ArrowLeft\", Move 1 ), ( \"ArrowRight\", Move 2 ), ( \"ArrowUp\", Move 3 ), ( \"ArrowDown\", Move 4 ) ]"
+      | `Unkeyed -> "                identity");
+      "                    (Widget.table [ \"\", \"\", \"\", \"\" ] [ List.map (\\cell -> Widget.text (String.fromInt cell)) cells ])";
+      "        , subscriptions = \\_ -> Sub.none";
+      "        }";
+    ]
+
 let sources plan = List.filter_map (function Module { name; body } -> Some (name, "module " ^ name ^ " exposing (main)\n\n" ^ body) | Needing _ | Prose _ -> None) plan.answers
 
 let () =
@@ -356,4 +400,34 @@ let () =
                 (String.concat " | " (List.map (function Progress _ -> "progress" | Journal event -> Yojson.Safe.to_string (Driver.event_to_json event)) later))
           | Some _, _, Cut report -> Test.fail_reportf "cut: %s" report
           | Some _, None, _ -> false);
+      Test.make ~name:"maker: a 2048 without key handling gets a must-fix for behaviour, and one played with the arrows passes" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let played keyed =
+            let observed =
+              observed ~asked:"Make me a widget with the game 2048"
+                {
+                  answers = List.init 2 (fun index -> Module { name = "Game"; body = game ~keyed ^ "\n-- " ^ string_of_int index });
+                  builds = [];
+                  sights = [ Driven; Driven ];
+                  shots = [];
+                  critics = [];
+                  attempts = 2;
+                  fixes = 0;
+                  start = Fresh;
+                  folder = Absent;
+                  stop = Not_stopped;
+                }
+            in
+            match observed.ended with
+            | Maker.Ended (Ok (Made { checked = Left findings; _ })) -> List.filter (fun (finding : Design.Critique.finding) -> finding.severity = Must_fix && finding.check = Behaviour) findings
+            | Ended (Ok (Made { checked = Clean | Unchecked _; _ })) -> []
+            | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
+            | Ended (Error problem) -> Test.fail_reportf "the making failed: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
+            | Stopped | Cut _ -> Test.fail_report "the making was cut"
+          in
+          match (played `Unkeyed, played `Keyed) with
+          | _ :: _, [] -> true
+          | [], _ -> Test.fail_report "the 2048 that takes no keys got no must-fix for behaviour"
+          | _ :: _, _ :: _ -> Test.fail_report "the 2048 played with the arrows got a must-fix for behaviour");
     ]

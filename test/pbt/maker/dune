@@ -18,4 +18,8 @@
   yojson
   teagent.session
   teagent.driver
-  teagent.job))
+  teagent.job
+  teagent.value
+  teagent.lang
+  teagent.interp
+  teagent.live))

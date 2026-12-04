@@ -438,6 +438,7 @@ type Widget msg
     | Secret { variable : String, about : String, onKeep : String -> msg }
     | Tile (List (Widget msg))
     | ClickableTile { onPress : msg, body : List (Widget msg) }
+    | Keys { keys : List { key : String, onKey : msg }, body : Widget msg }
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { key : String, panels : List (Panel msg), onSelect : Maybe (String -> msg) }
     | Accordion { panels : List (Panel msg), onSelect : Maybe (String -> msg) }
@@ -1346,6 +1347,36 @@ view widget =
 
         ClickableTile tile ->
             Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
+
+        Keys bound ->
+            Html.div
+                [ class "w-keys"
+                , attribute "tabindex" "0"
+                , attribute "role" "group"
+                , attribute "aria-label" ("Takes the keys " ++ String.join ", " (List.map .key bound.keys))
+                , Html.Events.custom "keydown"
+                    (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.oneOf [ Decode.at [ "target", "tagName" ] Decode.string, Decode.succeed "" ])
+                        |> Decode.andThen
+                            (\( typed, tag ) ->
+                                case ( tag, List.head (List.filter (\each -> each.key == typed) bound.keys) ) of
+                                    ( "INPUT", _ ) ->
+                                        Decode.fail typed
+
+                                    ( "TEXTAREA", _ ) ->
+                                        Decode.fail typed
+
+                                    ( "SELECT", _ ) ->
+                                        Decode.fail typed
+
+                                    ( _, Just found ) ->
+                                        Decode.succeed { message = found.onKey, stopPropagation = True, preventDefault = True }
+
+                                    ( _, Nothing ) ->
+                                        Decode.fail typed
+                            )
+                    )
+                ]
+                [ view bound.body ]
 
         Grid cells ->
             Html.div [ class "w-grid-frame" ]
@@ -3056,6 +3087,13 @@ decoded depth wiring path =
 
                     "ClickableTile" ->
                         at 1 (Decode.map (\body -> ClickableTile { onPress = pressed [ int 1, key "onPress" ], body = body }) (Decode.field "body" (children [ int 1, key "body" ])))
+
+                    "Keys" ->
+                        at 1
+                            (Decode.map2 (\bound body -> Keys { keys = bound, body = body })
+                                (Decode.field "keys" (indexed (\index -> Decode.map (\name -> { key = name, onKey = pressed [ int 1, key "keys", int index, key "onKey" ] }) (text "key"))))
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
 
                     "Grid" ->
                         Decode.map Grid (at 1 (indexed (\index -> Decode.map2 (\span body -> { span = span, body = body }) (whole "span") (Decode.field "body" (child [ int 1, int index, key "body" ])))))

@@ -82,8 +82,13 @@ val thoughts : t -> Thoughts.t
 val outlines : t -> string list
 
 (** What a widget shows once every source it listens to has answered, or once its patience ran out: its tree, the
-    sources that fed it and those still silent. *)
-type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }
+    sources that fed it and those still silent, and what it shows after a press (a path of its tree, as the shell sends
+    an event, with a field's text). A press runs on a copy of the widget and drops the commands it asks for: the widget
+    the person sees never gets it. *)
+type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list; pressed : Yojson.Safe.t -> string option -> sighting option }
+
+(** What a widget in this state shows; nothing when it cannot draw. *)
+val seen : Live.t -> fed:string list -> silent:string list -> sighting option
 
 (** What the widget shows, in seconds of patience; nothing when it does not run or cannot draw. *)
 val sighted : t -> Protocol.widget_id -> patience:float -> sighting option Lwt.t

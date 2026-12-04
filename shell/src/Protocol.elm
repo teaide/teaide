@@ -3843,6 +3843,7 @@ type DesignCheck
     | DesignFieldIcons
     | DesignAccessibility
     | DesignHandMade
+    | DesignBehaviour
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
@@ -3894,6 +3895,9 @@ designCheckDecoder =
 
                     "hand_made" ->
                         Decode.succeed DesignHandMade
+
+                    "behaviour" ->
+                        Decode.succeed DesignBehaviour
 
                     _ ->
                         Decode.fail ("unknown design_check " ++ tag)

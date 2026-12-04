@@ -66,6 +66,10 @@ icon-only, tooltip), `act action label` (a ghost text action), `paneBar [ iconBu
 the shell puts them in the pane's 32 px bar), `toolbar items`, `menu`, `menuOf`, `menuButton`, `dialog`,
 `dangerDialog` (destructive, Carbon's danger button), `breadcrumb`.
 
+`keys [ ( "ArrowLeft", Move Left ), … ] body`: what is played with the keyboard (a game, a board) takes its keys while
+the person's focus is in it. A game binds its controls here and every press changes the model: the maker drives the
+widget the way the ask says (arrow keys for 2048, Snake, Tetris) and a game that does not respond is a must-fix.
+
 ## Inputs
 
 `field`, `textInput`, `textArea`, `search`, `select`, `dropdown`, `comboBox`, `multiSelect`, `radio`, `checkbox`,

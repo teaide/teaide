@@ -950,22 +950,23 @@ let run (t : t) =
       Lwt.async watched;
       loop (Log.last t.log) (-1))
 
+let steps_of (path : Yojson.Safe.t) =
+  match path with
+  | `List items ->
+      List.fold_right
+        (fun item rest ->
+          Option.bind rest (fun rest ->
+              match item with
+              | `Int index -> Some (Wire.Index index :: rest)
+              | `String key -> Some (Wire.Key key :: rest)
+              | _ -> None))
+        items (Some [])
+  | _ -> None
+
 let event t ~widget ~path ~text ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
-  let steps =
-    match path with
-    | `List items ->
-        List.fold_right
-          (fun item rest ->
-            Option.bind rest (fun rest ->
-                match item with
-                | `Int index -> Some (Wire.Index index :: rest)
-                | `String key -> Some (Wire.Key key :: rest)
-                | _ -> None))
-          items (Some [])
-    | _ -> None
-  in
+  let steps = steps_of path in
   let bus = { (bus t name) with audience = Person reply } in
   let still program =
     match Hashtbl.find_opt t.entries name with
@@ -1159,7 +1160,27 @@ let preview (t : t) ~scope ~source =
                         })
                 (candidate t name (Layers.Stack.modules proposed (Layers.Stack.size proposed)))))
 
-type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list }
+type sighting = { tree : Yojson.Safe.t; fed : string list; silent : string list; pressed : Yojson.Safe.t -> string option -> sighting option }
+
+let rec seen live ~fed ~silent =
+  Result.to_option
+    (Result.map
+       (fun value ->
+         {
+           tree = Wire.json value;
+           fed;
+           silent;
+           pressed =
+             (fun path text ->
+               Option.bind (steps_of path) (fun steps ->
+                   Option.bind
+                     (Result.to_option
+                        (Result.bind
+                           (Live.message live ~view:value steps (Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text))
+                           (Live.updated live)))
+                     (fun (pressed, _) -> seen pressed ~fed ~silent)));
+         })
+       (Live.drawn live))
 
 let sighted t (Protocol.Widget_id name) ~patience =
   let deadline = Unix.gettimeofday () +. patience in
@@ -1171,10 +1192,9 @@ let sighted t (Protocol.Widget_id name) ~patience =
     | Some { built = Running running; _ } -> (
         let sources = Result.fold ~ok:(List.map (fun (listening : Live.listening) -> listening.source)) ~error:(fun _ -> []) (Live.listening running.live) in
         let fed, silent = List.partition (fun source -> List.mem_assoc source running.fed) sources in
-        match (Live.drawn running.live, silent, late) with
-        | Error _, _, _ -> Lwt.return_none
-        | Ok value, [], _ | Ok value, _ :: _, true -> Lwt.return_some { tree = Wire.json value; fed; silent }
-        | Ok _, _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
+        match (silent, late) with
+        | [], _ | _ :: _, true -> Lwt.return (seen running.live ~fed ~silent)
+        | _ :: _, false -> Lwt.bind (Lwt_unix.sleep 0.25) look)
     | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
   in
   look ()

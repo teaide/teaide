@@ -93,6 +93,7 @@ module Widget exposing
     , iconButton
     , kanban
     , keyValue
+    , keys
     , keyValueWith
     , keyed
     , keyedTable
@@ -595,6 +596,8 @@ type Widget msg
     | Secret { integration : String, variable : String, about : String }
     | Tile (List (Widget msg))
     | ClickableTile { onPress : msg, body : List (Widget msg) }
+      -- What it holds, taking these keys while the person's focus is in it: a game's arrows, a board's moves.
+    | Keys { keys : List { key : String, onKey : msg }, body : Widget msg }
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
     | Accordion { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
@@ -766,6 +769,20 @@ line children =
 tile : List (Widget msg) -> Widget msg
 tile children =
     Tile children
+
+
+{-| What the body draws, taking keys while the person's focus is in it (a click into it gives it the focus), each key
+named as the browser names it: `"ArrowLeft"`, `"ArrowUp"`, `" "` for Space, `"Enter"`, `"r"`. A game, a board or anything
+played with the keyboard binds its keys here; every other key goes on as usual.
+
+    Widget.keys
+        [ ( "ArrowLeft", Move Left ), ( "ArrowRight", Move Right ), ( "ArrowUp", Move Up ), ( "ArrowDown", Move Down ) ]
+        (board model)
+
+-}
+keys : List ( String, msg ) -> Widget msg -> Widget msg
+keys bound body =
+    Keys { keys = List.map (\( key, message ) -> { key = key, onKey = message }) bound, body = body }
 
 
 clickableTile : msg -> List (Widget msg) -> Widget msg

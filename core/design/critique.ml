@@ -14,6 +14,7 @@ type check =
   | Field_icons
   | Accessibility
   | Hand_made
+  | Behaviour
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -96,6 +97,7 @@ let check_name = function
   | Field_icons -> "field_icons"
   | Accessibility -> "accessibility"
   | Hand_made -> "hand_made"
+  | Behaviour -> "behaviour"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
