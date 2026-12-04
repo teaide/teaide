@@ -43,6 +43,16 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 @media (min-width: 42rem) { .w-grid { --cds-grid-columns: 8; } }
 @media (min-width: 66rem) { .w-grid { --cds-grid-columns: 16; } }
 .w-grid-even { align-items: stretch; }
+
+/* Widget.labelled: a row a lane, as tall as the widget's pitch, down the left of its body (a chart); the column as wide
+   as its longest row and at most half the frame, the notes in a column of their own, a long label ellipsised
+   before its note, in label-01 */
+.w-labelled { display: grid; grid-template-columns: fit-content(50%) minmax(0, 1fr); column-gap: var(--cds-spacing-04); align-items: start; }
+.w-labelled-rows { display: grid; grid-template-columns: minmax(0, max-content) max-content; column-gap: var(--cds-spacing-03); min-inline-size: 0; }
+.w-labelled-row { display: grid; grid-template-columns: subgrid; grid-column: 1 / -1; align-items: center; min-inline-size: 0; white-space: nowrap; font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); }
+.w-labelled-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cds-text-primary); }
+.w-labelled-note { color: var(--cds-text-secondary); }
+.w-labelled-body { min-inline-size: 0; }
 .w-grid-even > .cds--css-grid-column > .cds--tile, .w-grid-even > .cds--css-grid-column > cds-tile { box-sizing: border-box; block-size: 100%; }
 /* A grid nested in a card or a canvas node follows the width it has, not the window's: md's mapping below 50 rem (the
    narrowest page at lg: 66 rem less the 16 rem side nav), sm's below 24 rem */

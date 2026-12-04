@@ -477,6 +477,7 @@ type Widget msg
     | MenuButton { label : String, items : List (Item msg) }
     | Plot Decode.Value
     | Drawing { drawing : Drawing.Drawing, onPointer : Maybe (Protocol.Pointer -> msg) }
+    | Labelled { pitch : Int, rows : List { label : String, note : String }, body : Widget msg }
     | Source { path : String, language : String, text : String }
     | Sticky { kind : Support, text : String }
     | Screen { title : String, body : Widget msg }
@@ -1796,6 +1797,21 @@ view widget =
 
         Drawing drawing ->
             Drawing.view drawing.drawing drawing.onPointer
+
+        Labelled labelled ->
+            Html.div [ class "w-labelled" ]
+                [ Html.div [ class "w-labelled-rows", attribute "role" "list", Html.Attributes.style "grid-auto-rows" (String.fromInt labelled.pitch ++ "px") ]
+                    (List.map
+                        (\row ->
+                            Html.div [ class "w-labelled-row", attribute "role" "listitem", attribute "title" (row.label ++ ", " ++ row.note) ]
+                                [ Html.span [ class "w-labelled-label" ] [ Html.text row.label ]
+                                , Html.span [ class "w-labelled-note" ] [ Html.text row.note ]
+                                ]
+                        )
+                        labelled.rows
+                    )
+                , Html.div [ class "w-labelled-body" ] [ view labelled.body ]
+                ]
 
         Sticky sticky ->
             Html.div [ class ("cds--tile w-sticky cds--type-body-compact-01 " ++ supportName sticky.kind) ] [ Html.text sticky.text ]
@@ -3269,6 +3285,14 @@ decoded depth wiring path =
 
                     "Plot" ->
                         Decode.map Plot (at 1 Decode.value)
+
+                    "Labelled" ->
+                        at 1
+                            (Decode.map3 (\pitch rows body -> Labelled { pitch = pitch, rows = rows, body = body })
+                                (whole "pitch")
+                                (Decode.field "rows" (Decode.list (Decode.map2 (\label note -> { label = label, note = note }) (text "label") (text "note"))))
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
 
                     "Drawing" ->
                         at 1 (Decode.map (\drawing -> Drawing { drawing = drawing, onPointer = Maybe.map (\steps -> hooks.pointer wiring.widget (path ++ int 1 :: steps)) (Drawing.handler drawing) }) Drawing.decoder)

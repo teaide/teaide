@@ -99,6 +99,7 @@ module Widget exposing
     , keyed
     , keyedTable
     , label
+    , labelled
     , line
     , link
     , list
@@ -641,6 +642,8 @@ type Widget msg
     | Screen { title : String, body : Widget msg }
     | Canvas { nodes : List (Node msg), edges : List Edge }
     | Drawing (Canvas.Canvas msg)
+      -- Rows `pitch` pixels apart down the left of `body`, a label and a note each: a chart's lanes named in words.
+    | Labelled { pitch : Int, rows : List { label : String, note : String }, body : Widget msg }
     | Embed String
     | PageHeader { title : String, subtitle : String, actions : List (Widget msg) }
     | Card { title : String, body : Widget msg, footer : List (Widget msg) }
@@ -856,6 +859,11 @@ canvas nodes edges =
 drawing : Canvas.Canvas msg -> Widget msg
 drawing picture =
     Drawing picture
+
+
+labelled : { pitch : Int, rows : List { label : String, note : String } } -> Widget msg -> Widget msg
+labelled lanes body =
+    Labelled { pitch = lanes.pitch, rows = lanes.rows, body = body }
 
 
 embed : String -> Widget msg

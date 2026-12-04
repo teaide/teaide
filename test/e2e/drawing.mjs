@@ -95,6 +95,36 @@ const measure = async (on, label, frame) => {
   const all = ["inset", "edge", "words", "rhythm", "clipped", "gaps", "fields", "sideways"].flatMap((key) => found[key].map((finding) => `${key}: ${finding}`));
   check(`${label}: the pane passes the geometry probe`, found.panes > 0 && all.length === 0, found.panes === 0 ? "no pane" : all.slice(0, 6).join("; "));
 };
+// Each ribbon named at its left (Widget.labelled): a row a lane, its middle on the lane's middle, left of the canvas,
+// inside the screen, the title and the state word read whole or the title ellipsised before the word.
+const named = (frame) => {
+  const canvas = document.querySelector(`${frame} x-drawing`);
+  const rows = [...document.querySelectorAll(`${frame} .w-labelled-row`)];
+  if (!canvas || rows.length === 0) return null;
+  const box = canvas.getBoundingClientRect();
+  const pitch = box.height / rows.length;
+  return {
+    texts: rows.map((row) => `${row.querySelector(".w-labelled-label").textContent} · ${row.querySelector(".w-labelled-note").textContent}`),
+    aligned: rows.every((row, index) => {
+      const at = row.getBoundingClientRect();
+      return Math.abs(at.top + at.height / 2 - (box.top + pitch * (index + 0.5))) <= 1;
+    }),
+    beside: rows.every((row) => row.getBoundingClientRect().right <= box.left),
+    inside: rows.every((row) => row.getBoundingClientRect().left >= 0 && row.getBoundingClientRect().right <= innerWidth),
+    notes: rows.every((row) => {
+      const note = row.querySelector(".w-labelled-note");
+      return note.scrollWidth <= note.clientWidth + 1 && note.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1;
+    }),
+  };
+};
+const labelled = async (on, label, frame) => {
+  const found = await on.evaluate(named, frame);
+  check(
+    `${label}: each ribbon is named at its left, with a word for its state`,
+    !!found && found.texts.length === 5 && found.texts[0] === "Plan the export · done" && found.texts.some((text) => text.endsWith("· needs you")) && found.texts.some((text) => text.endsWith("· broken")) && found.aligned && found.beside && found.inside && found.notes,
+    JSON.stringify(found),
+  );
+};
 const shoot = async (on, frame, name) => {
   if (!shots) return;
   const box = await on.locator(frame).first().boundingBox();
@@ -111,8 +141,9 @@ await frames();
 const wide = await pixels();
 check("at 1440 the canvas holds the agents' coloured ribbons, read back from its buffer", !!wide && wide.coloured > 2000, JSON.stringify(wide));
 check("at 1440 its backing store is its box times devicePixelRatio", sized(wide), JSON.stringify(wide));
-check("the legend counts the agents by state", await settled((selector) => /Working 2/.test(document.querySelector(selector)?.textContent ?? "") && /Waiting for you 1/.test(document.querySelector(selector)?.textContent ?? "") && /Done 1/.test(document.querySelector(selector)?.textContent ?? "") && /Broken 1/.test(document.querySelector(selector)?.textContent ?? ""), pane, 10000), await page.locator(pane).textContent());
+check("the legend counts the agents by state", await settled((selector) => /Working 2/.test(document.querySelector(selector)?.textContent ?? "") && /Needs you 1/.test(document.querySelector(selector)?.textContent ?? "") && /Done 1/.test(document.querySelector(selector)?.textContent ?? "") && /Broken 1/.test(document.querySelector(selector)?.textContent ?? ""), pane, 10000), await page.locator(pane).textContent());
 await measure(page, "1440, bottom panel", pane);
+await labelled(page, "1440", pane);
 await shoot(page, pane, "drawing-work-1440.png");
 
 const box = await page.locator(drawing).boundingBox();
@@ -184,6 +215,7 @@ check("at 390 the canvas holds coloured ribbons", !!narrow && narrow.coloured > 
 check("at 390 its backing store is its box times devicePixelRatio", sized(narrow), JSON.stringify(narrow));
 check("at 390 the canvas lies within the screen", !!narrow && narrow.box.left >= 0 && narrow.box.right <= 390, JSON.stringify(narrow));
 await measure(phone, "390, the phone's Widgets page", card);
+await labelled(phone, "390", card);
 await shoot(phone, `${card} .cds--tile:has(x-drawing)`, "drawing-work-390.png");
 
 check("no page errors", errors.length === 0, errors.join("\n"));

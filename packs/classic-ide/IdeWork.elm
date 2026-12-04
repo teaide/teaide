@@ -1,6 +1,6 @@
 module IdeWork exposing (main)
 
-{-| The Classic IDE's chart of the agents' work, drawn with shaders (Widget.drawing, docs/apps.md "Canvas and GLSL"): one ribbon per agent over time, coloured by what it does: working, waiting for you, done or broken. It reads the Bus `agents` rows and keeps each agent's changes of state as it sees them; an agent seen for the first time starts at its row's `since`, and every later change is stamped with the newest `since` of any agent. A ribbon at work shimmers and one that waits for you breathes, on the shell's clock; a press on a ribbon names its agent under the chart.
+{-| The Classic IDE's chart of the agents' work, drawn with shaders (Widget.drawing, docs/apps.md "Canvas and GLSL"): one ribbon per agent over time, coloured by what it does: working, waiting for you, done or broken. It reads the Bus `agents` rows and keeps each agent's changes of state as it sees them; an agent seen for the first time starts at its row's `since`, and every later change is stamped with the newest `since` of any agent. A ribbon at work shimmers and one that needs you breathes, on the shell's clock. Each ribbon is named at its left with its agent's title and a word for its state (`Widget.labelled`), so the chart reads without its colours; a press on a ribbon gives its tokens under the chart.
 -}
 
 import Bus
@@ -161,7 +161,7 @@ view model =
                     "working"
 
                 Waiting ->
-                    "waiting for you"
+                    "needs you"
 
                 Finished ->
                     "done"
@@ -310,11 +310,11 @@ void main() {
             Widget.column
                 [ Widget.line
                     [ Widget.tag Widget.Blue ("Working " ++ String.fromInt (count Working))
-                    , Widget.tag Widget.Magenta ("Waiting for you " ++ String.fromInt (count Waiting))
+                    , Widget.tag Widget.Magenta ("Needs you " ++ String.fromInt (count Waiting))
                     , Widget.tag Widget.Green ("Done " ++ String.fromInt (count Finished))
                     , Widget.tag Widget.Red ("Broken " ++ String.fromInt (count Broken))
                     ]
-                , Widget.drawing chart
+                , Widget.labelled { pitch = lanePixels, rows = List.map (\lane -> { label = lane.agent.title, note = word lane.newest.phase }) lanes } (Widget.drawing chart)
                 , Maybe.withDefault
                     (Widget.muted
                         ("The last "
@@ -324,7 +324,7 @@ void main() {
                                 else
                                     String.fromInt minutes ++ " minutes"
                                )
-                            ++ ", oldest agent on top. Press a ribbon to see whose it is."
+                            ++ ", oldest agent on top. Press a ribbon for its tokens."
                         )
                     )
                     (Maybe.map (\lane -> Widget.text (lane.agent.title ++ ": " ++ word lane.newest.phase ++ ", " ++ String.fromInt lane.agent.tokens ++ " tokens")) picked)
