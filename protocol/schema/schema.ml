@@ -312,6 +312,18 @@ let protocol =
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
         { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
+        {
+          name = "turn_step";
+          cases =
+            [
+              named "planner" "planner_turn" [];
+              named "part" "part_turn" [];
+              named "maker" "maker_turn" [];
+              named "critic" "critic_turn" [];
+              named "arranger" "arranger_turn" [];
+              named "question" "question_turn" [];
+            ];
+        };
         { name = "agent_wait"; cases = [ case "awaiting_model" []; case "awaiting_tool" [ field "tool" String ]; case "own_work" [] ] };
         {
           name = "agent_fault";
@@ -841,7 +853,16 @@ let protocol =
         {
           kind = "budget.tick";
           fields =
-            [ field "agent" (Id "agent"); field "input_tokens" Int; field "output_tokens" Int; field "counted" (Option (Variant "token_count")) ];
+            [
+              field "agent" (Id "agent");
+              field "input_tokens" Int;
+              field "output_tokens" Int;
+              field "counted" (Option (Variant "token_count"));
+              field "cached_tokens" (Option Int);
+              field "written_tokens" (Option Int);
+              field "model" (Option String);
+              field "step" (Option (Variant "turn_step"));
+            ];
         };
         {
           kind = "diff.staged";
@@ -917,6 +938,7 @@ let protocol =
               field "cached_tokens" Int;
               field "output_tokens" Int;
               field "seconds" Float;
+              field "waited_seconds" (Option Float);
             ];
         };
         {
@@ -941,6 +963,7 @@ let protocol =
             [ field "consent" (Id "consent"); field "asker" (Variant "asker"); field "call" (Variant "consent_call") ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant") ] };
+        { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call") ] };
         { kind = "diff.merged"; fields = [ field "diff" (Id "diff"); field "goal" (Id "goal"); field "commit" String ] };
         {
           kind = "merge.conflicted";

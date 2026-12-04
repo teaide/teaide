@@ -103,7 +103,7 @@ await page.keyboard.press("Enter");
 // the budget runs out
 check(
   "a goal its budget stopped says so plainly in the agent pane",
-  await settled(() => /Stopped: the 400k token budget is spent/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? ""), null, 60000),
+  await settled(() => /Stopped: the (400k token budget is spent|next turn would pass the 400k token budget)/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? ""), null, 60000),
   await pane(),
 );
 const ended = logged("goal.ended").at(-1);

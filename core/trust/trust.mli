@@ -26,5 +26,4 @@ val rewrite : project:string -> (unit -> 'a) -> 'a
     start before the folder is trusted. *)
 val inert : string list
 
-(** A command line as a shell needs it typed: an argument that is empty or holds a character the shell reads is quoted. *)
 val shown : string list -> string

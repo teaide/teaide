@@ -16,7 +16,6 @@ type cue =
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 val name : t -> string
 
-(** The model a turn runs on, as a person names it: [--model] or the API's model, else the program. *)
 val chosen : t -> string
 
 val absent : t

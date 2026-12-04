@@ -27,7 +27,5 @@ val merged : into:t -> t -> (merged, [> `Worktree of error ]) result Lwt.t
 val resolved : into:t -> t -> Protocol.side -> (string, [> `Worktree of error ]) result Lwt.t
 val rewound : t -> before:string -> (unit, [> `Worktree of error ]) result Lwt.t
 
-(** Removes the worktree and then its branch, each only as far as git finds nothing to lose: a worktree with changes
-    and a branch with commits that are not on the checkout stay. *)
 val removed : t -> (unit, [> `Worktree of error ]) result Lwt.t
 val report : error -> string

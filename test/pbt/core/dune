@@ -1,5 +1,5 @@
 (copy_files# ../../../protocol/schema/schema.ml)
 
 (tests
- (names pbt_protocol pbt_log pbt_egress pbt_course pbt_plan pbt_summon pbt_meter)
- (libraries pbt protocol log consent agents toolchain skills studio integration lwt unix yojson qcheck-core plan route layout self teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.llm lwt.unix))
+ (names pbt_protocol pbt_log pbt_egress pbt_course pbt_plan pbt_summon pbt_meter pbt_widget_calls)
+ (libraries pbt protocol log consent agents widgets toolchain skills studio integration lwt unix yojson qcheck-core plan route layout self teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.llm lwt.unix))

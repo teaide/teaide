@@ -46,6 +46,8 @@ val create :
   workspace:workspace ->
   t
 val run : t -> unit Lwt.t
+
+val called : Log.t -> session:Protocol.session_id -> Protocol.widget_id -> Integration.Hub.bound -> (Value.t, Value.t) result Lwt.t
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
 val event :

@@ -3,3 +3,6 @@
     it is a fold of the log. *)
 
 val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> Device.consent Lwt.t
+
+val gated :
+  Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t

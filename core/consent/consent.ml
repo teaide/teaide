@@ -42,3 +42,10 @@ let ask log ~session (asker : Protocol.asker) (call : Protocol.consent_call) =
         | Consent_answered { consent = answered; grant = Once | Always } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny } when answered = consent -> Some Device.Declines
         | _ -> None)
+
+let gated log ~session asker call run =
+  Lwt.bind (ask log ~session asker call) (function
+    | Device.Declines -> Lwt.return_error `Declined
+    | Agrees ->
+        ignore (Log.append log ~session (Integration_called { asker; call }));
+        Lwt.map Result.ok (run ()))

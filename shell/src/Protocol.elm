@@ -1258,6 +1258,42 @@ tokenCountDecoder =
                         Decode.fail ("unknown token_count " ++ tag)
             )
 
+type TurnStep
+    = PlannerTurn
+    | PartTurn
+    | MakerTurn
+    | CriticTurn
+    | ArrangerTurn
+    | QuestionTurn
+
+turnStepDecoder : Decode.Decoder TurnStep
+turnStepDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "planner" ->
+                        Decode.succeed PlannerTurn
+
+                    "part" ->
+                        Decode.succeed PartTurn
+
+                    "maker" ->
+                        Decode.succeed MakerTurn
+
+                    "critic" ->
+                        Decode.succeed CriticTurn
+
+                    "arranger" ->
+                        Decode.succeed ArrangerTurn
+
+                    "question" ->
+                        Decode.succeed QuestionTurn
+
+                    _ ->
+                        Decode.fail ("unknown turn_step " ++ tag)
+            )
+
 type AgentWait
     = AwaitingModel
     | AwaitingTool { tool : String }
@@ -4153,7 +4189,7 @@ type Body
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
-    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount }
+    | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep }
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
@@ -4171,7 +4207,7 @@ type Body
     | ThreadResolved { thread : CommentId, by : PersonId }
     | GoalLaunched { goal : GoalId, budget : Int, branch : String, model : String }
     | GoalEnded { goal : GoalId, ending : GoalEnding }
-    | GoalMeasured { goal : GoalId, turns : Int, inputTokens : Int, cachedTokens : Int, outputTokens : Int, seconds : Float }
+    | GoalMeasured { goal : GoalId, turns : Int, inputTokens : Int, cachedTokens : Int, outputTokens : Int, seconds : Float, waitedSeconds : Maybe Float }
     | AgentTouched { agent : AgentId, read : List String, changed : List String }
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
@@ -4181,6 +4217,7 @@ type Body
     | AgentFaulted { agent : AgentId, fault : AgentFault }
     | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall }
     | ConsentAnswered { consent : ConsentId, grant : Grant }
+    | IntegrationCalled { asker : Asker, call : ConsentCall }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
     | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
     | MergeResolved { diff : DiffId, side : Side }
@@ -4370,12 +4407,16 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "reason" Decode.string)
         "budget.tick" ->
-            Decode.map4
-                (\agent inputTokens outputTokens counted -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted })
+            Decode.map8
+                (\agent inputTokens outputTokens counted cachedTokens writtenTokens model step -> BudgetTick { agent = agent, inputTokens = inputTokens, outputTokens = outputTokens, counted = counted, cachedTokens = cachedTokens, writtenTokens = writtenTokens, model = model, step = step })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "input_tokens" Decode.int)
                 (Decode.field "output_tokens" Decode.int)
                 (Decode.oneOf [ Decode.field "counted" (Decode.nullable tokenCountDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "cached_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "written_tokens" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "step" (Decode.nullable turnStepDecoder), Decode.succeed Nothing ])
         "diff.staged" ->
             Decode.map4
                 (\diff author claim hunks -> DiffStaged { diff = diff, author = author, claim = claim, hunks = hunks })
@@ -4474,14 +4515,15 @@ bodyDecoder kind =
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "ending" goalEndingDecoder)
         "goal.measured" ->
-            Decode.map6
-                (\goal turns inputTokens cachedTokens outputTokens seconds -> GoalMeasured { goal = goal, turns = turns, inputTokens = inputTokens, cachedTokens = cachedTokens, outputTokens = outputTokens, seconds = seconds })
+            Decode.map7
+                (\goal turns inputTokens cachedTokens outputTokens seconds waitedSeconds -> GoalMeasured { goal = goal, turns = turns, inputTokens = inputTokens, cachedTokens = cachedTokens, outputTokens = outputTokens, seconds = seconds, waitedSeconds = waitedSeconds })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "turns" Decode.int)
                 (Decode.field "input_tokens" Decode.int)
                 (Decode.field "cached_tokens" Decode.int)
                 (Decode.field "output_tokens" Decode.int)
                 (Decode.field "seconds" Decode.float)
+                (Decode.oneOf [ Decode.field "waited_seconds" (Decode.nullable Decode.float), Decode.succeed Nothing ])
         "agent.touched" ->
             Decode.map3
                 (\agent read changed -> AgentTouched { agent = agent, read = read, changed = changed })
@@ -4533,6 +4575,11 @@ bodyDecoder kind =
                 (\consent grant -> ConsentAnswered { consent = consent, grant = grant })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "grant" grantDecoder)
+        "integration.called" ->
+            Decode.map2
+                (\asker call -> IntegrationCalled { asker = asker, call = call })
+                (Decode.field "asker" askerDecoder)
+                (Decode.field "call" consentCallDecoder)
         "diff.merged" ->
             Decode.map3
                 (\diff goal commit -> DiffMerged { diff = diff, goal = goal, commit = commit })

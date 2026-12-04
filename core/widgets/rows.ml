@@ -196,7 +196,7 @@ let fold events =
               phase =
                 Option.fold ~none:Spawned ~some:(fun doing -> Working { step = List.length steps; doing }) (List.nth_opt steps 0);
             })
-    | Goal_measured { goal = Goal_id id; turns; input_tokens; cached_tokens; output_tokens; seconds } ->
+    | Goal_measured { goal = Goal_id id; turns; input_tokens; cached_tokens; output_tokens; seconds; _ } ->
         let added (measure : measure) =
           { turns = measure.turns + turns; input = measure.input + input_tokens; cached = measure.cached + cached_tokens; output = measure.output + output_tokens; seconds = measure.seconds +. seconds }
         in
@@ -260,7 +260,7 @@ let fold events =
           staged = judged key Conflicted;
         }
     | Merge_resolved { diff = Diff_id key; _ } -> settled key
-    | Budget_tick { agent = id; input_tokens; output_tokens; counted } ->
+    | Budget_tick { agent = id; input_tokens; output_tokens; counted; _ } ->
         let tally (a : agent) = match counted with Some Tokens_estimated -> Partly_estimated | Some Tokens_reported | None -> a.tally in
         agent id (fun a -> { a with tokens = a.tokens + input_tokens + output_tokens; tally = tally a; turns = a.turns + 1; since = event.ts; silence = Heard })
     | Agent_thought { agent = Agent_id key; thinking; seconds } -> { folded with trails = traced key (fun t -> { t with thoughts = (thinking, seconds) :: t.thoughts }) folded.trails }
@@ -304,7 +304,7 @@ let fold events =
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
-    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ ->
+    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ | Integration_called _ ->
         folded
   in
   List.fold_left settle

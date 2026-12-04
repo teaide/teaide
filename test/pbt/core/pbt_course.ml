@@ -35,7 +35,7 @@ let step model (action, number) =
         (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal"; title = None })
   | 3, `Launched -> (
       match picked with
-      | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0; counted = None })
+      | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None })
       | None -> model)
   | 4, `Launched -> (
       match planner with

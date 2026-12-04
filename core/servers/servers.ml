@@ -40,7 +40,7 @@ end
 
 module Meter = struct
   type heard = Began | Streamed of Streaming.Event.t | Over
-  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float }
+  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
 
   (** One conversation: teagent's server for it, the host's fault behind its last failed turn, and the answer of its
       last turn the model gave. *)
@@ -108,7 +108,7 @@ module Meter = struct
                   Option.fold ~none:(Model.Reported, "") ~some:(fun (answer : Model.answer) -> (answer.counted, answer.thinking)) !(conversation.answer)
                 in
                 (match Lwt.state (Job.ended meter.job) with
-                | Sleep -> meter.charged { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began }
+                | Sleep -> meter.charged { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began; cue; model = Model.chosen meter.model }
                 | Return _ | Fail _ -> ());
                 Ok reply
             | Error (`Killed reason) -> Error (`Killed reason)

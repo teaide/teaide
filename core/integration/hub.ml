@@ -811,6 +811,26 @@ let tool t ~integration ~tool =
   | Some { link = Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _; _ } ->
       Error (`Hub (Not_connected integration))
 
+let changing t source =
+  let within piece =
+    let n = String.length piece in
+    let rec at i = i + n <= String.length source && (String.sub source i n = piece || at (i + 1)) in
+    at 0
+  in
+  List.concat_map
+    (fun entry ->
+      match entry.link with
+      | Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } ->
+          List.filter_map
+            (fun (found : Client.tool) ->
+              let reached = { title = entry.config.title; module_name = module_name entry.config.name; call = function_name found.name; tool = found } in
+              match (found.access, within (reached.module_name ^ "." ^ reached.call)) with
+              | Changes, true -> Some reached
+              | (Changes | Reads), (true | false) -> None)
+            tools
+      | Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> [])
+    t.entries
+
 let choose t ~integration choice =
   match Yojson.Safe.from_file t.file with
   | exception (Sys_error reason | Yojson.Json_error reason) -> Lwt.return_error (`Hub (Unwritable reason))

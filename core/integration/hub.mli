@@ -67,6 +67,8 @@ val generation : t -> int
 val read : t -> string list -> (string * Yojson.Safe.t) list
 val keep : t -> string list -> unit
 val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing ]) result
+
+val changing : t -> string -> reach list
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val apis : t -> Api.t list
 val bound : t -> name:string -> Value.t -> bound option

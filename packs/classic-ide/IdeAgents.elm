@@ -126,8 +126,13 @@ view model =
 
                     else if goal.ended == "over-budget" then
                         Widget.callout Widget.Warning
-                            ("Stopped: the " ++ compact goal.budget ++ " token budget is spent")
-                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " tokens. Its agents stopped where they were; raise the budget and they go on with their work and their conversation.")
+                            (if goal.tokens < goal.budget then
+                                "Stopped: the next turn would pass the " ++ compact goal.budget ++ " token budget"
+
+                             else
+                                "Stopped: the " ++ compact goal.budget ++ " token budget is spent"
+                            )
+                            [ Widget.text ("It spent " ++ compact goal.tokens ++ " of " ++ compact goal.budget ++ " tokens. Its agents stopped where they were; raise the budget and they go on with their work and their conversation.")
                             , Widget.line [ Widget.ruling (Widget.Continue goal.id), Widget.act (Open (File ".teaide/agents.json")) "Open .teaide/agents.json" ]
                             ]
 

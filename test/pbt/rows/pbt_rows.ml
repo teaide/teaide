@@ -86,7 +86,7 @@ let () =
                   | Quiet waiting -> Protocol.Agent_unresponsive { agent; minutes = 5; waiting }
                   | Back -> Agent_responding { agent }
                   | Retried -> Agent_retried { agent; replayed = at }
-                  | Ticked -> Budget_tick { agent; input_tokens = 1; output_tokens = 1; counted = None }
+                  | Ticked -> Budget_tick { agent; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None }
                   | Stepped -> Agent_step { agent; step = at; description = "Reading" }
                   | Asked -> Decision_asked { decision = Decision_id ("q" ^ string_of_int at); agent; question = "Which?"; options = [ "A" ] }
                   | Answered -> Decision_answered { decision = Decision_id ("q" ^ string_of_int (at - 1)); choice = "A" })

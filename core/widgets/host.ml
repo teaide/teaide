@@ -340,6 +340,14 @@ let data bus source =
   | Some rows -> Some rows
   | None -> List.assoc_opt source (Integration.Hub.read bus.host.hub [ source ])
 
+let called log ~session widget (bound : Integration.Hub.bound) =
+  match bound.access with
+  | Reads -> bound.run ()
+  | Changes ->
+      Lwt.map
+        (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
+        (Consent.gated log ~session (For_widget widget) (Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments }) bound.run)
+
 let ran bus program task =
   let handler =
     Handler.booted Handler.Boot.standard
@@ -397,14 +405,10 @@ let ran bus program task =
                             Blueprint.tool ~name:(to_string_option (member "name" json)) ~integration ~tool (member "arguments" json))
                           (to_string_option (member "tool" json)))))
            else
-             match Integration.Hub.bound bus.host.hub ~name argument with
-             | Some { access = Changes; side = `Live; integration; tool; arguments; run; _ } ->
-                 Lwt.bind
-                   (Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget)
-                      (Integration_call { integration; tool; arguments }))
-                   (function Device.Agrees -> run () | Declines -> Lwt.return_error (Device.refused ~name "declined"))
-             | Some { access = Changes; side = `Demo; run; _ } | Some { access = Reads; run; _ } -> run ()
-             | None -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
+             Option.fold
+               ~none:(Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument))
+               ~some:(called bus.host.log ~session:bus.host.session bus.widget)
+               (Integration.Hub.bound bus.host.hub ~name argument)))
   in
   Lwt.map
     (fun (outcome, ()) ->
