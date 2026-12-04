@@ -15,7 +15,7 @@ dune exec teaide -- ~/some/project
 ### The pinned Dartea
 
 The shell (`shell/www/main.js`) is compiled with one Dartea only: the one `shell/dartea.pin` names, `commit <hash>`
-now (Dartea main at 58e461e, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
+now (Dartea main at 2ff3f13, untagged) and `version <x.y.z>` once Dartea tags a release. `$DARTEA` must be the absolute
 path of that compiler; there is no fallback (the Dartea teagent vendors is older and is never used for the shell). On
 every build `shell/pin/check.exe` checks it and stops the build with a message saying what to do when:
 
