@@ -5,8 +5,9 @@
 
 type t
 
-(** Where arrangement words land: the store, the person, and the layout a fresh shell shows. *)
-type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string }
+(** Where arrangement words land: the store, the person, the layout a fresh shell shows, and what the core sees now
+    besides the journal, for the self map. *)
+type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
 val create :
   Log.t ->

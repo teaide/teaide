@@ -98,6 +98,15 @@ let changes sheets ~fallback ops =
             (List.assoc_opt name (named sheets))
       | List_layouts -> []
       | Switch_workspace { pack } -> [ ("", [ Layout_picked { host = "workspace"; item = pack } ]) ]
+      | Open_object { ref } ->
+          Result.fold
+            ~error:(fun (`Ref _) -> [])
+            ~ok:(fun (ref : Self.Ref.t) ->
+              match ref.kind with
+              | Session -> [ ("", [ Protocol.Layout_picked { host = "layout"; item = "Agents" }; Layout_picked { host = "IdeAgents/goal"; item = ref.id } ]) ]
+              | Agent -> [ ("", [ Protocol.Layout_picked { host = "IdeAgents/agent"; item = ref.id } ]) ]
+              | View | Widget | Layout | Layer | Pack | Person | File | Diff | Comment | Integration | Setting | Command | Evidence -> [])
+            (Self.Ref.of_uri ref)
     in
     (List.fold_left applied sheets more, groups @ more)
   in

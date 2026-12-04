@@ -1,0 +1,4 @@
+(library
+ (name self)
+ (public_name teaide.self)
+ (libraries protocol sessions yojson))

@@ -64,6 +64,12 @@ val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `
 val present : t -> Yojson.Safe.t -> unit
 val poke : t -> unit
 
+(** Every program built: its module, its doc comment and the tree it draws now, for the self map. *)
+val programs : t -> Self.Catalogue.program list
+
+(** The desktop the owner's workspace program draws now. *)
+val desktop : t -> Layers.Desktop.t option
+
 (** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's
     own, up to its decoders and encoders. *)
 val outlines : t -> string list

@@ -391,6 +391,7 @@ let protocol =
               named "delete" "delete_layout" [ field "name" String ];
               named "list" "list_layouts" [];
               named "workspace" "switch_workspace" [ field "pack" String ];
+              named "open" "open_object" [ field "ref" String ];
             ];
         };
         {
@@ -1161,6 +1162,7 @@ let protocol =
         { kind = "consent.answer"; fields = [ field "consent" (Id "consent"); field "grant" String ] };
         { kind = "merge.resolve"; fields = [ field "diff" (Id "diff"); field "side" String ] };
         { kind = "editor.focused"; fields = [ field "path" (Option String) ] };
+        { kind = "ref.focused"; fields = [ field "ref" (Option String) ] };
         { kind = "conversation.ask"; fields = [ field "question" String; field "context" Json ] };
         {
           kind = "conversation.reply";

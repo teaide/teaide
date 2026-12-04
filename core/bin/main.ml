@@ -143,7 +143,9 @@ let () =
                   github = None;
                 }
           in
-          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles" ]; config; mode; viewers = Organization.viewers ~door } in
+          let starters = [ "classic-ide"; "tiled"; "tiles" ] in
+          let host = Widgets.Host.create log ~hub ~project:root_dir ~session ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ] ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door } in
+          let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
           let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~person:config ~arranged in
           let converse =
@@ -159,6 +161,7 @@ let () =
           let collab =
             Collab.Relay.create ~log ~session ~dir:root_dir
               ~present:(fun people ->
+                Seen.presence seen people;
                 Widgets.Host.present host
                   (`List
                     (List.map
@@ -210,7 +213,17 @@ let () =
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
           Lwt.wakeup_later arranging
-            { Agents.layouts; person = (Collab.Relay.owner collab).id; first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents") };
+            {
+              Agents.layouts;
+              person = (Collab.Relay.owner collab).id;
+              first = (match room with Node.Served.Launcher _ -> "Chat only" | Project -> "Agents");
+              seen =
+                (fun () ->
+                  Seen.read seen ~host ~hub
+                    ~layouts:
+                      (List.map fst
+                         (Layout.Arranging.named (Layout.Store.sheets layouts { person = (Collab.Relay.owner collab).id; device = "agents"; form = Desktop_form }))));
+            };
           Result.iter_error
             (fun problem -> prerr_endline ("teaide: the Ask questions were not migrated: " ^ Yojson.Safe.to_string (Protocol.problem_to_json problem)))
             (Converse.migrate converse ~asker:owner);
@@ -298,7 +311,14 @@ let () =
               agent_retry =
                 (fun ~agent ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.retry_agent agents agent));
-              editor_focused = Widgets.Host.focus host;
+              editor_focused =
+                (fun ~path ->
+                  Seen.focused_file seen path;
+                  Widgets.Host.focus host ~path);
+              ref_focused =
+                (fun ~ref ->
+                  Seen.focused_ref seen ref;
+                  Lwt.return_unit);
             }
           in
           let team =

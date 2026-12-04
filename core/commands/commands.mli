@@ -35,6 +35,7 @@ type elsewhere = {
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   editor_focused : path:string option -> unit Lwt.t;  (** The active file of the Code screen changed. *)
+  ref_focused : ref:string option -> unit Lwt.t;  (** The person put the focus on an object a view presents, or off it. *)
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t

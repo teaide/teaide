@@ -53,8 +53,9 @@ type following = {
   chosen : string option;
 }
 
-(** Where arrangement words land: the store, the person, and the layout a fresh shell shows. *)
-type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string }
+(** Where arrangement words land: the store, the person, the layout a fresh shell shows, and what the core sees now
+    besides the journal, for the self map. *)
+type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first : string; seen : unit -> Self.Catalogue.seen }
 
 (** The steer channel of one running agent session: its goal, its messages, and how many wait unreceived. *)
 type steer = { goal : Protocol.goal_id; channels : Value.t Kernel.Channels.t; unread : int ref }
@@ -219,18 +220,9 @@ let widgets_of events =
   List.sort_uniq compare
     (List.filter_map (fun (event : Protocol.event) -> match event.body with Widget_live { widget = Widget_id name; _ } when not (packed name) -> Some name | _ -> None) events)
 
-let summoned events ~within text =
-  let last =
-    Option.bind within (fun goal ->
-        List.fold_left
-          (fun found (event : Protocol.event) ->
-            match event.body with
-            | Goal_arranged { goal = arranged; ops; _ } when arranged = goal ->
-                Option.fold ~none:found ~some:Option.some (List.find_map (function Protocol.Place_view { view; _ } -> Some view | _ -> None) (List.rev ops))
-            | _ -> found)
-          None events)
-  in
-  Layout.Summoning.read (Layout.Summoning.catalogue ~widgets:(widgets_of events)) ~last text
+let summoned t events ~within text =
+  let seen = match Lwt.state t.arranged with Lwt.Return arranging -> arranging.seen () | Lwt.Fail _ | Lwt.Sleep -> Self.Catalogue.unseen in
+  Self.Summoning.read (Self.Catalogue.of_live events seen) ~within text
 
 let configured t goal = Sessions.Settings.of_events (Sessions.Settings.defaults ~project:t.project ~person:t.person) goal (Log.since t.log 0)
 
@@ -1061,7 +1053,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     let own = child Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
-    let* { layouts; person; first } = t.arranged in
+    let* { layouts; person; first; _ } = t.arranged in
     let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
     let sheets = Layout.Store.sheets layouts viewer in
     let shown = Option.value ~default:first (Option.bind (Layout.Arranging.current sheets) (function "" -> None | name -> Some name)) in
@@ -1135,10 +1127,16 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
               Lwt.return None)
     in
     let* failed =
-      match summoned events ~within:(Some goal) task.brief with
-      | Some { said; ops } ->
+      match summoned t events ~within:(Some goal) task.brief with
+      | Some (Summoned { said; ops }) ->
           applied (said, ops);
           Lwt.return None
+      | Some (Asked { question; choices }) ->
+          let+ choice = decided agent cancelled question (List.map fst choices) in
+          (match choice with
+          | `Chose answer -> Option.iter (fun ({ said; ops } : Self.Summoning.summoned) -> applied (said, ops)) (List.assoc_opt answer choices)
+          | `Stopped cause -> append t (Agent_stopped { agent; cause }));
+          None
       | None -> attempt 1 [ { Llm.role = User; text = task.brief } ]
     in
     released agent;
@@ -1405,7 +1403,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
 
 let start t ~context text =
   let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
-  let summons = summoned (Log.since t.log 0) ~within:None text in
+  let summons = summoned t (Log.since t.log 0) ~within:None text in
   Result.map
     (fun model ->
       let goal = Protocol.Goal_id (fresh t "g") in
@@ -1425,7 +1423,7 @@ let start t ~context text =
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
-let summon t text = Option.map (fun _ -> start t ~context:[] text) (summoned (Log.since t.log 0) ~within:None text)
+let summon t text = Option.map (fun _ -> start t ~context:[] text) (summoned t (Log.since t.log 0) ~within:None text)
 
 let continue_goal t ~by goal ~budget =
   Result.bind
@@ -1700,7 +1698,7 @@ let send t ~by ~author ~context ~to_ ~mixed text =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
           let follow () = followed t ~context ~author goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
-          match (summoned events ~within:(Some goal) said, routed) with
+          match (summoned t events ~within:(Some goal) said, routed) with
           | Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
           | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context said)
           | None, _ -> (
@@ -1853,7 +1851,7 @@ let unarrange t goal =
   match latest with
   | None -> Lwt.return_error (Protocol.Nothing_to_undo { goal })
   | Some (ops, before) -> (
-      let* { layouts; person; first } = t.arranged in
+      let* { layouts; person; first; _ } = t.arranged in
       let viewer : Layout.Store.viewer = { person; device = "agents"; form = Desktop_form } in
       match Layout.Arrangement.sheets_of_json before with
       | Error _ -> Lwt.return_error (Protocol.Tool_failed { integration = "agents"; tool = "undo_arrangement"; report = "the arrangement before it does not read" })

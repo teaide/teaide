@@ -27,7 +27,8 @@
   teagent.tools
   servers
   sessions
-  consent))
+  consent
+  self))
 
 (rule
  (targets library.ml)

@@ -15,8 +15,8 @@ type running = { program : Interp.t; live : Live.t; fed : (string * string) list
 (** What became of a widget file the last time it was built. *)
 type built = Running of running | Broken
 
-(** A widget file as last built, with the digest of its source and of the integrations it imports. *)
-type entry = { stamp : float; generation : int; key : Digest.t; built : built }
+(** A widget file as last built, with the digest of its source and of the integrations it imports, and its module's doc comment. *)
+type entry = { stamp : float; generation : int; key : Digest.t; built : built; doc : string option }
 
 (** Whether the sources moved a widget's model on. *)
 type course = Still | Moved
@@ -678,7 +678,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
                    Result.iter
                      (fun drawn ->
                        Hashtbl.replace t.entries name
-                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; live; fed; view = Current drawn } })
+                         { stamp = 0.; generation; key = Layers.Stack.digest stack; built = Running { program = chosen.compiled; live; fed; view = Current drawn }; doc = None })
                      (drew t name live previous)))
               (listened t name chosen.compiled chosen.started chosen.fed_with)
           in
@@ -777,7 +777,7 @@ let run (t : t) =
                         Lwt.return_unit
                     | Some _ | None ->
                         Lwt.bind (Lwt.pause ()) (fun () ->
-                            Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built }) (build t name source)))))
+                            Lwt.map (fun built -> Hashtbl.replace t.entries name { stamp; generation; key; built; doc = Self.Names.doc_of_source source }) (build t name source)))))
         | exception Unix.Unix_error _ -> Lwt.return_unit)
       found
   in
@@ -1030,6 +1030,25 @@ let present t people =
   end
 
 let poke t = Lwt_condition.broadcast t.poked ()
+
+let programs t =
+  Hashtbl.fold
+    (fun name entry programs ->
+      {
+        Self.Catalogue.module_name = name;
+        doc = entry.doc;
+        tree = (match entry.built with Running { view = Current drawn | Behind drawn; _ } -> Some (Wire.json drawn.value) | Broken -> None);
+      }
+      :: programs)
+    t.entries []
+
+let desktop t =
+  Option.bind (List.nth_opt t.stacked 0) (fun (_, stacked) ->
+      Option.bind !stacked.found (fun stack ->
+          Option.bind (Hashtbl.find_opt t.entries (Layers.Stack.surface stack)) (fun entry ->
+              match entry.built with
+              | Running running -> Option.bind (Result.to_option (Live.drawn running.live)) (fun value -> Result.to_option (Layers.Desktop.of_wire (Wire.json value)))
+              | Broken -> None)))
 
 let preview (t : t) ~scope ~source =
   Lwt_mutex.with_lock t.lock (fun () ->

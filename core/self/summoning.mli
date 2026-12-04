@@ -1,0 +1,21 @@
+(** Things named in a person's words and what the words do to them, with no model (docs/self.md, "How a name is
+    resolved"). A sentence is a verb (show, open, hide, move, focus, follow, switch, and the Russian ones), a phrase
+    that names something, and for a move a side (left, right, bottom). The phrase resolves, cheapest first: a
+    [teaide:] ref; a pointing word ("this", "it", "это", the person's own), read from the person's focus, then the last
+    thing named in this conversation, then the last named anywhere, the first of them the verb can act on; what
+    someone has open ("what Mira has open"); an exact name; a kind word with a name or with words of what it shows
+    ("агента Sentry issue", "Mira's comment", "the chart with deploys"); a misspelt name within the bound; a name's
+    beginning ("the Sentry panel", "видже"); words of what one thing shows. Every step counts only the things the verb
+    can act on. Two to four candidates make one question with each as an answer; anything else is left to the model. *)
+
+(** What words came to: what to tell the person, and the operations. *)
+type summoned = { said : string; ops : Protocol.arrangement_op list }
+
+(** One thing done, or one question between the things the words may mean, each answer with what it does. *)
+type reading = Summoned of summoned | Asked of { question : string; choices : (string * summoned) list }
+
+(** Which things a phrase names: one, several (at least two), or none the words can tell. *)
+type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
+
+val resolve : Catalogue.t -> within:Protocol.goal_id option -> Catalogue.action -> string -> resolved
+val read : Catalogue.t -> within:Protocol.goal_id option -> string -> reading option

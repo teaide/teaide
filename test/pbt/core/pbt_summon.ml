@@ -26,12 +26,19 @@ let () =
           ]
   in
   let widgets = [ "Todomvc"; "SentryIssues" ] in
+  let widgets_live () =
+    List.mapi (fun at name -> { Protocol.seq = at + 1; ts = 0.; session; body = Widget_live { widget = Widget_id name; shape = Card_shape; parts = [] } }) widgets
+  in
   let summons =
     let open Gen in
-    let entries = Layout.Summoning.catalogue ~widgets in
-    let named = oneof_list entries >>= fun (entry : Layout.Summoning.entry) -> map (fun name -> (entry, name)) (oneof_list entry.names) in
+    let panels =
+      List.filter_map
+        (fun (entry : Self.Catalogue.entry) -> match (entry.ref.kind, entry.where.place) with (View | Widget), Panel { view; _ } -> Some (view, entry.names) | _ -> None)
+        (Self.Catalogue.entries (Self.Catalogue.of_live (widgets_live ()) Self.Catalogue.unseen))
+    in
+    let named = oneof_list panels >>= fun (view, names) -> map (fun name -> (view, name)) (oneof_list names) in
     map
-      (fun ((verb, article, tail, cased), (entry, name)) -> (entry.Layout.Summoning.view, cased (String.concat " " (List.filter (fun word -> word <> "") [ verb; article; name; tail ]))))
+      (fun ((verb, article, tail, cased), (view, name)) -> (view, cased (String.concat " " (List.filter (fun word -> word <> "") [ verb; article; name; tail ]))))
       (pair
          (quad
             (oneof_list [ "show"; "open"; "display"; "activate"; "bring up"; "покажи"; "открой" ])
@@ -92,7 +99,7 @@ let () =
           let studio = Studio.create log ~session ~project:dir ~data:dir ~shell:(fst (Lwt.wait ())) in
           let agents = Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none) ~outlines:(fun () -> []) ~person:dir ~arranged:(fst (Lwt.wait ())) in
           let before = Log.last log in
-          let summoned = Layout.Summoning.read (Layout.Summoning.catalogue ~widgets) ~last:None words in
+          let summoned = Self.Summoning.read (Self.Catalogue.of_live (widgets_live ()) Self.Catalogue.unseen) ~within:None words in
           let arranges goal =
             List.exists
               (fun (event : Protocol.event) ->
@@ -113,7 +120,7 @@ let () =
                 | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _) as other -> Ok (`Other other)
                 | Error problem -> Error problem)
           in
-          match (Option.bind summoned (fun (summoned : Layout.Summoning.summoned) -> match summoned.ops with [ Place_view { view; _ } ] -> Some view | _ -> None), composer, reached) with
+          match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ -> None), composer, reached) with
           | None, _, _ -> Test.fail_report "the words are not read as a summon of one panel"
           | Some placed, _, _ when placed <> view -> Test.fail_reportf "the words summon %s, not %s" placed view
           | Some _, Start_prompt, Ok (`Arranged goal) -> arranges goal || Test.fail_report "the new goal is not routed as an arrangement"

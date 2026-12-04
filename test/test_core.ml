@@ -181,6 +181,7 @@ let () =
           agent_stop = (fun ~agent:_ -> unrouted);
           agent_retry = (fun ~agent:_ -> unrouted);
           editor_focused = (fun ~path:_ -> Lwt.return_unit);
+          ref_focused = (fun ~ref:_ -> Lwt.return_unit);
         }
       in
       let answered command =

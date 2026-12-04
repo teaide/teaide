@@ -1,0 +1,3 @@
+(tests
+ (names pbt_self)
+ (libraries pbt protocol self route yojson qcheck-core))

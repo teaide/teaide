@@ -1,0 +1,32 @@
+(** Something TeaIDE can point at (docs/os.md §7.1): a kind and an id, written as the URI [teaide:<kind>/<id>]. An id
+    is any non-empty text; [to_uri] percent-encodes every byte outside the unreserved characters (and outside [/] in
+    the path of a file or a layer), and [of_uri] reads that back, so [of_uri (to_uri r) = Ok r]. A ref is parsed once,
+    where it comes in. *)
+
+(** What a ref points at. *)
+type kind =
+  | View  (** A view of the workspace program, by its id. *)
+  | Widget  (** One of the person's widgets, by its module. *)
+  | Layout  (** A named layout. *)
+  | Layer  (** A layer of the workspace program, by its file. *)
+  | Pack  (** A workspace pack. *)
+  | Session  (** A goal and its chat, written [goal]. *)
+  | Agent
+  | Person
+  | File  (** A file of the project, by its path. *)
+  | Diff
+  | Comment  (** A comment that starts a thread, written [thread]. *)
+  | Integration
+  | Setting
+  | Command  (** A command of the workspace program, by its id. *)
+  | Evidence  (** The evidence card of a staged change, by the change's id. *)
+
+type t = private { kind : kind; id : string }
+
+(** Why a text is not a ref. *)
+type error = Not_teaide of string | Unknown_kind of string | No_id of string | Bad_escape of string
+
+val kinds : kind list
+val make : kind -> string -> t option
+val of_uri : string -> (t, [> `Ref of error ]) result
+val to_uri : t -> string

@@ -2,4 +2,4 @@
 
 (tests
  (names pbt_protocol pbt_log pbt_egress pbt_course pbt_plan pbt_summon pbt_meter)
- (libraries pbt protocol log consent agents toolchain skills studio integration lwt unix yojson qcheck-core plan route layout teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.llm lwt.unix))
+ (libraries pbt protocol log consent agents toolchain skills studio integration lwt unix yojson qcheck-core plan route layout self teagent.handler teagent.os teagent.value teagent.device teagent.api servers model teagent.job teagent.llm lwt.unix))

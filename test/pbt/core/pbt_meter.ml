@@ -35,7 +35,7 @@ let agents_in dir =
     Agents.create log ~session ~project:dir ~toolchain:(Toolchain.inherited ()) ~hub ~skills ~studio ~sight:(fun _ -> Lwt.return_none)
       ~outlines:(fun () -> [])
       ~person:dir
-      ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents" }) )
+      ~arranged:(Lwt.return { Agents.layouts; person = Person_id "owner"; first = "Agents"; seen = (fun () -> Self.Catalogue.unseen) }) )
 
 let asked dir turns =
   let received = List.fold_left Filename.concat dir [ ".teaide"; "replay"; "received.jsonl" ] in

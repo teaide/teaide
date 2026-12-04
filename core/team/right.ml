@@ -25,7 +25,7 @@ let needed : Protocol.command -> t = function
       Option.fold ~none:View
         ~some:(fun _ -> Steer)
         (List.find_opt (fun source -> List.exists (fun prefix -> String.starts_with ~prefix source) [ "mcp:node/"; "mcp:terminal/" ]) sources)
-  | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _
+  | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _ | Ref_focused _
   | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Device_pair _ | Device_revoke _ | Push_subscribe _
   | Push_unsubscribe _ | Push_test _ | Github_connect _ | Integration_secret _ ->
       View

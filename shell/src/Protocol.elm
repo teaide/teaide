@@ -1617,6 +1617,7 @@ type ArrangementOp
     | DeleteLayout { name : String }
     | ListLayouts
     | SwitchWorkspace { pack : String }
+    | OpenObject { ref : String }
 
 arrangementOpDecoder : Decode.Decoder ArrangementOp
 arrangementOpDecoder =
@@ -1666,6 +1667,11 @@ arrangementOpDecoder =
                         Decode.map
                             (\pack -> SwitchWorkspace { pack = pack })
                             (Decode.field "pack" Decode.string)
+
+                    "open" ->
+                        Decode.map
+                            (\ref -> OpenObject { ref = ref })
+                            (Decode.field "ref" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown arrangement_op " ++ tag)
@@ -4216,6 +4222,7 @@ type Command
     | ConsentAnswer { consent : ConsentId, grant : String }
     | MergeResolve { diff : DiffId, side : String }
     | EditorFocused { path : Maybe String }
+    | RefFocused { ref : Maybe String }
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
@@ -5114,6 +5121,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "editor.focused" )
                 , ( "payload", Encode.object [ ( "path", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.path)) ) ] )
+                ]
+        RefFocused payload ->
+            Encode.object
+                [ ( "kind", Encode.string "ref.focused" )
+                , ( "payload", Encode.object [ ( "ref", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.ref)) ) ] )
                 ]
         ConversationAsk payload ->
             Encode.object
