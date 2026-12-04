@@ -29,7 +29,8 @@ type door = {
 (** The parts of an HTTP request the relay reads. *)
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
 
-val create : log:Log.t -> session:Protocol.session_id -> dir:string -> ?conversations:conversations -> settings -> t
+val create :
+  log:Log.t -> session:Protocol.session_id -> dir:string -> ?conversations:conversations -> ?present:(Room.presence list -> unit) -> settings -> t
 val owner : t -> Person.t
 
 val own : t -> string -> unit

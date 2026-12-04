@@ -7,6 +7,7 @@ type t = {
   threads : Threads.t;
   rooms : (string, Room.t) Hashtbl.t;
   conversations : conversations option;
+  present : Room.presence list -> unit;  (** Told who is in the session's presence room whenever that may have changed. *)
 }
 
 and conversations = {
@@ -25,7 +26,7 @@ type door = {
 
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
 
-let create ~log ~session ~dir ?conversations { owner; remote } =
+let create ~log ~session ~dir ?conversations ?(present = ignore) { owner; remote } =
   {
     log;
     project = Workspace.at dir;
@@ -35,6 +36,7 @@ let create ~log ~session ~dir ?conversations { owner; remote } =
     threads = Threads.create log ~session;
     rooms = Hashtbl.create 8;
     conversations;
+    present;
   }
 
 let owner t = People.owner t.people
@@ -178,19 +180,24 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
     match opened with
     | Error (`Room _ | `Store _) -> Socket.close socket Socket.Refused
     | Ok room ->
+        let told people = match doc with Doc.Session -> t.present people | Doc.File _ -> () in
         Lwt.bind (Room.join room person socket) (fun peer ->
             let rec listen () =
               Lwt.bind (Socket.receive socket) (function
                 | None -> Lwt.return_unit
-                | Some (Socket.Binary bytes) -> Lwt.bind (Room.receive room peer bytes) listen
+                | Some (Socket.Binary bytes) ->
+                    Lwt.bind (Room.receive room peer bytes) (fun () ->
+                        told (Room.present_people room);
+                        listen ())
                 | Some (Socket.Text _) -> listen ())
             in
             Lwt.finalize listen (fun () ->
                 (match Room.leave room peer with
                 | Room.Deserted ->
                     Room.close room;
-                    Hashtbl.remove t.rooms key
-                | Room.Occupied -> ());
+                    Hashtbl.remove t.rooms key;
+                    told []
+                | Room.Occupied -> told (Room.present_people room));
                 Lwt.return_unit))
   in
   let header name = List.assoc_opt name headers in

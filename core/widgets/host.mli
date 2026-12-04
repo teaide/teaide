@@ -61,6 +61,7 @@ val focus : t -> path:string option -> unit Lwt.t
 
 val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `Preview of refusal ]) result Lwt.t
 
+val present : t -> Yojson.Safe.t -> unit
 val poke : t -> unit
 
 (** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's

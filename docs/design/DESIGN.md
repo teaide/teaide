@@ -375,10 +375,10 @@ One column, read top to bottom, every block on one left text edge and one right 
   `$text-secondary`, then the budget as a 4 px meter with its count (`42.2k of 400k tokens`, `code-01` figures) at the
   right; on a canvas under 30 rem the meter takes a line of its own under the branch.
 - **The agents**: one list between hairlines (`$border-subtle-00`), 48 px rows (`Widget.participant`): the agent's
-  face, Carbon's `cds-user-avatar` (32 px, its initials in `$text-on-color`) in the agent's colour, its state's glyph
+  face, a 32 px square in the agent's `$tag-color-*`, its initials in `$text-inverse` (people are circles), its state's glyph
   a badge on the face's lower right, cut out by a 2 px ring of the row's own tint; then the agent's title, the status
   word and the live line (`Needs you · Reading lib/db.ts · turn 2`) under it, its tokens or its diff (`+2 −1`) at the
-  right edge. An agent's colour is its place in the goal, cycling cyan, teal, magenta, purple (never a status colour:
+  right edge. An agent's colour is its place in the goal, cycling cyan, teal, blue, purple (cool only, never a status colour:
   no red, yellow or green), so up to four agents of a goal never share one; a running agent's badge turns slowly.
 - **The thread**: under the picked row only, indented to the titles behind a 2 px guide in the agent's colour
   (`$tag-color-*`); its steps are sentences and wrap whole; its actions end it on the steps' icon edge: the steps, the agent's words, the question or the consent waiting as a callout, and the agent's stop at the
@@ -566,6 +566,44 @@ blocks of a column on one left edge within 1 px, no word broken across lines) an
 | The code panel | the explorer 240 px (the person's after a drag), then the editor area and the canvas sharing the rest 5 : 4 (630 and 568 px at 1440), 320 px at least each; with no document open only the explorer comes, so an empty editor area never shows; the divider is a 1 px hairline that turns `$border-strong-01` under a resting pointer and `$border-interactive` only while dragged or focused |
 | The editor in the code panel | the gutter 8 px off the panel's edge, the path above the code 32 px tall, no focus outline around the text (the caret is the focus) |
 | Diff's evidence | a 288 px right dock |
+
+### The session: Stage, and the Room it unfolds into
+
+The session screen is the Agents canvas (decision 2026-12-04, mockups in `docs/design/mockups/`, after-shots
+`docs/design/session-{stage,room}-{390,1440}.png`). It has two seats, a pure function of who is present and what waits
+(`ClassicIde.seat`, a property test in `test/pbt/layers/pbt_seat.ml`): the **Stage** while one person works with the
+agents, the **Room** once a second person is present (the collaboration session's presence, `Bus.people`) or a change
+waits for review. Both are pack widgets (`IdeAgents`, `IdeRoom`), each the other's view in the right dock, and both
+can be asked for by name ("show the stage", "open the review room", "открой комнату ревью").
+
+- **Faces** (`Widget.faces`, one row): people first as circles (Carbon's `cds-user-avatar`, 48 px, warm: magenta, red,
+  warm gray), a hairline, then the goal's agents as squares in a cool `$tag-color-*` (cyan, teal, blue, purple), their
+  initials in `$text-inverse`; the state is a badge on the lower right. Under each face its name (`heading-compact-01`)
+  and what it does (`label-01`, the role for a person). The face the moment belongs to is ringed in its colour. Where
+  the row has under 36 rem the names wait in each face's title. The agents' rows in the conversation lead with the same
+  squares.
+- **Stage.** The goal title, the faces, the turns with the earlier ones collapsed into one accordion line each (Turn n
+  · the words · the agents) and the latest open, then **the moment** (`Widget.spotlight`): the waiting question with
+  its answers, a consent, a change to review or a conflict, else the live line of the running agent, its words light
+  `heading-04` (`heading-03` under 30 rem) on `$layer-01`; then the composer, addressed by its placeholder to the chat.
+- **Room.** The goal title in light `heading-05`, the room bar (the faces with each person's role and what they are
+  doing, the agent that wrote the change ringed), who steers, the change as a unified patch with people's comments on
+  their lines, and the **evidence card** (`Widget.evidence`): a 48 px head with the standing as a tag, then rows of
+  what the journal proves (`core/widgets/evidence.ml`):
+  - Asked by: the goal's asker (`goal.asked`) and when; only "Asked" and when if the journal has no asker.
+  - Written by: the agent and the model its goal ran on when it was spawned.
+  - Approved by: each person whose latest ruling on the change approves; ", not the author" only when the asker is
+    known and is someone else (a property test in `test/pbt/rows/pbt_evidence.ml`).
+  - Roll back: `git revert <commit>` once the change is merged, never before.
+  - No Checks row: agents' test runs are not journaled per change yet, and the card never invents one.
+  - Open the record and **Approve and sign** (`Widget.Sign`, the person's own ruling through the review queue's
+    accept), touching, secondary then primary.
+- **Widths.** From 64 rem the change takes the left and who steers and the card a 24 rem right column, the card held
+  in view while the patch scrolls. Under 42 rem it is one column, the patch wraps its lines, and the card's decision
+  pair stays pinned to the canvas's foot until the card has passed; under 20 rem a card row puts its label above its
+  value.
+- **The wheel** shows only who steers: the goal's asker, since follow-ups do not journal who sent them. Handing the
+  wheel over waits for typed channels (R-T165, `docs/collaboration.md`).
 
 ### Moving people to it
 

@@ -170,6 +170,12 @@ module Widget exposing
     , tree
     , Post(..)
     , Side(..)
+    , Being(..)
+    , Face
+    , faces
+    , spotlight
+    , byline
+    , evidence
     , conversation
     , labelTag
     , markdown
@@ -454,6 +460,19 @@ type alias Entry =
     { title : String, text : String, meta : String }
 
 
+{-| Who a face stands for: a person, drawn as a circle in a warm colour, or an agent, drawn as a square in a cool one.
+-}
+type Being
+    = Person
+    | Agent
+
+
+{-| A participant's face: their name, who they are, their colour, their state as a badge, a line of what they do, and whether what happens now is about them.
+-}
+type alias Face =
+    { name : String, being : Being, color : Color, state : Maybe Icon, detail : String, lit : Pick }
+
+
 {-| One timeline event and where it stands.
 -}
 type alias Moment =
@@ -517,6 +536,7 @@ type Pick
 type Ruling
     = Accept String
     | Return String
+    | Sign String
     | Answer String String
     | Allow String
     | Deny String
@@ -669,6 +689,14 @@ type Widget msg
     | Keyed (List { key : String, body : Widget msg })
       -- A table whose rows carry keys, as Keyed does for a column.
     | KeyedTable { columns : List String, rows : List { key : String, cells : List (Widget msg) } }
+      -- A row of participants' faces: people first, then agents, each with its name and what it does under it.
+    | Faces (List Face)
+      -- The one thing happening now, drawn large: whose it is, what it is, its words, then what can be done about it.
+    | Spotlight { face : Face, label : String, words : String, body : List (Widget msg) }
+      -- A small face and a few words on one line: who asked, wrote or approved something.
+    | Byline { face : Face, text : String }
+      -- What the journal proves about a change: a title, where it stands as a tag, rows of a label and what it holds, then the decisions, pinned to the foot of a narrow pane.
+    | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
 
@@ -1669,3 +1697,23 @@ rail label body =
 paneBar : List (Widget msg) -> Widget msg
 paneBar actions =
     PaneBar actions
+
+
+faces : List Face -> Widget msg
+faces shown =
+    Faces shown
+
+
+spotlight : { face : Face, label : String, words : String, body : List (Widget msg) } -> Widget msg
+spotlight spec =
+    Spotlight spec
+
+
+byline : Face -> String -> Widget msg
+byline face words =
+    Byline { face = face, text = words }
+
+
+evidence : { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) } -> Widget msg
+evidence spec =
+    EvidenceCard spec

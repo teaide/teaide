@@ -243,10 +243,80 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb .w-row[role="button"]:hover { --w-row-tint: var(--cds-background-hover); }
 .wb .w-row-picked { --w-row-tint: var(--cds-background-selected); }
 .wb .w-row-face { position: relative; display: block; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); margin-inline-end: var(--cds-spacing-02); }
-.wb .w-row-face > cds-user-avatar { display: block; --cds-text-inverse: var(--cds-text-on-color); }
+.wb .w-row-face > .w-face-mark { --w-face-size: var(--cds-spacing-07); --w-face-ring: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); }
+.wb .w-row-face .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
 .wb .w-row-face > .w-row-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); inset-block-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); line-height: 0; }
 @media (prefers-reduced-motion: no-preference) { .wb .w-row-face > .w-row-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
 @keyframes w-row-running { to { rotate: 1turn; } }
+
+/* Faces (docs/design/DESIGN.md §13, The session): a person is Carbon's user avatar, a circle in a warm colour; an agent
+   is a square in a cool one, its initials in the inverse text colour on the tag colour of its hue, so both themes keep
+   their contrast. The state is a badge on the lower right, cut out by a ring of the surface. */
+.w-face-mark { position: relative; display: inline-grid; flex: none; place-items: center; --w-face-size: var(--cds-spacing-09); --w-face-ring: var(--cds-background); }
+.w-face-mark-sm { --w-face-size: var(--cds-spacing-06); }
+.w-face-mark > cds-user-avatar { display: block; --cds-text-inverse: var(--cds-text-on-color); }
+.w-face-square { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); background: var(--w-face-hue, var(--cds-tag-color-cyan)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
+.w-face-mark-sm > .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
+.w-face-mark[data-hue="cyan"] { --w-face-hue: var(--cds-tag-color-cyan); }
+.w-face-mark[data-hue="teal"] { --w-face-hue: var(--cds-tag-color-teal); }
+.w-face-mark[data-hue="blue"] { --w-face-hue: var(--cds-tag-color-blue); }
+.w-face-mark[data-hue="purple"] { --w-face-hue: var(--cds-tag-color-purple); }
+.w-face-mark[data-hue="cool-gray"] { --w-face-hue: var(--cds-tag-color-cool-gray); }
+.w-face-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02)); inset-block-end: calc(-1 * var(--cds-spacing-02)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: var(--w-face-ring); line-height: 0; }
+.w-face-mark-sm > .w-face-badge { display: none; }
+@media (prefers-reduced-motion: no-preference) { .w-face-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
+
+/* A row of faces: people, a hairline, then agents; each name and what it does under its face, on the face's left edge
+   (the row's first face on the column's edge), one line each. Where the row has no room for names they wait in each
+   face's title and the faces stand closer. */
+.w-faces { container: faces / inline-size; display: flex; align-items: flex-start; gap: var(--cds-spacing-06); overflow-x: auto; padding-block: var(--cds-spacing-03); scrollbar-width: none; }
+.w-face { display: grid; flex: 0 1 9rem; justify-items: start; gap: var(--cds-spacing-02); min-inline-size: var(--cds-spacing-10); text-align: start; }
+.w-face-lit > .w-face-mark { outline: 2px solid var(--w-face-hue, var(--cds-border-interactive)); outline-offset: var(--cds-spacing-01); }
+.w-face-name { max-inline-size: 100%; margin-block-start: var(--cds-spacing-02); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.w-face-detail { max-inline-size: 100%; overflow: hidden; color: var(--cds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.w-face-lit > .w-face-detail { color: var(--cds-text-primary); }
+.w-faces-gap { flex: none; align-self: center; inline-size: 1px; block-size: var(--cds-spacing-09); background: var(--cds-border-subtle-00); }
+@container faces (max-width: 36rem) {
+  .w-faces { gap: var(--cds-spacing-03); }
+  .w-face { flex: none; min-inline-size: 0; }
+  .w-face-name, .w-face-detail { display: none; }
+}
+
+/* The moment: the one thing happening now, large. Its line says whose it is; its words are light heading-04 (heading-03
+   in a narrow place); what can be done follows as the callout's own decisions. */
+.w-spotlight { container: spotlight / inline-size; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-06); background: var(--cds-layer-01); }
+.w-spotlight-label { display: flex; align-items: center; gap: var(--cds-spacing-03); margin: 0; color: var(--cds-text-secondary); }
+.w-spotlight-who { color: var(--cds-text-primary); font-weight: 600; }
+.w-spotlight-words { max-inline-size: 40ch; margin: 0; font-size: var(--cds-heading-04-font-size, 1.75rem); font-weight: 300; line-height: var(--cds-heading-04-line-height, 1.28572); letter-spacing: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+.w-spotlight .cds--stack-horizontal { flex-wrap: wrap; }
+@container spotlight (max-width: 30rem) {
+  .w-spotlight { padding: var(--cds-spacing-05); }
+  .w-spotlight-words { font-size: var(--cds-heading-03-font-size, 1.25rem); line-height: var(--cds-heading-03-line-height, 1.4); }
+}
+
+/* A face and a few words on one line. */
+.w-byline { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; }
+.w-byline-text { min-inline-size: 0; overflow-wrap: anywhere; }
+
+/* The evidence card: Carbon's structured list anatomy, square, on the layer: a 48 px head (its glyph, the title, the
+   standing as a tag), rows of a label and what the journal proves, then the decision pair, secondary then primary,
+   touching. In a narrow place the labels go above their values and the pair stays pinned to the scroller's foot. */
+.w-evidence { container: evidence / inline-size; display: grid; background: var(--cds-layer-01); }
+.w-evidence-head { display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--cds-spacing-09); padding-inline: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.w-evidence-title { flex: 1 1 auto; margin: 0; }
+.w-evidence-head > .cds--tag { margin: 0; }
+.w-evidence-rows { display: grid; margin: 0; }
+.w-evidence-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: var(--cds-spacing-05); align-items: start; padding: var(--cds-spacing-04) var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.w-evidence-label { margin: 0; padding-block-start: var(--cds-spacing-01); color: var(--cds-text-secondary); }
+.w-evidence-value { display: grid; gap: var(--cds-spacing-03); margin: 0; min-inline-size: 0; }
+.w-evidence-value > p { margin: 0; }
+.w-evidence-actions { display: flex; }
+.w-evidence-actions:empty { display: none; }
+.w-evidence-actions > * { flex: 1 1 0; min-inline-size: 0; }
+@container evidence (max-width: 20rem) {
+  .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
+  .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }
+}
 .wb .w-pane-bar { display: flex; align-items: center; gap: var(--cds-spacing-01); }
 
 /* A block that asks for attention: a 3 px edge on $layer-01 */

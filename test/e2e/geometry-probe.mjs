@@ -11,7 +11,8 @@
 //            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), may be
 //            measured by what it holds, a button on the edge by its box; a column behind a guide (a rule on its
 //            left, an agent's thread under its row) is a column of its own; a list keeps its bullets (drawn before
-//            its items) on the edge and is left out.
+//            its items) on the edge and is left out; a column of a grid of several column tracks (the review room's
+//            change and its evidence) is a column of its own.
 //   words    no word broken across lines in any text (an identifier set as code or a link may break, and so may a
 //            word in a token wider than its box), no text wrapping at fewer than 8 characters a line, and no cut
 //            label of a heading, header, tab or button without its whole text as a title.
@@ -316,9 +317,16 @@ export const probe = ({ pane: selector, inset, top }) => {
       return least === Infinity ? null : { left: least - edges.left, hung: hung - edges.left };
     };
     const leftOf = (block, frame) => startsOf(block, frame)?.left ?? null;
-    for (const root of roots) {
+    const tracksOf = (root) => {
+      const style = getComputedStyle(root);
+      const tracks = style.display === "grid" ? style.gridTemplateColumns.split(" ").filter((track) => track !== "") : [];
+      if (tracks.length < 2) return [blocksOf(root)];
+      const lefts = [...new Set(blocksOf(root).map((block) => Math.round([...root.children].find((child) => within(block, child))?.getBoundingClientRect().left ?? 0)))];
+      return lefts.map((left) => blocksOf(root).filter((block) => Math.abs(([...root.children].find((child) => within(block, child))?.getBoundingClientRect().left ?? 0) - left) <= 1));
+    };
+    for (const [root, track] of roots.flatMap((root) => tracksOf(root).map((track) => [root, track]))) {
       const frame = frameOf(root);
-      const blocks = blocksOf(root)
+      const blocks = track
         .filter((block) => !block.matches("ul, ol, dl, blockquote, pre"))
         .map((block) => ({ block, ...(startsOf(block, frame) ?? { left: null, hung: null }) }))
         .filter(({ left }) => left !== null);

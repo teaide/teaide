@@ -30,6 +30,8 @@ let catalogue ~widgets =
     { view = "timeline"; names = [ "timeline"; "history"; "история" ]; dock = Bottom_dock };
     { view = "threads"; names = [ "threads"; "ask threads"; "треды" ]; dock = Bottom_dock };
     { view = "evidence"; names = [ "evidence"; "agent evidence" ]; dock = Right_dock };
+    { view = "room"; names = [ "review room"; "room"; "комната ревью"; "комнату ревью"; "комната"; "комнату" ]; dock = Right_dock };
+    { view = "agent"; names = [ "stage"; "agents conversation"; "сцена"; "сцену" ]; dock = Right_dock };
   ]
   @ List.map
       (fun name ->

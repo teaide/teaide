@@ -1,4 +1,4 @@
-module ClassicIde exposing (Model, Msg, main, starter)
+module ClassicIde exposing (Model, Msg, Seat(..), main, seat, starter)
 
 {-| The Classic IDE workspace pack: the IDE of docs/research/visual.md as a desktop, and the starter of the workspace program (docs/os.md §2): the layers of the organization, teams, the role, the project and the person apply over `starter`, and `main` is the starter alone (safe mode, and the fallback when no stack builds). It declares what can be placed (views), named layouts that place them (in a project the two agent-first modes first: Agents, the default, a canvas of the agents' conversation that is the start prompt alone until the first goal, and Diff, a canvas of the change waiting for review; the code panel and the bottom panel come in by key or button; then the three start surfaces, Chat only, Projects and Setup, and Code, Review, Screens; with no project open only the start surfaces), the status bar, the header, the palette's commands and the key bindings; the shell draws them and keeps the person's arrangement (sizes, shown docks, open documents) on top. The views' content lives in the pack's widgets (IdeExplorer, IdeAgents, IdeReview, IdeWidgets), in whichever project widgets exist (Search, SourceControl, Problems, TestExplorer…), found through Bus.widgets, and in the shell's own places: the agents board, the gallery of widget cards and the projects open as documents, the Ask threads sit in the bottom panel.
 -}
@@ -30,7 +30,56 @@ type alias Model =
     , branches : List String
     , labels : List Bus.Branch
     , switching : Switching
+    , people : List Bus.Present
     }
+
+
+{-| How the session screen sits (docs/design/DESIGN.md §13, The session): the Stage while one person works with the agents, the Room once a second person is present or a change reaches review.
+-}
+type Seat
+    = Stage
+    | Room
+
+
+seat : List Bus.Present -> List Bus.Decision -> Seat
+seat people decisions =
+    let
+        company =
+            case List.foldl (\person seen -> if List.member person.person seen then seen else person.person :: seen) [] people of
+                _ :: _ :: _ ->
+                    Together
+
+                _ ->
+                    Alone
+
+        review =
+            case List.filter (\decision -> decision.waiting == Bus.Review) decisions of
+                [] ->
+                    NothingWaits
+
+                _ :: _ ->
+                    ChangeWaits
+    in
+    case ( company, review ) of
+        ( Alone, NothingWaits ) ->
+            Stage
+
+        _ ->
+            Room
+
+
+{-| Who is in the session: one person, or more.
+-}
+type Company
+    = Alone
+    | Together
+
+
+{-| Whether a change waits for its review.
+-}
+type Review
+    = NothingWaits
+    | ChangeWaits
 
 
 {-| How the last switch of branch from the header went: none asked, or refused with git's reason.
@@ -105,6 +154,7 @@ type Msg
     | GotLabels (List Bus.Branch)
     | Checkout String
     | CheckedOut String (Result String Decode.Value)
+    | GotPeople (List Bus.Present)
 
 
 main : Live.Program Model Msg (Desktop.Desktop Msg)
@@ -114,7 +164,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet, branches = [], labels = [], switching = Switched }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], staged = [], pulls = [], branch = Unread, project = Unnamed, core = Layer.unknown, here = HereUnread, window = WithProject, begun = NoGoalYet, branches = [], labels = [], switching = Switched, people = [] }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -144,6 +194,7 @@ starter =
                 , Bus.on Bus.goals GotGoals
                 , Git.gitBranchesFeed (Encode.object []) GotBranches
                 , Bus.on Bus.branches GotLabels
+                , Bus.on Bus.people GotPeople
                 ]
     }
 
@@ -174,6 +225,9 @@ update msg model =
 
         GotLabels labels ->
             ( { model | labels = labels }, Cmd.none )
+
+        GotPeople people ->
+            ( { model | people = people }, Cmd.none )
 
         Checkout name ->
             ( model, Live.attempt (CheckedOut name) (Git.gitCheckout (Encode.object [ ( "branch", Encode.string name ) ])) )
@@ -491,6 +545,7 @@ desktop context model =
             , view "projects" "Projects" Widget.FolderIcon (WidgetNamed "IdeProjects")
             , view "setup" "Setup" Widget.CheckIcon (WidgetNamed "IdeSetup")
             , view "diff" "Diff" Widget.CompareIcon (System Diff)
+            , view "room" "Review room" Widget.CompareIcon (WidgetNamed "IdeRoom")
             ]
                 ++ List.map (\hosted -> view ("widget:" ++ hosted.name) hosted.name Widget.DashboardIcon (WidgetNamed hosted.name)) model.widgets
 
@@ -545,6 +600,9 @@ desktop context model =
 
         fact id side rank icon text tip run =
             { id = id, side = side, rank = rank, shows = Fact { icon = icon, text = text, tip = tip, run = run } }
+
+        seated =
+            seat model.people model.decisions
     in
     case model.window of
         WithoutProject ->
@@ -565,16 +623,29 @@ desktop context model =
                         { rail = []
                         , foot = []
                         , left = { grid = Just (Stack [] "explorer" [ "search", "scm", "branches", "outline" ]), size = 240, shown = Shown }
-                        , right = Desktop.hidden (Desktop.dock 320 [ "evidence", "threads" ])
+                        , right =
+                            Desktop.hidden
+                                (Desktop.dock 320
+                                    (case seated of
+                                        Stage ->
+                                            [ "evidence", "threads", "room" ]
+
+                                        Room ->
+                                            [ "evidence", "threads", "agent" ]
+                                    )
+                                )
                         , bottom = Desktop.hidden bottom
                         , center =
                             Canvas
-                                (case model.begun of
-                                    NoGoalYet ->
+                                (case ( model.begun, seated ) of
+                                    ( NoGoalYet, _ ) ->
                                         "start"
 
-                                    GoalsGiven ->
+                                    ( GoalsGiven, Stage ) ->
                                         "agent"
+
+                                    ( GoalsGiven, Room ) ->
+                                        "room"
                                 )
                         }
                   }
@@ -730,6 +801,7 @@ desktop context model =
                     , ( "show-output", "Show Output", Show "output" )
                     , ( "show-agent-pane", "Show the agent pane", Show "agent" )
                     , ( "show-evidence", "Show the agent's evidence", Show "evidence" )
+                    , ( "show-room", "Show the review room", Show "room" )
                     , ( "show-workspace", "Show the workspace layers", Show "workspace" )
                     , ( "toggle-side-bar", "Toggle the side bar", Toggle "left" )
                     , ( "toggle-panel", "Toggle the bottom panel", Toggle "bottom" )

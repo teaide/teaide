@@ -9,6 +9,7 @@ type t = {
 
 type refusal = Stale | Unshareable
 type left = Occupied | Deserted
+type presence = { person : Person.t; here : Yojson.Safe.t }
 
 let open_ ~dir doc =
   Result.bind (Store.open_ ~dir doc) (fun store ->
@@ -134,5 +135,16 @@ let leave t peer =
   List.iter (fun (entry : Awareness.entry) -> Hashtbl.remove t.states entry.client) departed;
   (match departed with [] -> () | entries -> broadcast t.peers (awareness entries));
   match t.peers with [] -> Deserted | _ :: _ -> Occupied
+
+let present_people t =
+  List.filter_map
+    (fun ((entry : Awareness.entry), number) ->
+      match entry.presence with
+      | Awareness.Gone -> None
+      | Awareness.Present state ->
+          Option.map
+            (fun (peer : peer) : presence -> { person = peer.person; here = Yojson.Safe.Util.member "here" (match state with `Assoc _ -> state | _ -> `Assoc []) })
+            (List.find_opt (fun (peer : peer) -> peer.number = number) t.peers))
+    (List.of_seq (Hashtbl.to_seq_values t.states))
 
 let close t = Store.close t.store

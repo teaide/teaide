@@ -2793,6 +2793,9 @@ update msg model =
                 Widget.Accept diff ->
                     update (Accept (Protocol.DiffId diff)) model
 
+                Widget.Sign diff ->
+                    update (Accept (Protocol.DiffId diff)) model
+
                 Widget.Return diff ->
                     update
                         (OpenQueue
@@ -4955,6 +4958,9 @@ ruling pending decision =
 
         Widget.Return diff ->
             waitingDiff diff "secondary" "Ask for changes"
+
+        Widget.Sign diff ->
+            waitingDiff diff "primary" "Approve and sign"
 
         Widget.Answer decisionId choice ->
             case Dict.get decisionId pending.decisions of

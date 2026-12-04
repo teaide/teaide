@@ -497,6 +497,7 @@ let sources events =
                      (List.rev_map (fun (question, choice) -> `Assoc [ ("question", `String question); ("choice", `String choice) ]) t.answers) );
                ])
            folded.trails) );
+    ("evidence", `List (List.map Evidence.to_json (Evidence.of_events events)));
     ("pulls", `List (List.map Inbox.Queue.row (Inbox.Queue.items (Inbox.Queue.of_events events))));
     ( "sessions",
       let pinned session = List.mem session folded.pinned in

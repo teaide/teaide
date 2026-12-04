@@ -1,6 +1,6 @@
 module IdeAgents exposing (main)
 
-{-| The Classic IDE's agent pane: a goal as a session to go on with, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
+{-| The Classic IDE's agent pane, the session screen's Stage (docs/design/DESIGN.md §13, The session): a goal as a session to go on with, under it the people present and the goal's agents as one row of faces, the moment that waits (an agent's question with its answers, a call for consent, or the live line of the agent at work) drawn large above the composer; its history, its turns (the goal's own words, then each follow-up the person sent) with the agents of each as rows; the picked agent's thread (its rules, its steps, what it says, and what waits for the person: a question with its options, a call for consent, a change to review, a merge conflict to settle); beside it, where the canvas has room, the sessions to go on with, goals and Ask threads, with search and pins; and the composer, which follows up the goal shown. Which goal and agent are picked is the person's choice, kept by the shell (Action.Choose, Widget.choice), so everyone looking picks their own.
 -}
 
 import Action exposing (Action(..), Ref(..))
@@ -17,6 +17,7 @@ type alias Model =
     , staged : List Bus.Staged
     , sessions : List Bus.Session
     , query : String
+    , people : List Bus.Present
     }
 
 
@@ -28,12 +29,13 @@ type Msg
     | GotStaged (List Bus.Staged)
     | GotSessions (List Bus.Session)
     | Searched String
+    | GotPeople (List Bus.Present)
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], sessions = [], query = "" }, Cmd.none )
+        { init = ( { goals = [], agents = [], decisions = [], trails = [], staged = [], sessions = [], query = "", people = [] }, Cmd.none )
         , update = update
         , view = view
         , subscriptions =
@@ -45,6 +47,7 @@ main =
                     , Bus.on Bus.trails GotTrails
                     , Bus.on Bus.staged GotStaged
                     , Bus.on Bus.sessions GotSessions
+                    , Bus.on Bus.people GotPeople
                     ]
         }
 
@@ -72,6 +75,9 @@ update msg model =
 
         Searched query ->
             ( { model | query = query }, Cmd.none )
+
+        GotPeople people ->
+            ( { model | people = people }, Cmd.none )
 
 
 view : Model -> Widget.Widget Msg
@@ -302,17 +308,113 @@ view model =
                         ( Bus.NotResponding _, _ ) ->
                             "Not responding"
 
+                hue agent =
+                    Maybe.withDefault Widget.Cyan
+                        (List.head
+                            (List.drop
+                                (modBy 4 (Maybe.withDefault 0 (List.head (List.filterMap (\( at, other ) -> if other.id == agent.id then Just at else Nothing) (List.indexedMap Tuple.pair mine)))))
+                                [ Widget.Cyan, Widget.Teal, Widget.Blue, Widget.Purple ]
+                            )
+                        )
+
+                face lit agent =
+                    { name = agent.title, being = Widget.Agent, color = hue agent, state = Just (stateIcon agent.state), detail = word agent, lit = lit }
+
+                spotlit =
+                    List.head (List.concatMap (\agent -> List.map (\decision -> ( agent, decision )) (waitingFor agent)) mine)
+
+                moment =
+                    case spotlit of
+                        Just ( agent, decision ) ->
+                            Widget.spotlight
+                                { face = face Widget.Picked agent
+                                , label =
+                                    case decision.waiting of
+                                        Bus.Question ->
+                                            "asks you"
+
+                                        Bus.Consent ->
+                                            "wants to call a tool"
+
+                                        Bus.Review ->
+                                            "has a change for your review"
+
+                                        Bus.Conflict ->
+                                            "ran into a merge conflict"
+                                , words = decision.title
+                                , body =
+                                    [ Widget.line
+                                        (case decision.waiting of
+                                            Bus.Question ->
+                                                List.map (\option -> Widget.ruling (Widget.Answer decision.id option)) decision.options
+
+                                            Bus.Consent ->
+                                                [ Widget.ruling (Widget.Allow decision.id), Widget.ruling (Widget.Deny decision.id) ]
+
+                                            Bus.Review ->
+                                                [ Widget.act (Open (Review decision.id)) "Review the change", Widget.ruling (Widget.Accept decision.id) ]
+
+                                            Bus.Conflict ->
+                                                [ Widget.ruling (Widget.KeepBranch decision.id), Widget.ruling (Widget.TakeChange decision.id) ]
+                                        )
+                                    ]
+                                }
+
+                        Nothing ->
+                            Maybe.withDefault Widget.none
+                                (Maybe.map
+                                    (\agent ->
+                                        Widget.spotlight
+                                            { face = face Widget.Picked agent
+                                            , label = "is at work"
+                                            , words =
+                                                if String.isEmpty (activity agent) then
+                                                    "Starting"
+
+                                                else
+                                                    activity agent
+                                            , body = []
+                                            }
+                                    )
+                                    (if String.isEmpty goal.ended then
+                                        List.head (List.filter (\agent -> agent.state == Bus.Running) mine)
+
+                                     else
+                                        Nothing
+                                    )
+                                )
+
+                stage =
+                    Widget.faces
+                        (List.indexedMap
+                            (\at person ->
+                                { name = person.name
+                                , being = Widget.Person
+                                , color = Maybe.withDefault Widget.Magenta (List.head (List.drop (modBy 3 at) [ Widget.Magenta, Widget.Red, Widget.WarmGray ]))
+                                , state = Nothing
+                                , detail = person.role
+                                , lit = Widget.Unpicked
+                                }
+                            )
+                            model.people
+                            ++ List.map
+                                (\agent ->
+                                    face
+                                        (if Maybe.map (Tuple.first >> .id) spotlit == Just agent.id then
+                                            Widget.Picked
+
+                                         else
+                                            Widget.Unpicked
+                                        )
+                                        agent
+                                )
+                                mine
+                        )
+
                 row picked agent =
                     Widget.participant
                         { name = agent.title
-                        , color =
-                            Maybe.withDefault Widget.Cyan
-                                (List.head
-                                    (List.drop
-                                        (modBy 4 (Maybe.withDefault 0 (List.head (List.filterMap (\( at, other ) -> if other.id == agent.id then Just at else Nothing) (List.indexedMap Tuple.pair mine)))))
-                                        [ Widget.Cyan, Widget.Teal, Widget.Magenta, Widget.Purple ]
-                                    )
-                                )
+                        , color = hue agent
                         , state = stateIcon agent.state
                         , detail = String.join " · " (List.filter (not << String.isEmpty) [ word agent, activity agent ])
                         , meta =
@@ -486,7 +588,7 @@ view model =
                                                     ""
                                                )
                                         )
-                                        (agentRows agents :: List.filterMap unheard agents ++ List.concatMap (\agent -> List.map (waits agent) (waitingFor agent)) agents)
+                                        (agentRows agents :: List.filterMap unheard agents ++ List.concatMap (\agent -> List.map (waits agent) (List.filter (\decision -> Maybe.map (Tuple.second >> .id) spotlit /= Just decision.id) (waitingFor agent))) agents)
                                     ]
                                )
                             ++ List.map (\noted -> Widget.note noted.text noted.at) (List.filter (\noted -> noted.after == turn.number) goal.notes)
@@ -550,8 +652,43 @@ view model =
                                )
                         )
                     ]
+                , stage
                 , standing
-                , Widget.column (List.map turnView turns)
+                , Widget.column
+                    (case List.reverse turns of
+                        latest :: earlier ->
+                            (if List.isEmpty earlier then
+                                []
+
+                             else
+                                [ Widget.accordion
+                                    (List.map
+                                        (\turn ->
+                                            ( "Turn "
+                                                ++ String.fromInt (turn.number + 1)
+                                                ++ " · "
+                                                ++ turn.text
+                                                ++ " · "
+                                                ++ String.fromInt (List.length (inTurn turn.number))
+                                                ++ (if List.length (inTurn turn.number) == 1 then
+                                                        " agent"
+
+                                                    else
+                                                        " agents"
+                                                   )
+                                            , turnView turn
+                                            )
+                                        )
+                                        (List.reverse earlier)
+                                    )
+                                ]
+                            )
+                                ++ [ turnView latest ]
+
+                        [] ->
+                            []
+                    )
+                , moment
                 ]
 
         rail current =

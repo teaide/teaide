@@ -1,0 +1,127 @@
+type person = { handle : string; name : string }
+type approval = Not_the_author of person | Approved_by of person
+type writer = { agent : string; title : string; model : string option }
+type standing = Draft | Signed | Returned | Landed of string
+type comment = { path : string; quote : string; author : string; said : string; at : float }
+
+type t = {
+  change : string;
+  goal : string;
+  claim : string;
+  asker : person option;
+  asked : float;
+  writer : writer;
+  approvals : approval list;
+  standing : standing;
+  hunks : Protocol.hunk list;
+  comments : comment list;
+}
+
+let approval ~asker approver =
+  Option.fold ~none:(Approved_by approver)
+    ~some:(fun (asker : person) -> match String.compare asker.handle approver.handle with 0 -> Approved_by approver | _ -> Not_the_author approver)
+    asker
+
+(** A goal as far as the evidence needs it: when it was created, who asked, and the model it runs on now. *)
+type goal = { created : float; by : person option; model : string option }
+
+(** A staged change and the approvers whose latest ruling on it is an approval, in the order they first ruled. *)
+type staged = { diff : string; author : string; said : string; hunks : Protocol.hunk list; approvers : person list; settled : standing }
+
+type folded = {
+  goals : (string * goal) list;
+  agents : (string * (string * writer)) list;
+  staged : staged list;
+  names : (string * string) list;
+  notes : comment list;  (** Every comment on a file, its author still a person's id. *)
+}
+
+let of_events events =
+  let settle (folded : folded) (event : Protocol.event) =
+    let goal id change = { folded with goals = List.map (fun (key, known) -> if key = id then (key, change known) else (key, known)) folded.goals } in
+    let change key alter = { folded with staged = List.map (fun (s : staged) -> if s.diff = key then alter s else s) folded.staged } in
+    match event.body with
+    | Goal_created { goal = Goal_id id; _ } -> { folded with goals = folded.goals @ [ (id, { created = event.ts; by = None; model = None }) ] }
+    | Goal_asked { goal = Goal_id id; by; name } -> goal id (fun known -> { known with by = Some { handle = by; name } })
+    | Goal_launched { goal = Goal_id id; model; _ } -> goal id (fun known -> { known with model = (match model with "" -> known.model | model -> Some model) })
+    | Session_set { goal = Goal_id id; setting = Uses_model { model = Some model }; _ } -> goal id (fun known -> { known with model = Some model })
+    | Agent_spawned { agent = Agent_id agent; goal = Goal_id id; task; title; _ } ->
+        let model = Option.bind (List.assoc_opt id folded.goals) (fun (known : goal) -> known.model) in
+        { folded with agents = folded.agents @ [ (agent, (id, { agent; title = Option.value ~default:(Plan.Task.title_of task) title; model })) ] }
+    | Diff_staged { diff = Diff_id diff; author = By_agent (Agent_id author); claim; hunks } ->
+        { folded with staged = folded.staged @ [ { diff; author; said = claim; hunks; approvers = []; settled = Draft } ] }
+    | Review_ruled { item = Item_diff { diff = Diff_id key }; by; name; verdict; _ } ->
+        change key (fun s ->
+            let others = List.filter (fun (p : person) -> p.handle <> by) s.approvers in
+            match verdict with
+            | Verdict_approve ->
+                { s with approvers = Option.fold ~none:(others @ [ { handle = by; name } ]) ~some:(fun _ -> s.approvers) (List.find_opt (fun (p : person) -> p.handle = by) s.approvers) }
+            | Verdict_changes _ -> { s with approvers = others })
+    | Review_stood { item = Item_diff { diff = Diff_id key }; standing } ->
+        change key (fun s ->
+            match (s.settled, standing) with
+            | Landed _, _ -> s
+            | _, Standing_approved _ -> { s with settled = Signed }
+            | _, Standing_changes _ -> { s with settled = Returned }
+            | _, Standing_waiting _ -> { s with settled = Draft })
+    | Diff_accepted { diff = Diff_id key } -> change key (fun s -> match s.settled with Landed _ -> s | Draft | Signed | Returned -> { s with settled = Signed })
+    | Diff_returned { diff = Diff_id key; _ } -> change key (fun s -> { s with settled = Returned })
+    | Diff_merged { diff = Diff_id key; commit; _ } -> change key (fun s -> { s with settled = Landed commit })
+    | Person_invited { person = Person_id id; name; _ } -> { folded with names = (id, name) :: folded.names }
+    | Member_signed_in { person; name; _ } -> { folded with names = (person, name) :: folded.names }
+    | Comment_added { target = In_file { path; quote; _ }; author = Person_id author; text; _ } ->
+        { folded with notes = folded.notes @ [ { path; quote; author; said = text; at = event.ts } ] }
+    | _ -> folded
+  in
+  let folded = List.fold_left settle { goals = []; agents = []; staged = []; names = []; notes = [] } events in
+  List.filter_map
+    (fun (s : staged) ->
+      Option.bind (List.assoc_opt s.author folded.agents) (fun (goal_id, writer) ->
+          Option.map
+            (fun (known : goal) ->
+              let files = List.sort_uniq String.compare (List.map (fun (hunk : Protocol.hunk) -> hunk.file) s.hunks) in
+              {
+                change = s.diff;
+                goal = goal_id;
+                claim = s.said;
+                asker = known.by;
+                asked = known.created;
+                writer;
+                approvals = List.map (approval ~asker:known.by) s.approvers;
+                standing = s.settled;
+                hunks = s.hunks;
+                comments =
+                  List.map
+                    (fun (c : comment) -> { c with author = Option.value ~default:c.author (List.assoc_opt c.author folded.names) })
+                    (List.filter (fun (c : comment) -> List.mem c.path files) folded.notes);
+              })
+            (List.assoc_opt goal_id folded.goals)))
+    folded.staged
+
+let to_json t =
+  let person (p : person) = `Assoc [ ("handle", `String p.handle); ("name", `String p.name) ] in
+  let text = Option.fold ~none:`Null ~some:(fun text -> `String text) in
+  `Assoc
+    [
+      ("change", `String t.change);
+      ("goal", `String t.goal);
+      ("claim", `String t.claim);
+      ("asker", Option.fold ~none:`Null ~some:person t.asker);
+      ("asked", `Float t.asked);
+      ("writer", `Assoc [ ("agent", `String t.writer.agent); ("title", `String t.writer.title); ("model", text t.writer.model) ]);
+      ( "approvals",
+        `List
+          (List.map
+             (function
+               | Not_the_author p -> `Assoc [ ("person", person p); ("independence", `String "not-the-author") ]
+               | Approved_by p -> `Assoc [ ("person", person p); ("independence", `String "unproven") ])
+             t.approvals) );
+      ("standing", `String (match t.standing with Draft -> "draft" | Signed -> "signed" | Returned -> "returned" | Landed _ -> "landed"));
+      ("commit", match t.standing with Landed commit -> `String commit | Draft | Signed | Returned -> `Null);
+      ("hunks", `List (List.map (fun (hunk : Protocol.hunk) -> `Assoc [ ("file", `String hunk.file); ("before", `String hunk.before); ("after", `String hunk.after) ]) t.hunks));
+      ( "comments",
+        `List
+          (List.map
+             (fun (c : comment) -> `Assoc [ ("path", `String c.path); ("quote", `String c.quote); ("author", `String c.author); ("text", `String c.said); ("at", `Float c.at) ])
+             t.comments) );
+    ]

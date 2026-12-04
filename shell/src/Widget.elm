@@ -338,6 +338,7 @@ type Ref
 type Ruling
     = Accept String
     | Return String
+    | Sign String
     | Answer String String
     | Allow String
     | Deny String
@@ -378,6 +379,19 @@ type Extent
 type Pick
     = Picked
     | Unpicked
+
+
+{-| Who a face stands for: a person (a circle) or an agent (a square).
+-}
+type Being
+    = Person
+    | Agent
+
+
+{-| A participant's face: name, who they are, colour, state as a badge, what they do, and whether the moment is theirs.
+-}
+type alias Face =
+    { name : String, being : Being, color : Color, state : Maybe Icon, detail : String, lit : Pick }
 
 
 type Widget msg
@@ -465,6 +479,10 @@ type Widget msg
     | TabNav { tabs : List String, selected : String, onSelect : String -> msg }
     | Split { key : String, axis : Axis, panes : List { key : String, extent : Extent, least : Int, most : Maybe Int, body : Widget msg }, kept : Encode.Value, resized : Maybe (String -> msg) }
     | ListRow { face : Maybe { name : String, color : Color }, icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe msg }
+    | Faces (List Face)
+    | Spotlight { face : Face, label : String, words : String, body : List (Widget msg) }
+    | Byline { face : Face, text : String }
+    | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
     | Callout { kind : Support, label : String, body : List (Widget msg) }
     | Rail { label : String, body : Widget msg }
     | Spoken { text : String, at : Float }
@@ -919,6 +937,52 @@ view widget =
 
                 WarmGray ->
                     "warm-gray"
+
+        faceMark size face =
+            let
+                badge =
+                    Maybe.withDefault [] (Maybe.map (\shape -> [ Html.span [ class "w-face-badge" ] [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ] ]) face.state)
+            in
+            case face.being of
+                Person ->
+                    Html.span [ class ("w-face-mark w-face-mark-" ++ size), attribute "data-being" "person", attribute "data-hue" (colorName face.color) ]
+                        (Html.node "cds-user-avatar"
+                            [ attribute "name" face.name
+                            , attribute "size" size
+                            , attribute "aria-hidden" "true"
+                            , attribute "background-color"
+                                (case face.color of
+                                    Red ->
+                                        "order-10-magenta"
+
+                                    WarmGray ->
+                                        "order-8-gray"
+
+                                    _ ->
+                                        "order-4-magenta"
+                                )
+                            ]
+                            []
+                            :: badge
+                        )
+
+                Agent ->
+                    Html.span [ class ("w-face-mark w-face-mark-" ++ size), attribute "data-being" "agent", attribute "data-hue" (colorName face.color) ]
+                        (Html.span [ class "w-face-square", attribute "aria-hidden" "true" ]
+                            [ Html.text
+                                (case String.words face.name of
+                                    [ only ] ->
+                                        String.toUpper (String.left 2 only)
+
+                                    first :: rest ->
+                                        String.toUpper (String.left 1 first ++ String.left 1 (Maybe.withDefault "" (List.head (List.reverse rest))))
+
+                                    [] ->
+                                        ""
+                                )
+                            ]
+                            :: badge
+                        )
 
         stepName step =
             case step of
@@ -2025,46 +2089,7 @@ view widget =
                     (Maybe.map
                         (\face ->
                             [ Html.span [ class "w-row-face", attribute "data-hue" (colorName face.color) ]
-                                (Html.node "cds-user-avatar"
-                                    [ attribute "name" face.name
-                                    , attribute "size" "md"
-                                    , attribute "aria-hidden" "true"
-                                    , attribute "background-color"
-                                        (case face.color of
-                                            Cyan ->
-                                                "order-1-cyan"
-
-                                            Green ->
-                                                "order-3-green"
-
-                                            Magenta ->
-                                                "order-4-magenta"
-
-                                            Purple ->
-                                                "order-5-purple"
-
-                                            Teal ->
-                                                "order-6-teal"
-
-                                            Blue ->
-                                                "order-7-cyan"
-
-                                            Red ->
-                                                "order-10-magenta"
-
-                                            Gray ->
-                                                "order-2-gray"
-
-                                            CoolGray ->
-                                                "order-2-gray"
-
-                                            WarmGray ->
-                                                "order-8-gray"
-                                        )
-                                    ]
-                                    []
-                                    :: Maybe.withDefault [] (Maybe.map (\shape -> [ Html.span [ class "w-row-badge" ] [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ] ]) row.icon)
-                                )
+                                [ faceMark "md" { name = face.name, being = Agent, color = face.color, state = row.icon, detail = "", lit = Unpicked } ]
                             ]
                         )
                         row.face
@@ -2087,6 +2112,76 @@ view widget =
                             [ Html.span [ class "w-row-meta cds--type-code-01" ] [ Html.text row.meta ] ]
                        )
                 )
+
+        Faces shown ->
+            let
+                drawn face =
+                    Html.div
+                        [ class
+                            (case face.lit of
+                                Picked ->
+                                    "w-face w-face-lit"
+
+                                Unpicked ->
+                                    "w-face"
+                            )
+                        , attribute "role" "listitem"
+                        , attribute "title" (String.join " · " (List.filter (not << String.isEmpty) [ face.name, face.detail ]))
+                        ]
+                        [ faceMark "lg" face
+                        , Html.span [ class "w-face-name cds--type-heading-compact-01" ] [ Html.text face.name ]
+                        , Html.span [ class "w-face-detail cds--type-label-01" ] [ Html.text face.detail ]
+                        ]
+
+                ( humans, agents ) =
+                    List.partition (\face -> face.being == Person) shown
+            in
+            Html.div [ class "w-faces", attribute "role" "list", attribute "aria-label" "Who is here" ]
+                (List.map drawn humans
+                    ++ (if List.isEmpty humans || List.isEmpty agents then
+                            []
+
+                        else
+                            [ Html.span [ class "w-faces-gap", attribute "aria-hidden" "true" ] [] ]
+                       )
+                    ++ List.map drawn agents
+                )
+
+        Spotlight spot ->
+            Html.node "section"
+                [ class "w-spotlight", attribute "aria-label" (spot.face.name ++ " " ++ spot.label) ]
+                (Html.p [ class "w-spotlight-label cds--type-label-01" ]
+                    [ faceMark "sm" spot.face
+                    , Html.span [] [ Html.strong [ class "w-spotlight-who" ] [ Html.text spot.face.name ], Html.text (" " ++ spot.label) ]
+                    ]
+                    :: Html.p [ class "w-spotlight-words" ] [ Html.text spot.words ]
+                    :: List.map view spot.body
+                )
+
+        Byline line ->
+            Html.span [ class "w-byline" ] [ faceMark "sm" line.face, Html.span [ class "w-byline-text cds--type-body-compact-01" ] [ Html.text line.text ] ]
+
+        EvidenceCard card ->
+            Html.node "section"
+                [ class "w-evidence", attribute "aria-label" card.title ]
+                [ Html.div [ class "w-evidence-head" ]
+                    [ icon "task" [ class "w-evidence-icon" ]
+                    , Html.h3 [ class "w-evidence-title cds--type-heading-compact-01" ] [ Html.text card.title ]
+                    , Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ colorName card.standing.color) ] [ Html.span [ class "cds--tag__label" ] [ Html.text card.standing.label ] ]
+                    ]
+                , Html.dl [ class "w-evidence-rows" ]
+                    (List.concatMap
+                        (\row ->
+                            [ Html.div [ class "w-evidence-row" ]
+                                [ Html.dt [ class "w-evidence-label cds--type-label-01" ] [ Html.text row.label ]
+                                , Html.dd [ class "w-evidence-value" ] (List.map view row.value)
+                                ]
+                            ]
+                        )
+                        card.rows
+                    )
+                , Html.div [ class "w-evidence-actions" ] (List.map view card.actions)
+                ]
 
         Callout callout ->
             Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
@@ -2668,6 +2763,15 @@ decoded depth wiring path =
 
         stepOf =
             nullary [ ( "Complete", Complete ), ( "Current", Current ), ( "Incomplete", Incomplete ), ( "Invalid", Invalid ) ]
+
+        faceOf =
+            Decode.map6 (\name being color state detail lit -> { name = name, being = being, color = color, state = state, detail = detail, lit = lit })
+                (text "name")
+                (Decode.field "being" (nullary [ ( "Person", Person ), ( "Agent", Agent ) ]))
+                (Decode.field "color" colorOf)
+                (Decode.field "state" (Decode.oneOf [ Decode.map Just (at 1 iconOf), Decode.succeed Nothing ]))
+                (text "detail")
+                (Decode.field "lit" (nullary [ ( "Picked", Picked ), ( "Unpicked", Unpicked ) ]))
 
         indexed decode =
             Decode.list Decode.value
@@ -3386,6 +3490,38 @@ decoded depth wiring path =
                                     )
                             )
 
+                    "Faces" ->
+                        at 1 (Decode.list faceOf |> Decode.map Faces)
+
+                    "Spotlight" ->
+                        at 1
+                            (Decode.map4 (\face label words body -> Spotlight { face = face, label = label, words = words, body = body })
+                                (Decode.field "face" faceOf)
+                                (text "label")
+                                (text "words")
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                            )
+
+                    "Byline" ->
+                        at 1 (Decode.map2 (\face words -> Byline { face = face, text = words }) (Decode.field "face" faceOf) (text "text"))
+
+                    "EvidenceCard" ->
+                        at 1
+                            (Decode.map4 (\title standing rows actions -> EvidenceCard { title = title, standing = standing, rows = rows, actions = actions })
+                                (text "title")
+                                (Decode.field "standing" (Decode.map2 (\color label -> { color = color, label = label }) (Decode.field "color" colorOf) (text "label")))
+                                (Decode.field "rows"
+                                    (indexed
+                                        (\index ->
+                                            Decode.map2 (\label value -> { label = label, value = value })
+                                                (text "label")
+                                                (Decode.field "value" (children [ int 1, key "rows", int index, key "value" ]))
+                                        )
+                                    )
+                                )
+                                (Decode.field "actions" (children [ int 1, key "actions" ]))
+                            )
+
                     "Callout" ->
                         at 1
                             (Decode.map3 (\kind label body -> Callout { kind = kind, label = label, body = body })
@@ -3402,6 +3538,9 @@ decoded depth wiring path =
                                         case kind of
                                             "Accept" ->
                                                 Decode.map Accept (at 1 Decode.string)
+
+                                            "Sign" ->
+                                                Decode.map Sign (at 1 Decode.string)
 
                                             "Return" ->
                                                 Decode.map Return (at 1 Decode.string)

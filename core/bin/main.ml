@@ -158,6 +158,17 @@ let () =
           in
           let collab =
             Collab.Relay.create ~log ~session ~dir:root_dir
+              ~present:(fun people ->
+                Widgets.Host.present host
+                  (`List
+                    (List.map
+                       (fun (presence : Collab.Room.presence) ->
+                         match Collab.Person.to_json presence.person with
+                         | `Assoc fields -> `Assoc (fields @ [ ("here", presence.here) ])
+                         | other -> other)
+                       (List.sort_uniq
+                          (fun (a : Collab.Room.presence) (b : Collab.Room.presence) -> compare a.person.id b.person.id)
+                          people))))
               ~conversations:
                 { command = (fun person command -> Converse.command converse ~author:(author person) command); recorded = Converse.recorded converse }
               {

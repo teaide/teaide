@@ -4,6 +4,7 @@ import { createInterface } from "node:readline";
 import { start, stop } from "./harness.mjs";
 import * as chrome from "./chrome.mjs";
 import { startIdp } from "./fixtures/idp.mjs";
+import { probe } from "./geometry-probe.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, readFileSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
@@ -296,6 +297,51 @@ check(
   JSON.stringify({ ruled, stood }),
 );
 await closeQueue(maya);
+
+// The review room (docs/design/DESIGN.md §13, The session): with three people present the Agents canvas is the Room.
+// Its evidence card names the asker and calls each approver "not the author" only because the journal says Sam asked;
+// it holds from a phone's width (the workbench arrangement, as a narrow pane gets it) to a desktop's, nothing runs off
+// sideways, and the geometry probe finds no text cut or broken. Asking for the room or the Stage by name places it.
+for (const [width, height] of [[390, 844], [1440, 900]]) {
+  const seat = await browser.newContext({ viewport: { width, height } });
+  const page = await seat.newPage();
+  page.on("pageerror", (e) => errors.push(`room ${width}: ${e}`));
+  const target = new URL(chrome.address(ownerUrl, { layout: "" }));
+  if (width < 600) target.searchParams.set("arrangement", "workbench");
+  await page.goto(target.toString());
+  const card = '#canvas[data-view="room"] .w-evidence';
+  const drew = !!(await until(() => page.evaluate((card) => /Sam Okafor/.test(document.querySelector(card)?.innerText ?? ""), card), 60000));
+  check(`the Room at ${width}: three people present turn the Agents canvas into the review room, its card asked by Sam`, drew, await page.evaluate(() => document.querySelector("#canvas")?.dataset.view ?? "no canvas"));
+  const told = await page.evaluate((card) => document.querySelector(card)?.innerText ?? "", card);
+  check(
+    `the Room at ${width}: Ravi and Maya are each "not the author", Sam never is, and the agent that wrote it is named`,
+    /Ravi Patel, not the author/.test(told) && /Maya Chen, not the author/.test(told) && !/Sam Okafor, not the author/.test(told) && /Route \/health in the router/.test(told),
+    told,
+  );
+  await page.evaluate(() => document.querySelectorAll("cds-actionable-notification, cds-toast-notification").forEach((toast) => (toast.style.display = "none")));
+  const sideways = await page.evaluate(() => {
+    const canvas = document.querySelector("#canvas");
+    const past = [...canvas.querySelectorAll("*")].filter((node) => {
+      const box = node.getBoundingClientRect();
+      return box.width > 0 && node.checkVisibility() && !node.closest(".w-patch") && (box.right > innerWidth + 0.5 || box.left < -0.5);
+    });
+    return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, canvas: canvas.scrollWidth - canvas.clientWidth, past: past.slice(0, 3).map((node) => node.className || node.tagName) };
+  });
+  check(`the Room at ${width}: nothing runs off sideways`, sideways.page <= 0 && sideways.canvas <= 0 && sideways.past.length === 0, JSON.stringify(sideways));
+  const found = await page.evaluate(probe, { pane: "#canvas", inset: 16, top: 8 });
+  const faults = [...found.words, ...found.clipped, ...found.sideways];
+  check(`the Room at ${width}: no word breaks, nothing cut, no pane scrolled sideways (${found.texts} texts)`, found.panes > 0 && faults.length === 0, faults.slice(0, 4).join("; "));
+  await shot(page, `room-${width}`);
+  if (width > 600)
+    for (const [words, view, title] of [["open the review room", "room", "Review room"], ["покажи сцену", "agent", "Agents"]]) {
+      await page.locator("#canvas .wb-composer-field").fill(words);
+      await page.locator("#canvas .wb-composer-field").press("Enter");
+      const placed = await until(async () => kinds("goal.arranged").some((arranged) => arranged.ops.some((op) => op.tag === "place" && op.view === view && op.dock.tag === "right")), 20000);
+      const shown = await until(() => page.evaluate((title) => document.querySelector('.wb-pane[data-pane="right"]')?.innerText.startsWith(title), title), 20000);
+      check(`"${words}" summons the ${view === "room" ? "review room" : "Stage"} by name, with no model, into the right dock`, !!placed && !!shown, await page.evaluate(() => document.querySelector('.wb-pane[data-pane="right"]')?.innerText.slice(0, 120) ?? "no right dock"));
+    }
+  await seat.close();
+}
 
 // An external pull request, ruled by Maya from her own session under her own GitHub identity
 check("the external pull requests land in the shared queue", !!(await until(async () => kinds("pull.landed").some((p) => p.snapshot.number === 103), 60000)));

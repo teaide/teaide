@@ -21,7 +21,17 @@ module Bus exposing
     , Trail
     , Verdict(..)
     , Waiting(..)
+    , Present
+    , Evidence
+    , Person
+    , Approval(..)
+    , Standing(..)
+    , Writer
+    , Hunk
+    , Comment
     , agents
+    , people
+    , evidence
     , branches
     , budget
     , decisions
@@ -186,6 +196,50 @@ type alias Budget =
 
 type Source a
     = Source String (Decode.Decoder a) a
+
+
+{-| Someone in the session now, as their own client says: their id, name, colour (a Carbon tag colour's name), role in the session ("owner" or "guest"), and where they are (`screen`, `file`, the review `item` they look at, and `doing`: "looking" or "answering"; each "" when unsaid).
+-}
+type alias Present =
+    { person : String, name : String, colour : String, role : String, screen : String, file : String, item : String, doing : String }
+
+
+{-| What the journal proves about a change an agent staged: who asked for it and when (`asked`, seconds of the core's clock), which agent wrote it with which model, who approved it, where it stands, its hunks, and what people said on its files. A row the journal cannot prove is absent.
+-}
+type alias Evidence =
+    { change : String, goal : String, claim : String, asker : Maybe Person, asked : Float, writer : Writer, approvals : List Approval, standing : Standing, hunks : List Hunk, comments : List Comment }
+
+
+type alias Person =
+    { handle : String, name : String }
+
+
+{-| An approval, marked not the author only when the journal proves the approver is not the one who asked.
+-}
+type Approval
+    = NotTheAuthor Person
+    | ApprovedBy Person
+
+
+{-| Where a change stands; `Landed` carries the commit that took it in, which a revert takes back.
+-}
+type Standing
+    = Draft
+    | Signed
+    | SentBack
+    | Landed String
+
+
+type alias Writer =
+    { agent : String, title : String, model : Maybe String }
+
+
+type alias Hunk =
+    { file : String, before : String, after : String }
+
+
+type alias Comment =
+    { path : String, quote : String, author : String, text : String, at : Float }
 
 
 on : Source a -> (a -> msg) -> Sub msg
@@ -531,3 +585,87 @@ state =
                     _ ->
                         Decode.fail tag
             )
+
+
+people : Source (List Present)
+people =
+    let
+        said key =
+            Decode.oneOf [ Decode.at [ "here", key ] Decode.string, Decode.succeed "" ]
+    in
+    Source "people"
+        (Decode.list
+            (Decode.map8 Present
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "colour" Decode.string)
+                (Decode.field "role" Decode.string)
+                (said "screen")
+                (said "file")
+                (said "item")
+                (said "doing")
+            )
+        )
+        []
+
+
+evidence : Source (List Evidence)
+evidence =
+    let
+        person =
+            Decode.map2 Person (Decode.field "handle" Decode.string) (Decode.field "name" Decode.string)
+    in
+    Source "evidence"
+        (Decode.list
+            (Decode.map8 (\change goal claim asker asked writer approvals ( standing, hunks, comments ) -> { change = change, goal = goal, claim = claim, asker = asker, asked = asked, writer = writer, approvals = approvals, standing = standing, hunks = hunks, comments = comments })
+                (Decode.field "change" Decode.string)
+                (Decode.field "goal" Decode.string)
+                (Decode.field "claim" Decode.string)
+                (Decode.field "asker" (Decode.nullable person))
+                (Decode.field "asked" Decode.float)
+                (Decode.field "writer" (Decode.map3 Writer (Decode.field "agent" Decode.string) (Decode.field "title" Decode.string) (Decode.field "model" (Decode.nullable Decode.string))))
+                (Decode.field "approvals"
+                    (Decode.list
+                        (Decode.map2 (\someone independence -> independence someone)
+                            (Decode.field "person" person)
+                            (Decode.field "independence"
+                                (Decode.string
+                                    |> Decode.andThen
+                                        (\tag ->
+                                            case tag of
+                                                "not-the-author" ->
+                                                    Decode.succeed NotTheAuthor
+
+                                                _ ->
+                                                    Decode.succeed ApprovedBy
+                                        )
+                                )
+                            )
+                        )
+                    )
+                )
+                (Decode.map3 (\standing hunks comments -> ( standing, hunks, comments ))
+                    (Decode.map2
+                        (\tag commit ->
+                            case ( tag, commit ) of
+                                ( "landed", Just hash ) ->
+                                    Landed hash
+
+                                ( "signed", _ ) ->
+                                    Signed
+
+                                ( "returned", _ ) ->
+                                    SentBack
+
+                                _ ->
+                                    Draft
+                        )
+                        (Decode.field "standing" Decode.string)
+                        (Decode.field "commit" (Decode.nullable Decode.string))
+                    )
+                    (Decode.field "hunks" (Decode.list (Decode.map3 Hunk (Decode.field "file" Decode.string) (Decode.field "before" Decode.string) (Decode.field "after" Decode.string))))
+                    (Decode.field "comments" (Decode.list (Decode.map5 Comment (Decode.field "path" Decode.string) (Decode.field "quote" Decode.string) (Decode.field "author" Decode.string) (Decode.field "text" Decode.string) (Decode.field "at" Decode.float))))
+                )
+            )
+        )
+        []

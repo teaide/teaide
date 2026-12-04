@@ -329,3 +329,41 @@ cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size
 @media (max-width: 89.99rem) { .wb-header:has(> .wb-presets) > cds-header-name { display: none; } .wb-header:has(.wb-modes) .wb-command-centre { min-inline-size: 8rem; } }
 @container wb-review (max-width: 48rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
 .wb > cds-header.wb-header { min-inline-size: 0; }
+
+/* The review room (docs/design/DESIGN.md §13, The session): one column, 72 rem at most, its composer pinned to the
+   canvas's foot as the conversation's is. From 64 rem the change takes the left and who steers and the evidence card the
+   right, the card held in view while the diff scrolls; under 42 rem everything is one column and the card's decision pair
+   stays pinned to the canvas's foot until the card has passed. */
+.wb-canvas-surface[data-view="room"] > .cds--stack-vertical { box-sizing: border-box; inline-size: min(100%, 72rem); min-block-size: 100%; margin-inline: auto; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: var(--cds-spacing-06); }
+#canvas.wb-canvas-surface[data-view="room"] > .cds--stack-vertical { padding: var(--cds-spacing-07) var(--cds-spacing-05) 0; }
+#canvas.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { margin: 0; }
+.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { margin: 0; font-size: var(--cds-heading-05-font-size, 2rem); font-weight: 300; line-height: var(--cds-heading-05-line-height, 1.25); letter-spacing: 0; text-wrap: balance; }
+.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-faces { margin-block-start: calc(-1 * var(--cds-spacing-03)); padding-block-end: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-00); }
+.wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { position: sticky; inset-block-end: 0; z-index: 2; align-self: end; border-block-start: 0; padding: var(--cds-spacing-07) 0 var(--cds-spacing-03); background: linear-gradient(to top, var(--cds-background) 70%, transparent); }
+.wb-canvas-surface[data-view="room"] .wb-composer-box { background: var(--cds-layer-01); box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="room"] .wb-composer-box:has(.wb-composer-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus), 0 2px 6px var(--cds-shadow); }
+.wb-canvas-surface[data-view="room"] .w-patch { overflow-x: auto; border: 0; background: var(--cds-layer-01); }
+.wb-canvas-surface[data-view="room"] .w-patch-table { font-family: var(--cds-code-02-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-code-02-font-size, 0.875rem); line-height: var(--cds-code-02-line-height, 1.42857); }
+.wb-canvas-surface[data-view="room"] .w-patch-line > td { padding-block: var(--cds-spacing-01); }
+.wb-canvas-surface[data-view="room"] .w-patch-hunk td { padding: var(--cds-spacing-03) var(--cds-spacing-05); }
+.wb-canvas-surface[data-view="room"] .w-patch-thread > td { padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-02); }
+@container canvas (min-width: 64rem) {
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical { grid-template: "head head" "faces faces" "change wheel" "change card" "change ." 1fr "composer composer" / minmax(0, 1fr) 24rem; column-gap: var(--cds-spacing-07); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { grid-area: head; }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-faces { grid-area: faces; }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .cds--stack-vertical, .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .tone-muted { grid-area: change; align-self: start; }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-byline { grid-area: wheel; align-self: start; }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-evidence { grid-area: card; align-self: start; position: sticky; inset-block-start: var(--cds-spacing-05); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { grid-area: composer; }
+}
+@container canvas (max-width: 42rem) {
+  #canvas.wb-canvas-surface[data-view="room"] > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > :is(h2, h3) { font-size: var(--cds-heading-04-font-size, 1.75rem); line-height: var(--cds-heading-04-line-height, 1.28572); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .wb-composer { position: static; }
+  .wb-canvas-surface[data-view="room"] .w-patch-code { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .wb-canvas-surface[data-view="room"] .w-patch-number { inline-size: var(--cds-spacing-06); padding-inline: var(--cds-spacing-02); }
+  .wb-canvas-surface[data-view="room"] > .cds--stack-vertical > .w-evidence { display: contents; }
+  .wb-canvas-surface[data-view="room"] .w-evidence > :is(.w-evidence-head, .w-evidence-rows) { background: var(--cds-layer-01); }
+  .wb-canvas-surface[data-view="room"] .w-evidence > .w-evidence-rows { margin-block-start: calc(-1 * var(--cds-spacing-06)); }
+  .wb-canvas-surface[data-view="room"] .w-evidence > .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 3; margin-block-start: calc(-1 * var(--cds-spacing-06)); }
+}

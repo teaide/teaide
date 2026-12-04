@@ -70,7 +70,8 @@ type t = {
   watcher : int ref;
   viewer : (Interp.t, Protocol.widget_failure) result Lazy.t;  (** The program that draws any value with [Auto.view]. *)
   active : Yojson.Safe.t ref;  (** The Code screen's active file as a shell last reported it, as [{path}]. *)
-  focused : unit Lwt_condition.t;  (** Signalled when [active] changes. *)
+  focused : unit Lwt_condition.t;  (** Signalled when [active] or [people] changes. *)
+  people : Yojson.Safe.t ref;  (** Who is in the session now, as the [people] source answers it. *)
   display : Display.t;
   rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
@@ -178,6 +179,7 @@ let create log ~hub ~project ~session ~packs ~display ~workspace =
     session;
     active = ref (`Assoc [ ("path", `Null) ]);
     focused = Lwt_condition.create ();
+    people = ref (`List []);
     entries = Hashtbl.create 8;
     lock = Lwt_mutex.create ();
     watchers = Hashtbl.create 4;
@@ -272,6 +274,7 @@ let bus (t : t) name = { rows = rows t; host = t; audience = Nobody; widget = Pr
 let data bus source =
   match List.assoc_opt source bus.rows with
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
+  | _ when source = "people" -> Some !(bus.host.people)
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in
       Option.map
@@ -1019,6 +1022,12 @@ let focus t ~path =
   t.active := `Assoc [ ("path", Option.fold ~none:`Null ~some:(fun path -> `String path) path) ];
   Lwt_condition.broadcast t.focused ();
   Lwt.return_unit
+
+let present t people =
+  if not (Yojson.Safe.equal !(t.people) people) then begin
+    t.people := people;
+    Lwt_condition.broadcast t.focused ()
+  end
 
 let poke t = Lwt_condition.broadcast t.poked ()
 

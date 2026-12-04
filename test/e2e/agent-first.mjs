@@ -287,7 +287,7 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   await page.keyboard.press(`${mod}+2`);
   check(`${name}: ⌘2 switches to Diff, whose canvas is the change`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector('#canvas[data-view="diff"] x-review x-diff'), null, 15000), JSON.stringify(await state(page)));
   await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
-  check(`${name}: clicking Agents comes back to the conversation`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="agent"]')));
+  check(`${name}: clicking Agents comes back to the session, the review room while the change waits`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="room"] .w-evidence')));
   await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
   check(`${name}: clicking Diff goes back to the change`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector('#canvas[data-view="diff"] x-diff .cm-content')));
   await page.keyboard.press(`${mod}+1`);
@@ -567,7 +567,7 @@ for (const [theme, width, height] of [["g10", 1440, 900], ["g100", 1024, 768], [
 for (const [width, height, query] of [[390, 844, { arrangement: "workbench" }], [1440, 900, {}]]) {
   const sized = await opened(url, { width, height, query });
   const drew = await settled(sized.page, () => document.querySelectorAll('#canvas[data-view="agent"] .w-row-face').length > 0, null, 60000);
-  check(`the agents' conversation at ${width}: every agent leads with its face`, drew && (await sized.page.evaluate(() => [...document.querySelectorAll('#canvas[data-view="agent"] .w-row:has(> .w-row-face)')].every((row) => row.querySelector("cds-user-avatar")?.getBoundingClientRect().width > 0))));
+  check(`the agents' conversation at ${width}: every agent leads with its face`, drew && (await sized.page.evaluate(() => [...document.querySelectorAll('#canvas[data-view="agent"] .w-row:has(> .w-row-face)')].every((row) => row.querySelector(".w-face-square")?.getBoundingClientRect().width > 0))));
   const sideways = await sized.page.evaluate(() => {
     const canvas = document.querySelector("#canvas");
     const past = [...canvas.querySelectorAll("*")].filter((node) => {
