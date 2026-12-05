@@ -40,7 +40,7 @@ git("branch", "klean2");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\n", { flag: "a" });
 mkdirSync(join(project, "widgets"));
-cpSync(join(here, "fixtures/query-gen/.teaide/commands.json"), join(project, ".teaide/commands.json"));
+cpSync(join(here, "fixtures/query-gen/commands.json"), join(project, ".teaide/commands.json"));
 cpSync(join(here, "fixtures/query-gen/widgets/QueryGen.elm"), join(project, "widgets/QueryGen.elm"));
 writeFileSync(
   join(project, "widgets/Flip.elm"),
