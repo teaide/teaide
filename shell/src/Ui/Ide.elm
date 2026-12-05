@@ -160,7 +160,7 @@ stack placed head actions =
         [ bar, Html.node "x-slot" [ attribute "surface" placed.surface, class "wb-slot" ] [] ]
 
 
-stacked : { key : String, label : String, rows : Rows, onResize : Int -> msg, onReset : msg } -> Html msg -> Html msg -> Html msg
+stacked : { key : String, label : String, rows : Rows, onResize : Int -> msg, onReset : msg } -> ( String, Html msg ) -> ( String, Html msg ) -> Html msg
 stacked split upper lower =
     let
         ( ( start, end ), ( upperFold, handleFold, lowerFold ) ) =
@@ -176,6 +176,9 @@ stacked split upper lower =
 
         shut =
             [ attribute "data-fold" "shut" ]
+
+        panel slot ( key, body ) fold =
+            Html.node "cds-resizer-panel" (attribute "slot" slot :: class "ui-ide-region wb-pane" :: attribute "data-pane" key :: fold) [ body ]
     in
     Html.node "cds-resizer-grid"
         [ attribute "axis" "y"
@@ -183,9 +186,9 @@ stacked split upper lower =
         , Html.Attributes.style "--ui-ide-start" start
         , Html.Attributes.style "--ui-ide-end" end
         ]
-        [ Html.node "cds-resizer-panel" (attribute "slot" "top" :: class "ui-ide-region" :: upperFold) [ upper ]
+        [ panel "top" upper upperFold
         , resizer { slot = "handle-vertical", sibling = "nextElementSibling", extent = "offsetHeight", growth = negate } split handleFold
-        , Html.node "cds-resizer-panel" (attribute "slot" "bottom" :: class "ui-ide-region" :: lowerFold) [ lower ]
+        , panel "bottom" lower lowerFold
         ]
 
 

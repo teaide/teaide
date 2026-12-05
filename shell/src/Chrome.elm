@@ -3470,9 +3470,6 @@ view handlers parts arrangement current desktop =
                                         let
                                             lower =
                                                 dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
-
-                                            pane key body =
-                                                Html.div [ class "wb-pane", attribute "data-pane" key ] [ body ]
                                         in
                                         Ui.Ide.stacked
                                             { key = "center"
@@ -3490,8 +3487,8 @@ view handlers parts arrangement current desktop =
                                             , onResize = \height -> arrange [ Resized "center" [ ( "bottom", max 80 height ) ] ]
                                             , onReset = arrange [ Resized "center" [] ]
                                             }
-                                            (pane "editors" centre)
-                                            (pane "bottom" (Maybe.withDefault (Html.text "") (Maybe.map .body lower)))
+                                            ( "editors", centre )
+                                            ( "bottom", Maybe.withDefault (Html.text "") (Maybe.map .body lower) )
                                     }
                                 , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
                                 ]

@@ -78,7 +78,7 @@ const held = (page) =>
   });
 const front = (page) =>
   page.evaluate(() => {
-    const visible = [...document.querySelectorAll('main.ui-ide [data-region], cds-resizer-grid[data-split="center"] > cds-resizer-panel > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
+    const visible = [...document.querySelectorAll('main.ui-ide [data-region], cds-resizer-grid[data-split="center"] > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
     const frame = document.querySelector(".ui-ide-grid, .ui-ide-split").getBoundingClientRect();
     return { panes: visible.map((pane) => pane.dataset.region ?? pane.dataset.pane), whole: visible.every((pane) => Math.abs(pane.getBoundingClientRect().width - frame.width) <= 1), picked: document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front ?? null };
   });
