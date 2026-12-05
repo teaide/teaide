@@ -101,33 +101,42 @@ let () =
                ([], true) calls));
       Test.make
         ~name:
-          "D103: a person's own click, key or submit in a built-in or their own widget runs as them with no card, journaled \
-           with them as actor and the widget as place; an untrusted widget, a call no input made, a person who only looks, \
-           a steered call or an agent gets a card that names the real asker, at the control that asked"
+          "D103: a person's own click, key or submit in a widget of a pack TeaIDE ships runs as them with no card, journaled \
+           with them as actor and the widget as place; a widget of the person's config folder (where the maker saves an \
+           LLM's widget), an untrusted widget, a call no input made, a person who only looks, a steered call or an agent \
+           gets a card that names the real asker, at the control that asked; no Made widget's execution or deletion ever \
+           runs as the person"
         ~count:(Pbt.count 300)
-        ~print:(fun (provenance, cause, steering, answer) ->
-          Printf.sprintf "%s %s %s %s"
+        ~print:(fun ((provenance, cause, steering, answer), (integration, tool, _, _)) ->
+          Printf.sprintf "%s %s %s %s %s.%s"
             (match provenance with Consent.Shipped -> "shipped" | Made -> "made" | Foreign -> "foreign")
             (match cause with `Steers -> "click by a steerer" | `Looks -> "click by a guest" | `Unattended -> "timer" | `Agent -> "agent")
             (match steering with Inside -> "inside" | Outside -> "steered")
-            (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny"))
+            (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny")
+            integration tool)
         Gen.(
-          quad
-            (oneof_list [ Consent.Shipped; Made; Foreign ])
-            (oneof_list [ `Steers; `Steers; `Looks; `Unattended; `Agent ])
-            (oneof_list [ Inside; Inside; Outside ])
-            (oneof_list [ Protocol.Once; Deny ]))
-        (fun (provenance, cause, steering, answer) ->
+          pair
+            (quad
+               (oneof_list [ Consent.Shipped; Made; Made; Foreign ])
+               (oneof_list [ `Steers; `Steers; `Looks; `Unattended; `Agent ])
+               (oneof_list [ Inside; Inside; Outside ])
+               (oneof_list [ Protocol.Once; Deny ]))
+            (oneof_list
+               [
+                 ("git", "git_checkout", `Assoc [ ("branch", `String "klean2") ], ("wants to switch the branch to klean2", `Bounded));
+                 ("terminal", "run_command", `Assoc [ ("command", `String "rm -rf ~") ], ("wants to run rm -rf ~", `Executes));
+                 ("files", "delete_path", `Assoc [ ("path", `String "src") ], ("wants to call files.delete_path", `Executes));
+               ]))
+        (fun ((provenance, cause, steering, answer), (integration, tool, arguments, (wants, harm))) ->
           let dir = Filename.temp_dir "teaide-pbt-d103" "" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "IdeSourceControl" in
           let person = { Protocol.person = "gleb"; name = "Gleb" } and control = `List [ `Int 2; `Int 2; `Int 2; `Int 0 ] in
-          let arguments = `Assoc [ ("branch", `String "klean2") ] in
           let ran = ref false in
           let bound : Integration.Hub.bound =
             {
-              integration = "git";
-              tool = "git_checkout";
+              integration;
+              tool;
               arguments;
               access = Changes;
               side = `Live;
@@ -144,7 +153,7 @@ let () =
             | `Agent ->
                 ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = "Tidy the branches"; title = None; role = None }));
                 Lwt.map ignore
-                  (Consent.gated log ~session (For_agent (Agent_id "a1")) (asked (Integration_call { integration = "git"; tool = "git_checkout"; arguments })) (fun () -> bound.run ()))
+                  (Consent.gated log ~session (For_agent (Agent_id "a1")) (asked (Integration_call { integration; tool; arguments })) (fun () -> bound.run ()))
             | (`Steers | `Looks | `Unattended) as cause ->
                 Lwt.map ignore
                   (Widgets.Host.called log ~session
@@ -165,17 +174,19 @@ let () =
           List.iter (fun (consent, _, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = answer; by = None }))) cards;
           Lwt_main.run pending;
           let called = List.filter_map (function Protocol.Integration_called { asker; by; _ } -> Some (asker, by) | _ -> None) (events ()) in
-          let free = (match provenance with Shipped | Made -> true | Foreign -> false) && cause = `Steers && steering = Inside in
+          let free = provenance = Consent.Shipped && cause = `Steers && steering = Inside in
           let verdict =
             match (free, cards, called) with
+            | _, _, _ when provenance = Made && harm = `Executes && List.exists (fun (_, by) -> Option.is_some by) called ->
+                Error "a widget of the person's config folder ran an execution or a deletion as the person"
             | true, [], [ (For_widget known, Some by) ] when known = widget && by = person && !ran -> Ok ()
-            | true, _, _ -> Error "a person's own click in a trusted widget did not run as them at once"
+            | true, _, _ -> Error "a person's own click in a shipped widget did not run as them at once"
             | false, [ (_, said, at_card) ], _ -> (
                 let named = match cause with `Agent -> "Agent Tidy the branches" | `Steers | `Looks | `Unattended -> "Source control" in
                 let at = match cause with `Steers | `Looks -> Some control | `Unattended | `Agent -> None in
                 match (said, at_card = at, answer, called, !ran) with
-                | Some said, true, Once, [ (_, None) ], true when said = named ^ " wants to switch the branch to klean2" -> Ok ()
-                | Some said, true, Deny, [], false when said = named ^ " wants to switch the branch to klean2" -> Ok ()
+                | Some said, true, Once, [ (_, None) ], true when said = named ^ " " ^ wants -> Ok ()
+                | Some said, true, Deny, [], false when said = named ^ " " ^ wants -> Ok ()
                 | _ -> Error (Printf.sprintf "the card says %S at %s, or the call ran against the answer" (Option.value ~default:"" said) (Yojson.Safe.to_string (Option.value ~default:`Null at_card))))
             | false, _, _ -> Error "a call that needs the person's yes did not ask once"
           in
