@@ -1,4 +1,4 @@
-module Ui.Content exposing (Copying(..), Maker(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, tile, toggletip, tooltip, truncated)
+module Ui.Content exposing (Copying(..), Maker(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, shortName, tile, toggletip, tooltip, truncated)
 
 {-| Carbon's tile, code snippet, tooltip, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -204,3 +204,31 @@ tooltip tip words trigger =
         [ trigger (attribute "aria-describedby" (words.key ++ "-tip"))
         , Html.node "cds-tooltip-content" [ Html.Attributes.id (words.key ++ "-tip") ] [ Html.text words.label ]
         ]
+
+
+shortName : { key : String, label : String } -> Html msg
+shortName words =
+    let
+        most =
+            24
+
+        short =
+            List.foldl
+                (\word kept ->
+                    if String.isEmpty kept then
+                        String.left (most - 1) word
+
+                    else if String.length kept + 1 + String.length word <= most - 1 then
+                        kept ++ " " ++ word
+
+                    else
+                        kept
+                )
+                ""
+                (String.words words.label)
+    in
+    if String.length words.label <= most then
+        Html.text words.label
+
+    else
+        tooltip Below { key = words.key, label = words.label } (\described -> Html.span [ described ] [ Html.text (short ++ "…") ])

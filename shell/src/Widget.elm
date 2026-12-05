@@ -234,6 +234,60 @@ type RowPick msg
     | RowPicked { picked : String, onPick : String -> msg }
 
 
+{-| Whether a widget is a field a person fills (a choice, a text, a number, a date): fields lay out on Carbon's grid,
+a run of them in a column as a field group, a row of them in grid columns, so each takes its width from the grid.
+-}
+type Footing
+    = Fielded
+    | Free
+
+
+footing : Widget msg -> Footing
+footing widget =
+    case peek widget of
+        Select _ ->
+            Fielded
+
+        Dropdown _ ->
+            Fielded
+
+        ComboBox _ ->
+            Fielded
+
+        MultiSelect _ ->
+            Fielded
+
+        TextInput _ ->
+            Fielded
+
+        Field _ ->
+            Fielded
+
+        NumberInput _ ->
+            Fielded
+
+        DatePicker _ ->
+            Fielded
+
+        TextArea _ ->
+            Fielded
+
+        Slider _ ->
+            Fielded
+
+        _ ->
+            Free
+
+
+{-| Where an item given to a toolbar stands: in Carbon's toolbar, drawn as the toolbar draws it (a choice inline, a
+search in the toolbar's own field, a button at the toolbar's size), or beside it, above the toolbar, laid out as any
+column lays out what it holds.
+-}
+type Seat msg
+    = InToolbar (Ui.Block msg)
+    | Beside (Widget msg)
+
+
 type alias Choice msg =
     { label : String, options : List String, selected : String, onPick : String -> msg }
 
@@ -591,12 +645,57 @@ view widget =
                     present children
             in
             Ui.blockHtml
-                (case direction of
-                    Column ->
-                        Ui.stack Ui.Vertical (columnScale kept) (List.map (Ui.embed << view) kept)
+                (case ( direction, List.filter (\child -> footing child == Fielded) kept ) of
+                    ( Column, _ ) ->
+                        Ui.stack Ui.Vertical (columnScale kept) (fieldRuns kept)
 
-                    Row ->
+                    ( Row, [] ) ->
                         Ui.stack Ui.Horizontal Ui.Spacing03 (List.map (Ui.embed << view) kept)
+
+                    ( Row, _ ) ->
+                        Ui.nestedGrid Ui.Narrow
+                            (List.map
+                                (\child ->
+                                    Ui.column
+                                        (Ui.Spans Ui.Sm4
+                                            (if List.length kept > 1 then
+                                                Ui.Md4
+
+                                             else
+                                                Ui.Md8
+                                            )
+                                            (largeSpan (max 4 (16 // max 1 (List.length kept))))
+                                        )
+                                        [ Ui.embed (view child) ]
+                                )
+                                kept
+                            )
+                )
+
+        fieldColumn blocks =
+            Ui.nestedGrid Ui.Narrow [ Ui.column (Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg8) blocks ]
+
+        fieldRuns kept =
+            List.concatMap
+                (\( own, run ) ->
+                    case own of
+                        Fielded ->
+                            [ fieldColumn [ Ui.stack Ui.Vertical Ui.Spacing05 (List.map (Ui.embed << view) run) ] ]
+
+                        Free ->
+                            List.map (Ui.embed << view) run
+                )
+                (List.foldr
+                    (\child runs ->
+                        case ( footing child, runs ) of
+                            ( Fielded, ( Fielded, fields ) :: rest ) ->
+                                ( Fielded, child :: fields ) :: rest
+
+                            ( own, _ ) ->
+                                ( own, [ child ] ) :: runs
+                    )
+                    []
+                    kept
                 )
 
         panelId key index =
@@ -608,7 +707,7 @@ view widget =
         switching tag itemTag title key panels selection =
             Ui.blockHtml
                 (Ui.stack Ui.Vertical
-                    Ui.Spacing05
+                    Ui.Spacing01
                     (Ui.embed
                         (Html.node tag
                             (attribute "value" "0" :: selection)
@@ -719,22 +818,81 @@ view widget =
                     }
                 )
 
-        toolbarItem item =
+        seat item =
+            let
+                choosing choice =
+                    InToolbar (Ui.Field.inlineChoice { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
+            in
             case peek item of
+                Select select ->
+                    choosing select.choice
+
                 Dropdown choice ->
-                    Html.node "cds-dropdown"
-                        [ attribute "type" "inline"
-                        , attribute "title-text" choice.label
-                        , attribute "label" choice.label
-                        , attribute "value" choice.selected
-                        , attribute "size" "sm"
-                        , attribute "autoalign" ""
-                        , picked "cds-dropdown-selected" (Decode.at [ "detail", "item", "value" ] Decode.string) choice.onPick
-                        ]
-                        (List.map (\option -> Html.node "cds-dropdown-item" [ attribute "value" option ] [ Html.text option ]) choice.options)
+                    choosing choice
+
+                ComboBox choice ->
+                    choosing choice
+
+                MultiSelect choice ->
+                    InToolbar (Ui.Field.inlineChoices { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
+
+                Search search ->
+                    InToolbar (Ui.DataTable.searching search.placeholder search.onSearch)
+
+                TableSearch placeholder ->
+                    InToolbar (Ui.DataTable.search placeholder)
+
+                Button button ->
+                    InToolbar
+                        (Ui.Button.view
+                            (case button.tone of
+                                Danger ->
+                                    Ui.Button.DangerGhost
+
+                                Normal ->
+                                    Ui.Button.Ghost
+
+                                Muted ->
+                                    Ui.Button.Ghost
+
+                                _ ->
+                                    Ui.Button.Primary
+                            )
+                            Ui.Button.Small
+                            button.label
+                            button.onPress
+                        )
+
+                IconButton _ ->
+                    InToolbar (Ui.embed (view item))
+
+                ActButton _ ->
+                    InToolbar (Ui.embed (view item))
+
+                OverflowMenu _ ->
+                    InToolbar (Ui.embed (view item))
+
+                MenuButton _ ->
+                    InToolbar (Ui.embed (view item))
+
+                Copy _ ->
+                    InToolbar (Ui.embed (view item))
 
                 _ ->
-                    view item
+                    Beside item
+
+        seated items =
+            List.foldr
+                (\item ( held, beside ) ->
+                    case seat item of
+                        InToolbar block ->
+                            ( block :: held, beside )
+
+                        Beside other ->
+                            ( held, other :: beside )
+                )
+                ( [], [] )
+                (present items)
 
         branchViews tree branches =
             Tuple.second
@@ -1264,7 +1422,7 @@ view widget =
                 )
 
         Tabs tabs ->
-            switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
+            switching "cds-tabs" "cds-tab" (\panel -> Ui.Content.shortName { key = tabs.key ++ "-" ++ panel.label, label = panel.label } :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
 
         Switcher switcher ->
             switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (attribute "low-contrast" "" :: selecting "cds-content-switcher-selected" switcher.onSelect)
@@ -1541,7 +1699,7 @@ view widget =
                     { label = Maybe.withDefault (String.join ", " data.columns) (List.head (List.filter (not << String.isEmpty) [ data.title ]))
                     , title = data.title
                     , description = data.description
-                    , toolbar = List.map (Ui.embed << toolbarItem) data.toolbar
+                    , toolbar = (\( held, beside ) -> held ++ List.map (Ui.embed << view) beside) (seated data.toolbar)
                     , columns = data.columns
                     , rows =
                         List.map
@@ -2319,7 +2477,7 @@ view widget =
                     (Maybe.map (Ui.Button.view Ui.Button.Ghost Ui.Button.Small button.label) button.run)
                 )
         PaneBar actions ->
-            Html.div [ class "w-pane-bar" ] (List.map view actions)
+            Ui.blockHtml (Ui.DataTable.toolbar (Tuple.first (seated actions)))
 
         TabNav nav ->
             Html.div [ class "w-tab-nav" ]
@@ -2453,12 +2611,22 @@ view widget =
                         form.submit
                     )
                 )
-                [ Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing06 (List.map (\field -> Ui.embed (Html.node "cds-form-item" [] [ view field ])) form.fields)) ]
+                [ Ui.blockHtml (fieldColumn [ Ui.stack Ui.Vertical Ui.Spacing06 (List.map (\field -> Ui.embed (Html.node "cds-form-item" [] [ view field ])) form.fields) ]) ]
 
         Toolbar items ->
-            Html.node "cds-table-toolbar"
-                []
-                [ Html.node "cds-table-toolbar-content" [] (List.map view items) ]
+            let
+                ( held, beside ) =
+                    seated items
+            in
+            case ( held, beside ) of
+                ( [], _ ) ->
+                    stack Column beside
+
+                ( _, [] ) ->
+                    Ui.blockHtml (Ui.DataTable.toolbar held)
+
+                _ ->
+                    Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.embed (stack Column beside), Ui.DataTable.toolbar held ])
 
         Timeline moments ->
             Html.node "cds-progress-indicator"
@@ -2583,8 +2751,8 @@ pageHeader header =
             ]
         ]
 
-page : Density -> Widget msg -> Html msg
-page density widget =
+page : Density -> String -> Widget msg -> Html msg
+page density pane widget =
     let
         ( title, inner ) =
             case peek widget of
@@ -2594,13 +2762,16 @@ page density widget =
                 other ->
                     ( "", other )
 
-        ( header, sections ) =
+        ( header, sections, named ) =
             case inner of
                 Stack Column ((PageHeader found) :: rest) ->
-                    ( found, rest )
+                    ( found, rest, List.filter (\own -> own /= title && not (String.isEmpty own)) [ found.title ] )
+
+                Stack Column ((PaneBar actions) :: rest) ->
+                    ( { title = pane, subtitle = "", actions = actions }, rest, [ pane ] )
 
                 other ->
-                    ( { title = title, subtitle = "", actions = [] }, [ other ] )
+                    ( { title = title, subtitle = "", actions = [] }, [ other ], [] )
 
         flat =
             present
@@ -2618,9 +2789,6 @@ page density widget =
 
         last =
             List.map peek (List.take 1 (List.reverse flat))
-
-        named =
-            List.filter (\own -> own /= title && not (String.isEmpty own)) [ header.title ]
     in
     Html.div [ class "w-page" ]
         [ case ( density, ( header.title, header.subtitle, header.actions ) ) of

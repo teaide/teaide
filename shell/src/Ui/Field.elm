@@ -1,4 +1,4 @@
-module Ui.Field exposing (Size(..), Validity(..), search, select, textInput)
+module Ui.Field exposing (Size(..), Validity(..), inlineChoice, inlineChoices, search, select, textInput)
 
 {-| Carbon's text input and search (C-INPUT, C-SEARCH, C-P-FORM): a visible label, helper text, one validity at a time.
 -}
@@ -80,6 +80,44 @@ select size field =
             , Html.Events.on "cds-select-selected" (Json.Decode.map field.onPick (Json.Decode.at [ "detail", "value" ] Json.Decode.string))
             ]
             (List.map (\option -> Html.node "cds-select-item" [ attribute "value" option.value, attribute "label" option.label ] [ Html.text option.label ]) field.options)
+        )
+
+
+inlineChoice : { label : String, picked : String, options : List String, onPick : String -> msg } -> Ui.Block msg
+inlineChoice field =
+    Ui.embed
+        (Html.node "cds-dropdown"
+            [ attribute "type" "inline"
+            , attribute "size" "sm"
+            , attribute "title-text" field.label
+            , attribute "label" field.label
+            , attribute "value" field.picked
+            , attribute "autoalign" ""
+            , Html.Events.on "cds-dropdown-selected" (Json.Decode.map field.onPick (Json.Decode.at [ "detail", "item", "value" ] Json.Decode.string))
+            ]
+            (List.map (\option -> Html.node "cds-dropdown-item" [ attribute "value" option, attribute "size" "sm" ] [ Html.text option ]) field.options)
+        )
+
+
+inlineChoices : { label : String, picked : List String, options : List String, onPick : String -> msg } -> Ui.Block msg
+inlineChoices field =
+    Ui.embed
+        (Html.node "cds-multi-select"
+            [ attribute "type" "inline"
+            , attribute "size" "sm"
+            , attribute "title-text" field.label
+            , attribute "label" field.label
+            , attribute "autoalign" ""
+            , Html.Events.on "cds-multi-select-selected" (Json.Decode.map field.onPick (Json.Decode.at [ "target", "value" ] Json.Decode.string))
+            ]
+            (List.map
+                (\option ->
+                    Html.node "cds-multi-select-item"
+                        (attribute "value" option :: attribute "size" "sm" :: List.map (\_ -> attribute "selected" "") (List.filter ((==) option) field.picked))
+                        [ Html.text option ]
+                )
+                field.options
+            )
         )
 
 

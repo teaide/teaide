@@ -6091,7 +6091,7 @@ packView model name toasting =
                                                               , body =
                                                                     Html.div
                                                                         (class "wb-document-page" :: front key)
-                                                                        (waitingForYou model hosted.id ++ [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ])
+                                                                        (waitingForYou model hosted.id ++ [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense hosted.title (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ])
                                                               }
                                                             )
                                                         )
@@ -9728,7 +9728,7 @@ wired drawing scope hosted tree =
 screenBody : Decode.Value -> Widget.Local -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody catalog local all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page Widget.Roomy (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page Widget.Roomy hosted.title (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
