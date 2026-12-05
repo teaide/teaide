@@ -107,6 +107,8 @@ import "@carbon/web-components/es/components/tile/clickable-tile.js";
 import "@carbon/web-components/es/components/toggle/index.js";
 import "@carbon/web-components/es/components/tooltip/definition-tooltip.js";
 import "@carbon/web-components/es/components/truncated-text/index.js";
+import "@carbon/web-components/es/components/tooltip/tooltip.js";
+import "@carbon/web-components/es/components/tooltip/tooltip-content.js";
 import "@carbon/web-components/es/components/tree-view/index.js";
 import "@carbon/web-components/es/components/ui-shell/header.js";
 import "@carbon/web-components/es/components/ui-shell/header-global-action.js";

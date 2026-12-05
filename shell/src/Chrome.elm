@@ -15,6 +15,7 @@ import Protocol exposing (FramePane(..))
 import Tiles
 import Tiling
 import Ui
+import Ui.Content
 import Ui.Ide
 import Ui.Shell
 import Dict
@@ -2678,10 +2679,10 @@ view handlers parts arrangement current desktop =
                     in
                     case fact.run of
                         Just message ->
-                            Html.button [ class "wb-status-item", attribute "type" "button", attribute "title" fact.tip, attribute "data-status" item.id, Html.Events.onClick message ] inner
+                            Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = fact.tip } (\described -> Html.button [ class "wb-status-item", described, attribute "type" "button", attribute "data-status" item.id, Html.Events.onClick message ] inner)
 
                         Nothing ->
-                            Html.span [ class "wb-status-item", attribute "title" fact.tip, attribute "data-status" item.id ] inner
+                            Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = fact.tip } (\described -> Html.span [ class "wb-status-item", described, attribute "data-status" item.id ] inner)
 
                 Indicator indicator ->
                     case indicator of
@@ -2689,7 +2690,7 @@ view handlers parts arrangement current desktop =
                             Maybe.withDefault (Html.text "") (Maybe.map (\line -> Html.span [ class "wb-status-item", attribute "data-status" item.id ] [ Html.text ("Ln " ++ String.fromInt line) ]) parts.cursor)
 
                         FileEncoding ->
-                            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> Html.span [ class "wb-status-item", attribute "title" "TeaIDE opens and writes UTF-8 only", attribute "data-status" item.id ] [ Html.text "UTF-8" ]) parts.language)
+                            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = "TeaIDE opens and writes UTF-8 only" } (\described -> Html.span [ class "wb-status-item", described, attribute "data-status" item.id ] [ Html.text "UTF-8" ])) parts.language)
 
                         FileLanguage ->
                             Maybe.withDefault (Html.text "") (Maybe.map (\language -> Html.span [ class "wb-status-item", attribute "data-status" item.id ] [ Html.text language ]) parts.language)
@@ -2714,32 +2715,36 @@ view handlers parts arrangement current desktop =
                                     else
                                         ""
                             in
-                            Html.button
-                                [ class "wb-status-item"
-                                , attribute "type" "button"
-                                , attribute "title" ("Problems in open files: " ++ counted parts.problems.errors "error" ++ " · " ++ counted parts.problems.warnings "warning")
-                                , attribute "data-status" item.id
-                                , Html.Events.onClick (handlers.act (ShowView "problems"))
-                                ]
-                                (case ( parts.problems.errors, parts.problems.warnings ) of
-                                    ( 0, 0 ) ->
-                                        [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
-
-                                    ( errors, warnings ) ->
-                                        [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned errors " tone-danger") ]
-                                        , Html.span [] [ Html.text (String.fromInt errors) ]
-                                        , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned warnings " tone-caution") ]
-                                        , Html.span [] [ Html.text (String.fromInt warnings) ]
+                            Ui.Content.tooltip Ui.Content.Above
+                                { key = "status-" ++ item.id, label = "Problems in open files: " ++ counted parts.problems.errors "error" ++ " · " ++ counted parts.problems.warnings "warning" }
+                                (\described ->
+                                    Html.button
+                                        [ class "wb-status-item"
+                                        , described
+                                        , attribute "type" "button"
+                                        , attribute "data-status" item.id
+                                        , Html.Events.onClick (handlers.act (ShowView "problems"))
                                         ]
+                                        (case ( parts.problems.errors, parts.problems.warnings ) of
+                                            ( 0, 0 ) ->
+                                                [ Widget.icon "checkmark" [ class "wb-status-icon" ], Html.span [] [ Html.text "No problems" ] ]
+
+                                            ( errors, warnings ) ->
+                                                [ Widget.icon "error--filled" [ class ("wb-status-icon" ++ toned errors " tone-danger") ]
+                                                , Html.span [] [ Html.text (String.fromInt errors) ]
+                                                , Widget.icon "warning--alt--filled" [ class ("wb-status-icon" ++ toned warnings " tone-caution") ]
+                                                , Html.span [] [ Html.text (String.fromInt warnings) ]
+                                                ]
+                                        )
                                 )
 
                         CoreConnection ->
                             case parts.connected of
                                 Linked ->
-                                    Html.span [ class "wb-status-item", attribute "title" "Connected to the core", attribute "data-status" item.id ] [ Widget.icon "connect" [ class "wb-status-icon tone-good" ], Html.span [] [ Html.text "Core" ] ]
+                                    Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = "Connected to the core" } (\described -> Html.span [ class "wb-status-item", described, attribute "data-status" item.id ] [ Widget.icon "connect" [ class "wb-status-icon tone-good" ], Html.span [] [ Html.text "Core" ] ])
 
                                 Unlinked ->
-                                    Html.span [ class "wb-status-item", attribute "title" "Connection to the core lost", attribute "data-status" item.id ] [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ], Html.span [] [ Html.text "Core lost" ] ]
+                                    Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = "Connection to the core lost" } (\described -> Html.span [ class "wb-status-item", described, attribute "data-status" item.id ] [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ], Html.span [] [ Html.text "Core lost" ] ])
 
                         Workspaces ->
                             Maybe.withDefault (Html.text "")
@@ -2770,8 +2775,12 @@ view handlers parts arrangement current desktop =
 
                                                     else
                                                         Just
-                                                            (Html.button
-                                                                ([ class
+                                                            (Ui.Content.tooltip Ui.Content.Above
+                                                                { key = "space-" ++ String.fromInt space.number, label = "Workspace " ++ String.fromInt space.number ++ " " ++ name ++ ": " ++ String.fromInt (List.length space.tiles) ++ " tiles" }
+                                                             <|
+                                                                \described ->
+                                                                Html.button
+                                                                ([ described, class
                                                                     ("wb-status-item wb-tag"
                                                                         ++ (if space.number == current_ then
                                                                                 " wb-tag-current"
@@ -2795,7 +2804,6 @@ view handlers parts arrangement current desktop =
                                                                      else
                                                                         "false"
                                                                     )
-                                                                 , attribute "title" ("Workspace " ++ String.fromInt space.number ++ " " ++ name ++ ": " ++ String.fromInt (List.length space.tiles) ++ " tiles")
                                                                  , attribute "data-space" (String.fromInt space.number)
                                                                  , attribute "data-tile-space" (String.fromInt space.number)
                                                                  , Html.Events.onClick (handlers.tiles (Tiles.Arranged (Tiling.ShowSpace space.number)))
@@ -2861,8 +2869,8 @@ view handlers parts arrangement current desktop =
                                             (\key ->
                                                 Maybe.map
                                                     (\shown ->
-                                                        Html.span [ class "wb-status-item wb-tile-focus", attribute "data-status" item.id, attribute "title" (shown.title ++ " " ++ shown.detail) ]
-                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [ attribute "title" shown.title ] [ Html.text shown.title ] ]
+                                                        Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = (shown.title ++ " " ++ shown.detail) } (\described -> Html.span [ class "wb-status-item wb-tile-focus", described, attribute "data-status" item.id ]
+                                                            [ Widget.icon shown.icon [ class "wb-status-icon" ], Html.span [] [ Html.text shown.title ] ])
                                                     )
                                                     (tileView key)
                                             )
@@ -2876,7 +2884,6 @@ view handlers parts arrangement current desktop =
                                 [ class "wb-status-item"
                                 , attribute "type" "button"
                                 , id "queue-action"
-                                , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
                                 , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
                                 , attribute "data-status" item.id
                                 , Html.Events.onClick handlers.queue
@@ -2894,8 +2901,9 @@ view handlers parts arrangement current desktop =
                                 ]
 
                         Commands ->
-                            Html.button [ class "wb-status-item wb-status-commands", attribute "type" "button", id "command-centre", attribute "title" "Search files, symbols and commands", attribute "data-status" item.id, Html.Events.onClick handlers.palette ]
+                            Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = "Search files, symbols and commands" } (\described -> Html.button [ class "wb-status-item wb-status-commands", described, attribute "type" "button", id "command-centre", attribute "data-status" item.id, Html.Events.onClick handlers.palette ]
                                 [ Widget.icon "search" [ class "wb-status-icon" ], chips "⌘P" ]
+                            )
 
                         NoticeBell ->
                             Html.Keyed.node "span"
@@ -2913,15 +2921,15 @@ view handlers parts arrangement current desktop =
                                                             ( told, [ Widget.icon "warning--alt--filled" [ class "wb-status-icon tone-caution" ] ], words )
                                             in
                                             [ ( String.fromInt number
-                                              , Html.span [ class "wb-status-item wb-status-message", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
-                                                    (glyph ++ [ Html.span [ attribute "title" text ] [ Html.text text ] ])
+                                              , Ui.Content.tooltip Ui.Content.Above { key = "status-message", label = text } (\described -> Html.span [ class "wb-status-item wb-status-message", described, attribute "role" "status", Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
+                                                    (glyph ++ [ Html.span [] [ Html.text text ] ]))
                                               )
                                             ]
                                         )
                                         parts.said
                                     )
                                     ++ [ ( "bell"
-                                         , Html.button [ class "wb-status-item", attribute "type" "button", attribute "title" ("Notifications: " ++ String.fromInt parts.unread ++ " unread"), attribute "data-status" item.id, Html.Events.onClick handlers.notices ]
+                                         , Ui.Content.tooltip Ui.Content.Above { key = "status-" ++ item.id, label = ("Notifications: " ++ String.fromInt parts.unread ++ " unread") } (\described -> Html.button [ class "wb-status-item", described, attribute "type" "button", attribute "data-status" item.id, Html.Events.onClick handlers.notices ]
                                             (Widget.icon "notification" [ class "wb-status-icon" ]
                                                 :: (if parts.unread == 0 then
                                                         []
@@ -2930,6 +2938,7 @@ view handlers parts arrangement current desktop =
                                                         [ Html.span [ class "wb-status-unread" ] [ Html.text (String.fromInt parts.unread) ] ]
                                                    )
                                             )
+                                         )
                                          )
                                        ]
                                 )
@@ -3115,7 +3124,7 @@ view handlers parts arrangement current desktop =
                                     (Html.div [ class "st-search-host" ]
                                         [ Html.button [ class "wb-command-centre-field st-search", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
                                             [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
+                                            , Html.span [ class "cds--type-body-compact-01" ] [ Html.text "Search files, symbols and commands" ]
                                             , chips "⌘P"
                                             ]
                                         ]
@@ -3123,28 +3132,36 @@ view handlers parts arrangement current desktop =
 
                             ReviewQueue ->
                                 Just
-                                    (Html.button
-                                        [ class "st-top-action"
-                                        , attribute "type" "button"
-                                        , id "queue-action"
-                                        , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
-                                        , attribute "title" ("Waiting for you: " ++ String.fromInt parts.waiting)
-                                        , Html.Events.onClick handlers.queue
-                                        ]
-                                        (Widget.icon "task" [] :: topCount parts.waiting)
+                                    (Ui.Content.tooltip Ui.Content.Below
+                                        { key = "start-queue", label = "Waiting for you: " ++ String.fromInt parts.waiting }
+                                        (\described ->
+                                            Html.button
+                                                [ class "st-top-action"
+                                                , described
+                                                , attribute "type" "button"
+                                                , id "queue-action"
+                                                , attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting)
+                                                , Html.Events.onClick handlers.queue
+                                                ]
+                                                (Widget.icon "task" [] :: topCount parts.waiting)
+                                        )
                                     )
 
                             NoticePanel ->
                                 Just
-                                    (Html.button
-                                        [ class "st-top-action"
-                                        , attribute "type" "button"
-                                        , id "notifications-action"
-                                        , attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
-                                        , attribute "title" "Notifications"
-                                        , Html.Events.onClick handlers.notices
-                                        ]
-                                        (Widget.icon "notification" [] :: topCount parts.unread)
+                                    (Ui.Content.tooltip Ui.Content.Below
+                                        { key = "start-notifications", label = "Notifications" }
+                                        (\described ->
+                                            Html.button
+                                                [ class "st-top-action"
+                                                , described
+                                                , attribute "type" "button"
+                                                , id "notifications-action"
+                                                , attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
+                                                , Html.Events.onClick handlers.notices
+                                                ]
+                                                (Widget.icon "notification" [] :: topCount parts.unread)
+                                        )
                                     )
 
                             People ->
@@ -3234,10 +3251,10 @@ view handlers parts arrangement current desktop =
                                         Just
                                             (case fact.run of
                                                 Just message ->
-                                                    Html.button [ class "st-fact cds--type-label-01", attribute "type" "button", attribute "title" fact.tip, attribute "data-status" item.id, Html.Events.onClick message ] inner
+                                                    Ui.Content.tooltip Ui.Content.Below { key = "start-" ++ item.id, label = fact.tip } (\described -> Html.button [ class "st-fact cds--type-label-01", described, attribute "type" "button", attribute "data-status" item.id, Html.Events.onClick message ] inner)
 
                                                 Nothing ->
-                                                    Html.span [ class "st-fact cds--type-label-01", attribute "title" fact.tip, attribute "data-status" item.id ] inner
+                                                    Ui.Content.tooltip Ui.Content.Below { key = "start-" ++ item.id, label = fact.tip } (\described -> Html.span [ class "st-fact cds--type-label-01", described, attribute "data-status" item.id ] inner)
                                             )
 
                                     Indicator _ ->
@@ -3259,7 +3276,7 @@ view handlers parts arrangement current desktop =
                                             Warned at text ->
                                                 ( at, text )
                                 in
-                                Html.span [ class "st-said cds--type-label-01", attribute "role" "status", attribute "title" words, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ] [ Html.text words ]
+                                Ui.Content.tooltip Ui.Content.Below { key = "start-said", label = words } (\described -> Html.span [ class "st-said cds--type-label-01", described, attribute "role" "status", Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ] [ Html.text words ])
                             )
                             parts.said
                         )
@@ -3270,7 +3287,7 @@ view handlers parts arrangement current desktop =
                             Html.text ""
 
                         Unlinked ->
-                            Html.span [ class "st-said cds--type-label-01", attribute "data-status" "core", attribute "title" "Connection to the core lost" ] [ Widget.icon "warning--alt--filled" [ class "tone-caution" ], Html.text "Core lost" ]
+                            Ui.Content.tooltip Ui.Content.Below { key = "start-core", label = "Connection to the core lost" } (\described -> Html.span [ class "st-said cds--type-label-01", described, attribute "data-status" "core" ] [ Widget.icon "warning--alt--filled" [ class "tone-caution" ], Html.text "Core lost" ])
             in
             Html.div
                 [ class "wb wb-start st cds--layout--size-sm cds--layout--density-condensed"
@@ -3582,8 +3599,9 @@ view handlers parts arrangement current desktop =
                                                         ( told, words )
                                         in
                                         [ ( String.fromInt number
-                                          , Html.span [ class "wb-status-message cds--type-label-01", attribute "role" "status", attribute "title" text, Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
+                                          , Ui.Content.tooltip Ui.Content.Above { key = "canvas-said", label = text } (\described -> Html.span [ class "wb-status-message cds--type-label-01", described, attribute "role" "status", Html.Events.on "animationend" (Decode.succeed (handlers.quieted number)) ]
                                                 [ Html.span [] [ Html.text text ] ]
+                                            )
                                           )
                                         ]
                                     )

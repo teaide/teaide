@@ -145,7 +145,7 @@ const measured = async (page, label, pane, { inset = 16, top = 8 } = {}) => {
   check("the palette opens again at once, without fetching its chunk again", (await shown(page, "#finder", 3000)) && requested.filter((name) => name === "main.Palette.view.js").length === 1, requested.join(", "));
   await page.keyboard.press("Escape");
   hold();
-  await page.locator('button.wb-status-item[title^="Notifications"]').first().click();
+  await page.locator('button.wb-status-item[data-status="bell"]').first().click();
   check("the notification settings show their skeleton while their chunk loads", await shown(page, "#notifications-panel-loading", 5000));
   check("opening them fetches main.Notices.view.js", requested.includes("main.Notices.view.js"), requested.join(", "));
   await measured(page, "the notification panel at 1440", "#notifications-panel-loading");

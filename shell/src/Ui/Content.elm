@@ -1,9 +1,9 @@
-module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), Typeface(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip, truncated)
+module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), Typeface(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip, tooltip, truncated)
 
-{-| Carbon's tile, code snippet, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
+{-| Carbon's tile, code snippet, tooltip, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
 
-import Html
+import Html exposing (Html)
 import Html.Attributes exposing (attribute)
 import Html.Events
 import Ui
@@ -24,7 +24,7 @@ type Copying
     | WithoutCopy
 
 
-{-| Where a toggletip's bubble opens.
+{-| Where a tooltip's or a toggletip's bubble opens.
 -}
 type Tip
     = Above
@@ -163,3 +163,27 @@ toggletip tip words =
             ]
             [ Html.node "p" [ attribute "slot" "body-text" ] [ Html.text words.body ] ]
         )
+
+
+tooltip : Tip -> { key : String, label : String } -> (Html.Attribute msg -> Html msg) -> Html msg
+tooltip tip words trigger =
+    Html.node "cds-tooltip"
+        [ attribute "align"
+            (case tip of
+                Above ->
+                    "top"
+
+                Below ->
+                    "bottom"
+
+                Before ->
+                    "left"
+
+                After ->
+                    "right"
+            )
+        , attribute "autoalign" ""
+        ]
+        [ trigger (attribute "aria-describedby" (words.key ++ "-tip"))
+        , Html.node "cds-tooltip-content" [ Html.Attributes.id (words.key ++ "-tip") ] [ Html.text words.label ]
+        ]

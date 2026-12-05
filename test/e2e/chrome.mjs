@@ -133,7 +133,7 @@ export const said = (page) =>
   page.evaluate(
     (packed) =>
       packed
-        ? (document.querySelector(".wb-status .wb-status-message, .wb-canvas-said .wb-status-message, .st-startbar .st-said[role=status], .st-appbar .st-said[role=status]")?.getAttribute("title") ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
+        ? ([document.querySelector(".wb-status .wb-status-message, .wb-canvas-said .wb-status-message, .st-startbar .st-said[role=status], .st-appbar .st-said[role=status]")].map((said) => said && document.getElementById(said.getAttribute("aria-describedby"))?.textContent)[0] ?? document.querySelector("#notices cds-toast-notification")?.getAttribute("subtitle") ?? "")
         : [...document.querySelectorAll("#notices cds-toast-notification")].map((toast) => toast.getAttribute("subtitle") ?? "").join(" | "),
     packed,
   );
@@ -159,7 +159,10 @@ export const until = async (page, condition, timeout = 5000) => {
 };
 
 // The tokens spent, the core connection and what waits, in the header (built-in) or the status bar (pack).
-export const tokens = (page) => page.getAttribute(packed ? '[data-status="tokens"]' : "#tokens", packed ? "title" : "aria-label");
+export const tokens = (page) =>
+  packed
+    ? page.evaluate(() => document.getElementById(document.querySelector('[data-status="tokens"]')?.getAttribute("aria-describedby"))?.textContent ?? null)
+    : page.getAttribute("#tokens", "aria-label");
 export const connection = packed ? '[data-status="core"]' : "#connection";
 export const connectionWords = packed ? "title" : "aria-label";
 export const queue = "#queue-action";

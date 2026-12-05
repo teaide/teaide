@@ -297,7 +297,7 @@ await page.keyboard.press("Enter");
 await page.keyboard.type("const broken: number = ");
 await page.keyboard.type('"text"');
 check("a type error shows as a lint mark", await settled(() => !!document.querySelector("#code .cm-lintRange-error"), null, 20000));
-const problemCount = (packed) => (packed ? document.querySelector('.wb-status [data-status="problems"]')?.getAttribute("title") : document.querySelector("#code .cds--page-header")?.innerText) ?? "";
+const problemCount = (packed) => (packed ? document.getElementById(document.querySelector('.wb-status [data-status="problems"]')?.getAttribute("aria-describedby"))?.textContent : document.querySelector("#code .cds--page-header")?.innerText) ?? "";
 check(
   "the problem count shows in the header",
   await settled(`/1 error\\b/.test((${problemCount})(${chrome.packed}))`, null, 10000),
