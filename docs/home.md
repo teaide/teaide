@@ -50,6 +50,8 @@ The built-in apps are ours, like Phone and Clock on the iPhone:
 
 They are built in our style (Carbon g100, IBM Plex) and set the standard.
 
+**The editor is the classic IDE with less** (decided 2026-12-06). It opens with one file and nothing else around it. The file tree, problems, the terminal panel and the status line appear when asked for, by words or a key, and go away again. Today's header, side nav and status bar do not come along.
+
 **Our components are our UIKit.** An iPhone developer uses Apple's buttons. In the same way, a TeaIDE app author uses our buttons, tables, editor and diff from the `Widget` library. An app built from it looks native at once. Our editor and diff can be embedded in any app.
 
 ## 4. Store apps: any style, one contract
