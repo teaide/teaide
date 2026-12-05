@@ -157,9 +157,15 @@ const closeQueue = async (page) => {
   await page.keyboard.press("Escape");
   await page.waitForSelector("#queue", { state: "detached", timeout: 5000 }).catch(() => null);
 };
+// The queue's filter strip shows only once the queue holds a GitHub item, and the external pull requests land on their
+// own time (up to a minute after the start), so this waits for the switcher item itself, reopening the queue if it closed.
 const filterTo = async (page, key) => {
-  await openQueue(page);
-  await page.locator(`#queue cds-content-switcher-item[data-filter="${key}"]`).click({ timeout: 10000 });
+  const item = page.locator(`#queue cds-content-switcher-item[data-filter="${key}"]`);
+  await until(async () => {
+    await openQueue(page);
+    return (await item.count()) > 0;
+  }, 60000);
+  await item.click({ timeout: 10000 });
 };
 const status = (page) => page.evaluate(() => document.querySelector(".wb-status, .st-startbar")?.innerText ?? "");
 const said = (page) => chrome.said(page);
