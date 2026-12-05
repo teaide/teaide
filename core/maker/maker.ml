@@ -222,7 +222,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         "Only when nothing here reaches the data, neither an integration nor a command on this machine, write no module: answer with one line `Needs: <the integration and what it must read>`, such as `Needs: a bank integration signed in to the person's account that reads its balance`.";
         "Integration answers are typed: a tool with a typed answer has `nameLive arguments ToMsg` (a Sub, for a tool that only reads) and `nameOnce arguments ToMsg` (a Cmd), and both hand your update a `Feed T` of the record type T its module declares. Use them, keep the Feed in your model and draw each of its states; never write a decoder for an integration's answer. A tool without a typed answer is drawn with `Auto.view` or `Auto.tool`.";
         "Make it look like TeaIDE, not like a generic dashboard: follow the carbon-design and project-widgets skills below (Carbon components before anything drawn by hand, each part one Carbon pattern by \"Carbon's rules for widgets\", density, the colour budget, every state with its copy, readable in a 17 rem dock, a live tile face).";
-        "After it builds, the core runs it once against the live integrations and then shoots it at a dock's and a tab's size and measures the shots: what goes wrong comes back to you to fix.";
+        "After it builds, the core runs it once against the live integrations and then shoots it at a dock's and a tab's size and measures the shots, Carbon's layout rules among the measures (nothing overlapping, past the widget's edge or squeezed instead of stacked, text on the pane's inset): what goes wrong comes back to you to fix.";
         Edits.asked;
         "";
         Skills.Catalog.inlined ~cap:tuning.caps.skills (List.filter_map (Skills.Catalog.find found) [ "carbon-design"; "project-widgets" ]);
@@ -458,15 +458,17 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                   }))
       | Error (`Browser _), Some (first, rest) -> finished ~on_disk:source first rest
       | Ok shots, _ -> (
-          let measured =
-            List.filter
-              (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy | Accessibility -> false | _ -> true)
-              (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots)
+          let carbon, measured =
+            List.partition
+              (fun (finding : Design.Critique.finding) -> finding.check = Carbon)
+              (List.filter
+                 (fun (finding : Design.Critique.finding) -> match finding.check with Spacing | Type_scale | Hierarchy | Accessibility -> false | _ -> true)
+                 (List.concat_map (fun (shot : Studio.shot) -> Option.value ~default:[] shot.findings) shots))
           in
           let judgement (finding : Design.Critique.finding) =
             match finding.check with
             | States | Gaps | Inset | Alignment | Hand_made | Repeated | Behaviour -> weighty finding
-            | Contrast | Hierarchy | Spacing | Type_scale | Overflow | Density | Word_breaks | Clipped_text | Field_icons | Accessibility -> false
+            | Contrast | Hierarchy | Spacing | Type_scale | Overflow | Density | Word_breaks | Clipped_text | Field_icons | Accessibility | Carbon -> false
           in
           let* criticised =
             match (List.find_opt judgement measured, critic, shots, Design.Target.widget shown) with
@@ -484,7 +486,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                       ])
             | Some _, Some _, [], _ | Some _, Some _, _, None -> Lwt.return_error (`Critic "nothing to show")
           in
-          let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised in
+          let findings = Result.fold ~ok:(fun (criticism : Studio.criticism) -> criticism.standing @ criticism.seen) ~error:(fun _ -> measured) criticised @ carbon in
           let* () =
             Result.fold ~error:(fun _ -> Lwt.return_unit)
               ~ok:(fun (criticism : Studio.criticism) ->

@@ -5,7 +5,7 @@
 
 (rule
  (target scripts.ml)
- (deps audit.js styles.js marks.js probe.js pixelmatch.js diff.js axe/axe.min.js ace/ace.js)
+ (deps audit.js styles.js marks.js probe.js pixelmatch.js diff.js axe/axe.min.js ace/ace.js ../../test/e2e/carbon-rules.mjs ../../test/e2e/geometry-probe.mjs)
  (action
   (with-stdout-to
    %{target}
@@ -26,4 +26,8 @@
     (cat axe/axe.min.js)
     (echo "|js}\n\nlet ace = {js|")
     (cat ace/ace.js)
+    (echo "|js}\n\nlet carbon_rules = {js|")
+    (cat ../../test/e2e/carbon-rules.mjs)
+    (echo "|js}\n\nlet geometry_probe = {js|")
+    (cat ../../test/e2e/geometry-probe.mjs)
     (echo "|js}\n")))))

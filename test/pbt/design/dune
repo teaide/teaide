@@ -2,4 +2,4 @@
  (name pbt_design)
  (deps
   (source_tree ../../../skills))
- (libraries pbt design model teagent.llm yojson unix qcheck-core))
+ (libraries pbt design model teagent.llm yojson unix str qcheck-core))

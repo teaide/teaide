@@ -2,7 +2,8 @@
     scale, overflow and truncation, the states it shows, density and target sizes, the insets of docs/design/DESIGN.md
     §4 (text kept off its region's edges, blocks on their heading's left edge, labels that never break inside a word,
     text never cut or covered, no holes in a column, a field's icons inside the field), and the WCAG 2 violations of
-    axe-core and IBM Equal Access. *)
+    axe-core and IBM Equal Access; on a widget alone, the Carbon rules of test/e2e/carbon-rules.mjs and its geometry
+    probe. *)
 
 (** What one check looks at. *)
 type check =
@@ -25,6 +26,9 @@ type check =
           block characters, a checkbox of brackets, a status of emoji. *)
   | Repeated  (** A heading and the texts under it drawn more than once, word for word: three of the same block, or two with content. *)
   | Behaviour  (** The maker's, not a page's: driven as the person's words ask (a game's keys), it does not respond. *)
+  | Carbon
+      (** A widget breaking Carbon's layout rules (docs/design/carbon/): overlapping, past its edge or squeezed instead
+          of stacked, text off the pane's inset, a control without its size, a browser tooltip. *)
 
 (** How much a finding matters. *)
 type severity =

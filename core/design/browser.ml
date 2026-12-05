@@ -318,6 +318,21 @@ let capture source viewports look =
         | Picture -> Lwt.return_ok None
         | Measured ->
             let* audited = evaluate tab Scripts.audit in
+            let* filed =
+              evaluate tab
+                (String.concat "\n"
+                   [
+                     "(() => {";
+                     "if (!document.querySelector('.widget-alone')) return [];";
+                     Str.global_replace (Str.regexp "^export const ") "const " Scripts.carbon_rules;
+                     Str.global_replace (Str.regexp "^export const ") "const " Scripts.geometry_probe;
+                     "const filed = Object.entries(audit('.widget-alone')).flatMap(([rule, details]) => details.map((detail) => ({ rule, kind: 'rule', detail })));";
+                     "const shape = probe({ pane: '.widget-alone', inset: innerWidth < 672 ? 12 : 16, top: 8 });";
+                     "for (const [kind, details] of Object.entries(shape)) if (kind !== 'marks' && Array.isArray(details)) for (const detail of details) { const rule = probeRule(kind, detail); if (rule) filed.push({ rule, kind, detail }); }";
+                     "return filed;";
+                     "})()";
+                   ])
+            in
             let ran source run = Lwt.bind (evaluate tab source) (function Error _ as failed -> Lwt.return failed | Ok _ -> evaluate tab run) in
             let+ axe =
               Lwt.map Result.ok
@@ -330,7 +345,7 @@ let capture source viewports look =
                    (ran Scripts.ace
                       "(async () => { const report = await new ace.Checker().check(document, ['IBM_Accessibility']); const rules = {}; for (const result of report.results) { if (result.value[0] !== 'VIOLATION' || result.value[1] !== 'FAIL') continue; const rule = rules[result.ruleId] || (rules[result.ruleId] = { rule: result.ruleId, help: result.message, places: [] }); if (result.path && result.path.dom && rule.places.length < 5) rule.places.push(result.path.dom); } return Object.values(rules); })()"))
             in
-            Some (match audited with `Assoc fields -> `Assoc (fields @ [ ("axe", axe); ("ibm", ibm) ]) | other -> other)
+            Some (match audited with `Assoc fields -> `Assoc (fields @ [ ("axe", axe); ("ibm", ibm); ("carbon", filed) ]) | other -> other)
       in
       let* styles = evaluate tab Scripts.styles in
       let* png = screenshot tab None in

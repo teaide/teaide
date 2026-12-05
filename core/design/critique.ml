@@ -16,6 +16,7 @@ type check =
   | Hand_made
   | Repeated
   | Behaviour
+  | Carbon
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
 
@@ -60,6 +61,10 @@ type astray = { where : string; past : float; what : [ `Icon | `Field ] }
     violations), what the rule asks and where. *)
 type violation = { engine : [ `Axe | `Ibm ]; rule : string; impact : [ `Critical | `Serious | `Lesser ]; help : string; at : string list }
 
+(** A Carbon rule a widget broke, as the rulebook's audit or its geometry probe filed it: the rule's id, which probe
+    measure found it ("rule" for the audit's own), and the audit's words with the element. *)
+type filed = { rule : string; kind : string; detail : string }
+
 type measured = {
   viewport : float * float;
   page : float * float;
@@ -78,9 +83,10 @@ type measured = {
   errors : int;
   empty : int;
   emptied : string list;
+  filed : filed list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made; Repeated ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made; Repeated; Carbon ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -100,6 +106,7 @@ let check_name = function
   | Hand_made -> "hand_made"
   | Repeated -> "repeated"
   | Behaviour -> "behaviour"
+  | Carbon -> "carbon"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
 
@@ -182,6 +189,7 @@ let measured json =
     errors = int_of_float (number "errors" states);
     empty = int_of_float (number "empty" states);
     emptied = List.filter_map to_string_option (items "emptied" states);
+    filed = List.map (fun item -> { rule = text "rule" item; kind = text "kind" item; detail = text "detail" item }) (items "carbon" json);
   }
 
 let judge (scale : Scale.t) measured =
@@ -588,7 +596,32 @@ let judge (scale : Scale.t) measured =
               severity)
       (List.sort_uniq (fun a b -> compare (said a) (said b)) blocks)
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made; repeated ]
+  let carbon =
+    let width, _ = measured.viewport in
+    let said (filed : filed) =
+      let has word = match Str.search_forward (Str.regexp_string word) filed.detail 0 with _ -> true | exception Not_found -> false in
+      match (filed.rule, filed.kind) with
+      | "C-GRID-21", "words" -> Some (Must_fix, "Text is squeezed into a column too narrow to read; let the row stack")
+      | "C-GRID-21", _ when has " overlap by " -> Some (Must_fix, "Two controls overlap; lay them out in a column or a grid")
+      | "C-GRID-21", _ when has "under 8 rem" -> Some (Must_fix, "A field is squeezed narrower than 8 rem; a row of fields should stack at this width")
+      | "C-GRID-21", _ -> Some (Must_fix, "Something runs past the widget's edge instead of wrapping or stacking")
+      | "C-GRID-11", _ -> Some (Should_fix, "Text stands off the pane's inset; keep it on the edge the rest of the pane's text starts on")
+      | "C-COMP-1", _ -> Some (Should_fix, "A Carbon control is drawn without its size")
+      | "C-COMP-4", _ -> Some (Should_fix, "Something shows the browser's own tooltip instead of a Carbon one")
+      | _ -> None
+    in
+    let found = List.filter_map (fun filed -> Option.map (fun told -> (told, filed.detail)) (said filed)) measured.filed in
+    List.map
+      (fun (severity, summary) ->
+        {
+          check = Carbon;
+          severity;
+          summary = Printf.sprintf "%s (at %g px wide)" summary width;
+          places = places (List.filter_map (fun (told, detail) -> match told = (severity, summary) with true -> Some detail | false -> None) found);
+        })
+      (List.sort_uniq compare (List.map fst found))
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made; repeated; carbon ]
 
 let plain (finding : finding) =
   let named selector =

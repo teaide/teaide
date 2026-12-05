@@ -4366,6 +4366,7 @@ type DesignCheck
     | DesignHandMade
     | DesignRepeated
     | DesignBehaviour
+    | DesignCarbon
 
 designCheckDecoder : Decode.Decoder DesignCheck
 designCheckDecoder =
@@ -4423,6 +4424,9 @@ designCheckDecoder =
 
                     "behaviour" ->
                         Decode.succeed DesignBehaviour
+
+                    "carbon" ->
+                        Decode.succeed DesignCarbon
 
                     _ ->
                         Decode.fail ("unknown design_check " ++ tag)
