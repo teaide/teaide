@@ -13,7 +13,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 
 | Constructor | Carbon component or pattern | Rules |
 | --- | --- | --- |
-| `Stack` | Stack (`Ui.stack`, a Carbon spacing step) | C-SPACE |
+| `Stack` | Stack (`Ui.stack`, a Carbon spacing step); a run of fields in a column is one field group in one grid column (`Ui.nestedGrid`, 8 of 16 columns on lg, all 8 on md, all 4 on sm), a row holding a field is grid columns that stack below 30 rem, a row of anything else wraps | C-SPACE, C-GRID, C-GRID-21 |
 | `Grid` | 2x Grid, columns (`Ui.grid`, `Ui.column`) | C-GRID |
 | `Keyed` | Stack whose items keep their keys | C-SPACE |
 | `Text` | Type token `body-compact-01` with a text token per tone | C-TYPE, C-COLOR |
@@ -58,7 +58,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `DatePicker` | Date picker (`cds-date-picker`) | C-FORM |
 | `OverflowMenu` | Overflow menu | C-OVERFLOW |
 | `MenuButton` | Menu button | C-OVERFLOW |
-| `Tabs`, `TabNav` | Tabs | C-TABS |
+| `Tabs`, `TabNav` | Tabs; a label over 18 characters is a short name cut at a word with the whole label in a Carbon tooltip, so a tab stays inside Carbon's 10 rem | C-TABS, C-P-OVERFLOW-3 |
 | `Switcher` | Content switcher, low contrast | C-SWITCH |
 | `Accordion` | Accordion | C-ACCORDION, C-P-DISCLOSE |
 | `Thinking`, `Thought` | Accordion (a disclosure) marked as agent content | C-P-DISCLOSE, C-AI-GEN-1 |
@@ -67,12 +67,13 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `Card`, `EvidenceCard` | Card (`cds-card`, IBM Products productive card) | C-X-CARD |
 | `BigNumber`, `Stat` | Big number (`cds-big-number`) | C-X-BIGNUMBER |
 | `Gauge`, `Plot` | Carbon Charts (`x-chart` over `@carbon/charts`) | C-P-DATAVIZ |
-| `Form` | Form pattern (`cds-form`), one column | C-FORM, C-P-FORM |
+| `Form` | Form pattern (`cds-form`) in one grid column (as a field group), its fields 24 px apart | C-FORM, C-P-FORM, C-GRID |
 | `Modal` | Modal: transactional or danger dialog | C-MODAL, C-P-DIALOG |
 | `EmptyState` | Empty state (`clabs-empty-state`, IBM Products EmptyState) | C-P-EMPTY, C-X-EMPTYSTATE |
 | `PageHeader` | Page header (`cds-page-header`, the current one, never the deprecated) | C-X-PAGEHEADER |
 | `Screen` | Page: page header over a 2x Grid | C-X-PAGEHEADER, C-GRID |
-| `Toolbar`, `PaneBar` | Table toolbar (`cds-table-toolbar`) of icon buttons and one overflow menu | C-TABLE, C-ICONBTN |
+| `Toolbar` | Table toolbar (`cds-table-toolbar`, sm, named by what it holds) seating only what a Carbon toolbar holds: a `select`, `dropdown` or `comboBox` as an inline dropdown (its label on its left), a `multiSelect` as an inline multiselect, a `search` or `tableSearch` as the toolbar's search, buttons at its size (ghost; the accent tone primary), icon buttons, menus and copy; anything else (a field, a text) stands above the toolbar in a column, never in it | C-TABLE, C-ICONBTN, C-DROPDOWN, C-GRID-21 |
+| `PaneBar` | A pane of actions alone: on a page, the page bar takes the pane's title with them; elsewhere a table toolbar of them | C-TABLE, C-ICONBTN |
 | `Split` | Resizer (`cds-resizer-grid`, `cds-resizer-panel`, `cds-resizer-handle`) | C-X-RESIZER |
 | `Rail` | UI shell side nav, rail mode | C-SHELL |
 | `Terminal` | WebTerminal pattern (React-only; composed as `ibm-products.md` says), embedded by C-IDE | C-X-WEBTERMINAL, C-IDE-5 |
