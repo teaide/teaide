@@ -776,15 +776,15 @@ view widget =
         pageSize =
             10
 
-        pagedItem count index =
+        pagedItem base count index =
             if count <= pageSize then
-                []
+                List.map class base
 
             else if index < pageSize then
-                [ class "w-paged-item" ]
+                [ class (String.join " " (base ++ [ "w-paged-item" ])) ]
 
             else
-                [ class "w-paged-item", attribute "hidden" "" ]
+                [ class (String.join " " (base ++ [ "w-paged-item" ])), attribute "hidden" "" ]
 
         paged count content =
             if count <= pageSize then
@@ -814,7 +814,7 @@ view widget =
             )
                 ++ [ Html.div [ class "cds--structured-list-tbody" ]
                         (List.indexedMap
-                            (\index row -> Html.div (class "cds--structured-list-row" :: pagedItem (List.length body) index) (List.map2 (\fit item -> Html.div [ class ("cds--structured-list-td " ++ fit) ] [ cell item ]) classes row))
+                            (\index row -> Html.div (pagedItem [ "cds--structured-list-row" ] (List.length body) index) (List.map2 (\fit item -> Html.div [ class ("cds--structured-list-td " ++ fit) ] [ cell item ]) classes row))
                             body
                         )
                    ]
@@ -1247,7 +1247,7 @@ view widget =
                         , Html.node "cds-table-body"
                             []
                             (List.indexedMap
-                                (\index row -> Html.node "cds-table-row" (pagedItem count index) (tableCells classes table.columns row))
+                                (\index row -> Html.node "cds-table-row" (pagedItem [] count index) (tableCells classes table.columns row))
                                 table.rows
                             )
                         ]
@@ -1272,7 +1272,7 @@ view widget =
                         , Html.Keyed.node "cds-table-body"
                             []
                             (List.indexedMap
-                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem count index) (tableCells classes table.columns row) ))
+                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem [] count index) (tableCells classes table.columns row) ))
                                 table.rows
                             )
                         ]
@@ -1451,7 +1451,7 @@ view widget =
                     (List.indexedMap
                         (\index panel ->
                             Html.node "cds-accordion-item"
-                                ([ attribute "title" panel.label, attribute "data-label" panel.label ] ++ pagedItem (List.length accordion.panels) index)
+                                ([ attribute "title" panel.label, attribute "data-label" panel.label ] ++ pagedItem [] (List.length accordion.panels) index)
                                 (Html.div [ attribute "slot" "title", class "cds--stack-horizontal cds--stack-scale-3" ] (Html.text panel.label :: List.map view panel.aside)
                                     :: [ view panel.body ]
                                 )
@@ -1522,7 +1522,7 @@ view widget =
             paged (List.length list.items)
                 (Html.node "cds-contained-list"
                     [ attribute "label" list.label, attribute "size" "sm" ]
-                    (List.indexedMap (\index item -> Html.node "cds-contained-list-item" (pagedItem (List.length list.items) index) [ view item ]) list.items)
+                    (List.indexedMap (\index item -> Html.node "cds-contained-list-item" (pagedItem [] (List.length list.items) index) [ view item ]) list.items)
                 )
 
         Bullets items ->
@@ -2244,12 +2244,12 @@ view widget =
                     )
                     ++ [ Html.Keyed.node "div"
                             [ class "w-row-text" ]
-                            (( "title", Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ] )
+                            (( "title", Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text row.title ] )
                                 :: (if String.isEmpty row.detail then
                                         []
 
                                     else
-                                        [ ( "detail " ++ row.detail, Html.span [ class "w-row-detail cds--type-label-01", attribute "title" row.detail ] [ Html.text row.detail ] ) ]
+                                        [ ( "detail " ++ row.detail, Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text row.detail ] ) ]
                                    )
                             )
                        ]
