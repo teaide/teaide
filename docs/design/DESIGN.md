@@ -70,12 +70,11 @@ Only Carbon spacing tokens (`layout.mjs` fails on anything else):
 | 8 px | `spacing-03` | icon to label, items in a group, a pane's top padding |
 | 12 px | `spacing-04` | inside a callout, the composer's top |
 | 16 px | `spacing-05` | the inset of every region's text, between groups |
-| 24 px | `spacing-06` | row height (`--wb-row`), the status bar, the breadcrumb |
-| 32 px | `spacing-07` | bar height (`--wb-bar`): pane headers, tab strips, review file headers, the terminal strip |
-| 40 px | `spacing-08` | document bars: the review bar, a screen's page bar |
-| 48 px | `spacing-09` | the header, the rail's width and items |
+| 24 px | `spacing-06` | between sections |
+| 32 px | `spacing-07` | between groups of sections |
+| 40, 48 px | `spacing-08`, `spacing-09` | the largest gaps in a page; never inside a pane |
 
-Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside modals; `lg` only in the Mobile arrangement (44 px touch targets).
+Heights are not spacing (C-SPACE-7, C-SPACE-8): a row, a bar or a control is one of Carbon's component sizes, `xs` 24, `sm` 32, `md` 40, `lg` 48 px, set explicitly on every Carbon component, whose defaults differ (48 for buttons and tables, 40 for fields, C-COMP-1, C-SPACE-9). Rows and trees are `xs` (the status bar is 24 px too); pane headers, tab strips, review file headers and the terminal strip are `sm`; document bars (the review bar, a screen's page bar) are `md`; the header and the rail are Carbon's 48 px UI shell (C-SHELL-1). Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside modals; `lg` only in the Mobile arrangement (44 px touch targets). One size per row (C-SPACE-10).
 
 ### Off the scale by design
 
@@ -128,7 +127,7 @@ Carbon icons through `x-icon` (`elements/js/icon.js` registers each glyph; add n
 ## 7. Components
 
 ### Header (48 px)
-On Start the header is three regions on one 32 px line, 16 px in from the window's edges: the place (Start, `heading-03` at 600) and the workspace menu at the left; the command centre in the middle, 32 rem at most and centred on the window while the sides leave room; what waits, the bell, the people, the layout menu and All apps at the right. Controls are 32 px with 8 px inside and 4 px between; regions are 16 px apart at least. Narrower, All apps keeps only its glyph (under 72 rem), the key chips go (under 56 rem), the field becomes its glyph and the people and layout menu go (under 42 rem), and the workspace menu goes (under 30 rem). In the workbench: name; project and branch menus; the command centre (`$field-01`, 30 rem at most, key chips at the right) opens the palette; then the layout menu, the review queue (the only badge in the chrome), notifications, people. Header text actions (Invite, Stop following, the menus) are `$text-secondary`, brighter on hover: never link-blue. Every header icon button is icon-only, its 20 px glyph centred in the full 48 px cell in every state; a count rides Carbon's `badge-indicator` slot, never the label slot (which takes the button out of icon-only and lifts the glyph to the top edge). A header tooltip opens beside its button, inside the bar (`tooltipPosition = "left"`, set as a property: Carbon's header action shadows the attribute), never down over the panes' headers.
+On Start the header is three regions on one 32 px line, 16 px in from the window's edges: the place (Start, `heading-03` at 600) and the workspace menu at the left; the command centre in the middle, 32 rem at most and centred on the window while the sides leave room; what waits, the bell, the people, the layout menu and All apps at the right. Controls are 32 px with 8 px inside and 4 px between; regions are 16 px apart at least. Carbon wins over this layout (C-SHELL-1 to C-SHELL-4, C-P-HEADER-1): the header is the UI shell's 48 px `cds-header`, its global actions 48 px square icon buttons with tooltips flush right in Carbon's order, each owning one header panel; the reboot's mock-ups redraw it so. Narrower, All apps keeps only its glyph (under 72 rem), the key chips go (under 56 rem), the field becomes its glyph and the people and layout menu go (under 42 rem), and the workspace menu goes (under 30 rem). In the workbench: name; project and branch menus; the command centre (`$field-01`, 30 rem at most, key chips at the right) opens the palette; then the layout menu, the review queue (the only badge in the chrome), notifications, people. Header text actions (Invite, Stop following, the menus) are `$text-secondary`, brighter on hover: never link-blue. Every header icon button is icon-only, its 20 px glyph centred in the full 48 px cell in every state; a count rides Carbon's `badge-indicator` slot, never the label slot (which takes the button out of icon-only and lifts the glyph to the top edge). A header tooltip opens beside its button, inside the bar (`tooltipPosition = "left"`, set as a property: Carbon's header action shadows the attribute), never down over the panes' headers.
 
 ### Rail (48 px)
 16 px glyphs, a 3 px `$border-interactive` bar on the current item, an 8 px `$support-warning` dot when something in that view needs the person. Labels are tooltips. Clicking the current item folds its dock.
@@ -137,7 +136,7 @@ On Start the header is three regions on one 32 px line, 16 px in from the window
 A stack is a 32 px header (`heading-compact-01` title 16 px in; up to four `sm` ghost icon buttons; one overflow menu) or a 32 px tab strip, then one scroller. **One overflow menu per pane header**: a view's own menu items come first, then a divider, then the dock's (move, float, maximize). A view's own toolbar actions (its `Widget.paneBar`) are lifted into the header, never drawn as a second row. Before the person sizes them, the docks give up room in proportion to their sizes (down to their least) until the editor area is as wide as the widest dock (`core/layout/geometry/split.ml`): at 1024 the Code layout's editor goes from 320 to 487 px. A composer's field never sets its box's width (`grid-template-columns: minmax(0, 1fr)`), so a 240 px dock keeps its send button inside.
 
 ### Rows
-24 px (`--wb-row`), icon in a 16 px column, 8 px, title (`body-compact-01`, one line, ellipsis), an optional second line (`label-01`, `$text-secondary`), a fact at the right (`code-01`). Hover `$background-hover`; the picked row `$background-selected` with a 3 px `$border-interactive` inner left edge. Tree rows are Carbon's `xs` tree on `$background` tokens; labels never wrap. A row carries no native `title` tooltip: it drops under the pointer over the next row. A state the row's icon already shows is said on the second line under the name (`Building`), not as a right-aligned word column.
+24 px (`--wb-row`), icon in a 16 px column, 8 px, title (`body-compact-01`, one line, ellipsis), an optional second line (`label-01`, `$text-secondary`), a fact at the right (`code-01`). Hover `$background-hover`; the picked row `$background-selected` with a 3 px `$border-interactive` inner left edge. Rows are Carbon's contained list items, tree nodes or table rows (C-CLIST, C-TREE, C-TABLE), and their hover and selected states are those components' own; a row drawn by hand goes with the reboot. Tree rows are Carbon's `xs` tree on `$background` tokens; labels never wrap. A row carries no native `title` tooltip: it drops under the pointer over the next row. A state the row's icon already shows is said on the second line under the name (`Building`), not as a right-aligned word column.
 
 ### Tabs
 Carbon line tabs, 32 px, flush with the top of their region, a hairline under the strip. Carbon draws them at `md` (40 px) and gives each tab its own 2 px `$border-subtle` rule, so the workbench sets `--cds-layout-size-height-md` to 32 px on its WC controls and `--cds-border-subtle` to transparent on its strips: one hairline under the strip, the 2 px accent only under the picked tab. Every editor tab carries a 16 px icon: the file's kind (`script`, `code`, `data--base`, `settings`, `document`), or the document's (board, review, screen); an unsaved file shows `circle--filled` in its place and a read-only one `view`. The selected tab is `heading-compact-01` with the 2 px accent underline.
@@ -155,16 +154,16 @@ Header "Agents" with the board, threads and review-layout actions. Then the goal
 `$background`, a hairline above, `label-01` items with 8 px padding and Carbon header-item states (hover `$background-hover`, 2 px inset focus). Left: branch, sync, problems, running agents, what needs the person; right: cursor, encoding, language, widgets, tokens, the core, the bell. A routine message shows for 8 s beside the bell and fades in 110 ms; errors stay toasts.
 
 ### Toasts
-Only what the person can act on toasts. Errors that stay are one-line `cds-toast-notification`s with no title (the kind's icon says it is an error), the message as the subtitle; decisions that cannot wait are inline, low-contrast actionable notifications with the action at the right ("Review"), 84 px tall at 28 rem (they were 122 px). At most two; bottom right of the editor area, never over docks, tabs or menus. A problem the person cannot act on is not a toast: a file that cannot be opened (outside the project, missing, binary, too large) is said once in the status line and shown inline in its tab. Messages name a file by its name, never a whole path ("Not opened: lib.dom.d.ts is outside the project"). Routine events never toast.
+Only what the person can act on toasts. Errors that stay are one-line `cds-toast-notification`s with no title (the kind's icon says it is an error), the message as the subtitle; decisions that cannot wait are inline, low-contrast actionable notifications with the action at the right ("Review"), 84 px tall at 28 rem (they were 122 px). At most two, top right under the header as Carbon places toasts (C-P-NOTIF-4), never over the control that raised them. A problem the person cannot act on is not a toast: a file that cannot be opened (outside the project, missing, binary, too large) is said once in the status line and shown inline in its tab. Messages name a file by its name, never a whole path ("Not opened: lib.dom.d.ts is outside the project"). Routine events never toast.
 
 ### Palette
 Opens on the command centre: its own `sm` (32 px) field lies exactly over the header's, its left edge on the field's left edge, as wide as the field and 30 rem at least; if that runs past the window its right edge goes on the field's right edge, and with no room for either it takes the window less the 16 px gutter (CSS anchor positioning with two `position-try` fallbacks; without anchors it is centred, 40 rem). No heading. Rows are 32 px: a file's **name first** in `body-compact-01`, its folder after it in `code-01` `$text-secondary`, cut in the middle when long (the folder's head shrinks before its last segment), the matched letters in 600 weight with no background; commands and symbols read the same way, keys as chips at the right. One line of key hints (`↑↓ choose · ↵ open · > commands · @ symbols here · # everywhere · : line`), gone when the palette is under 30 rem. It lists only paths inside the project: a library file opened read-only (D97) never becomes a recent entry. Fades and moves 4 px in 150 ms.
 
 ### Review queue (modal)
-Carbon `md`/`lg` modal: a label ("Review queue · 1 of 8"), the heading, a low-contrast source filter, the body, and Carbon's footer pair. It is the one place a decision is modal; everywhere else it is a callout or a bar.
+To become a wide tearsheet (C-X-TEARSHEET, `surfaces.md`) with the items in its influencer; until the mock-ups land, a Carbon `md`/`lg` modal: a label ("Review queue · 1 of 8"), the heading, a low-contrast source filter, the body, and Carbon's footer pair. It is the one place a decision is modal; everywhere else it is a callout or a bar.
 
 ### Live tiles
-A start screen of square Carbon tiles on one grid with one 8 px gutter (`spacing-03`). A group is six cells wide and the next group starts one cell further on, so every tile edge on the screen sits on the same column lines. As many groups stand side by side as fit with cells of 4 rem at least (1 under 58 rem, 2 under 89.5 rem, 3 under 121 rem, else 4), never more than there are groups; the cells then grow to fill the width up to 7.5 rem, and the grid is centred once they can grow no more (at 1440 two groups fill the width with 98 px cells; at 1920 the cells stop at 120 px and the grid is centred). The narrow form (a phone) has groups four cells wide, one column of them, two from 36 rem. The group name's text starts on the tiles' left edge (its hover band hangs 4 px out). Tiles carry no native tooltip. Each tile shows one live fact: the branch's name, its changed files and where it stands against its upstream; the terminal's last command and whether it is done or running with its last line of output (never a clipped prompt); the last test run's failed and passed counts; the errors and warnings with where the first one is; the last file open; the last search. An empty tile says one thing and its tile is the action ("No goal yet / Write a goal"); no two tiles say the same. A medium tile's heading fits on one line (12 characters at the 4 rem minimum); wide headings wrap at most once, balanced. A tile is its kind's tint mixed 22 % into `$layer-01` (hover 32 %), its name at the bottom left in `label-01`, a square inverse badge at the bottom right, its live content at the top. Faces flip every 5 s at the larger sizes; with `prefers-reduced-motion` they do not flip. A tile opens its thing full screen under a 32 px bar.
+A start screen of square Carbon tiles on one grid. Its 8 px gutter (`spacing-03`) is not one of the 2x Grid's gutter modes; Carbon wins (C-GRID-7, C-GRID-9): the tiles take the condensed mode (1 px, each tile with a 1 px `$border-subtle` edge), and the mock-ups redraw it so. A group is six cells wide and the next group starts one cell further on, so every tile edge on the screen sits on the same column lines. As many groups stand side by side as fit with cells of 4 rem at least (1 under 58 rem, 2 under 89.5 rem, 3 under 121 rem, else 4), never more than there are groups; the cells then grow to fill the width up to 7.5 rem, and the grid is centred once they can grow no more (at 1440 two groups fill the width with 98 px cells; at 1920 the cells stop at 120 px and the grid is centred). The narrow form (a phone) has groups four cells wide, one column of them, two from 36 rem. The group name's text starts on the tiles' left edge (its hover band hangs 4 px out). Tiles carry no native tooltip. Each tile shows one live fact: the branch's name, its changed files and where it stands against its upstream; the terminal's last command and whether it is done or running with its last line of output (never a clipped prompt); the last test run's failed and passed counts; the errors and warnings with where the first one is; the last file open; the last search. An empty tile says one thing and its tile is the action ("No goal yet / Write a goal"); no two tiles say the same. A medium tile's heading fits on one line (12 characters at the 4 rem minimum); wide headings wrap at most once, balanced. A tile is its kind's tint mixed 22 % into `$layer-01` (hover 32 %), its name at the bottom left in `label-01`, a square inverse badge at the bottom right, its live content at the top. Faces flip every 5 s at the larger sizes; with `prefers-reduced-motion` they do not flip. A tile opens its thing full screen under a 32 px bar.
 
 ### Tiling WM
 No header and no rail: tiles split by hairlines, each with a 24 px title bar on `$background`; the focused tile has a 1 px accent edge and a 2 px accent line atop its bar; the status line carries the workspaces as tags, the current one selected with a 2 px underline.
@@ -651,42 +650,45 @@ whatever it shows, so a layout picked on it later is never moved, and the person
 
 ## 14. Laws
 
-Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (every surface and state at 390, 768, 1024 and 1440). A violation blocks a merge, and in the widget maker it is a must-fix finding.
+Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (every surface and state at 390, 768, 1024 and 1440). A violation blocks a merge, and in the widget maker it is a must-fix finding. Each law cites the rules of the Carbon rulebook (`docs/design/carbon/`) it stands on; where this page and the rulebook disagree, the rulebook wins.
 
-0. **Only existing components, by their guidelines.**
+0. **Only existing components, by their guidelines.** C-COMP-5, C-COMP-6, C-GRID-4, C-GRID-5, C-SPACE-5, C-COLOR-2, C-TYPE-8.
    - The shell, packs, widgets and apps are built only from Carbon:
-     - its components, used as its usage guidelines and patterns say (forms, data table, modal, structured list, empty states, notifications, UI shell);
-     - its 2x Grid;
-     - its spacing scale, Stack and Layer;
-     - its type sets and themes.
-   - **No free components.** `Ui` is not a TeaIDE layout system. It only names Carbon's own Grid/Column, Stack, Layer and UI shell in Elm, with nothing invented on top. When Carbon has no pattern for something an IDE needs (a code editor, a terminal, a diff), that surface is placed in a Carbon grid region and follows Carbon's tokens, type and states inside.
-   - Views write no raw HTML layout, no `class` or `style` of their own, and no CSS. Only the component modules may.
-   - A build check refuses anything else.
+     - its components, used as its usage guidelines and patterns say (forms, data table, modal, structured list, empty states, notifications, UI shell): `components.md`, `patterns.md`;
+     - Carbon for IBM Products' patterns where one fits (page header, side panel, tearsheet, notifications panel, empty state), never a deprecated one: `ibm-products.md`;
+     - its 2x Grid: `grid.md`;
+     - its spacing scale, Stack and Layer: `spacing.md`, `color.md`;
+     - its type sets and themes: `type.md`, `color.md`;
+     - Carbon for AI on everything an agent made: `ai.md`.
+   - Each TeaIDE surface is the Carbon pattern `surfaces.md` names for it, and its mock-up copies the reference example named there.
+   - **No free components.** `Ui` (`shell/src/Ui.elm`, `shell/src/Ui/*.elm`) is not a TeaIDE layout system. It only names Carbon's own Grid/Column, Stack, Layer, UI shell and components in Elm, with nothing invented on top; a Column exists only in a Grid, a Stack's gap is a Carbon step, a size is one Carbon allows for that component. When Carbon has no pattern for something an IDE needs (a code editor, a terminal, a diff), that surface is placed in a Carbon grid region and follows Carbon's tokens, type and states inside (C-IDE-1 to C-IDE-6).
+   - Views write no raw HTML layout, no `class` or `style` of their own, and no CSS. Only the `Ui` modules may (`shell/law0/allowed`).
+   - A build check refuses anything else: `shell/law0` counts own classes, style attributes, raw divs and spans per view and lines of `shell/www/*.css` against `shell/law0/baseline` in `@runtest`, and fails when one rises. The counts only fall, to zero.
    - A new component is a design decision with its guideline written in §7 before it is used.
-   - Widgets already speak only the widget library. Each of its constructors renders exactly one guideline pattern.
-1. **Grid.** Every inset and gap is a §4 token. Every row is 24, 32 or 40 px high.
-2. **One owner of space.** A container sets the gaps between its children and the host sets a surface's inset. A child never sets its own outer margin.
-3. **Alignment.**
+   - Widgets already speak only the widget library. Each of its constructors renders exactly one guideline pattern (`widgets.md`).
+1. **Grid.** Every inset and gap is a step of Carbon's spacing scale (§4). Every row is a Carbon component size: 24, 32 or 40 px (48 on touch). C-GRID-1, C-SPACE-1, C-SPACE-3, C-SPACE-8, C-SPACE-9.
+2. **One owner of space.** A container sets the gaps between its children (a Stack) and the host sets a surface's inset. A child never sets its own outer margin. C-SPACE-5, C-SPACE-14, C-GRID-11, C-GRID-12.
+3. **Alignment.** C-COMP-2, C-SPACE-10, C-GRID-10, C-TABLE.
    - Controls in one row share their top and bottom, and text in one row shares a baseline.
    - A table's header and rows share every column's x.
-4. **Containment.** Nothing reaches past its container or the viewport. Nothing overlaps except declared overlays (menu, popover, tooltip, toast). An overlay never covers the control that opened it.
-5. **Inset.**
+4. **Containment.** Nothing reaches past its container or the viewport. Nothing overlaps except declared overlays (menu, popover, tooltip, toast). An overlay never covers the control that opened it. C-GRID-19, C-P-DIALOG-9, C-P-NOTIF-3.
+5. **Inset.** C-GRID-2, C-GRID-11.
    - Every surface's content keeps the host inset: 16 px, or 12 px under 672 px.
    - Only bars and dividers touch a window edge.
-6. **Readable measure.**
+6. **Readable measure.** C-TYPE-6, C-P-FORM-2, C-P-FORM-9.
    - A text column is at least 20 characters wide, or the row stacks.
    - Running text is at most 80 characters wide, and a form at most 640 px wide. Wider space goes to columns or stays empty, never to a stretched control.
-7. **No truncation without the whole.** Text cut inside a control shows its whole value on hover and focus. A select never truncates its value: a description goes on a helper line.
-8. **Hierarchy.** A panel uses one title size and at most two body sizes. A surface has at most one primary button.
-9. **Every width.** A surface holds from 320 px to 2560 px with no sideways scroll. Below a row's minimum width the row stacks rather than shrinks.
-10. **States.** Every surface that shows data has these states, and none of them lasts forever:
+7. **No truncation without the whole.** Text cut inside a control shows its whole value on hover and focus, through a Carbon tooltip, never a native `title`. A select never truncates its value: a description goes on a helper line. C-P-OVERFLOW-1, C-P-OVERFLOW-3, C-COMP-4, C-ICON-9.
+8. **Hierarchy.** A panel uses one title size and at most two body sizes. A surface has at most one primary button. C-TYPE-2, C-TYPE-9, C-BUTTON.
+9. **Every width.** A surface holds from 320 px to 2560 px with no sideways scroll. Below a row's minimum width the row stacks rather than shrinks. C-GRID-2, C-GRID-6, C-GRID-21.
+10. **States.** Every surface that shows data has these states, and none of them lasts forever. C-P-EMPTY, C-P-LOADING, C-P-NOTIF, C-P-STATUS.
     - empty;
     - loading, bounded in time;
     - waiting, with what it waits for;
     - failed, with the reason and an action.
-11. **Targets and focus.**
+11. **Targets and focus.** C-COMP-9, C-ICON-4, C-COLOR-11.
     - A hit target is at least 24 px, or 44 px on touch.
     - A focus ring is visible, 2 px, and inside the container.
-12. **Contrast and motion.**
+12. **Contrast and motion.** C-COLOR-15, C-COLOR-16, C-TYPE-15, C-MOTION-1, C-MOTION-2, C-MOTION-8, C-MOTION-9.
     - Contrast meets WCAG AA.
-    - Motion lasts at most 200 ms and never runs on keyboard actions. Reduced motion is honoured.
+    - Motion uses Carbon's productive durations only (70, 110, 150 and 240 ms) and never runs on keyboard actions. Reduced motion is honoured.
