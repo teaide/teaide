@@ -1,0 +1,71 @@
+<cds-skip-to-content href="#main"></cds-skip-to-content>
+<cds-header aria-label="TeaIDE">
+  <cds-header-menu-button button-label-active="Close navigation" button-label-inactive="Open navigation"></cds-header-menu-button>
+  <cds-header-name href="index.html" prefix="">TeaIDE</cds-header-name>
+  <cds-header-nav menu-bar-label="TeaIDE">
+    <cds-header-menu menu-label="Project" trigger-content="sqlgg">
+      <cds-header-menu-item href="#" active>sqlgg</cds-header-menu-item>
+      <cds-header-menu-item href="#">teaide</cds-header-menu-item>
+      <cds-header-menu-item href="#">dartea</cds-header-menu-item>
+      <cds-header-menu-item href="s5-start.html">All projects</cds-header-menu-item>
+    </cds-header-menu>
+    <cds-header-menu menu-label="Layout" trigger-content="Layout: {{LAYOUT}}">
+      <cds-header-menu-item href="s1-code.html">Code</cds-header-menu-item>
+      <cds-header-menu-item href="s2-review.html">Review</cds-header-menu-item>
+      <cds-header-menu-item href="#">Agents</cds-header-menu-item>
+      <cds-header-menu-item href="#">Tiles</cds-header-menu-item>
+    </cds-header-menu>
+  </cds-header-nav>
+  <div class="cds--header__global">
+    <cds-header-global-action aria-label="Search" tooltip-text="Search files, commands and agents">
+      <svg data-i="search/20" slot="icon"></svg>
+    </cds-header-global-action>
+    <cds-header-global-action aria-label="Invite a person" tooltip-text="Invite a person">
+      <svg data-i="user--follow/20" slot="icon"></svg>
+    </cds-header-global-action>
+    <cds-header-global-action aria-label="Notifications" tooltip-text="Notifications" panel-id="notifications-panel">
+      <svg data-i="notification/20" slot="icon"></svg>
+      <cds-badge-indicator count="3"></cds-badge-indicator>
+    </cds-header-global-action>
+    <cds-header-global-action aria-label="Mira Lind, owner" tooltip-text="Mira Lind, owner">
+      <svg data-i="user--avatar/20" slot="icon"></svg>
+    </cds-header-global-action>
+    <cds-header-global-action aria-label="Apps" tooltip-text="Apps" tooltip-alignment="right" panel-id="switcher-panel">
+      <svg data-i="switcher/20" slot="icon"></svg>
+    </cds-header-global-action>
+  </div>
+  <cds-header-panel id="switcher-panel" aria-label="Apps">
+    <cds-switcher aria-label="Apps">
+      <cds-switcher-item href="s1-code.html" selected>Classic IDE</cds-switcher-item>
+      <cds-switcher-item href="s4-widgets.html">Widgets</cds-switcher-item>
+      <cds-switcher-item href="s5-start.html">IDE Store</cds-switcher-item>
+      <cds-switcher-divider></cds-switcher-divider>
+      <cds-switcher-item href="s5-start.html">Start screen</cds-switcher-item>
+    </cds-switcher>
+  </cds-header-panel>
+  <cds-side-nav aria-label="Workspace" collapse-mode="rail">
+    <cds-side-nav-items>
+      <cds-header-side-nav-items has-divider>
+        <cds-side-nav-menu title="Project: sqlgg"><svg data-i="folder--details/16" slot="title-icon"></svg>
+          <cds-side-nav-menu-item href="#" active>sqlgg</cds-side-nav-menu-item>
+          <cds-side-nav-menu-item href="#">teaide</cds-side-nav-menu-item>
+          <cds-side-nav-menu-item href="#">dartea</cds-side-nav-menu-item>
+        </cds-side-nav-menu>
+        <cds-side-nav-menu title="Layout: {{LAYOUT}}"><svg data-i="template/16" slot="title-icon"></svg>
+          <cds-side-nav-menu-item href="s1-code.html">Code</cds-side-nav-menu-item>
+          <cds-side-nav-menu-item href="s2-review.html">Review</cds-side-nav-menu-item>
+          <cds-side-nav-menu-item href="#">Agents</cds-side-nav-menu-item>
+        </cds-side-nav-menu>
+      </cds-header-side-nav-items>
+      <cds-side-nav-link href="s1-code.html" {{NAV_EXPLORER}}><svg data-i="folder/16" slot="title-icon"></svg>Explorer</cds-side-nav-link>
+      <cds-side-nav-link href="#"><svg data-i="search/16" slot="title-icon"></svg>Search</cds-side-nav-link>
+      <cds-side-nav-link href="#"><svg data-i="branch/16" slot="title-icon"></svg>Source control</cds-side-nav-link>
+      <cds-side-nav-link href="#"><svg data-i="bot/16" slot="title-icon"></svg>Agents</cds-side-nav-link>
+      <cds-side-nav-link href="s2-review.html" {{NAV_REVIEW}}><svg data-i="task--approved/16" slot="title-icon"></svg>Review</cds-side-nav-link>
+      <cds-side-nav-link href="s4-widgets.html" {{NAV_WIDGETS}}><svg data-i="apps/16" slot="title-icon"></svg>Widgets</cds-side-nav-link>
+      <cds-side-nav-link href="#"><svg data-i="terminal/16" slot="title-icon"></svg>Terminal</cds-side-nav-link>
+      <cds-side-nav-divider></cds-side-nav-divider>
+      <cds-side-nav-link href="s3-settings.html"><svg data-i="settings/16" slot="title-icon"></svg>Settings</cds-side-nav-link>
+    </cds-side-nav-items>
+  </cds-side-nav>
+</cds-header>

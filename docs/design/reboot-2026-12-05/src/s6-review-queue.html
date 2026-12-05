@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>6. Review queue (wide tearsheet with influencer)</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Review NAV_REVIEW=active-->
+<!--#include _ide-main.html-->
+
+<!-- Review queue: a wide tearsheet; the influencer is the queue, the body is the selected change, the footer decides.
+     Below md the tearsheet fills the screen and the influencer becomes a panel opened by the ghost button. -->
+<cds-tearsheet open variant="wide" prevent-close-on-click-outside>
+  <cds-tearsheet-header>
+    <cds-tearsheet-header-content title="Review queue">
+      <label slot="label">sqlgg</label>
+      <span slot="description">3 changes from agents wait for you. Nothing lands in your branch until you accept it.</span>
+    </cds-tearsheet-header-content>
+  </cds-tearsheet-header>
+
+  <cds-tearsheet-influencer>
+    <p class="cds--type-heading-compact-01 mk-queue-head">Waiting · 3</p>
+    <cds-tree-view size="sm" label="Waiting changes" hide-label>
+      <cds-tree-node label="Add nullability check to query catalog" selected active><svg data-i="in-progress/16" slot="icon"></svg></cds-tree-node>
+      <cds-tree-node label="Make widget for grep"><svg data-i="circle-dash/16" slot="icon"></svg></cds-tree-node>
+      <cds-tree-node label="Update dune-project to 3.16"><svg data-i="circle-dash/16" slot="icon"></svg></cds-tree-node>
+    </cds-tree-view>
+  </cds-tearsheet-influencer>
+
+  <cds-tearsheet-body>
+    <div slot="main-content">
+      <cds-stack gap="6">
+        <cds-stack orientation="horizontal" gap="3">
+          <cds-icon-button kind="ghost" size="lg" align="right" class="mk-phone-only" data-influencer-toggle><svg data-i="right-panel--close/20" slot="icon"></svg><span slot="tooltip-content">Show the queue</span></cds-icon-button>
+          <cds-stack gap="3">
+            <p class="cds--type-label-01 mk-helper">1 of 3 · Widget maker · 4 min · $1.84</p>
+            <h2 class="cds--type-heading-03">Add nullability check to query catalog</h2>
+          </cds-stack>
+        </cds-stack>
+        <cds-stack orientation="horizontal" gap="5" class="mk-wrap">
+          <cds-icon-indicator kind="succeeded" label="dune test, 48 passed" size="16"></cds-icon-indicator>
+          <cds-icon-indicator kind="caution-minor" label="6 queries now warn" size="16"></cds-icon-indicator>
+        </cds-stack>
+        <cds-structured-list condensed flush>
+          <cds-structured-list-head>
+            <cds-structured-list-header-row>
+              <cds-structured-list-header-cell>File</cds-structured-list-header-cell>
+              <cds-structured-list-header-cell>Lines</cds-structured-list-header-cell>
+            </cds-structured-list-header-row>
+          </cds-structured-list-head>
+          <cds-structured-list-body>
+            <cds-structured-list-row><cds-structured-list-cell><code class="cds--type-code-01">lib/catalog.ml</code></cds-structured-list-cell><cds-structured-list-cell>+28 −4</cds-structured-list-cell></cds-structured-list-row>
+            <cds-structured-list-row><cds-structured-list-cell><code class="cds--type-code-01">test/catalog_test.ml</code></cds-structured-list-cell><cds-structured-list-cell>+11 −2</cds-structured-list-cell></cds-structured-list-row>
+            <cds-structured-list-row><cds-structured-list-cell><code class="cds--type-code-01">test/nullability.sql</code></cds-structured-list-cell><cds-structured-list-cell>+2</cds-structured-list-cell></cds-structured-list-row>
+          </cds-structured-list-body>
+        </cds-structured-list>
+        <cds-layer>
+<pre class="mk-code mk-diff cds--type-code-02" aria-label="Diff of lib/catalog.ml"><span class="hunk cds--type-label-01">@@ −30,1 +30,2 @@ lib/catalog.ml</span>
+<span class="del"><span class="ln cds--type-code-01">  </span>−<span class="kw">let</span> <span class="fn">add</span> catalog entry = entry :: catalog</span>
+<span class="add"><span class="ln cds--type-code-01">31</span>+<span class="kw">let</span> <span class="fn">add</span> catalog ~policy entry =</span>
+<span class="add"><span class="ln cds--type-code-01">32</span>+  <span class="ty">Result</span>.map (<span class="kw">fun</span> e -&gt; e :: catalog) (check_nullability ~policy entry)</span>
+</pre>
+        </cds-layer>
+        <cds-link href="s2-review.html">Open the full review</cds-link>
+      </cds-stack>
+    </div>
+  </cds-tearsheet-body>
+
+  <cds-tearsheet-footer data-props='{"actions":[{"kind":"ghost","label":"Skip"},{"kind":"secondary","label":"Request changes"},{"kind":"primary","label":"Accept"}]}'></cds-tearsheet-footer>
+</cds-tearsheet>
+</body>
+</html>

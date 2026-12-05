@@ -1,0 +1,173 @@
+<main id="main" class="cds--content mk-ide mk-rail">
+  <!-- Phone only: one region at a time, picked by a content switcher (lg, 48 px) -->
+  <div class="cds--css-grid cds--css-grid--full-width">
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-0 cds--lg:col-span-0">
+      <cds-content-switcher id="region-switcher" size="lg" low-contrast value="code">
+        <cds-content-switcher-item value="explorer">Files</cds-content-switcher-item>
+        <cds-content-switcher-item value="code">Code</cds-content-switcher-item>
+        <cds-content-switcher-item value="agents">Agents</cds-content-switcher-item>
+      </cds-content-switcher>
+    </div>
+  </div>
+  <cds-layer>
+  <div class="cds--css-grid cds--css-grid--full-width cds--css-grid--condensed">
+
+    <!-- Explorer: a Layer region, pane bar + tree view -->
+    <div data-region="explorer" class="cds--css-grid-column cds--sm:col-span-0 cds--md:col-span-0 cds--lg:col-span-3"><cds-layer with-background class="mk-pane">
+      <cds-contained-list label="Explorer" kind="on-page" size="sm">
+        <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom"><svg data-i="document--add/16" slot="icon"></svg><span slot="tooltip-content">New file</span></cds-icon-button>
+        <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom"><svg data-i="folder--add/16" slot="icon"></svg><span slot="tooltip-content">New folder</span></cds-icon-button>
+        <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="collapse-all/16" slot="icon"></svg><span slot="tooltip-content">Collapse all</span></cds-icon-button>
+      </cds-contained-list>
+      <div class="mk-scroll">
+        <cds-tree-view label="sqlgg" hide-label size="sm">
+          <cds-tree-node label="lib" is-expanded><svg data-i="folder--open/16" slot="icon"></svg>
+            <cds-tree-node label="catalog.ml" selected active><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="sql.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="syntax.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="sql_parser.mly"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="sql_lexer.mll"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="gen_caml.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="gen_cxx.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="dune"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+          </cds-tree-node>
+          <cds-tree-node label="src"><svg data-i="folder/16" slot="icon"></svg>
+            <cds-tree-node label="cli.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+          </cds-tree-node>
+          <cds-tree-node label="test" is-expanded><svg data-i="folder--open/16" slot="icon"></svg>
+            <cds-tree-node label="catalog_test.ml"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+            <cds-tree-node label="nullability.sql"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+          </cds-tree-node>
+          <cds-tree-node label="dune-project"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+          <cds-tree-node label="sqlgg.opam"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+          <cds-tree-node label="README.md"><svg data-i="document/16" slot="icon"></svg></cds-tree-node>
+        </cds-tree-view>
+      </div>
+    </cds-layer></div>
+
+    <!-- Editor: contained tabs, a breadcrumb bar, then the C-IDE code region -->
+    <div data-region="code" class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-9"><div class="mk-pane">
+      <cds-tabs type="contained" size="sm" value="catalog">
+        <cds-tab id="tab-catalog" target="panel-catalog" value="catalog">catalog.ml</cds-tab>
+        <cds-tab id="tab-sql" target="panel-sql" value="sql">sql.ml</cds-tab>
+        <cds-tab id="tab-test" target="panel-test" value="test">catalog_test.ml</cds-tab>
+        <cds-tab id="tab-dune" target="panel-dune" value="dune">dune</cds-tab>
+      </cds-tabs>
+      <cds-layer>
+        <cds-contained-list kind="on-page" size="sm">
+          <cds-breadcrumb slot="label" size="sm" no-trailing-slash>
+            <cds-breadcrumb-item><cds-breadcrumb-link href="#">sqlgg</cds-breadcrumb-link></cds-breadcrumb-item>
+            <cds-breadcrumb-item><cds-breadcrumb-link href="#">lib</cds-breadcrumb-link></cds-breadcrumb-item>
+            <cds-breadcrumb-item><cds-breadcrumb-link is-currentpage>catalog.ml</cds-breadcrumb-link></cds-breadcrumb-item>
+          </cds-breadcrumb>
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom"><svg data-i="split-screen/16" slot="icon"></svg><span slot="tooltip-content">Split editor</span></cds-icon-button>
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="overflow-menu--horizontal/16" slot="icon"></svg><span slot="tooltip-content">More actions</span></cds-icon-button>
+        </cds-contained-list>
+      </cds-layer>
+      <div id="panel-catalog" role="tabpanel" aria-labelledby="tab-catalog" class="mk-scroll">
+<pre class="mk-code cds--type-code-02" aria-label="lib/catalog.ml"><span class="ln cds--type-code-01">1</span><span class="cm">(* Query catalog: every statement sqlgg parsed, with its inferred schema *)</span>
+<span class="ln cds--type-code-01">2</span><span class="kw">open</span> <span class="ty">Sql</span>
+<span class="ln cds--type-code-01">3</span>
+<span class="ln cds--type-code-01">4</span><span class="kw">type</span> column = {
+<span class="ln cds--type-code-01">5</span>  name : <span class="ty">string</span>;
+<span class="ln cds--type-code-01">6</span>  domain : <span class="ty">Type</span>.t;
+<span class="ln cds--type-code-01">7</span>  nullability : <span class="ty">Type</span>.nullability;
+<span class="ln cds--type-code-01">8</span>}
+<span class="ln cds--type-code-01">9</span>
+<span class="ln cds--type-code-01">10</span><span class="kw">type</span> entry = {
+<span class="ln cds--type-code-01">11</span>  query : <span class="ty">string</span>;
+<span class="ln cds--type-code-01">12</span>  params : <span class="ty">Sql</span>.param list;
+<span class="ln cds--type-code-01">13</span>  schema : column list;
+<span class="ln cds--type-code-01">14</span>}
+<span class="ln cds--type-code-01">15</span>
+<span class="ln cds--type-code-01">16</span><span class="kw">type</span> nullable_columns = <span class="ct">`Nullable_columns</span> <span class="kw">of</span> <span class="ty">string</span> list
+<span class="ln cds--type-code-01">17</span>
+<span class="ln cds--type-code-01">18</span><span class="kw">let</span> <span class="fn">nullable</span> entry =
+<span class="ln cds--type-code-01">19</span>  <span class="ty">List</span>.filter (<span class="kw">fun</span> c -&gt; c.nullability = <span class="ty">Type</span>.<span class="ct">Nullable</span>) entry.schema
+<span class="ln cds--type-code-01">20</span>
+<span class="ln cds--type-code-01">21</span><span class="kw">let</span> <span class="fn">check_nullability</span> ~policy entry =
+<span class="ln cds--type-code-01">22</span>  <span class="kw">match</span> nullable entry, policy <span class="kw">with</span>
+<span class="ln cds--type-code-01">23</span>  | [], _ -&gt; <span class="ct">Ok</span> entry
+<span class="ln cds--type-code-01">24</span>  | cols, <span class="ct">`Warn</span> -&gt;
+<span class="ln cds--type-code-01">25</span>    <span class="ty">Log</span>.warn <span class="st">"%d nullable columns in %s"</span> (<span class="ty">List</span>.length cols) entry.query;
+<span class="ln cds--type-code-01">26</span>    <span class="ct">Ok</span> entry
+<span class="ln cds--type-code-01">27</span>  | cols, <span class="ct">`Strict</span> -&gt;
+<span class="ln cds--type-code-01">28</span>    <span class="ct">Error</span> (<span class="ct">`Nullable_columns</span> (<span class="ty">List</span>.map (<span class="kw">fun</span> c -&gt; c.name) cols))
+<span class="ln cds--type-code-01">29</span>
+<span class="ln cds--type-code-01">30</span><span class="kw">let</span> <span class="fn">add</span> catalog ~policy entry =
+<span class="ln cds--type-code-01">31</span>  <span class="ty">Result</span>.map (<span class="kw">fun</span> e -&gt; e :: catalog) (check_nullability ~policy entry)
+<span class="ln cds--type-code-01">32</span>
+<span class="ln cds--type-code-01">33</span><span class="kw">let</span> <span class="fn">of_statements</span> ~policy stmts =
+<span class="ln cds--type-code-01">34</span>  <span class="ty">List</span>.fold_left
+<span class="ln cds--type-code-01">35</span>    (<span class="kw">fun</span> acc s -&gt; <span class="ty">Result</span>.bind acc (<span class="kw">fun</span> c -&gt; add c ~policy s))
+<span class="ln cds--type-code-01">36</span>    (<span class="ct">Ok</span> []) stmts
+</pre>
+      </div>
+    </div></div>
+
+    <!-- Agents: AI chat on Carbon components (C-AI-CHAT-1) -->
+    <div data-region="agents" class="cds--css-grid-column cds--sm:col-span-0 cds--md:col-span-4 cds--lg:col-span-4"><cds-layer with-background class="mk-pane">
+      <cds-contained-list label="Agents" kind="on-page" size="sm">
+        <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom"><svg data-i="add/16" slot="icon"></svg><span slot="tooltip-content">New goal</span></cds-icon-button>
+        <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="overflow-menu--horizontal/16" slot="icon"></svg><span slot="tooltip-content">More actions</span></cds-icon-button>
+      </cds-contained-list>
+      <div class="mk-scroll">
+        <div class="mk-inset">
+          <cds-stack gap="6">
+            <cds-stack gap="4">
+              <cds-stack gap="3">
+                <p class="cds--type-label-01">Goal · Widget maker</p>
+                <h2 class="cds--type-heading-compact-02">Add nullability check to query catalog</h2>
+                <cds-icon-indicator kind="in-progress" label="Running, step 3 of 5" size="16"></cds-icon-indicator>
+              </cds-stack>
+              <cds-progress-bar label="Budget" helper-text="$1.84 of $5.00 spent" value="37" max="100" size="small"></cds-progress-bar>
+              <cds-stack orientation="horizontal" gap="2">
+                <cds-user-avatar name="Widget maker" size="sm" tooltip-text="Widget maker, agent" background-color="order-1-cyan"></cds-user-avatar>
+                <cds-user-avatar name="Test runner" size="sm" tooltip-text="Test runner, agent" background-color="order-3-green"></cds-user-avatar>
+                <cds-user-avatar name="Mira Lind" size="sm" tooltip-text="Mira Lind, watching" background-color="order-4-magenta"></cds-user-avatar>
+              </cds-stack>
+            </cds-stack>
+
+
+            <cds-actionable-notification kind="warning" inline low-contrast hide-close-button title="Strict or warn?" subtitle="Strict fails the build on a nullable column.">
+              <cds-actionable-notification-button slot="action">Answer</cds-actionable-notification-button>
+            </cds-actionable-notification>
+
+            <cds-progress-indicator vertical>
+              <cds-progress-step state="complete" label="Read the catalog" secondary-label="read_file lib/catalog.ml"></cds-progress-step>
+              <cds-progress-step state="complete" label="Find nullable columns" secondary-label="grep &quot;nullability&quot; · 6 hits"></cds-progress-step>
+              <cds-progress-step state="current" label="Add check_nullability" secondary-label="edit lib/catalog.ml"></cds-progress-step>
+              <cds-progress-step state="incomplete" label="Write a test" secondary-label="test/catalog_test.ml"></cds-progress-step>
+              <cds-progress-step state="incomplete" label="Run dune test"></cds-progress-step>
+            </cds-progress-indicator>
+
+            <cds-tile>
+              <cds-ai-label slot="ai-label" size="xs" alignment="bottom-right">
+                <div slot="body-text">
+                  <p class="cds--type-label-01">AI explained</p>
+                  <p class="cds--type-heading-compact-02">Widget maker</p>
+                  <p class="cds--type-body-01">Wrote this from lib/catalog.ml and six grep hits for "nullability". Model: Claude, via Anthropic.</p>
+                </div>
+              </cds-ai-label>
+              <cds-stack gap="3">
+                <p class="cds--type-label-01">Widget maker · 10:42</p>
+                <p class="cds--type-body-01">Six statements return nullable columns. I added <code class="cds--type-code-01">check_nullability</code> with a <code class="cds--type-code-01">`Warn</code> and a <code class="cds--type-code-01">`Strict</code> policy.</p>
+              </cds-stack>
+            </cds-tile>
+          </cds-stack>
+        </div>
+      </div>
+      <div class="mk-inset">
+        <cds-stack gap="3">
+          <cds-textarea label="Reply to Widget maker" placeholder="Warn by default, strict in CI" rows="2"></cds-textarea>
+          <cds-stack orientation="horizontal" gap="3">
+            <cds-button kind="primary" size="sm">Send<svg data-i="send/16" slot="icon"></svg></cds-button>
+            <cds-button kind="ghost" size="sm">Stop goal</cds-button>
+          </cds-stack>
+        </cds-stack>
+      </div>
+    </cds-layer></div>
+
+  </div>
+  </cds-layer>
+</main>

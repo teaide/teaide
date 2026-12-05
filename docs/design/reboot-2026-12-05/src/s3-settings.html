@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>3. Settings (side panel)</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code NAV_EXPLORER=active-->
+<!--#include _ide-main.html-->
+
+<!-- Settings: a slide-over side panel (md, 480 px) from the right with an overlay; sections are line tabs (sm) -->
+<cds-side-panel open include-overlay size="md" placement="right" title="Settings">
+  <span slot="subtitle">For Mira Lind in sqlgg. Org policy locks two items.</span>
+  <cds-tabs value="models" size="sm">
+    <cds-tab id="t-models" target="p-models" value="models">Models</cds-tab>
+    <cds-tab id="t-keys" target="p-keys" value="keys">Keys</cds-tab>
+    <cds-tab id="t-budgets" target="p-budgets" value="budgets">Budgets</cds-tab>
+    <cds-tab id="t-autonomy" target="p-autonomy" value="autonomy">Autonomy</cds-tab>
+    <cds-tab id="t-language" target="p-language" value="language">Language</cds-tab>
+  </cds-tabs>
+
+  <div id="p-models" role="tabpanel" aria-labelledby="t-models" class="cds--tab-content">
+    <cds-stack gap="7">
+      <cds-radio-button-group legend-text="Provider" name="provider" orientation="vertical" value="anthropic">
+        <cds-radio-button label-text="Anthropic" value="anthropic" checked></cds-radio-button>
+        <cds-radio-button label-text="Company gateway" value="gateway"></cds-radio-button>
+        <cds-radio-button label-text="OpenRouter" value="openrouter"></cds-radio-button>
+        <cds-radio-button label-text="Amazon Bedrock" value="bedrock"></cds-radio-button>
+        <cds-radio-button label-text="Google Vertex AI" value="vertex"></cds-radio-button>
+        <cds-radio-button label-text="Claude Code on this machine (claude -p)" value="claude-code"></cds-radio-button>
+      </cds-radio-button-group>
+      <cds-password-input label="Anthropic API key" placeholder="Set, never shown" size="md" helper-text="Kept in the macOS Keychain. Paste a new key to replace it." hide-password-label="Hide key" show-password-label="Show key"></cds-password-input>
+      <cds-select label-text="Model for planning" size="md" value="opus" helper-text="Plans a goal and reviews its steps">
+        <cds-select-item value="opus">Claude Opus</cds-select-item>
+        <cds-select-item value="sonnet">Claude Sonnet</cds-select-item>
+        <cds-select-item value="haiku">Claude Haiku</cds-select-item>
+      </cds-select>
+      <cds-select label-text="Model for edits and tools" size="md" value="sonnet" helper-text="Runs read_file, grep and edits">
+        <cds-select-item value="opus">Claude Opus</cds-select-item>
+        <cds-select-item value="sonnet">Claude Sonnet</cds-select-item>
+        <cds-select-item value="haiku">Claude Haiku</cds-select-item>
+      </cds-select>
+      <cds-stack orientation="horizontal" gap="5">
+        <cds-button kind="tertiary" size="md">Test connection</cds-button>
+        <cds-inline-loading status="finished">Connected in 0.4 s</cds-inline-loading>
+      </cds-stack>
+    </cds-stack>
+  </div>
+
+  <div id="p-keys" role="tabpanel" aria-labelledby="t-keys" hidden>
+    <cds-stack gap="5">
+      <p class="cds--type-body-01 cds--tab-content">Every secret TeaIDE holds, by name and where it is used. Values are never shown.</p>
+      <cds-table size="sm">
+        <cds-table-toolbar slot="toolbar" size="sm">
+          <cds-table-toolbar-content size="sm">
+            <cds-table-toolbar-search persistent size="sm" placeholder="Search keys"></cds-table-toolbar-search>
+            <cds-button kind="ghost" size="sm">Add key<svg data-i="add/16" slot="icon"></svg></cds-button>
+          </cds-table-toolbar-content>
+        </cds-table-toolbar>
+        <cds-table-head>
+          <cds-table-header-row>
+            <cds-table-header-cell>Name</cds-table-header-cell>
+            <cds-table-header-cell>Used by</cds-table-header-cell>
+            <cds-table-header-cell>State</cds-table-header-cell>
+            <cds-table-header-cell><span class="cds--visually-hidden">Actions</span></cds-table-header-cell>
+          </cds-table-header-row>
+        </cds-table-head>
+        <cds-table-body>
+          <cds-table-row>
+            <cds-table-cell>Anthropic API key</cds-table-cell><cds-table-cell>Models</cds-table-cell>
+            <cds-table-cell><cds-shape-indicator kind="stable" label="Set" text-size="12"></cds-shape-indicator></cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-overflow-menu size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Actions for Anthropic API key</span><cds-overflow-menu-body flipped><cds-overflow-menu-item>Replace</cds-overflow-menu-item><cds-overflow-menu-item danger divider>Remove</cds-overflow-menu-item></cds-overflow-menu-body></cds-overflow-menu></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell>GitHub token</cds-table-cell><cds-table-cell>GitHub</cds-table-cell>
+            <cds-table-cell><cds-shape-indicator kind="stable" label="Set" text-size="12"></cds-shape-indicator></cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-overflow-menu size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Actions for GitHub token</span><cds-overflow-menu-body flipped><cds-overflow-menu-item>Replace</cds-overflow-menu-item><cds-overflow-menu-item danger divider>Remove</cds-overflow-menu-item></cds-overflow-menu-body></cds-overflow-menu></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell>Slack bot token</cds-table-cell><cds-table-cell>Slack</cds-table-cell>
+            <cds-table-cell><cds-shape-indicator kind="incomplete" label="Not set" text-size="12"></cds-shape-indicator></cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-overflow-menu size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Actions for Slack bot token</span><cds-overflow-menu-body flipped><cds-overflow-menu-item>Set</cds-overflow-menu-item></cds-overflow-menu-body></cds-overflow-menu></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell>Sentry auth token</cds-table-cell><cds-table-cell>Sentry</cds-table-cell>
+            <cds-table-cell><cds-shape-indicator kind="stable" label="Set" text-size="12"></cds-shape-indicator></cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-overflow-menu size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Actions for Sentry auth token</span><cds-overflow-menu-body flipped><cds-overflow-menu-item>Replace</cds-overflow-menu-item><cds-overflow-menu-item danger divider>Remove</cds-overflow-menu-item></cds-overflow-menu-body></cds-overflow-menu></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell>Gateway token</cds-table-cell><cds-table-cell>Gateway</cds-table-cell>
+            <cds-table-cell><cds-shape-indicator kind="informative" label="Locked" text-size="12"></cds-shape-indicator></cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-toggletip alignment="bottom-right"><span slot="trigger"><svg data-i="locked/16"></svg></span><p slot="body-text">Acme's org policy sets this token. Ask an org owner to change it.</p></cds-toggletip></cds-table-cell>
+          </cds-table-row>
+        </cds-table-body>
+      </cds-table>
+    </cds-stack>
+  </div>
+
+  <div id="p-budgets" role="tabpanel" aria-labelledby="t-budgets" class="cds--tab-content" hidden>
+    <cds-stack gap="7">
+      <cds-number-input label="Per goal, USD" value="5" min="1" max="100" step="1" size="md" helper-text="From 1 to 100. A goal stops and asks when it reaches this."></cds-number-input>
+      <cds-number-input label="Per day, USD" value="40" min="1" max="500" step="5" size="md" helper-text="From 1 to 500, for all goals in sqlgg"></cds-number-input>
+      <cds-progress-bar label="Spent today" helper-text="$11.20 of $40.00" value="28" max="100" size="small"></cds-progress-bar>
+      <cds-select label-text="At the limit" size="md" value="ask" helper-text="Ask pauses the goal and puts a question in the Agents panel">
+        <cds-select-item value="ask">Ask before going on</cds-select-item>
+        <cds-select-item value="stop">Stop the goal</cds-select-item>
+        <cds-select-item value="warn">Warn and go on</cds-select-item>
+      </cds-select>
+    </cds-stack>
+  </div>
+
+  <div id="p-autonomy" role="tabpanel" aria-labelledby="t-autonomy" class="cds--tab-content" hidden>
+    <cds-stack gap="7">
+      <cds-checkbox-group legend-text="Agents may, without asking">
+        <cds-checkbox checked>Read files (read_file, directory_tree)</cds-checkbox>
+        <cds-checkbox checked>Search the project (search_files, grep)</cds-checkbox>
+        <cds-checkbox checked>Edit files in their own worktree</cds-checkbox>
+        <cds-checkbox checked>Run dune build and dune test</cds-checkbox>
+        <cds-checkbox>Install opam packages</cds-checkbox>
+        <cds-checkbox>Reach the network</cds-checkbox>
+        <cds-checkbox disabled>Push to GitHub (locked by org)</cds-checkbox>
+      </cds-checkbox-group>
+      <cds-inline-notification kind="info" low-contrast hide-close-button title="Edits still wait for review" subtitle="Nothing lands in your branch until you accept it."></cds-inline-notification>
+    </cds-stack>
+  </div>
+
+  <div id="p-language" role="tabpanel" aria-labelledby="t-language" class="cds--tab-content" hidden>
+    <cds-stack gap="7">
+      <cds-select label-text="Interface language" size="md" value="en" helper-text="The browser's language is the default">
+        <cds-select-item value="en">English</cds-select-item>
+        <cds-select-item value="ru">Russian</cds-select-item>
+        <cds-select-item value="de">German</cds-select-item>
+      </cds-select>
+      <cds-radio-button-group legend-text="Words you type to TeaIDE" name="words" orientation="vertical" value="all">
+        <cds-radio-button label-text="Every installed language" value="all" checked></cds-radio-button>
+        <cds-radio-button label-text="Only the interface language" value="one"></cds-radio-button>
+      </cds-radio-button-group>
+    </cds-stack>
+  </div>
+
+  <cds-button slot="actions" kind="secondary">Cancel</cds-button>
+  <cds-button slot="actions" kind="primary">Save</cds-button>
+</cds-side-panel>
+</body>
+</html>

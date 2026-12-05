@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>3. Invite a person (modal)</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code NAV_EXPLORER=active-->
+<!--#include _ide-main.html-->
+
+<!-- Invite a person: a transactional modal (sm) with a one-column form, Cancel then Invite -->
+<cds-modal open size="sm" prevent-close-on-click-outside>
+  <cds-modal-header>
+    <cds-modal-close-button></cds-modal-close-button>
+    <cds-modal-label>sqlgg</cds-modal-label>
+    <cds-modal-heading>Invite a person</cds-modal-heading>
+  </cds-modal-header>
+  <cds-modal-body>
+    <cds-stack gap="6">
+      <cds-text-input label="Email" placeholder="name@example.com" size="md" data-modal-primary-focus helper-text="They get a link to this session"></cds-text-input>
+      <cds-select label-text="Role" size="md" value="reviewer" helper-text="Reviews agents' changes and answers their questions. Cannot change settings or keys.">
+        <cds-select-item value="viewer">Viewer</cds-select-item>
+        <cds-select-item value="reviewer">Reviewer</cds-select-item>
+        <cds-select-item value="editor">Editor</cds-select-item>
+        <cds-select-item value="owner">Owner</cds-select-item>
+      </cds-select>
+      <cds-textarea label="Note (optional)" rows="2" placeholder="Can you look at the nullability check?"></cds-textarea>
+    </cds-stack>
+  </cds-modal-body>
+  <cds-modal-footer>
+    <cds-modal-footer-button kind="secondary" data-modal-close>Cancel</cds-modal-footer-button>
+    <cds-modal-footer-button kind="primary">Invite</cds-modal-footer-button>
+  </cds-modal-footer>
+</cds-modal>
+</body>
+</html>

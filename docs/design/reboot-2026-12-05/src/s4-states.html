@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>4. Widget states</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Tiles NAV_WIDGETS=active-->
+<main id="main" class="cds--content mk-page mk-rail">
+  <cds-page-header full-width-grid>
+    <cds-page-header-breadcrumb>
+      <cds-breadcrumb size="sm" no-trailing-slash>
+        <cds-breadcrumb-item><cds-breadcrumb-link href="#">sqlgg</cds-breadcrumb-link></cds-breadcrumb-item>
+      </cds-breadcrumb>
+    </cds-page-header-breadcrumb>
+    <cds-page-header-content title="Widgets" title-level="h1">
+      <cds-stack slot="page-actions" orientation="horizontal" gap="0">
+        <cds-button kind="primary" size="md">New widget<svg data-i="add/16" slot="icon"></svg></cds-button>
+      </cds-stack>
+      <cds-page-header-content-text>Four widgets from sqlgg, one in each state a widget can be in: empty, loading, waiting and failed.</cds-page-header-content-text>
+    </cds-page-header-content>
+  </cds-page-header>
+
+  <!-- Widgets are tiles in the condensed grid (1 px gutter); each is a Layer with a contained-list bar -->
+  <cds-layer>
+  <div class="cds--css-grid cds--css-grid--full-width cds--css-grid--condensed mk-tiles">
+    <!-- Empty: Carbon Labs empty state, small, no-data illustration -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+      <cds-layer with-background class="mk-fill">
+        <cds-contained-list label="Pull requests · GitHub" kind="on-page" size="md">
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Widget actions</span></cds-icon-button>
+        </cds-contained-list>
+        <div class="mk-inset">
+          <clabs-empty-state size="sm" kind="noData" illustration-theme="dark" title="No open pull requests" subtitle="Pull requests on sqlgg show here as soon as someone opens one.">
+            <cds-link slot="link" href="#">Open sqlgg on GitHub</cds-link>
+          </clabs-empty-state>
+        </div>
+      </cds-layer>
+    </div>
+
+    <!-- Loading: skeletons in the shape of what is coming -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+      <cds-layer with-background class="mk-fill">
+        <cds-contained-list label="Latest issues · Sentry" kind="on-page" size="md">
+        </cds-contained-list>
+        <div class="mk-inset">
+          <cds-stack gap="6">
+            <cds-inline-loading status="active">Loading issues from Sentry</cds-inline-loading>
+            <cds-skeleton-text type="heading" width="60%"></cds-skeleton-text>
+            <cds-skeleton-text paragraph line-count="3"></cds-skeleton-text>
+            <cds-skeleton-text paragraph line-count="2" width="80%"></cds-skeleton-text>
+          </cds-stack>
+        </div>
+      </cds-layer>
+    </div>
+
+    <!-- Waiting: the empty state again, with the one way out and a dismiss -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+      <cds-layer with-background class="mk-fill">
+        <cds-contained-list label="Threads · Slack" kind="on-page" size="md">
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="overflow-menu--vertical/16" slot="icon"></svg><span slot="tooltip-content">Widget actions</span></cds-icon-button>
+        </cds-contained-list>
+        <div class="mk-inset">
+          <clabs-empty-state size="sm" kind="notifications" illustration-theme="dark" title="Waiting for Slack" subtitle="Slack is off for sqlgg. Turn it on to see the threads that mention the project.">
+            <cds-button slot="action" kind="tertiary" size="sm">Turn on</cds-button>
+            <cds-link slot="link" href="#">Hide</cds-link>
+          </clabs-empty-state>
+        </div>
+      </cds-layer>
+    </div>
+
+    <!-- Failed: an actionable inline notification, low contrast, with the fix as its action -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+      <cds-layer with-background class="mk-fill">
+        <cds-contained-list label="Releases · Sentry" kind="on-page" size="md">
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="renew/16" slot="icon"></svg><span slot="tooltip-content">Try again</span></cds-icon-button>
+        </cds-contained-list>
+        <div class="mk-inset">
+          <cds-actionable-notification kind="error" low-contrast hide-close-button title="Sentry rejected the token" subtitle="It expired on 3 December. Replace it in Settings, Keys.">
+            <cds-actionable-notification-button slot="action">Replace token</cds-actionable-notification-button>
+          </cds-actionable-notification>
+        </div>
+      </cds-layer>
+    </div>
+  </div>
+  </cds-layer>
+</main>
+</body>
+</html>

@@ -1,0 +1,202 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>4. Integrations widget, full screen</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code NAV_WIDGETS=active-->
+<main id="main" class="cds--content mk-page mk-rail">
+  <cds-page-header full-width-grid>
+    <cds-page-header-breadcrumb>
+      <cds-breadcrumb size="sm" no-trailing-slash>
+        <cds-breadcrumb-item><cds-breadcrumb-link href="s4-widgets.html">Widgets</cds-breadcrumb-link></cds-breadcrumb-item>
+      </cds-breadcrumb>
+      <div slot="page-actions">
+        <cds-icon-button kind="ghost" size="md" align="bottom"><svg data-i="minimize/16" slot="icon"></svg><span slot="tooltip-content">Back to the dock</span></cds-icon-button>
+        <cds-icon-button kind="ghost" size="md" align="bottom-right"><svg data-i="overflow-menu--horizontal/16" slot="icon"></svg><span slot="tooltip-content">More actions</span></cds-icon-button>
+      </div>
+    </cds-page-header-breadcrumb>
+    <cds-page-header-content title="Integrations" title-level="h1">
+      <cds-page-header-content-text>What TeaIDE and its agents can reach in sqlgg, and the tools each integration gives them.</cds-page-header-content-text>
+    </cds-page-header-content>
+  </cds-page-header>
+
+  <cds-layer>
+  <div class="cds--css-grid cds--css-grid--full-width cds--css-grid--condensed">
+    <!-- The integrations: a contained list; the selected one opens on the right -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-4">
+      <cds-layer with-background class="mk-fill">
+        <cds-table size="sm" is-selectable radio>
+          <cds-table-header-title slot="title">Integrations</cds-table-header-title>
+          <cds-table-head>
+            <cds-table-header-row selection-name="integration">
+              <cds-table-header-cell>Name</cds-table-header-cell>
+              <cds-table-header-cell>State</cds-table-header-cell>
+            </cds-table-header-row>
+          </cds-table-head>
+          <cds-table-body>
+            <cds-table-row selection-name="integration" selected><cds-table-cell>Files (workspace)</cds-table-cell><cds-table-cell><cds-shape-indicator kind="stable" label="On" text-size="12"></cds-shape-indicator></cds-table-cell></cds-table-row>
+            <cds-table-row selection-name="integration"><cds-table-cell>GitHub</cds-table-cell><cds-table-cell><cds-shape-indicator kind="stable" label="On" text-size="12"></cds-shape-indicator></cds-table-cell></cds-table-row>
+            <cds-table-row selection-name="integration"><cds-table-cell>Slack</cds-table-cell><cds-table-cell><cds-shape-indicator kind="incomplete" label="Off" text-size="12"></cds-shape-indicator></cds-table-cell></cds-table-row>
+            <cds-table-row selection-name="integration"><cds-table-cell>Sentry</cds-table-cell><cds-table-cell><cds-shape-indicator kind="failed" label="Failed" text-size="12"></cds-shape-indicator></cds-table-cell></cds-table-row>
+          </cds-table-body>
+        </cds-table>
+      </cds-layer>
+    </div>
+
+    <!-- Files (workspace): status, mode, how it connects, then its tools -->
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-12">
+      <cds-layer with-background class="mk-fill">
+      <div class="cds--subgrid cds--subgrid--wide cds--subgrid--with-row-gap">
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-12">
+          <div class="cds--stack-vertical cds--stack-scale-5 mk-section">
+            <h2 class="cds--type-heading-03">Files (workspace)</h2>
+            <cds-stack orientation="horizontal" gap="5">
+              <cds-icon-indicator kind="succeeded" label="Connected" size="16"></cds-icon-indicator>
+              <cds-tag size="md" type="gray">Built in</cds-tag>
+              <cds-tag size="md" type="gray">41 tools</cds-tag>
+            </cds-stack>
+          </div>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-5">
+          <cds-select label-text="Mode" size="md" value="review" helper-text="Agents write into their own worktree; you accept each change">
+            <cds-select-item value="off">Off</cds-select-item>
+            <cds-select-item value="read">Read only</cds-select-item>
+            <cds-select-item value="review">Read, and write through review</cds-select-item>
+          </cds-select>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-7">
+          <cds-structured-list condensed>
+            <cds-structured-list-head>
+              <cds-structured-list-header-row>
+                <cds-structured-list-header-cell>How it connects</cds-structured-list-header-cell>
+                <cds-structured-list-header-cell></cds-structured-list-header-cell>
+              </cds-structured-list-header-row>
+            </cds-structured-list-head>
+            <cds-structured-list-body>
+              <cds-structured-list-row><cds-structured-list-cell>Root</cds-structured-list-cell><cds-structured-list-cell><code class="cds--type-code-01">~/Work/sqlgg</code></cds-structured-list-cell></cds-structured-list-row>
+              <cds-structured-list-row><cds-structured-list-cell>Runs</cds-structured-list-cell><cds-structured-list-cell>Inside TeaIDE, no network</cds-structured-list-cell></cds-structured-list-row>
+              <cds-structured-list-row><cds-structured-list-cell>Hidden</cds-structured-list-cell><cds-structured-list-cell><code class="cds--type-code-01">.git  _build  _opam</code></cds-structured-list-cell></cds-structured-list-row>
+            </cds-structured-list-body>
+          </cds-structured-list>
+        </div>
+        <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-12">
+      <cds-table size="sm">
+        <cds-table-header-title slot="title">Tools</cds-table-header-title>
+        <cds-table-header-description slot="description">Each tool can become a widget of its own.</cds-table-header-description>
+        <cds-table-toolbar slot="toolbar" size="sm">
+          <cds-table-toolbar-content size="sm">
+            <cds-table-toolbar-search persistent size="sm" placeholder="Search 41 tools"></cds-table-toolbar-search>
+            <cds-multi-select size="sm" type="inline" label="Categories: all 23" title-text="" filterable>
+              <cds-multi-select-item value="read">Read</cds-multi-select-item>
+              <cds-multi-select-item value="write">Write</cds-multi-select-item>
+              <cds-multi-select-item value="browse">Browse</cds-multi-select-item>
+              <cds-multi-select-item value="search">Search</cds-multi-select-item>
+              <cds-multi-select-item value="events">Events</cds-multi-select-item>
+              <cds-multi-select-item value="git">Git</cds-multi-select-item>
+              <cds-multi-select-item value="issues">Issues</cds-multi-select-item>
+              <cds-multi-select-item value="pull-requests">Pull requests</cds-multi-select-item>
+              <cds-multi-select-item value="ci">CI</cds-multi-select-item>
+              <cds-multi-select-item value="messages">Messages</cds-multi-select-item>
+              <cds-multi-select-item value="channels">Channels</cds-multi-select-item>
+              <cds-multi-select-item value="errors">Errors</cds-multi-select-item>
+              <cds-multi-select-item value="releases">Releases</cds-multi-select-item>
+              <cds-multi-select-item value="metrics">Metrics</cds-multi-select-item>
+              <cds-multi-select-item value="logs">Logs</cds-multi-select-item>
+              <cds-multi-select-item value="calendar">Calendar</cds-multi-select-item>
+              <cds-multi-select-item value="docs">Docs</cds-multi-select-item>
+              <cds-multi-select-item value="tickets">Tickets</cds-multi-select-item>
+              <cds-multi-select-item value="deploys">Deploys</cds-multi-select-item>
+              <cds-multi-select-item value="secrets">Secrets</cds-multi-select-item>
+              <cds-multi-select-item value="packages">Packages</cds-multi-select-item>
+              <cds-multi-select-item value="tests">Tests</cds-multi-select-item>
+              <cds-multi-select-item value="other">Other</cds-multi-select-item>
+            </cds-multi-select>
+          </cds-table-toolbar-content>
+        </cds-table-toolbar>
+        <cds-table-head>
+          <cds-table-header-row>
+            <cds-table-header-cell>Tool</cds-table-header-cell>
+            <cds-table-header-cell>Category</cds-table-header-cell>
+            <cds-table-header-cell>What it does</cds-table-header-cell>
+            <cds-table-header-cell><span class="cds--visually-hidden">Action</span></cds-table-header-cell>
+          </cds-table-header-row>
+        </cds-table-head>
+        <cds-table-body>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">read_file</code></cds-table-cell>
+            <cds-table-cell>Read</cds-table-cell>
+            <cds-table-cell>Read one file as text</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">read_multiple_files</code></cds-table-cell>
+            <cds-table-cell>Read</cds-table-cell>
+            <cds-table-cell>Read several files in one call</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">get_file_info</code></cds-table-cell>
+            <cds-table-cell>Read</cds-table-cell>
+            <cds-table-cell>Size, times and permissions of a path</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">directory_tree</code></cds-table-cell>
+            <cds-table-cell>Browse</cds-table-cell>
+            <cds-table-cell>The tree under a folder, as JSON</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">list_directory</code></cds-table-cell>
+            <cds-table-cell>Browse</cds-table-cell>
+            <cds-table-cell>Files and folders in one folder</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">search_files</code></cds-table-cell>
+            <cds-table-cell>Search</cds-table-cell>
+            <cds-table-cell>Find paths matching a pattern</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">grep</code></cds-table-cell>
+            <cds-table-cell>Search</cds-table-cell>
+            <cds-table-cell>Find lines matching a regular expression</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">write_file</code></cds-table-cell>
+            <cds-table-cell>Write</cds-table-cell>
+            <cds-table-cell>Create or overwrite a file, through review</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">edit_file</code></cds-table-cell>
+            <cds-table-cell>Write</cds-table-cell>
+            <cds-table-cell>Replace lines in a file, through review</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+          <cds-table-row>
+            <cds-table-cell><code class="cds--type-code-01">move_file</code></cds-table-cell>
+            <cds-table-cell>Write</cds-table-cell>
+            <cds-table-cell>Move or rename, through review</cds-table-cell>
+            <cds-table-cell class="mk-control-cell"><cds-button kind="ghost" size="sm">Make widget</cds-button></cds-table-cell>
+          </cds-table-row>
+        </cds-table-body>
+      </cds-table>
+      <cds-pagination size="sm" page-size="10" total-items="41">
+        <cds-select-item value="10">10</cds-select-item>
+        <cds-select-item value="25">25</cds-select-item>
+        <cds-select-item value="50">50</cds-select-item>
+      </cds-pagination>
+        </div>
+      </div>
+      </cds-layer>
+    </div>
+  </div>
+  </cds-layer>
+</main>
+</body>
+</html>

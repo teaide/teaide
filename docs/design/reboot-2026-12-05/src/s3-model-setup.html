@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>3. Model setup (narrow tearsheet)</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code NAV_EXPLORER=active-->
+<!--#include _ide-main.html-->
+
+<!-- First-run model setup: a narrow tearsheet create flow (one column, footer Cancel then Connect) -->
+<cds-tearsheet open variant="narrow" prevent-close-on-click-outside>
+  <cds-tearsheet-header>
+    <cds-tearsheet-header-content title="Connect a model">
+      <label slot="label">Settings · Models</label>
+      <span slot="description">Agents need one model provider. You can add more later in Settings.</span>
+    </cds-tearsheet-header-content>
+  </cds-tearsheet-header>
+  <cds-tearsheet-body>
+    <div slot="main-content">
+      <cds-stack gap="7">
+        <cds-radio-button-group legend-text="Provider" name="provider-setup" orientation="vertical" value="gateway">
+          <cds-radio-button label-text="Anthropic" value="anthropic"></cds-radio-button>
+          <cds-radio-button label-text="Company gateway" value="gateway" checked></cds-radio-button>
+          <cds-radio-button label-text="OpenRouter" value="openrouter"></cds-radio-button>
+          <cds-radio-button label-text="Amazon Bedrock" value="bedrock"></cds-radio-button>
+          <cds-radio-button label-text="Google Vertex AI" value="vertex"></cds-radio-button>
+          <cds-radio-button label-text="Claude Code on this machine" value="claude-code"></cds-radio-button>
+        </cds-radio-button-group>
+        <cds-text-input label="Gateway URL" value="https://llm.acme.internal/v1" size="md" helper-text="Your org's OpenAI-compatible or Anthropic-compatible endpoint"></cds-text-input>
+        <cds-password-input label="Gateway token" placeholder="Set, never shown" size="md" helper-text="Kept in the macOS Keychain" hide-password-label="Hide token" show-password-label="Show token"></cds-password-input>
+        <cds-stack orientation="horizontal" gap="5">
+          <cds-button kind="tertiary" size="md">Test connection</cds-button>
+          <cds-inline-loading status="active">Testing…</cds-inline-loading>
+        </cds-stack>
+      </cds-stack>
+    </div>
+  </cds-tearsheet-body>
+  <cds-tearsheet-footer data-props='{"actions":[{"kind":"secondary","label":"Cancel"},{"kind":"primary","label":"Connect"}]}'></cds-tearsheet-footer>
+</cds-tearsheet>
+</body>
+</html>

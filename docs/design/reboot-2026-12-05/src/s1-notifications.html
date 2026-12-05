@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>1. Classic IDE with the notifications panel</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code NAV_EXPLORER=active-->
+<!--#include _ide-main.html-->
+
+<!-- The bell opens Carbon's notifications panel (IBM Products pattern, core web component in 2.66) -->
+<cds-notification-panel id="notifications-panel" open title-text="Notifications" today-text="Today" previous-text="Previous" dismiss-all-label="Dismiss all" donot-disturb-label="Do not disturb" empty-state-label="You have no notifications">
+  <cds-notification slot="today" type="warning" data-ago="2">
+    <span slot="title">Widget maker asks: strict or warn?</span>
+    <span slot="description">Add nullability check to query catalog waits for your answer.</span>
+  </cds-notification>
+  <cds-notification slot="today" type="success" data-ago="9">
+    <span slot="title">3 changes ready for review</span>
+    <span slot="description">dune test passed, 48 tests. Open the review queue to accept them.</span>
+  </cds-notification>
+  <cds-notification slot="today" type="error" data-ago="41">
+    <span slot="title">Sentry rejected the token</span>
+    <span slot="description">The Sentry widgets stopped. Replace the token in Settings, Keys.</span>
+  </cds-notification>
+  <cds-notification slot="previous" type="informational" data-ago="1500">
+    <span slot="title">Tanya Rao joined sqlgg</span>
+    <span slot="description">Invited by Mira Lind as a reviewer.</span>
+  </cds-notification>
+  <cds-notification-footer slot="footer" view-all-label="View all (14)"></cds-notification-footer>
+</cds-notification-panel>
+</body>
+</html>

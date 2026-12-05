@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>2. Agent review</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Review NAV_REVIEW=active-->
+<main id="main" class="cds--content mk-page mk-rail">
+  <div id="review-content">
+    <!-- Page header (composable cds-page-header): breadcrumb bar, content with status and the decision, tabs -->
+    <cds-page-header full-width-grid>
+      <cds-page-header-breadcrumb>
+        <cds-breadcrumb size="sm" no-trailing-slash>
+          <cds-breadcrumb-item><cds-breadcrumb-link href="#">sqlgg</cds-breadcrumb-link></cds-breadcrumb-item>
+          <cds-breadcrumb-item><cds-breadcrumb-link href="#">Review queue</cds-breadcrumb-link></cds-breadcrumb-item>
+        </cds-breadcrumb>
+        <div slot="page-actions">
+          <cds-icon-button kind="ghost" size="md" align="bottom"><svg data-i="launch/16" slot="icon"></svg><span slot="tooltip-content">Open in Code layout</span></cds-icon-button>
+          <cds-icon-button kind="ghost" size="md" align="bottom-right"><svg data-i="overflow-menu--horizontal/16" slot="icon"></svg><span slot="tooltip-content">More actions</span></cds-icon-button>
+        </div>
+      </cds-page-header-breadcrumb>
+      <cds-page-header-content title="Add nullability check to query catalog" title-level="h1">
+        <cds-stack slot="contextual-actions" orientation="horizontal" gap="5">
+          <cds-icon-indicator kind="pending" label="Needs review" size="16"></cds-icon-indicator>
+          <cds-tag size="md" type="gray">Widget maker</cds-tag>
+        </cds-stack>
+        <cds-stack slot="page-actions" orientation="horizontal" gap="0">
+          <cds-button kind="secondary" size="md">Request changes</cds-button>
+          <cds-button kind="primary" size="md">Accept<svg data-i="checkmark/16" slot="icon"></svg></cds-button>
+        </cds-stack>
+        <cds-page-header-content-text>3 files changed, 41 lines added and 6 removed in 5 steps · $1.84 of $5.00 budget · started 10:38 by Mira Lind</cds-page-header-content-text>
+      </cds-page-header-content>
+      <cds-page-header-tabs>
+        <cds-tabs value="changes" size="md">
+          <cds-tab value="changes">Changes</cds-tab>
+          <cds-tab value="checks">Checks</cds-tab>
+          <cds-tab value="conversation">Conversation</cds-tab>
+          <cds-tab value="timeline" class="mk-below-lg">Timeline</cds-tab>
+        </cds-tabs>
+      </cds-page-header-tabs>
+    </cds-page-header>
+
+    <!-- The review: a file list and the diff, regions of one condensed grid -->
+    <cds-layer>
+    <div class="cds--css-grid cds--css-grid--full-width cds--css-grid--condensed">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-4">
+        <cds-layer with-background>
+          <cds-contained-list label="Changed files" kind="on-page" size="md">
+            <cds-ai-label slot="action" size="xs" alignment="bottom-left">
+              <div slot="body-text">
+                <p class="cds--type-label-01">AI explained</p>
+                <p class="cds--type-heading-compact-02">Written by Widget maker</p>
+                <p class="cds--type-body-01">These three files were changed by an agent. A file loses the AI mark once you edit it.</p>
+              </div>
+            </cds-ai-label>
+            <cds-contained-list-item clickable><svg data-i="document/16" slot="icon"></svg>lib/catalog.ml</cds-contained-list-item>
+            <cds-contained-list-item clickable><svg data-i="document/16" slot="icon"></svg>test/catalog_test.ml</cds-contained-list-item>
+            <cds-contained-list-item clickable><svg data-i="document/16" slot="icon"></svg>test/nullability.sql</cds-contained-list-item>
+          </cds-contained-list>
+        </cds-layer>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-12">
+        <cds-contained-list kind="on-page" size="md">
+          <span slot="label">lib/catalog.ml · +28 −4</span>
+          <cds-content-switcher slot="action" size="sm" low-contrast icon value="unified">
+            <cds-content-switcher-item icon value="unified"><svg data-i="list/16"></svg><span slot="tooltip-content">Unified diff</span></cds-content-switcher-item>
+            <cds-content-switcher-item icon value="split"><svg data-i="split-screen/16"></svg><span slot="tooltip-content">Split diff</span></cds-content-switcher-item>
+          </cds-content-switcher>
+          <cds-icon-button slot="action" kind="ghost" size="sm" align="bottom-right"><svg data-i="chat--launch/16" slot="icon"></svg><span slot="tooltip-content">Comment on a line</span></cds-icon-button>
+        </cds-contained-list>
+<pre class="mk-code mk-diff cds--type-code-02" aria-label="Diff of lib/catalog.ml"><span class="hunk cds--type-label-01">@@ −14,6 +14,26 @@ type entry</span>
+<span class="ln cds--type-code-01">14</span>  schema : column list;
+<span class="ln cds--type-code-01">15</span>}
+<span class="ln cds--type-code-01">16</span>
+<span class="add"><span class="ln cds--type-code-01">17</span>+<span class="kw">type</span> nullable_columns = <span class="ct">`Nullable_columns</span> <span class="kw">of</span> <span class="ty">string</span> list</span>
+<span class="add"><span class="ln cds--type-code-01">18</span>+</span>
+<span class="add"><span class="ln cds--type-code-01">19</span>+<span class="kw">let</span> <span class="fn">nullable</span> entry =</span>
+<span class="add"><span class="ln cds--type-code-01">20</span>+  <span class="ty">List</span>.filter (<span class="kw">fun</span> c -&gt; c.nullability = <span class="ty">Type</span>.<span class="ct">Nullable</span>) entry.schema</span>
+<span class="add"><span class="ln cds--type-code-01">21</span>+</span>
+<span class="add"><span class="ln cds--type-code-01">22</span>+<span class="kw">let</span> <span class="fn">check_nullability</span> ~policy entry =</span>
+<span class="add"><span class="ln cds--type-code-01">23</span>+  <span class="kw">match</span> nullable entry, policy <span class="kw">with</span></span>
+<span class="add"><span class="ln cds--type-code-01">24</span>+  | [], _ -&gt; <span class="ct">Ok</span> entry</span>
+<span class="add"><span class="ln cds--type-code-01">25</span>+  | cols, <span class="ct">`Warn</span> -&gt;</span>
+<span class="add"><span class="ln cds--type-code-01">26</span>+    <span class="ty">Log</span>.warn <span class="st">"%d nullable columns in %s"</span> (<span class="ty">List</span>.length cols) entry.query;</span>
+<span class="add"><span class="ln cds--type-code-01">27</span>+    <span class="ct">Ok</span> entry</span>
+<span class="add"><span class="ln cds--type-code-01">28</span>+  | cols, <span class="ct">`Strict</span> -&gt;</span>
+<span class="add"><span class="ln cds--type-code-01">29</span>+    <span class="ct">Error</span> (<span class="ct">`Nullable_columns</span> (<span class="ty">List</span>.map (<span class="kw">fun</span> c -&gt; c.name) cols))</span>
+<span class="ln cds--type-code-01">30</span>
+<span class="del"><span class="ln cds--type-code-01">  </span>−<span class="kw">let</span> <span class="fn">add</span> catalog entry = entry :: catalog</span>
+<span class="add"><span class="ln cds--type-code-01">31</span>+<span class="kw">let</span> <span class="fn">add</span> catalog ~policy entry =</span>
+<span class="add"><span class="ln cds--type-code-01">32</span>+  <span class="ty">Result</span>.map (<span class="kw">fun</span> e -&gt; e :: catalog) (check_nullability ~policy entry)</span>
+<span class="ln cds--type-code-01">33</span>
+<span class="hunk cds--type-label-01">@@ −24,4 +44,6 @@ let of_statements</span>
+<span class="del"><span class="ln cds--type-code-01">  </span>−<span class="kw">let</span> <span class="fn">of_statements</span> stmts = <span class="ty">List</span>.fold_left add [] stmts</span>
+<span class="add"><span class="ln cds--type-code-01">44</span>+<span class="kw">let</span> <span class="fn">of_statements</span> ~policy stmts =</span>
+<span class="add"><span class="ln cds--type-code-01">45</span>+  <span class="ty">List</span>.fold_left</span>
+<span class="add"><span class="ln cds--type-code-01">46</span>+    (<span class="kw">fun</span> acc s -&gt; <span class="ty">Result</span>.bind acc (<span class="kw">fun</span> c -&gt; add c ~policy s))</span>
+<span class="add"><span class="ln cds--type-code-01">47</span>+    (<span class="ct">Ok</span> []) stmts</span>
+</pre>
+      </div>
+    </div>
+    </cds-layer>
+  </div>
+</main>
+
+<!-- The agent's timeline: a slide-in side panel (sm, 320 px) that narrows the page instead of covering it -->
+<cds-side-panel class="mk-lg-only" open slide-in size="sm" placement="right" title="Timeline" selector-page-content="#review-content" prevent-close-on-click-outside>
+  <span slot="subtitle">Widget maker · 5 steps · 4 min</span>
+  <cds-stack gap="6">
+    <cds-progress-indicator vertical>
+      <cds-progress-step state="complete" label="Read the catalog" secondary-label="10:38 · read_file lib/catalog.ml"></cds-progress-step>
+      <cds-progress-step state="complete" label="Find nullable columns" secondary-label="10:39 · grep, 6 hits"></cds-progress-step>
+      <cds-progress-step state="complete" label="Add check_nullability" secondary-label="10:40 · edit lib/catalog.ml"></cds-progress-step>
+      <cds-progress-step state="complete" label="Write a test" secondary-label="10:41 · edit test/catalog_test.ml"></cds-progress-step>
+      <cds-progress-step state="complete" label="Run dune test" secondary-label="10:42 · 48 passed"></cds-progress-step>
+    </cds-progress-indicator>
+    <cds-stack gap="3">
+      <h2 class="cds--type-heading-compact-01">Checks</h2>
+      <cds-icon-indicator kind="succeeded" label="dune build" size="16"></cds-icon-indicator>
+      <cds-icon-indicator kind="succeeded" label="dune test, 48 passed" size="16"></cds-icon-indicator>
+      <cds-icon-indicator kind="caution-minor" label="6 queries now warn" size="16"></cds-icon-indicator>
+    </cds-stack>
+    <cds-progress-bar label="Budget" helper-text="$1.84 of $5.00 spent" value="37" max="100" size="small"></cds-progress-bar>
+  </cds-stack>
+</cds-side-panel>
+</body>
+</html>

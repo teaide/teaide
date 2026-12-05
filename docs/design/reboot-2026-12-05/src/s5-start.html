@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<title>5. Start screen</title>
+<!--#include _head.html-->
+</head>
+<body class="cds--g100">
+<!--#include _header.html LAYOUT=Code-->
+<main id="main" class="cds--content mk-page mk-rail">
+  <!-- The 2x Grid, full width; expressive type only here and in the Store tile -->
+  <div class="cds--css-grid cds--css-grid--full-width mk-hero">
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-10">
+      <cds-stack gap="6">
+        <p class="cds--type-label-01 mk-helper">TeaIDE · Good morning, Mira</p>
+        <h1 class="cds--type-fluid-display-01">Open a project. Your agents pick up where they stopped.</h1>
+        <p class="cds--type-fluid-paragraph-01 mk-helper">Two goals ran overnight in sqlgg. One waits for your answer, three changes wait for review.</p>
+        <cds-stack orientation="horizontal" gap="0" class="mk-wrap">
+          <cds-button kind="primary" size="lg">Open folder<svg data-i="folder--open/20" slot="icon"></svg></cds-button>
+          <cds-button kind="tertiary" size="lg">Clone a repository<svg data-i="branch/20" slot="icon"></svg></cds-button>
+          <cds-button kind="ghost" size="lg">Connect over SSH<svg data-i="terminal/20" slot="icon"></svg></cds-button>
+        </cds-stack>
+      </cds-stack>
+    </div>
+    <div class="cds--css-grid-column cds--sm:col-span-0 cds--md:col-span-0 cds--lg:col-span-6 mk-hero-art">
+      <svg data-p="code--generation" data-size="192" aria-hidden="true"></svg>
+    </div>
+  </div>
+
+  <div class="cds--css-grid cds--css-grid--full-width">
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+      <cds-stack orientation="horizontal" gap="5" class="mk-section-head">
+        <h2 class="cds--type-heading-03">Recent projects</h2>
+        <cds-link href="#" size="md">All projects</cds-link>
+      </cds-stack>
+    </div>
+  </div>
+  <!-- Tiles sit in the condensed grid -->
+  <cds-layer>
+    <div class="cds--css-grid cds--css-grid--full-width cds--css-grid--condensed">
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+        <cds-clickable-tile href="s1-code.html" class="mk-fill">
+          <cds-stack gap="7">
+          <cds-stack gap="3">
+            <span class="cds--type-heading-compact-02">sqlgg</span>
+            <code class="cds--type-code-01 mk-helper">~/Work/sqlgg</code>
+            <span class="cds--type-body-compact-01 mk-helper">OCaml SQL code generator</span>
+          </cds-stack>
+          <cds-stack gap="3">
+            <cds-icon-indicator kind="in-progress" label="2 agents running" size="16"></cds-icon-indicator>
+            <span class="cds--type-label-01 mk-helper">10 minutes ago · main · 3 to review</span>
+          </cds-stack>
+          </cds-stack>
+        </cds-clickable-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+        <cds-clickable-tile href="s1-code.html" class="mk-fill">
+          <cds-stack gap="7">
+          <cds-stack gap="3">
+            <span class="cds--type-heading-compact-02">teaide</span>
+            <code class="cds--type-code-01 mk-helper">~/Home/teaide</code>
+            <span class="cds--type-body-compact-01 mk-helper">This IDE</span>
+          </cds-stack>
+          <cds-stack gap="3">
+            <cds-icon-indicator kind="succeeded" label="All goals done" size="16"></cds-icon-indicator>
+            <span class="cds--type-label-01 mk-helper">Yesterday · main</span>
+          </cds-stack>
+          </cds-stack>
+        </cds-clickable-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+        <cds-clickable-tile href="s1-code.html" class="mk-fill">
+          <cds-stack gap="7">
+          <cds-stack gap="3">
+            <span class="cds--type-heading-compact-02">dartea</span>
+            <code class="cds--type-code-01 mk-helper">~/Home/dartea</code>
+            <span class="cds--type-body-compact-01 mk-helper">Elm architecture for Dart</span>
+          </cds-stack>
+          <cds-stack gap="3">
+            <cds-icon-indicator kind="pending" label="1 goal waits for you" size="16"></cds-icon-indicator>
+            <span class="cds--type-label-01 mk-helper">3 days ago · feature/routing</span>
+          </cds-stack>
+          </cds-stack>
+        </cds-clickable-tile>
+      </div>
+      <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-4 cds--lg:col-span-4">
+        <cds-clickable-tile href="s1-code.html" class="mk-fill">
+          <cds-stack gap="7">
+          <cds-stack gap="3">
+            <span class="cds--type-heading-compact-02">parody</span>
+            <code class="cds--type-code-01 mk-helper">ssh mira@build-01:~/parody</code>
+            <span class="cds--type-body-compact-01 mk-helper">Over SSH</span>
+          </cds-stack>
+          <cds-stack gap="3">
+            <cds-icon-indicator kind="incomplete" label="Not connected" size="16"></cds-icon-indicator>
+            <span class="cds--type-label-01 mk-helper">Last week · main</span>
+          </cds-stack>
+          </cds-stack>
+        </cds-clickable-tile>
+      </div>
+    </div>
+  </cds-layer>
+
+  <div class="cds--css-grid cds--css-grid--full-width mk-store">
+    <div class="cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16">
+      <cds-layer>
+        <cds-clickable-tile href="#" class="mk-store-tile">
+          <div class="cds--subgrid cds--subgrid--wide">
+            <div class="cds--css-grid-column cds--sm:col-span-1 cds--md:col-span-1 cds--lg:col-span-2">
+              <svg data-p="marketplace" data-size="80" aria-hidden="true"></svg>
+            </div>
+            <div class="cds--css-grid-column cds--sm:col-span-3 cds--md:col-span-7 cds--lg:col-span-14">
+              <cds-stack gap="4">
+                <h2 class="cds--type-expressive-heading-04">IDE Store</h2>
+                <p class="cds--type-expressive-paragraph-01 mk-helper">Apps, widgets and agents people made for TeaIDE: a GLSL playground, a Sentry triage board, a review bot that knows OCaml.</p>
+                <span class="cds--type-body-compact-01 mk-link-text">Browse the Store &#8594;</span>
+              </cds-stack>
+            </div>
+          </div>
+        </cds-clickable-tile>
+      </cds-layer>
+    </div>
+  </div>
+</main>
+</body>
+</html>
