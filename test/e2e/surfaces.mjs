@@ -6,8 +6,9 @@
 // the palette, the notifications, the agent pane with a question card, the review screen, the review queue with an app's
 // install consent card, a decision toast, Invite a person, the IDE Store and an app's page, the project switcher, Connect
 // to a machine, Pair a phone, Set up a model, the Widgets gallery with a widget that builds, one that waits for an
-// integration and one that fails to build, a widget in a tab; then in Live tiles the start (launcher) screen, All apps, a
-// full-screen tile and the Integrations widget full screen. The agents run on a replay script (no model).
+// integration and one that fails to build, a widget in a tab, a project widget's consent pending at the control that
+// asked (D103); then in Live tiles the start (launcher) screen, All apps, a full-screen tile and the Integrations widget
+// full screen. The agents run on a replay script (no model).
 // A ratchet like shell/law0: surfaces.baseline holds the violation count per rule, surface and width, and the run
 // fails when a count rises or a surface does not open. Each surface's root is also run through IBM's Equal Access
 // accessibility checker (accessibility-checker-engine, Apache-2.0, the IBM_Accessibility ruleset), whose violations
@@ -47,6 +48,7 @@ const git = (...args) => execFileSync("git", ["-C", project, ...args], { encodin
 git("init", "-q", "-b", "main");
 git("config", "user.name", "Tester");
 git("config", "user.email", "tester@example.com");
+writeFileSync(join(project, ".git/info/exclude"), "widgets/Flip.elm\n", { flag: "a" });
 writeFileSync(join(project, "README.md"), "# Report\n\nExports the monthly report as CSV.\n");
 mkdirSync(join(project, "src"));
 writeFileSync(join(project, "src/report.ml"), 'let rows = [ ("January", 12); ("February", 9) ]\n');
@@ -187,8 +189,47 @@ const headerMenu = (selector) => async (page) => {
   await page.waitForSelector("cds-header-menu[expanded]", { timeout: 5000 });
 };
 
-// Each surface: how to open it, its root (what the rules measure), the pane the probe measures (none for a menu), and
-// whether it is left open for the next surface (`leave: "open"`) rather than closed.
+// A project widget (untrusted) whose button asks for consent at the control (D103), written when its surface first
+// opens so the widgets gallery measures the same cards as its baseline; a declined call leaves it as it was.
+const flip = () =>
+  existsSync(join(project, "widgets/Flip.elm")) ||
+  writeFileSync(
+    join(project, "widgets/Flip.elm"),
+    [
+      "module Flip exposing (main)",
+      "",
+      "import Git",
+      "import Json.Decode as Decode",
+      "import Json.Encode as Encode",
+      "import Live",
+      "import Widget",
+      "",
+      "",
+      "type Msg",
+      "    = Make",
+      "    | Made (Result String Decode.Value)",
+      "",
+      "",
+      "main : Live.Program Bool Msg (Widget.Widget Msg)",
+      "main =",
+      "    Live.program",
+      "        { init = ( False, Cmd.none )",
+      "        , update =",
+      "            \\msg _ ->",
+      "                case msg of",
+      "                    Make ->",
+      '                        ( True, Live.attempt Made (Git.gitCreateBranch (Encode.object [ ( "name", Encode.string "flip" ) ])) )',
+      "",
+      "                    Made _ ->",
+      "                        ( False, Cmd.none )",
+      '        , view = \\busy -> Widget.panel "Flip" (Widget.button "Make the branch flip" Make :: (if busy then [ Widget.calling "Make the branch flip" ] else []))',
+      "        , subscriptions = \\_ -> Sub.none",
+      "        }",
+      "",
+    ].join("\n"),
+  );
+// Each surface: how to open it, its root (what the rules measure), the pane the probe measures (none for a menu),
+// whether it is left open for the next surface (`leave: "open"`) rather than closed, and what undoes it once measured.
 const classic = [
   { name: "header", open: async () => {}, root: "cds-header, .wb-header", pane: null },
   { name: "palette", open: palette, root: "#finder", pane: "#finder cds-modal-body" },
@@ -294,6 +335,23 @@ const classic = [
     pane: ".wb-layer .wb-document:not([hidden]):has(#screen.wb-document-page)",
     leave: "open",
   },
+  {
+    name: "pending consent at the control",
+    open: async (page) => {
+      flip();
+      await command(page, "Show Widgets");
+      await front(page, "editors");
+      const card = ".wb-document:not([hidden]) #w-Flip";
+      await page.waitForSelector(card, { state: "attached", timeout: 60000 });
+      await page.locator(card).scrollIntoViewIfNeeded();
+      await page.waitForSelector(`${card} cds-button`, { timeout: 30000 });
+      if (!(await visible(page, `${card} [data-asking]`))) await page.locator(`${card} cds-button`, { hasText: "Make the branch flip" }).first().click();
+      await page.waitForSelector(`${card} [data-asking]`, { timeout: 15000 });
+    },
+    root: ".wb-document:not([hidden]) #w-Flip",
+    pane: ".wb-document:not([hidden]) #w-Flip",
+    undo: async (page) => await page.locator(".wb-document:not([hidden]) #w-Flip [data-asking] cds-button", { hasText: "Deny" }).first().click(),
+  },
 ];
 const tiles = [
   { name: "start screen", open: async (page) => await page.waitForSelector(".st-screen[data-start] .st-tile", { timeout: 30000 }), root: ".wb.st", pane: ".st-screen[data-start]" },
@@ -383,6 +441,7 @@ const sweep = async (page, width, list) => {
     }
     await frames(page);
     await measure(page, width, surface.name, surface);
+    if (surface.undo) await surface.undo(page).catch((error) => failures.push(`${width}, ${surface.name}: does not undo — ${String(error).split("\n")[0]}`));
     if (surface.leave !== "open") await escape(page);
   }
 };

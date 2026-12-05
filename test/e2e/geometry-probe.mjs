@@ -1,5 +1,6 @@
 // The geometry of one pane, measured in the page (geometry.mjs passes it to page.evaluate): the invariants of
-// docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees.
+// docs/design/DESIGN.md §4 "Insets" on the text, icons and boxes a person sees, a spinning glyph (a loading
+// indicator) at rest, since its turned box is not where it sits.
 //   inset    no text closer than the pane's inset to its frame's left or right edge (a frame is the pane, a card in
 //            it, a pane of its grid or split, a column of a built-in screen's grid, whose right side is a gutter
 //            unless it ends at the pane's), and the first line at least 8 px
@@ -54,6 +55,15 @@ export const probe = ({ pane: selector, inset, top }) => {
   const mark = (kind, box) => {
     if (found.marks.length < 60) found.marks.push({ kind, x: Math.round(box.left), y: Math.round(box.top), width: Math.round(box.width), height: Math.round(box.height) });
   };
+  const spinning = [];
+  const spun = (root) => {
+    for (const element of root.querySelectorAll("*")) {
+      if (/rotate/.test(getComputedStyle(element).animationName)) spinning.push([element, element.style.animation]);
+      if (element.shadowRoot) spun(element.shadowRoot);
+    }
+  };
+  for (const pane of panes) spun(pane);
+  for (const [element] of spinning) element.style.animation = "none";
   for (const pane of panes) {
     const paneBox = pane.getBoundingClientRect();
     const clippedBefore = (element) => {
@@ -593,6 +603,7 @@ export const probe = ({ pane: selector, inset, top }) => {
       }
     }
   }
+  for (const [element, animation] of spinning) element.style.animation = animation;
   for (const key of ["inset", "edge", "words", "rhythm", "clipped", "gaps", "fields"]) found[key] = [...new Set(found[key])];
   return found;
 };
