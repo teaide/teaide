@@ -337,17 +337,29 @@ let sources plan = List.filter_map (function Module { name; body } -> Some (name
 let () =
   Pbt.run
     [
-      Test.make ~name:"maker: whatever the model answers, only the person's layer changes and the project stays clean" ~count:(Pbt.count 60) ~print:shown plans
+      Test.make
+        ~name:"maker: whatever the model answers, only the person's layer changes, the project stays clean, and a new widget never writes over a kept one"
+        ~count:(Pbt.count 60) ~print:shown plans
         (fun plan ->
           let observed = observed { plan with stop = Not_stopped } in
+          let kept = "module Old exposing (main)\n\nmain = 1\n" in
           let layer_ok =
             List.for_all
               (fun (path, content) ->
-                match (path, Filename.chop_suffix_opt ~suffix:".elm" path) with
-                | "/", _ -> true
-                | "Old.elm", _ -> content = "module Old exposing (main)\n\nmain = 1\n" || List.mem ("Old", content) (sources plan)
-                | _, Some name -> Option.is_some (Widgets.Layer.Name.parsed name) && List.exists (fun (_, source) -> source = content) (sources plan)
-                | _, None -> false)
+                match (path, Filename.chop_suffix_opt ~suffix:".elm" path, plan.start, plan.folder) with
+                | "/", _, _, _ -> true
+                | "Old.elm", _, Fresh, Present -> content = kept
+                | "Old.elm", _, Changing_todo, Present -> content = kept || List.mem ("Old", content) (sources plan)
+                | _, Some name, _, _ ->
+                    Option.is_some (Widgets.Layer.Name.parsed name)
+                    && List.exists
+                         (fun (sent, source) ->
+                           source = content
+                           || sent = "Old"
+                              && String.starts_with ~prefix:"module Old " source
+                              && content = "module " ^ name ^ String.sub source 10 (String.length source - 10))
+                         (sources plan)
+                | _, None, _, _ -> false)
               observed.layer
           in
           match (observed.ended, observed.outside_before = observed.outside_after, observed.status, observed.commits, layer_ok) with

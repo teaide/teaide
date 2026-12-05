@@ -47,7 +47,7 @@ type replay = Replaying | Live
 (** Whether a project goal's planner gave it parts. *)
 type planned = Parts_given | No_parts
 
-(** Which way a goal went, as a follow-up goes on with it: a widget the maker writes (where, and from what), a change
+(** Which way a goal went, as a follow-up goes on with it: a widget the maker writes (where, and what the words aim at), a change
     to the person's TeaIDE that an agent proposes, an arrangement of the IDE, or the project's code. *)
 type course = Making of { place : Protocol.workspace_place; aim : Widgets.Aim.t } | Layering | Arranging | Coding of planned
 
@@ -1520,14 +1520,13 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           noticed t agent (Began Awaiting_model);
           Lwt.map
             (fun answer ->
-              let changes =
-                Result.fold ~error:(fun _ -> None)
-                  ~ok:(fun answer -> List.find_opt (fun word -> word = "change") (Self.Names.words answer))
-                  answer
-              in
-              ( Option.fold ~none:(Maker.New_widget, "A new widget: the model read the words as a new one, not a change of " ^ shown)
-                  ~some:(fun _ -> (fst (changing widget), "Changing " ^ shown ^ ": the model read the words as a change of it"))
-                  changes,
+              ( Result.fold
+                  ~error:(fun _ -> (Maker.New_widget, "A new widget: the model did not answer whether the words change " ^ shown))
+                  ~ok:(fun answer ->
+                    Option.fold ~none:(Maker.New_widget, "A new widget: the model read the words as a new one, not a change of " ^ shown)
+                      ~some:(fun _ -> (fst (changing widget), "Changing " ^ shown ^ ": the model read the words as a change of it"))
+                      (List.find_opt (fun word -> word = "change") (Self.Names.words answer)))
+                  answer,
                 Protocol.Aimed_by_model ))
             (Servers.Turn.asked (metered agent own maker) ~cue:(Resolving { words = task.brief })
                ~system:"You decide where a person's words about a widget go. Answer with one word: change, or new."
