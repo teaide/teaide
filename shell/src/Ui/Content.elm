@@ -210,21 +210,21 @@ shortName : { key : String, label : String } -> Html msg
 shortName words =
     let
         most =
-            24
+            18
 
-        short =
+        ( short, _ ) =
             List.foldl
-                (\word kept ->
+                (\word ( kept, room ) ->
                     if String.isEmpty kept then
-                        String.left (most - 1) word
+                        ( String.left (most - 1) word, most - 1 - String.length word )
 
-                    else if String.length kept + 1 + String.length word <= most - 1 then
-                        kept ++ " " ++ word
+                    else if 1 + String.length word <= room then
+                        ( kept ++ " " ++ word, room - 1 - String.length word )
 
                     else
-                        kept
+                        ( kept, -1 )
                 )
-                ""
+                ( "", most - 1 )
                 (String.words words.label)
     in
     if String.length words.label <= most then

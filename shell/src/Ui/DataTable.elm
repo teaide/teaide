@@ -176,7 +176,7 @@ view size zebra selection paging table =
                             []
 
                         else
-                            [ toolbarHtml [ attribute "slot" "toolbar" ] table.toolbar ]
+                            [ toolbarHtml [ attribute "slot" "toolbar", attribute "aria-label" ("Toolbar of " ++ table.label) ] table.toolbar ]
                        )
                     ++ [ Html.node "cds-table-head" [] [ Html.node "cds-table-header-row" selectionName (List.map header table.columns) ]
                        , Html.Keyed.node "cds-table-body"
@@ -203,9 +203,9 @@ view size zebra selection paging table =
         )
 
 
-toolbar : List (Ui.Block msg) -> Ui.Block msg
-toolbar items =
-    Ui.embed (toolbarHtml [] items)
+toolbar : String -> List (Ui.Block msg) -> Ui.Block msg
+toolbar label items =
+    Ui.embed (toolbarHtml [ attribute "aria-label" label ] items)
 
 
 toolbarHtml : List (Html.Attribute msg) -> List (Ui.Block msg) -> Html.Html msg

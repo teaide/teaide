@@ -284,7 +284,7 @@ search in the toolbar's own field, a button at the toolbar's size), or beside it
 column lays out what it holds.
 -}
 type Seat msg
-    = InToolbar (Ui.Block msg)
+    = InToolbar { name : String, block : Ui.Block msg }
     | Beside (Widget msg)
 
 
@@ -820,8 +820,11 @@ view widget =
 
         seat item =
             let
+                held name block =
+                    InToolbar { name = name, block = block }
+
                 choosing choice =
-                    InToolbar (Ui.Field.inlineChoice { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
+                    held choice.label (Ui.Field.inlineChoice { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
             in
             case peek item of
                 Select select ->
@@ -834,16 +837,16 @@ view widget =
                     choosing choice
 
                 MultiSelect choice ->
-                    InToolbar (Ui.Field.inlineChoices { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
+                    held choice.label (Ui.Field.inlineChoices { label = choice.label, picked = choice.selected, options = choice.options, onPick = choice.onPick })
 
                 Search search ->
-                    InToolbar (Ui.DataTable.searching search.placeholder search.onSearch)
+                    held search.placeholder (Ui.DataTable.searching search.placeholder search.onSearch)
 
                 TableSearch placeholder ->
-                    InToolbar (Ui.DataTable.search placeholder)
+                    held placeholder (Ui.DataTable.search placeholder)
 
                 Button button ->
-                    InToolbar
+                    held button.label
                         (Ui.Button.view
                             (case button.tone of
                                 Danger ->
@@ -863,20 +866,20 @@ view widget =
                             button.onPress
                         )
 
-                IconButton _ ->
-                    InToolbar (Ui.embed (view item))
+                IconButton button ->
+                    held button.label (Ui.embed (view item))
 
-                ActButton _ ->
-                    InToolbar (Ui.embed (view item))
+                ActButton button ->
+                    held button.label (Ui.embed (view item))
 
                 OverflowMenu _ ->
-                    InToolbar (Ui.embed (view item))
+                    held "More" (Ui.embed (view item))
 
-                MenuButton _ ->
-                    InToolbar (Ui.embed (view item))
+                MenuButton menu ->
+                    held menu.label (Ui.embed (view item))
 
-                Copy _ ->
-                    InToolbar (Ui.embed (view item))
+                Copy copy ->
+                    held copy.label (Ui.embed (view item))
 
                 _ ->
                     Beside item
@@ -885,14 +888,17 @@ view widget =
             List.foldr
                 (\item ( held, beside ) ->
                     case seat item of
-                        InToolbar block ->
-                            ( block :: held, beside )
+                        InToolbar found ->
+                            ( found :: held, beside )
 
                         Beside other ->
                             ( held, other :: beside )
                 )
                 ( [], [] )
                 (present items)
+
+        toolbarOf held =
+            Ui.DataTable.toolbar (String.join ", " (List.map .name held)) (List.map .block held)
 
         branchViews tree branches =
             Tuple.second
@@ -1699,7 +1705,7 @@ view widget =
                     { label = Maybe.withDefault (String.join ", " data.columns) (List.head (List.filter (not << String.isEmpty) [ data.title ]))
                     , title = data.title
                     , description = data.description
-                    , toolbar = (\( held, beside ) -> held ++ List.map (Ui.embed << view) beside) (seated data.toolbar)
+                    , toolbar = (\( held, beside ) -> List.map .block held ++ List.map (Ui.embed << view) beside) (seated data.toolbar)
                     , columns = data.columns
                     , rows =
                         List.map
@@ -2477,7 +2483,7 @@ view widget =
                     (Maybe.map (Ui.Button.view Ui.Button.Ghost Ui.Button.Small button.label) button.run)
                 )
         PaneBar actions ->
-            Ui.blockHtml (Ui.DataTable.toolbar (Tuple.first (seated actions)))
+            Ui.blockHtml (toolbarOf (Tuple.first (seated actions)))
 
         TabNav nav ->
             Html.div [ class "w-tab-nav" ]
@@ -2587,31 +2593,37 @@ view widget =
             Ui.blockHtml (Ui.Status.indicator (indicatorOf indicator.state) indicator.label)
 
         Form form ->
-            Html.node "cds-form"
-                (Maybe.withDefault []
-                    (Maybe.map
-                        (\submit ->
-                            [ Html.Events.preventDefaultOn "keydown"
-                                (Decode.map3 (\pressed typed composing -> ( pressed, typed, composing ))
-                                    (Decode.field "key" Decode.string)
-                                    (Decode.maybe (Decode.at [ "target", "dataset", "typed" ] Decode.string))
-                                    (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
-                                    |> Decode.andThen
-                                        (\( pressed, typed, composing ) ->
-                                            case ( pressed, typed, composing ) of
-                                                ( "Enter", Just _, False ) ->
-                                                    Decode.succeed ( submit, True )
-
-                                                _ ->
-                                                    Decode.fail pressed
-                                        )
+            Ui.blockHtml
+                (fieldColumn
+                    [ Ui.embed
+                        (Html.node "cds-form"
+                            (Maybe.withDefault []
+                                (Maybe.map
+                                    (\submit ->
+                                        [ Html.Events.preventDefaultOn "keydown"
+                                            (Decode.map3 (\pressed typed composing -> ( pressed, typed, composing ))
+                                                (Decode.field "key" Decode.string)
+                                                (Decode.maybe (Decode.at [ "target", "dataset", "typed" ] Decode.string))
+                                                (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
+                                                |> Decode.andThen
+                                                    (\( pressed, typed, composing ) ->
+                                                        case ( pressed, typed, composing ) of
+                                                            ( "Enter", Just _, False ) ->
+                                                                Decode.succeed ( submit, True )
+            
+                                                            _ ->
+                                                                Decode.fail pressed
+                                                    )
+                                            )
+                                        ]
+                                    )
+                                    form.submit
                                 )
-                            ]
+                            )
+                            [ Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing06 (List.map (\field -> Ui.embed (Html.node "cds-form-item" [] [ view field ])) form.fields)) ]
                         )
-                        form.submit
-                    )
+                    ]
                 )
-                [ Ui.blockHtml (fieldColumn [ Ui.stack Ui.Vertical Ui.Spacing06 (List.map (\field -> Ui.embed (Html.node "cds-form-item" [] [ view field ])) form.fields) ]) ]
 
         Toolbar items ->
             let
@@ -2623,10 +2635,10 @@ view widget =
                     stack Column beside
 
                 ( _, [] ) ->
-                    Ui.blockHtml (Ui.DataTable.toolbar held)
+                    Ui.blockHtml (toolbarOf held)
 
                 _ ->
-                    Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.embed (stack Column beside), Ui.DataTable.toolbar held ])
+                    Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.embed (stack Column beside), toolbarOf held ])
 
         Timeline moments ->
             Html.node "cds-progress-indicator"
