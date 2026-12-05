@@ -454,6 +454,7 @@ type Ruling
     | Unarrange String
     | PlaceWidget String
     | PinWidget String
+    | RemoveWidget String
     | ExportEvidence String
 
 
@@ -4056,6 +4057,9 @@ decoded depth wiring path =
 
                                             "PinWidget" ->
                                                 Decode.map PinWidget (at 1 Decode.string)
+
+                                            "RemoveWidget" ->
+                                                Decode.map RemoveWidget (at 1 Decode.string)
 
                                             "ExportEvidence" ->
                                                 Decode.map ExportEvidence (at 1 Decode.string)

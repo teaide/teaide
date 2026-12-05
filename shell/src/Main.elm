@@ -3265,6 +3265,9 @@ update msg model =
                 Widget.ExportEvidence change ->
                     ( model, send (EvidenceExport { scope = Protocol.EvidenceChange { diff = Protocol.DiffId change } }) )
 
+                Widget.RemoveWidget name ->
+                    ( model, send (WidgetDrop { widget = Protocol.WidgetId name }) )
+
                 Widget.PinWidget name ->
                     rearranged "Agents" [ Arrange.Placed ("widget:" ++ name) (Placement.InStack "right" 0), Arrange.Picked "right" ("widget:" ++ name), Arrange.Toggled "right" Arrange.Shown ] model
 
@@ -5959,6 +5962,9 @@ ruling pending decision =
 
         Widget.PinWidget _ ->
             Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Pin to Agents", Html.Events.onClick (Ruled decision) ] [ Html.text "Pin to Agents" ]
+
+        Widget.RemoveWidget _ ->
+            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Remove", Html.Events.onClick (Ruled decision) ] [ Html.text "Remove" ]
 
         Widget.Pin goal ->
             if List.member (Protocol.GoalId goal) pending.pins then
@@ -9935,9 +9941,9 @@ drawn drawing scope hosted =
                 ( Board.MadeElsewhere elsewhere, _, _ ) ->
                     EmptyState
                         { kind = Widget.NotFound
-                        , title = "Made in another config: " ++ elsewhere.path
-                        , text = hosted.title ++ " was made in another TeaIDE config folder, so it does not run in yours."
-                        , actions = restore "Copy here" elsewhere.recovery ++ [ drop "Drop" ]
+                        , title = "Made in another TeaIDE setup"
+                        , text = hosted.title ++ " was made in another TeaIDE setup, at " ++ elsewhere.path ++ ", so it does not run in yours. Removing it takes it off your list; its file stays where it is."
+                        , actions = restore "Copy here" elsewhere.recovery ++ [ drop "Remove" ]
                         , density = Widget.Dense
                         }
 

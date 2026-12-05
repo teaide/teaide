@@ -596,6 +596,7 @@ type Ruling
     | Unarrange String
     | PlaceWidget String
     | PinWidget String
+    | RemoveWidget String
     | ExportEvidence String
 
 
