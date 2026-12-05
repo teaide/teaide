@@ -5964,7 +5964,7 @@ ruling pending decision =
             Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Pin to Agents", Html.Events.onClick (Ruled decision) ] [ Html.text "Pin to Agents" ]
 
         Widget.RemoveWidget _ ->
-            Html.node "cds-button" [ attribute "kind" "ghost", attribute "size" "sm", class "wb-ruling", attribute "data-ruling" "Remove", Html.Events.onClick (Ruled decision) ] [ Html.text "Remove" ]
+            pressed "ghost" "Remove"
 
         Widget.Pin goal ->
             if List.member (Protocol.GoalId goal) pending.pins then
