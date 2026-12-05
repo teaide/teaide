@@ -650,7 +650,7 @@ whatever it shows, so a layout picked on it later is never moved, and the person
 
 ## 14. Laws
 
-Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (every surface and state at 390, 768, 1024 and 1440). A violation blocks a merge, and in the widget maker it is a must-fix finding. Each law cites the rules of the Carbon rulebook (`docs/design/carbon/`) it stands on; where this page and the rulebook disagree, the rulebook wins.
+Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (`test/e2e/surfaces.mjs`: every surface and state at 390, 768, 1024 and 1440, each finding filed under its rulebook id, counted against `test/e2e/surfaces.baseline`, which may only fall). A violation blocks a merge, and in the widget maker it is a must-fix finding. Each law cites the rules of the Carbon rulebook (`docs/design/carbon/`) it stands on; where this page and the rulebook disagree, the rulebook wins.
 
 0. **Only existing components, by their guidelines.** C-COMP-5, C-COMP-6, C-GRID-4, C-GRID-5, C-SPACE-5, C-COLOR-2, C-TYPE-8.
    - The shell, packs, widgets and apps are built only from Carbon:
