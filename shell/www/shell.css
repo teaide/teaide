@@ -143,8 +143,8 @@ cds-table-cell:has(> cds-button) { padding-block: 0; vertical-align: middle; }
 cds-table-cell > cds-button { margin-block-end: -1px; }
 /* A structured list's label column keeps its words whole; the value beside it wraps */
 cds-structured-list-row > cds-structured-list-cell:first-child { white-space: nowrap; }
-/* Rows past a table's page wait hidden (x-paged); Carbon's row display would show them */
-[data-paged][hidden] { display: none !important; }
+/* Rows past a table's page (x-paged) and unchosen tab panels wait hidden; Carbon's row and section display would show them */
+:is([data-paged], [role="tabpanel"])[hidden] { display: none !important; }
 /* A link that names a place (a long path) breaks inside a narrow card instead of running past its edge */
 .cds--tile cds-link { overflow-wrap: anywhere; min-inline-size: 0; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }
