@@ -20,6 +20,35 @@ val teagent : Device.question -> question
     reads as queries; every other call changes something. *)
 val reach : Protocol.consent_call -> Protocol.call_reach
 
+(** Where a widget's program comes from, as far as consent goes (docs/decisions.md, D103). *)
+type provenance =
+  | Shipped  (** A workspace pack TeaIDE was started with. *)
+  | Made  (** The person's own config folder: a file of theirs, or an app by them or by TeaIDE. *)
+  | Foreign  (** The project's folders, a store app, or an app by someone else. *)
+
+(** Whether a person's role lets them run changing tools directly, as [tool.call] needs (the Steer right). *)
+type hand = Steers | Looks
+
+(** What set a widget's call going. *)
+type cause =
+  | Input of { by : Protocol.steerer; control : Yojson.Safe.t; hand : hand }
+      (** The update that handled the person's own click, key or submit at [control], a path of the widget's tree. *)
+  | Unattended  (** Its init, a source it listens to, or a timer. *)
+
+(** Who answers for a widget's call. *)
+type answerer =
+  | Person of Protocol.steerer  (** The person whose own input made it: it runs as them, with no card. *)
+  | Card  (** A consent card at the control that asked, or at the widget when no input did. *)
+
+val answerer : provenance -> cause -> question -> answerer
+
+(** A widget's call: the widget, its title as the person sees it, where its program comes from, and what set it going. *)
+type widget = { widget : Protocol.widget_id; title : string; provenance : provenance; cause : cause }
+
+val widget_gated : Log.t -> session:Protocol.session_id -> widget -> question -> (unit -> 'a Lwt.t) -> ('a, [> `Declined ]) result Lwt.t
+
+val widget_ask : Log.t -> session:Protocol.session_id -> widget -> question -> Device.consent Lwt.t
+
 val offer : Log.t -> session:Protocol.session_id -> Protocol.asker -> Protocol.consent_call -> unit
 
 val ask : Log.t -> session:Protocol.session_id -> Protocol.asker -> question -> Device.consent Lwt.t

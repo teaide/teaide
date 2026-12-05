@@ -79,6 +79,8 @@ let render goals =
                        call = Integration_call { integration = "terminal"; tool = "run"; arguments = `Assoc [ ("command", `String "curl example.com") ] };
                        steered = (match sources with [] -> None | by -> Some { by });
                        reach = Some Call_changes;
+                       said = None;
+                       control = None;
                      }
                    :: (match answer with Unanswered -> [] | Answer grant -> [ Protocol.Consent_answered { consent; grant; by = Option.map steerer by } ]))
                  story.consents)

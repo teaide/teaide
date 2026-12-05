@@ -41,6 +41,8 @@ let live_bodies : Protocol.body list =
         call = Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [ ("channel_id", `String "C01") ] };
         steered = None;
         reach = None;
+        said = None;
+        control = None;
       };
     Consent_answered { consent = Consent_id "c9"; grant = Always; by = None };
     Diff_merged { diff = Diff_id "d4"; goal; commit = "a2e7454" };
@@ -174,8 +176,8 @@ let () =
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {
-          Commands.widget_event = (fun ~widget:_ ~path:_ ~text:_ -> unrouted);
-          widget_pointer = (fun ~widget:_ ~path:_ ~pointer:_ -> unrouted);
+          Commands.widget_event = (fun ~by:_ ~widget:_ ~path:_ ~text:_ -> unrouted);
+          widget_pointer = (fun ~by:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);

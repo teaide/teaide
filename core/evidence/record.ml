@@ -285,7 +285,7 @@ let of_events (events : Protocol.event list) =
                 let asked_for =
                   found
                     (function
-                      | Protocol.Consent_asked { consent = Consent_id id; asker = For_agent (Agent_id asker); call; steered; reach } when List.mem asker keys ->
+                      | Protocol.Consent_asked { consent = Consent_id id; asker = For_agent (Agent_id asker); call; steered; reach; _ } when List.mem asker keys ->
                           Some (id, asker, call, steered, reach)
                       | _ -> None)
                     earlier

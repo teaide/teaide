@@ -96,14 +96,76 @@ let reach = function
       | Some false | None -> Call_changes)
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
-let offered log ~session asker call steered =
+type provenance = Shipped | Made | Foreign
+type hand = Steers | Looks
+type cause = Input of { by : Protocol.steerer; control : Yojson.Safe.t; hand : hand } | Unattended
+type answerer = Person of Protocol.steerer | Card
+
+let answerer provenance cause question =
+  match (provenance, cause, question) with
+  | (Shipped | Made), Input { by; hand = Steers; _ }, Plain _ -> Person by
+  | (Shipped | Made), Input { hand = Looks; _ }, Plain _ | (Shipped | Made), Input _, Steered _ | (Shipped | Made), Unattended, _ | Foreign, _, _ -> Card
+
+type widget = { widget : Protocol.widget_id; title : string; provenance : provenance; cause : cause }
+
+let named events = function
+  | Protocol.For_agent agent ->
+      "Agent "
+      ^ Option.value ~default:(let (Protocol.Agent_id id) = agent in id)
+          (List.find_map
+             (fun (event : Protocol.event) ->
+               match event.body with
+               | Agent_spawned { agent = known; title; task; _ } when known = agent ->
+                   Some
+                     (Option.value title
+                        ~default:
+                          (let first = List.hd (String.split_on_char '\n' (String.trim task)) in
+                           if String.length first > 60 then String.sub first 0 57 ^ "…" else first))
+               | _ -> None)
+             events)
+  | For_widget (Widget_id widget) -> "Widget " ^ widget
+  | For_review (Pull_id pull) -> "The review of " ^ pull
+  | For_teaide -> "TeaIDE"
+
+let offered log ~session asker ~who ~control call steered =
+  let said =
+    match call with
+    | Protocol.Integration_call { integration; tool; arguments } -> (
+        let field key = match arguments with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+        let text key = Option.value ~default:"" (Option.bind (field key) (function `String text -> Some text | _ -> None)) in
+        let paths () =
+          String.concat ", " (match field "paths" with Some (`List paths) -> List.filter_map (function `String path -> Some path | _ -> None) paths | _ -> [])
+        in
+        match (integration, tool) with
+        | "git", "git_checkout" -> who ^ " wants to switch the branch to " ^ text "branch"
+        | "git", ("git_create_branch" | "git_branch_create") -> who ^ " wants to create the branch " ^ text "name"
+        | "git", "git_branch_delete" -> who ^ " wants to delete the branch " ^ text "name"
+        | "git", "git_commit" -> (
+            match (field "amend", text "message") with
+            | Some (`Bool true), "" -> who ^ " wants to amend the last commit"
+            | Some (`Bool true), message -> who ^ " wants to amend the last commit as “" ^ message ^ "”"
+            | _, message -> who ^ " wants to commit “" ^ message ^ "”")
+        | "git", "git_stage" -> who ^ " wants to stage " ^ paths ()
+        | "git", "git_unstage" -> who ^ " wants to unstage " ^ paths ()
+        | "git", "git_discard" -> who ^ " wants to discard the changes to " ^ paths ()
+        | "git", ("git_push" | "git_pull" | "git_fetch") -> who ^ " wants to " ^ String.sub tool 4 (String.length tool - 4)
+        | "git", _ ->
+            who ^ " wants to run git " ^ String.map (function '_' -> ' ' | c -> c) (if String.starts_with ~prefix:"git_" tool then String.sub tool 4 (String.length tool - 4) else tool)
+        | "terminal", _ -> who ^ " wants to run " ^ text "command"
+        | _ -> who ^ " wants to call " ^ integration ^ "." ^ tool)
+    | Teagent_question { question } -> who ^ " asks: " ^ question
+    | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
+    | Toolchain_switch { switch; _ } -> who ^ " wants to use the opam switch " ^ switch
+    | App_install { title; step = Fresh_install; _ } -> who ^ " wants to install " ^ title
+    | App_install { title; step = Grown_rights _; _ } -> who ^ " wants to update " ^ title
+  in
   let consent = Protocol.Consent_id (Printf.sprintf "c%d" (Log.last log + 1)) in
-  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call) }));
+  ignore (Log.append log ~session (Consent_asked { consent; asker; call; steered; reach = Some (reach call); said = Some said; control }));
   consent
 
-let offer log ~session asker call = ignore (offered log ~session asker call None)
+let offer log ~session asker call = ignore (offered log ~session asker ~who:(named (Log.since log 0) asker) ~control:None call None)
 
-let ask log ~session (asker : Protocol.asker) question =
+let asked log ~session (asker : Protocol.asker) ~who ~control question =
   let events = Log.since log 0 in
   let scope = function
     | Protocol.For_widget (Widget_id widget) -> Some ("widget " ^ widget)
@@ -149,16 +211,33 @@ let ask log ~session (asker : Protocol.asker) question =
   | Some _ -> Lwt.return Device.Agrees
   | None ->
       let from = Log.last log in
-      let consent = offered log ~session asker call steered in
+      let consent = offered log ~session asker ~who:(who events) ~control call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines
         | _ -> None)
 
+let ask log ~session asker question = asked log ~session asker ~who:(fun events -> named events asker) ~control:None question
+
+let widget_ask log ~session (widget : widget) question =
+  asked log ~session (For_widget widget.widget) ~who:(fun _ -> widget.title)
+    ~control:(match widget.cause with Input { control; _ } -> Some control | Unattended -> None)
+    question
+
+let performed log ~session asker by question run =
+  let call = match question with Plain call | Steered { call; _ } -> call in
+  ignore (Log.append log ~session (Integration_called { asker; call; by }));
+  Lwt.map Result.ok (run ())
+
 let gated log ~session asker question run =
   Lwt.bind (ask log ~session asker question) (function
     | Device.Declines -> Lwt.return_error `Declined
-    | Agrees ->
-        let call = match question with Plain call | Steered { call; _ } -> call in
-        ignore (Log.append log ~session (Integration_called { asker; call }));
-        Lwt.map Result.ok (run ()))
+    | Agrees -> performed log ~session asker None question run)
+
+let widget_gated log ~session (widget : widget) question run =
+  match answerer widget.provenance widget.cause question with
+  | Person by -> performed log ~session (For_widget widget.widget) (Some by) question run
+  | Card ->
+      Lwt.bind (widget_ask log ~session widget question) (function
+        | Device.Declines -> Lwt.return_error `Declined
+        | Agrees -> performed log ~session (For_widget widget.widget) None question run)

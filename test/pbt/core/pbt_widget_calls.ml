@@ -65,7 +65,7 @@ let () =
                    }
                  in
                  let sources = match call.steering with Inside -> [ Value.File "shop.db" ] | Outside -> [ Value.Driver "github.get_issue"; Value.File "shop.db" ] in
-                 let pending = Widgets.Host.called log ~session widget ~asked:(Consent.steering ~untrusted:[ "github"; "api.Github" ] sources) bound in
+                 let pending = Widgets.Host.called log ~session { widget; title = "Shop tables"; provenance = Foreign; cause = Unattended } ~asked:(Consent.steering ~untrusted:[ "github"; "api.Github" ] sources) bound in
                  let asked =
                    List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; steered; _ } -> Some (consent, steered) | _ -> None) (Log.since log from)
                  in
@@ -75,7 +75,7 @@ let () =
                    List.filter_map
                      (fun (event : Protocol.event) ->
                        match event.body with
-                       | Integration_called { asker = For_widget known; call = Integration_call { integration; arguments = said; _ } }
+                       | Integration_called { asker = For_widget known; call = Integration_call { integration; arguments = said; _ }; by = None }
                          when known = widget && integration = call.integration && said = arguments ->
                            Some event.seq
                        | _ -> None)
@@ -99,6 +99,87 @@ let () =
                  let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> key call :: always | _ -> always in
                  (always, fine && Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s: %s" (print call) report) verdict))
                ([], true) calls));
+      Test.make
+        ~name:
+          "D103: a person's own click, key or submit in a built-in or their own widget runs as them with no card, journaled \
+           with them as actor and the widget as place; an untrusted widget, a call no input made, a person who only looks, \
+           a steered call or an agent gets a card that names the real asker, at the control that asked"
+        ~count:(Pbt.count 300)
+        ~print:(fun (provenance, cause, steering, answer) ->
+          Printf.sprintf "%s %s %s %s"
+            (match provenance with Consent.Shipped -> "shipped" | Made -> "made" | Foreign -> "foreign")
+            (match cause with `Steers -> "click by a steerer" | `Looks -> "click by a guest" | `Unattended -> "timer" | `Agent -> "agent")
+            (match steering with Inside -> "inside" | Outside -> "steered")
+            (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny"))
+        Gen.(
+          quad
+            (oneof_list [ Consent.Shipped; Made; Foreign ])
+            (oneof_list [ `Steers; `Steers; `Looks; `Unattended; `Agent ])
+            (oneof_list [ Inside; Inside; Outside ])
+            (oneof_list [ Protocol.Once; Deny ]))
+        (fun (provenance, cause, steering, answer) ->
+          let dir = Filename.temp_dir "teaide-pbt-d103" "" in
+          let log = Result.get_ok (Log.open_ ~dir) in
+          let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "IdeSourceControl" in
+          let person = { Protocol.person = "gleb"; name = "Gleb" } and control = `List [ `Int 2; `Int 2; `Int 2; `Int 0 ] in
+          let arguments = `Assoc [ ("branch", `String "klean2") ] in
+          let ran = ref false in
+          let bound : Integration.Hub.bound =
+            {
+              integration = "git";
+              tool = "git_checkout";
+              arguments;
+              access = Changes;
+              side = `Live;
+              answered_by = `Core;
+              run =
+                (fun () ->
+                  ran := true;
+                  Lwt.return_ok Value.V_unit);
+            }
+          in
+          let asked = match steering with Inside -> Consent.steering ~untrusted:[ "github" ] [] | Outside -> Consent.steering ~untrusted:[ "github" ] [ Value.Driver "github.get_issue" ] in
+          let pending =
+            match cause with
+            | `Agent ->
+                ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = "Tidy the branches"; title = None; role = None }));
+                Lwt.map ignore
+                  (Consent.gated log ~session (For_agent (Agent_id "a1")) (asked (Integration_call { integration = "git"; tool = "git_checkout"; arguments })) (fun () -> bound.run ()))
+            | (`Steers | `Looks | `Unattended) as cause ->
+                Lwt.map ignore
+                  (Widgets.Host.called log ~session
+                     {
+                       widget;
+                       title = "Source control";
+                       provenance;
+                       cause =
+                         (match cause with
+                         | `Steers -> Input { by = person; control; hand = Steers }
+                         | `Looks -> Input { by = person; control; hand = Looks }
+                         | `Unattended -> Unattended);
+                     }
+                     ~asked bound)
+          in
+          let events () = List.map (fun (event : Protocol.event) -> event.body) (Log.since log 0) in
+          let cards = List.filter_map (function Protocol.Consent_asked { consent; said; control; _ } -> Some (consent, said, control) | _ -> None) (events ()) in
+          List.iter (fun (consent, _, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = answer; by = None }))) cards;
+          Lwt_main.run pending;
+          let called = List.filter_map (function Protocol.Integration_called { asker; by; _ } -> Some (asker, by) | _ -> None) (events ()) in
+          let free = (match provenance with Shipped | Made -> true | Foreign -> false) && cause = `Steers && steering = Inside in
+          let verdict =
+            match (free, cards, called) with
+            | true, [], [ (For_widget known, Some by) ] when known = widget && by = person && !ran -> Ok ()
+            | true, _, _ -> Error "a person's own click in a trusted widget did not run as them at once"
+            | false, [ (_, said, at_card) ], _ -> (
+                let named = match cause with `Agent -> "Agent Tidy the branches" | `Steers | `Looks | `Unattended -> "Source control" in
+                let at = match cause with `Steers | `Looks -> Some control | `Unattended | `Agent -> None in
+                match (said, at_card = at, answer, called, !ran) with
+                | Some said, true, Once, [ (_, None) ], true when said = named ^ " wants to switch the branch to klean2" -> Ok ()
+                | Some said, true, Deny, [], false when said = named ^ " wants to switch the branch to klean2" -> Ok ()
+                | _ -> Error (Printf.sprintf "the card says %S at %s, or the call ran against the answer" (Option.value ~default:"" said) (Yojson.Safe.to_string (Option.value ~default:`Null at_card))))
+            | false, _, _ -> Error "a call that needs the person's yes did not ask once"
+          in
+          Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s" report) verdict);
       Test.make ~name:"a consent card says a call only reads only for a known read-only command with no shell metacharacter outside quotes"
         ~count:(Pbt.count 400)
         ~print:(fun (command, _) -> command)

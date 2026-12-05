@@ -51,7 +51,7 @@ val run : t -> unit Lwt.t
 val called :
   Log.t ->
   session:Protocol.session_id ->
-  Protocol.widget_id ->
+  Consent.widget ->
   asked:(Protocol.consent_call -> Consent.question) ->
   Integration.Hub.bound ->
   (Value.t, Value.t) result Lwt.t
@@ -59,6 +59,7 @@ val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit 
 
 val event :
   t ->
+  by:Protocol.steerer ->
   widget:Protocol.widget_id ->
   path:Yojson.Safe.t ->
   text:string option ->
@@ -68,6 +69,7 @@ val event :
 (** A pointer on a widget's canvas, given to the handler at [path] as [Canvas.pointer]. *)
 val pointer :
   t ->
+  by:Protocol.steerer ->
   widget:Protocol.widget_id ->
   path:Yojson.Safe.t ->
   pointer:Protocol.pointer ->

@@ -1121,10 +1121,12 @@ let protocol =
               field "call" (Variant "consent_call");
               field "steered" (Option (Record "steering"));
               field "reach" (Option (Variant "call_reach"));
+              field "said" (Option String);
+              field "control" (Option Json);
             ];
         };
         { kind = "consent.answered"; fields = [ field "consent" (Id "consent"); field "grant" (Variant "grant"); field "by" (Option (Record "steerer")) ] };
-        { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call") ] };
+        { kind = "integration.called"; fields = [ field "asker" (Variant "asker"); field "call" (Variant "consent_call"); field "by" (Option (Record "steerer")) ] };
         { kind = "diff.merged"; fields = [ field "diff" (Id "diff"); field "goal" (Id "goal"); field "commit" String ] };
         {
           kind = "merge.conflicted";

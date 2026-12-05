@@ -109,7 +109,7 @@ let run t =
     let title, urgency =
       match Assist.Notice.kind notice.about with
       | About_question -> ("An agent asks you", Push.Delivery.High)
-      | About_consent -> ("An agent wants your consent", Push.Delivery.High)
+      | About_consent -> (Option.value ~default:"Your consent is asked" (text [ "said" ]), Push.Delivery.High)
       | About_diff -> ("A diff to review", Push.Delivery.High)
       | About_conflict -> ("A merge conflict", Push.Delivery.High)
       | About_finish -> ("An agent finished", Push.Delivery.Normal)

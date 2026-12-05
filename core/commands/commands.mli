@@ -5,6 +5,7 @@ type t
 (** Where the commands that the kernel does not answer itself go. *)
 type elsewhere = {
   widget_event :
+    by:Protocol.steerer ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     text:string option ->
@@ -12,6 +13,7 @@ type elsewhere = {
     unit Lwt.t;
       (** Runs in the background, so a consent card it waits on can be answered on the same socket. *)
   widget_pointer :
+    by:Protocol.steerer ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     pointer:Protocol.pointer ->

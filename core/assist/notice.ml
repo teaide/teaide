@@ -1,6 +1,6 @@
 type about =
   | Asked of { decision : Protocol.decision_id; agent : Protocol.agent_id; question : string }
-  | Consent of { consent : Protocol.consent_id; asker : Protocol.asker; call : Protocol.consent_call }
+  | Consent of { consent : Protocol.consent_id; asker : Protocol.asker; call : Protocol.consent_call; said : string option }
   | Staged of { diff : Protocol.diff_id; agent : Protocol.agent_id; claim : string }
   | Clashed of { diff : Protocol.diff_id; goal : Protocol.goal_id; files : string list }
   | Finished of { agent : Protocol.agent_id; summary : string }
@@ -37,7 +37,7 @@ let feed events =
               (fun about -> { seq = event.seq; time = event.ts; about })
               (match event.body with
               | Decision_asked { decision; agent; question; _ } -> Some (Asked { decision; agent; question })
-              | Consent_asked { consent; asker; call; _ } -> Some (Consent { consent; asker; call })
+              | Consent_asked { consent; asker; call; said; _ } -> Some (Consent { consent; asker; call; said })
               | Diff_staged { diff; author = By_agent agent; claim; _ } -> Some (Staged { diff; agent; claim })
               | Merge_conflicted { diff; goal; files } -> Some (Clashed { diff; goal; files })
               | Agent_finished { agent; summary } when not (List.mem agent planners) -> Some (Finished { agent; summary })
@@ -71,7 +71,7 @@ let json events notices =
     let target, agent, goal, detail =
       match about with
       | Asked { decision = Decision_id id; agent; question } -> (target "decision" id, agent_json agent, owner agent, `String question)
-      | Consent { consent = Consent_id id; asker; call } ->
+      | Consent { consent = Consent_id id; asker; call; _ } ->
           ( target "consent" id,
             (match asker with For_agent agent -> agent_json agent | For_widget _ | For_review _ | For_teaide -> `Null),
             (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ | For_teaide -> `Null),
@@ -102,6 +102,7 @@ let json events notices =
         ("agent", agent);
         ("goal", goal);
         ("detail", detail);
+        ("said", match about with Consent { said = Some said; _ } -> `String said | Consent { said = None; _ } | Asked _ | Staged _ | Clashed _ | Finished _ | Broke _ | Ended _ | Answered _ -> `Null);
       ]
   in
   `List (List.map notice notices)

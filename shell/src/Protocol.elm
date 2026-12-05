@@ -4861,9 +4861,9 @@ type Body
     | AgentThought { agent : AgentId, thinking : String, seconds : Float }
     | GoalRouted { goal : GoalId, target : GoalTarget, by : Routing }
     | AgentFaulted { agent : AgentId, fault : AgentFault }
-    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach }
+    | ConsentAsked { consent : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value }
     | ConsentAnswered { consent : ConsentId, grant : Grant, by : Maybe Steerer }
-    | IntegrationCalled { asker : Asker, call : ConsentCall }
+    | IntegrationCalled { asker : Asker, call : ConsentCall, by : Maybe Steerer }
     | DiffMerged { diff : DiffId, goal : GoalId, commit : String }
     | MergeConflicted { diff : DiffId, goal : GoalId, files : List String }
     | MergeResolved { diff : DiffId, side : Side }
@@ -5304,13 +5304,15 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "fault" agentFaultDecoder)
         "consent.asked" ->
-            Decode.map5
-                (\consent asker call steered reach -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach })
+            Decode.map7
+                (\consent asker call steered reach said control -> ConsentAsked { consent = consent, asker = asker, call = call, steered = steered, reach = reach, said = said, control = control })
                 (Decode.field "consent" (Decode.map ConsentId Decode.string))
                 (Decode.field "asker" askerDecoder)
                 (Decode.field "call" consentCallDecoder)
                 (Decode.oneOf [ Decode.field "steered" (Decode.nullable steeringDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "reach" (Decode.nullable callReachDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "control" (Decode.nullable Decode.value), Decode.succeed Nothing ])
         "consent.answered" ->
             Decode.map3
                 (\consent grant by -> ConsentAnswered { consent = consent, grant = grant, by = by })
@@ -5318,10 +5320,11 @@ bodyDecoder kind =
                 (Decode.field "grant" grantDecoder)
                 (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "integration.called" ->
-            Decode.map2
-                (\asker call -> IntegrationCalled { asker = asker, call = call })
+            Decode.map3
+                (\asker call by -> IntegrationCalled { asker = asker, call = call, by = by })
                 (Decode.field "asker" askerDecoder)
                 (Decode.field "call" consentCallDecoder)
+                (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "diff.merged" ->
             Decode.map3
                 (\diff goal commit -> DiffMerged { diff = diff, goal = goal, commit = commit })

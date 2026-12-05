@@ -27,8 +27,12 @@ type making = Alone of string | Entry of { folder : string; app : Apps.App.t } |
 (** Whether the sources moved a widget's model on. *)
 type course = Still | Moved
 
-(** Where a widget file comes from: the person's config folder, the project's own folders, or a workspace pack, by the pack's name. *)
-type origin = Personal | Project | Pack of string
+(** Where a folder of workspace packs is: one TeaIDE was started with, or the project's own [packs] folder. *)
+type pack_folder = Shipped_packs | Project_packs
+
+(** Where a widget file comes from: the person's config folder, an app the IDE Store installed there, the project's own
+    folders, or a workspace pack, by the pack's name and its folder. *)
+type origin = Personal | Installed | Project | Pack of { pack : string; folder : pack_folder }
 
 (** Whether the widget files were read yet, and the names found then. *)
 type scan = Unscanned | Scanned of string list
@@ -78,9 +82,10 @@ type t = {
   serving : (string, Job.t) Hashtbl.t;  (** The job of each app server running now, by its scheme. *)
   project : string;
   folders : (string * origin) list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
+  provenances : (string, Consent.provenance) Hashtbl.t;  (** Where each widget's program came from the last time the host read it, for its calls' consent. *)
   own : Config_folder.t;  (** The person's config folder, whose identity personal-place events carry. *)
   mutable scanned : scan;  (** The widget files the host found the last time it read them. *)
-  packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
+  packs : (string * pack_folder) list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
   packed : (string, string) Hashtbl.t;  (** The widgets of packs already announced, with their pack. *)
   teaide : Device.t list;
   brief : string;
@@ -105,8 +110,9 @@ type t = {
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
 }
 
-(** Who a widget's calls answer to: the person whose event they follow, or nobody when a source fed the widget. *)
-type audience = Nobody | Person of (Protocol.reply -> unit Lwt.t)
+(** Who a widget's calls answer to: the person whose own input event they follow, at the control of that path, or
+    nobody when its init, a source or a timer set them going. *)
+type audience = Nobody | Person of { by : Protocol.steerer; control : Yojson.Safe.t; reply : Protocol.reply -> unit Lwt.t }
 
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id; manifest : Manifest.t }
@@ -162,8 +168,9 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
         (Filename.concat project "widgets", Project);
       ];
     own = Config_folder.opened workspace.config;
+    provenances = Hashtbl.create 16;
     scanned = Unscanned;
-    packs = Filename.concat project "packs" :: packs;
+    packs = (Filename.concat project "packs", Project_packs) :: List.map (fun folder -> (folder, Shipped_packs)) packs;
     packed = Hashtbl.create 4;
     teaide =
       List.concat_map
@@ -381,10 +388,47 @@ let called log ~session widget ~asked (bound : Integration.Hub.bound) =
   | Changes ->
       Lwt.map
         (function Ok result -> result | Error `Declined -> Error (Device.refused ~name:(bound.integration ^ "." ^ bound.tool) "declined"))
-        (Consent.gated log ~session (For_widget widget) (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
+        (Consent.widget_gated log ~session widget (asked (Protocol.Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments })) bound.run)
 
 let ran bus program task =
   let devices = devices bus.host and untrusted = "fetch" :: Integration.Hub.untrusted bus.host.hub in
+  let asking : Consent.widget =
+    let (Protocol.Widget_id name) = bus.widget in
+    {
+      widget = bus.widget;
+      title =
+        Option.value ~default:("Widget " ^ name)
+          (match Hashtbl.find_opt bus.host.entries name with
+          | Some { built = Running { view = Current drawn | Behind drawn; _ }; _ } -> (
+              match (drawn.looks.shape, drawn.value) with
+              | Screen_shape { title }, _ -> Some title
+              | ( Card_shape,
+                  V_constr
+                    {
+                      constructor = { module_name = "Widget"; name = "Stack" };
+                      arguments =
+                        [ V_constr { constructor = { name = "Column"; _ }; _ }; V_list (V_constr { constructor = { name = "Label"; _ }; arguments = [ V_string title ] } :: _) ];
+                    } )
+                when String.trim title <> "" ->
+                  Some title
+              | Card_shape, _ -> None)
+          | Some _ | None -> None);
+      provenance = Option.value ~default:Consent.Foreign (Hashtbl.find_opt bus.host.provenances name);
+      cause =
+        (match bus.audience with
+        | Nobody -> Unattended
+        | Person { by; control; _ } ->
+            Input
+              {
+                by;
+                control;
+                hand =
+                  (match List.find_opt (fun (member : member) -> member.handle = by.person) (bus.host.workspace.members ()) with
+                  | Some member when List.mem "steer" member.rights -> Steers
+                  | Some _ | None -> Looks);
+              });
+    }
+  in
   let answered ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
     let asked = Consent.steering ~untrusted sources in
@@ -407,7 +451,7 @@ let ran bus program task =
         ~some:(fun (path, changes) ->
           match bus.audience with
           | Nobody -> Lwt.return_error (Value.V_string "unattended")
-          | Person reply ->
+          | Person { reply; _ } ->
               Lwt.map
                 (fun () -> Ok (Value.V_json (`Assoc [ ("path", `String path) ])))
                 (reply (Protocol.Editor_open { path; line = number "line"; column = number "column"; changes })))
@@ -461,11 +505,11 @@ let ran bus program task =
                    (to_string_option (member "tool" json)))))
     else
       match (Integration.Hub.bound bus.host.hub ~name argument, String.split_on_char '.' name) with
-      | Some bound, _ -> called bus.host.log ~session:bus.host.session bus.widget ~asked bound
+      | Some bound, _ -> called bus.host.log ~session:bus.host.session asking ~asked bound
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
             (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
-            (Consent.gated bus.host.log ~session:bus.host.session (For_widget bus.widget)
+            (Consent.widget_gated bus.host.log ~session:bus.host.session asking
                (asked (Integration_call { integration = "integration"; tool; arguments = Wire.json (snd (Value.plain argument)) }))
                (fun () -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)))
       | None, _ -> Option.value ~default:(unknown ()) (Integration.Hub.answer bus.host.hub ~name argument)
@@ -481,7 +525,7 @@ let ran bus program task =
          ~person:(fun question ->
            match question with
            | Plain text when String.starts_with ~prefix:"teaide:" text -> Lwt.return Device.Agrees
-           | Plain _ | Steered _ -> Consent.ask bus.host.log ~session:bus.host.session (For_widget bus.widget) (Consent.teagent question))
+           | Plain _ | Steered _ -> Consent.widget_ask bus.host.log ~session:bus.host.session asking (Consent.teagent question))
          ~journal:Fun.id
          {
            perform =
@@ -759,7 +803,7 @@ let restack_pack (t : t) ((pack, viewer), stacked) =
   let discovered =
     Option.map
       (fun starter -> Layers.Stack.discover { config = t.workspace.config; project = t.project; pack; starter; viewer })
-      (List.find_opt Sys.file_exists (List.map (fun packs -> List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ]) t.packs))
+      (List.find_opt Sys.file_exists (List.map (fun (packs, _) -> List.fold_left Filename.concat packs [ pack; module_name ^ ".elm" ]) t.packs))
   in
   match discovered with
   | None | Some (Error (`Stack _)) -> Lwt.return_unit
@@ -876,6 +920,7 @@ let run (t : t) =
   in
   let scan () =
     let events = lazy (Log.since t.log 0) in
+    let own_authors = "teaide" :: List.map (fun (member : member) -> member.handle) (Option.to_list (List.nth_opt (t.workspace.members ()) 0)) in
     let standings = Hashtbl.create 4 in
     let standing name (app : Apps.App.t) =
       match Hashtbl.find_opt standings (Apps.App.Name.to_string app.name) with
@@ -887,7 +932,7 @@ let run (t : t) =
                 match installed.app = app with true -> Some installed | false -> None)
           in
           let known =
-            List.mem app.author ("teaide" :: List.map (fun (member : member) -> member.handle) (Option.to_list (List.nth_opt (t.workspace.members ()) 0)))
+            List.mem app.author own_authors
             || match installed with Some { verdict = Verified _; _ } -> true | Some _ | None -> false
           in
           let held = if known then Manifest.Granted else Withheld in
@@ -932,19 +977,28 @@ let run (t : t) =
     let found =
       List.fold_left
         (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
-        (List.concat_map (fun (folder, origin) -> files folder origin) (t.folders @ List.map (fun folder -> (folder, Personal)) (Store.Installed.folders ~config:t.workspace.config)))
+        (List.concat_map (fun (folder, origin) -> files folder origin) (t.folders @ List.map (fun folder -> (folder, Installed)) (Store.Installed.folders ~config:t.workspace.config)))
         (List.filter
            (fun (name, _, origin) ->
              match origin with
-             | Pack pack when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
-             | Pack _ | Personal | Project -> true)
+             | Pack { pack; _ } when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
+             | Pack _ | Personal | Installed | Project -> true)
            (List.concat_map
-              (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
+              (fun (packs, folder) -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack { pack; folder })) (listed packs))
               t.packs))
-      |> List.partition (fun (_, _, origin) -> match origin with Pack _ -> true | Project | Personal -> false)
+      |> List.partition (fun (_, _, origin) -> match origin with Pack _ -> true | Project | Personal | Installed -> false)
       |> fun (packs, project) -> packs @ project
     in
     t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found);
+    List.iter
+      (fun (name, making, origin) ->
+        Hashtbl.replace t.provenances name
+          (match (origin, making) with
+          | Pack { folder = Shipped_packs; _ }, _ -> Consent.Shipped
+          | Personal, Alone _ -> Made
+          | Personal, Entry { app; _ } when List.mem app.author own_authors -> Made
+          | Personal, (Entry _ | Unreadable _) | Installed, _ | Project, _ | Pack { folder = Project_packs; _ }, _ -> Foreign))
+      found;
     let integrations =
       lazy
         ( List.filter_map
@@ -973,10 +1027,10 @@ let run (t : t) =
     Lwt_list.iter_s
       (fun (name, making, origin) ->
         (match origin with
-        | Pack pack when Hashtbl.find_opt t.packed name <> Some pack ->
+        | Pack { pack; _ } when Hashtbl.find_opt t.packed name <> Some pack ->
             Hashtbl.replace t.packed name pack;
             append t (Pack_installed { widget = Widget_id name; pack })
-        | Pack _ | Personal | Project -> ());
+        | Pack _ | Personal | Installed | Project -> ());
         let generation = Integration.Hub.generation t.hub in
         let times paths =
           List.filter_map (fun path -> match (Unix.stat path).st_mtime with time -> Some (Printf.sprintf "%h" time) | exception Unix.Unix_error _ -> None) paths
@@ -1164,7 +1218,7 @@ let run (t : t) =
                         Hashtbl.replace t.entries name { stamp; generation; key; built; doc; accepts })
                       (build t name modules ceiling
                          ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
-                         ~config:(match origin with Personal -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
+                         ~config:(match origin with Personal | Installed -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
       found
   in
   let draw () =
@@ -1293,7 +1347,7 @@ let steps_of (path : Yojson.Safe.t) =
         items (Some [])
   | _ -> None
 
-let delivered t ~widget ~path ~arguments ~reply =
+let delivered t ~audience ~widget ~path ~arguments ~reply =
   let (Protocol.Widget_id name) = widget in
   let problem problem = reply (Protocol.Problem { problem }) in
   let steps = steps_of path in
@@ -1321,7 +1375,7 @@ let delivered t ~widget ~path ~arguments ~reply =
     | _ :: _ when fuel = 0 ->
         Lwt_mutex.with_lock t.lock (fun () -> Lwt.map ignore (Option.fold ~none:(Lwt.return []) ~some:(fun found -> advanced found (Error Protocol.Endless_commands)) (still program)))
     | task :: rest ->
-        Lwt.bind (ran { (bus t name manifest) with audience = Person reply } program task) (fun message ->
+        Lwt.bind (ran { (bus t name manifest) with audience } program task) (fun message ->
             Lwt.bind
               (Lwt_mutex.with_lock t.lock (fun () ->
                    Option.fold ~none:(Lwt.return [])
@@ -1347,8 +1401,8 @@ let delivered t ~widget ~path ~arguments ~reply =
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
     (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
 
-let event t ~widget ~path ~text ~reply =
-  let deliver () = delivered t ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
+let event t ~by ~widget ~path ~text ~reply =
+  let deliver audience = delivered t ~audience ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
   let (Protocol.Widget_id name) = widget in
   match List.rev (match path with `List steps -> steps | _ -> []) with
   | `String "onTick" :: _ -> (
@@ -1356,13 +1410,15 @@ let event t ~widget ~path ~text ~reply =
       | Held (Too_soon | Unseen | Busy) -> Lwt.return_unit
       | Let_in busy ->
           Hashtbl.replace t.clocks name busy;
-          Lwt.finalize deliver (fun () ->
+          Lwt.finalize
+            (fun () -> deliver Nobody)
+            (fun () ->
               Hashtbl.replace t.clocks name (Clock.taken (Option.value ~default:busy (Hashtbl.find_opt t.clocks name)));
               Lwt.return_unit))
-  | _ -> deliver ()
+  | _ -> deliver (Person { by; control = path; reply })
 
-let pointer t ~widget ~path ~(pointer : Protocol.pointer) ~reply =
-  delivered t ~widget ~path
+let pointer t ~by ~widget ~path ~(pointer : Protocol.pointer) ~reply =
+  delivered t ~audience:(Person { by; control = path; reply }) ~widget ~path
     ~arguments:[ Canvas.pointer (match pointer.press with Press_down -> Canvas.Down | Press_up -> Up | Press_move -> Move) ~x:pointer.x ~y:pointer.y ]
     ~reply
 

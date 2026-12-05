@@ -4,7 +4,8 @@
 (** What happened, with the ids the shell opens it by. *)
 type about =
   | Asked of { decision : Protocol.decision_id; agent : Protocol.agent_id; question : string }
-  | Consent of { consent : Protocol.consent_id; asker : Protocol.asker; call : Protocol.consent_call }
+  | Consent of { consent : Protocol.consent_id; asker : Protocol.asker; call : Protocol.consent_call; said : string option }
+      (** [said] names the real asker and the call, as the card at the control says it. *)
   | Staged of { diff : Protocol.diff_id; agent : Protocol.agent_id; claim : string }
   | Clashed of { diff : Protocol.diff_id; goal : Protocol.goal_id; files : string list }
   | Finished of { agent : Protocol.agent_id; summary : string }

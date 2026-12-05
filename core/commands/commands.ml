@@ -2,12 +2,14 @@ type t = { log : Log.t; workspace : Workspace.t; toolchain : Toolchain.t; sessio
 
 type elsewhere = {
   widget_event :
+    by:Protocol.steerer ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     text:string option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   widget_pointer :
+    by:Protocol.steerer ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     pointer:Protocol.pointer ->
@@ -93,10 +95,10 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
-      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~by ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Widget_pointer { widget; path; pointer } ->
-      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_pointer ~widget ~path ~pointer ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_pointer ~by ~widget ~path ~pointer ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
