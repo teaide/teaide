@@ -1,4 +1,4 @@
-module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip)
+module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), Typeface(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip, truncated)
 
 {-| Carbon's tile, code snippet, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -31,6 +31,13 @@ type Tip
     | Below
     | Before
     | After
+
+
+{-| The face truncated words keep: body text or code.
+-}
+type Typeface
+    = Prose
+    | Mono
 
 
 tile : List (Ui.Block msg) -> Ui.Block msg
@@ -103,6 +110,26 @@ aiLabel tip words =
 code : String -> Ui.Block msg
 code words =
     Ui.embed (Html.code [ Html.Attributes.class "cds--type-code-01" ] [ Html.text words ])
+
+
+truncated : Typeface -> String -> Ui.Block msg
+truncated typeface words =
+    Ui.embed
+        (Html.node "cds-truncated-text"
+            [ Html.Attributes.class
+                (case typeface of
+                    Prose ->
+                        "cds--type-body-compact-01"
+
+                    Mono ->
+                        "cds--type-code-01"
+                )
+            , Html.Attributes.attribute "value" words
+            , Html.Attributes.attribute "lines" "1"
+            , Html.Attributes.attribute "autoalign" ""
+            ]
+            []
+        )
 
 
 definition : String -> String -> Ui.Block msg

@@ -101,6 +101,7 @@ import "@carbon/web-components/es/components/tile/tile.js";
 import "@carbon/web-components/es/components/tile/clickable-tile.js";
 import "@carbon/web-components/es/components/toggle/index.js";
 import "@carbon/web-components/es/components/tooltip/definition-tooltip.js";
+import "@carbon/web-components/es/components/truncated-text/index.js";
 import "@carbon/web-components/es/components/tree-view/index.js";
 import "@carbon/web-components/es/components/ui-shell/header.js";
 import "@carbon/web-components/es/components/ui-shell/header-global-action.js";
@@ -198,8 +199,15 @@ notification.updated = function (changed) {
 };
 
 // A radio table's row draws its radio unchecked whatever the row's selected says (2.66): the row checks it, names its
-// group and labels it by the row's selection label
+// group and labels it by the row's selection label; a row drawn after its table set radio (2.66 tells only the rows
+// it had) takes the table's radio before it renders
 const tableRow = customElements.get("cds-table-row").prototype;
+const tableRowWillUpdate = tableRow.willUpdate;
+tableRow.willUpdate = function (changed) {
+  tableRowWillUpdate?.call(this, changed);
+  const table = this.closest("cds-table");
+  if (table && this.radio !== table.radio) this.radio = table.radio;
+};
 const tableRowUpdated = tableRow.updated;
 tableRow.updated = function (changed) {
   tableRowUpdated?.call(this, changed);
@@ -227,4 +235,21 @@ emptyState.prototype.willUpdate = function (changed) {
 
 // The shell's program may draw before this module runs: the elements it already made render once more, patched
 for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification, cds-table-row")) element.requestUpdate?.();
-for (const element of document.querySelectorAll("clabs-empty-state")) element.requestUpdate?.();
+// an empty state that holds its title as the native attribute (drawn before its definition) gives it to the property
+const untitled = (element) => {
+  const title = element.getAttribute("title");
+  if (title === null) return;
+  HTMLElement.prototype.removeAttribute.call(element, "title");
+  element.title = title;
+};
+for (const element of document.querySelectorAll("clabs-empty-state")) {
+  untitled(element);
+  element.requestUpdate?.();
+}
+new MutationObserver((records) => {
+  for (const record of records) {
+    if (record.target.localName === "clabs-empty-state") untitled(record.target);
+    for (const added of record.addedNodes)
+      if (added.nodeType === Node.ELEMENT_NODE) for (const element of [added, ...added.querySelectorAll("clabs-empty-state")]) if (element.localName === "clabs-empty-state") untitled(element);
+  }
+}).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["title"] });

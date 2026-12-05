@@ -435,11 +435,7 @@ view model =
                                 ( one.name
                                 , [ Widget.code one.name
                                   , Widget.text (accessWord one.access)
-                                  , if String.length one.about <= 56 then
-                                        Widget.text one.about
-
-                                    else
-                                        Widget.tooltip (String.trimRight (String.left 53 one.about) ++ "…") one.about
+                                  , Widget.text one.about
                                   , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
                                   ]
                                 )
@@ -448,58 +444,63 @@ view model =
                         )
 
         detail integration =
-            Widget.column
-                (List.concat
-                    [ [ Widget.heading integration.title
-                      , Widget.line (fully integration.link :: modeTag integration.mode :: List.map (Widget.tag Widget.WarmGray) integration.needs ++ [ Widget.tag Widget.Gray (String.fromInt (List.length integration.tools) ++ " tools") ])
-                      ]
-                    , linkRows integration
-                    , List.map (\note -> Widget.notification Widget.Warning "Needs your attention" note) integration.notes
-                    , liveSetup integration
-                    , [ Widget.grid
-                            [ ( 6
-                              , Widget.helpedSelect
-                                    { label = "Mode"
-                                    , helper = modeHelp integration.mode
-                                    , options = integration.modes
-                                    , selected =
-                                        case integration.mode of
-                                            Demo ->
-                                                "demo"
-
-                                            Real ->
-                                                "live"
-
-                                            Unused ->
-                                                "off"
-                                    }
-                                    (Switch integration.name)
-                              )
-                            , ( 10
-                              , Widget.column
-                                    [ Widget.label "How it connects"
-                                    , Widget.structuredList []
-                                        (List.filter (\cells -> List.length cells == 2)
-                                        [ [ Widget.text "Module", Widget.code integration.module_ ]
-                                        , if integration.reach == "" then
-                                            []
-
-                                          else
-                                            [ Widget.text "Reach", Widget.text integration.reach ]
-                                        , if integration.docs == "" then
-                                            []
-
-                                          else
-                                            [ Widget.text "Docs", Widget.text integration.docs ]
-                                        ]
-                                        )
-                                    ]
-                              )
+            Widget.grid
+                [ ( 16
+                  , Widget.column
+                        (List.concat
+                            [ [ Widget.heading integration.title
+                              , Widget.line (fully integration.link :: modeTag integration.mode :: List.map (Widget.tag Widget.WarmGray) integration.needs ++ [ Widget.tag Widget.Gray (String.fromInt (List.length integration.tools) ++ " tools") ])
+                              ]
+                            , linkRows integration
+                            , List.map (\note -> Widget.notification Widget.Warning "Needs your attention" note) integration.notes
+                            , liveSetup integration
                             ]
-                      , tools integration
-                      ]
-                    ]
-                )
+                        )
+                  )
+                , ( 6
+                  , Widget.helpedSelect
+                        { label = "Mode"
+                        , helper = modeHelp integration.mode
+                        , options = integration.modes
+                        , selected =
+                            case integration.mode of
+                                Demo ->
+                                    "demo"
+
+                                Real ->
+                                    "live"
+
+                                Unused ->
+                                    "off"
+                        }
+                        (Switch integration.name)
+                  )
+                , ( 10
+                  , Widget.column
+                        [ Widget.label "How it connects"
+                        , Widget.structuredList []
+                            (List.filter (\cells -> List.length cells == 2)
+                            [ [ Widget.text "Module", Widget.code integration.module_ ]
+                            , if integration.reach == "" then
+                                []
+
+                              else
+                                [ Widget.text "Runs"
+                                , Widget.tooltip
+                                    (Maybe.withDefault integration.reach (Maybe.andThen (String.split "/" >> List.reverse >> List.head) (List.head (String.words integration.reach))))
+                                    integration.reach
+                                ]
+                            , if integration.docs == "" then
+                                []
+
+                              else
+                                [ Widget.text "Docs", Widget.text integration.docs ]
+                            ]
+                            )
+                        ]
+                  )
+                , ( 16, tools integration )
+                ]
 
         making =
             case model.making of
@@ -568,7 +569,7 @@ view model =
                                             (List.map (\one -> ( one.name, [ Widget.text one.title, shortly one.link ] )) shown)
                                         ]
                                   )
-                                , ( 11, Widget.choice "IdeIntegrations/integration" fallback (List.map (\one -> ( one.name, detail one )) integrations) )
+                                , ( 11, Widget.choice "IdeIntegrations/integration" fallback (List.map (\one -> ( one.name, detail one )) shown) )
                                 ]
                            ]
                     )

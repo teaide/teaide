@@ -243,7 +243,7 @@ const probe = () =>
     };
     const stretched = [];
     const tall = [];
-    for (const grid of document.querySelectorAll(".w-grid")) {
+    for (const grid of document.querySelectorAll(".ui-grid > .cds--subgrid")) {
       if (!shown(grid)) continue;
       const cells = [...grid.children].filter(shown).map((cell) => ({ cell, card: cell.firstElementChild, box: cell.firstElementChild?.getBoundingClientRect() })).filter(({ card }) => card?.matches(".cds--tile, cds-tile, cds-clickable-tile"));
       for (const { card, box } of cells) {

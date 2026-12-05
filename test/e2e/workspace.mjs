@@ -160,7 +160,7 @@ await field("Files to exclude").fill("*.txt");
 check(
   "files to exclude leave files out",
   await settled(
-    ({ scope, packed }) => (packed ? [...document.querySelectorAll(`${scope} .w-empty`)].some((empty) => /No results/.test(empty.innerText)) : !!document.querySelector(`${scope} clabs-empty-state[title="No results"]`)),
+    ({ scope, packed }) => [...document.querySelectorAll(`${scope} clabs-empty-state`)].some((empty) => empty.title === "No results"),
     { scope, packed: chrome.packed },
     10000,
   ),

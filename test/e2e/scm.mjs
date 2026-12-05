@@ -177,7 +177,7 @@ await press("Conflicts", "Continue merge");
 check("Continue merge makes the merge commit", !!(await until(async () => repo("log", "-1", "--format=%p").split(" ").length === 2)));
 check(
   "the Conflicts widget empties after the merge",
-  !!(await until(() => page.evaluate(() => document.querySelector("#w-Conflicts clabs-empty-state")?.getAttribute("title") === "No conflicts"))),
+  !!(await until(() => page.evaluate(() => document.querySelector("#w-Conflicts clabs-empty-state")?.title === "No conflicts"))),
 );
 
 const graph = await tool("git_graph", { limit: 20 });

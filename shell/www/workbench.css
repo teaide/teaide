@@ -177,6 +177,7 @@
 /* A tree in a dock sits on $background: its nodes take the background's hover and selected tokens (visual.md 2.8) */
 .wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
 @container wb-view (max-width: 30rem) {
+  .wb-view .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { flex-wrap: wrap; }
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input) { flex: 1 1 100%; }
 }
 
@@ -218,13 +219,28 @@
   :is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child .tone-muted { display: none; }
 }
 
-/* The Integrations panel's tool table under 30rem of its own width (D61): a stacked list, each tool's name and chips on
-   a line, what it does under them, then Make widget; words wrap only between words, a long name is clipped at its start */
-:is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table { container-type: inline-size; }
+/* The Integrations panel's tables under 30rem of their own width (D61): one 32 px line per row, the first cell taking
+   what is left and cutting a long name with Carbon's truncated text; the tools keep their name, access and Make widget (what each
+   does is in the wider table), and under 20rem their name and Make widget and an integration's state its icon */
 @container (max-width: 30rem) {
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table::part(inner-container),
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table::part(content) { display: block; inline-size: 100%; min-inline-size: 0; overflow: visible; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-head { display: none; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-body { display: block; inline-size: 100%; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-row { box-sizing: border-box; inline-size: 100%; block-size: 2rem; display: flex; align-items: stretch; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-cell { box-sizing: border-box; display: flex; flex: none; align-items: center; block-size: 2rem; min-inline-size: 0 !important; padding: 0 var(--cds-spacing-03) !important; border-block-end: 1px solid var(--cds-border-subtle-01); }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-cell:first-child { flex: 1 1 0; padding-inline-start: var(--cds-spacing-05) !important; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-cell:last-child { padding-inline-end: var(--cds-spacing-05) !important; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table:not([radio]) cds-table-cell:nth-child(3) { display: none; }
 }
-:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification { min-inline-size: 0; max-inline-size: 100%; }
-:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification :is(.cds--inline-notification__details, .cds--inline-notification__text-wrapper) { min-inline-size: 0; }
+@container (max-width: 20rem) {
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table cds-table-cell { padding-inline: var(--cds-spacing-02) !important; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table:not([radio]) cds-table-cell:first-child { padding-inline-start: var(--cds-spacing-05) !important; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table:not([radio]) cds-table-cell:nth-child(2) { display: none; }
+  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table[radio] cds-icon-indicator { inline-size: 1rem; overflow: hidden; font-size: 0; }
+}
+}
+}
 
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
    more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
@@ -371,7 +387,9 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-evidence-actions:empty { display: none; }
 .w-evidence-actions > * { min-inline-size: 0; }
 .w-evidence-actions > [data-ruling="Export evidence"] { grid-column: 1 / -1; order: -1; background: var(--cds-layer-01); }
-.w-evidence-actions > :is( [data-ruling="Approve and sign"])::part(button) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: none; block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; padding-inline-end: var(--cds-spacing-05); align-items: center; }
+.w-evidence-actions > cds-button[kind="ghost"]::part(button) { background: var(--cds-button-secondary); color: var(--cds-text-on-color); }
+.w-evidence-actions > cds-button[kind="ghost"]:hover::part(button) { background: var(--cds-button-secondary-hover); }
+.w-evidence-actions > :is(cds-button[kind="ghost"], [data-ruling="Approve and sign"])::part(button) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: none; block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; padding-inline-end: var(--cds-spacing-05); align-items: center; }
 @container evidence (max-width: 20rem) {
   .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
   .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }
@@ -386,10 +404,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-callout-label { color: var(--cds-text-secondary); margin: 0; }
 .w-callout > .cds--stack-horizontal { flex-wrap: wrap; }
 .w-callout > .cds--stack-horizontal > :not(cds-button, cds-icon-button, .cds--btn) { flex: 1 1 24ch; min-inline-size: min(100%, 24ch); }
-.w-callout cds-button, .cds--inline-notification cds-button { max-inline-size: 100%; }
-.cds--inline-notification { flex-wrap: wrap; }
-.cds--inline-notification__details { flex: 1 1 24ch; min-inline-size: min(100%, 24ch); }
-.cds--inline-notification__text-wrapper { min-inline-size: min(100%, 20ch); }
+.w-callout cds-button { max-inline-size: 100%; }
 
 /* The centre: the editor groups flush with the area, 32 px line tabs, a 24 px breadcrumb, no insets */
 .wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }

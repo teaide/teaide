@@ -1027,8 +1027,6 @@ keyed items =
     Keyed (List.map (\( key, body ) -> { key = key, body = body }) items)
 
 
-{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
--}
 dataTable : { title : String, description : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
 dataTable header rows =
     DataTable { title = header.title, description = header.description, toolbar = header.toolbar, columns = header.columns, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows, selection = NoSelection }
@@ -1044,6 +1042,8 @@ tableSearch placeholder =
     TableSearch placeholder
 
 
+{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
+-}
 keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
 keyedTable names rows =
     KeyedTable { columns = names, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows }

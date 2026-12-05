@@ -314,7 +314,7 @@ block("jira", async () => {
   await tab("Search");
   const search = page.locator("#screen cds-search").first();
   await search.evaluate((element) => element.dispatchEvent(new CustomEvent("cds-search-input", { detail: { value: "assignee = Oleg AND statusCategory != Done" }, bubbles: true })));
-  check("Jira: a JQL search lists matching issues", !!(await screenShows(/TAX-139/)) && !/TAX-131 /.test(await page.locator("#screen .w-table").last().innerText()));
+  check("Jira: a JQL search lists matching issues", !!(await screenShows(/TAX-139/)) && !/TAX-131 /.test(await page.locator("#screen cds-table").last().innerText()));
 
   await tab("Board");
   await link("TAX-131");
@@ -367,7 +367,7 @@ block("jira", async () => {
   await consent("jira", "transitionJiraIssue", "Deny");
   check(
     "Jira: a denied transition shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-JiraBoard .cds--inline-notification--error", { hasText: "TAX-140 → In Progress" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-JiraBoard cds-inline-notification[kind=error]", { hasText: "TAX-140 → In Progress" }).count()) > 0 ? true : null))),
     (await text("JiraBoard")).slice(0, 200),
   );
   check("Jira: a denied transition leaves the issue where it was", (await fieldOf("TAX-140", (f) => f.status?.name)) === "To Do");
@@ -448,7 +448,7 @@ block("linear", async () => {
   await consent("linear", "save_issue", "Deny");
   check(
     "Linear: a denied change shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-LinearIssue .cds--inline-notification--error", { hasText: "UI-16 → Done" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-LinearIssue cds-inline-notification[kind=error]", { hasText: "UI-16 → Done" }).count()) > 0 ? true : null))),
     (await text("LinearIssue")).slice(0, 200),
   );
   check("Linear: a denied change leaves the issue as it was", (await issue("UI-16"))?.status === "In Review");
@@ -545,7 +545,7 @@ block("slack", async () => {
   await consent("slack", "slack_send_message", "Deny");
   check(
     "slack: a denied post shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-SlackChannel .cds--inline-notification--error", { hasText: "Not sent" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-SlackChannel cds-inline-notification[kind=error]", { hasText: "Not sent" }).count()) > 0 ? true : null))),
     await text("SlackChannel"),
   );
   check("slack: back on the demo side", !!(await use("slack", "demo", "slack_search_channels", { query: "" })));
@@ -724,7 +724,7 @@ block("notion", async () => {
   const field = page.locator('#w-NotionComments cds-text-input[placeholder="Add a comment"] input').first();
   await field.fill("Asked from a live widget");
   await field.press("Enter");
-  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  const refused = (name) => page.locator(`#w-${name} cds-inline-notification[kind=error]`, { hasText: "did not happen" }).count();
   await consent("notion", "notion-create-comment", "Deny");
   await until(async () => (await refused("NotionComments")) > 0 || null);
   check("a denied comment shows as an error notification", (await refused("NotionComments")) > 0, (await text("NotionComments")).slice(0, 300));
@@ -800,7 +800,7 @@ block("confluence", async () => {
   await consent("confluence", "createConfluenceComment", "Deny");
   check(
     "Confluence: a denied comment shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-ConfluencePage .cds--inline-notification--error").count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-ConfluencePage cds-inline-notification[kind=error]").count()) > 0 ? true : null))),
     (await text("ConfluencePage")).slice(0, 200),
   );
   check("Confluence: back to demo", !!(await use("confluence", "demo", "getAccessibleAtlassianResources", {})));
@@ -1193,7 +1193,7 @@ block("stripe", async () => {
     result("stripe", "stripe_api_read", { stripe_api_operation_id: id, parameters, stripe_context: account.stripe_context, livemode: account.livemode });
   const balance = await read("GetBalance");
   check("stripe_api_read GetBalance answers Stripe's balance object", balance?.object === "balance" && balance.available?.[0]?.amount > 0, JSON.stringify(balance).slice(0, 200));
-  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  const refused = (name) => page.locator(`#w-${name} cds-inline-notification[kind=error]`, { hasText: "did not happen" }).count();
   const link = (scope, label) => page.locator(`${scope} cds-link`, { hasText: label }).first();
   const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
 
@@ -1528,7 +1528,7 @@ block("launchdarkly", async () => {
   const flag = () => result("launchdarkly", "get-flags", { projectKey, env, flagKey: autosave.key });
   const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
   const confirm = (scope) => page.locator(`${scope} cds-modal cds-modal-footer-button`, { hasText: "Confirm" }).first().click();
-  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  const refused = (name) => page.locator(`#w-${name} cds-inline-notification[kind=error]`, { hasText: "did not happen" }).count();
 
   await screen("LaunchDarkly");
   check("the flags list shows every flag with its targeting state", !!(await screenShows(/Editor: autosave drafts[\s\S]*On[\s\S]*Posts: author_id fallback[\s\S]*Off/)), (await screenText()).slice(0, 300));
@@ -1584,7 +1584,7 @@ block("posthog", async () => {
   check("insight-query answers a funnel's steps", queried?.results?.[0]?.count > 0 && queried.results[0].order === 0, JSON.stringify(queried).slice(0, 300));
   const flags = async () => (await result("posthog", "feature-flag-get-all", {}))?.results ?? [];
   const button = (scope, label) => page.locator(`${scope} cds-button`, { hasText: new RegExp(`^\\s*${label}\\s*$`) }).first();
-  const refused = (name) => page.locator(`#w-${name} .cds--inline-notification--error`, { hasText: "did not happen" }).count();
+  const refused = (name) => page.locator(`#w-${name} cds-inline-notification[kind=error]`, { hasText: "did not happen" }).count();
 
   await screen("PostHog");
   check("the insights list shows funnels and trends", !!(await screenShows(/Signup to first post[\s\S]*Funnel[\s\S]*Trends/)), (await screenText()).slice(0, 300));
@@ -1660,7 +1660,7 @@ block("gitlab", async () => {
   check("GitLab: the changes tab shows the diff per file", !!(await until(async () => ((await page.locator("#screen x-editor").count()) > 0 ? true : null))) && /terraform\/vercel\/env\.tf/.test(await screenText()));
   if (shots) await page.screenshot({ path: join(shots, "native-gitlab-request.png") });
   await press("#screen", "Merge");
-  check("GitLab: merging an unapproved merge request is refused with a notification", !!(await until(async () => ((await page.locator("#screen .cds--inline-notification--error", { hasText: "Merge !28" }).count()) > 0 ? true : null))));
+  check("GitLab: merging an unapproved merge request is refused with a notification", !!(await until(async () => ((await page.locator("#screen cds-inline-notification[kind=error]", { hasText: "Merge !28" }).count()) > 0 ? true : null))));
   await press("#screen", "Approve");
   check("GitLab: Approve records the approval", !!(await until(async () => (((await request(28))?.approvals?.approvedBy ?? []).some((u) => u.name === "Anya") ? true : null))) && !!(await screenShows(/mergeable/)));
   await tab("Discussion");
@@ -1730,7 +1730,7 @@ block("gitlab", async () => {
   await consent("gitlab", "save_work_item", "Deny");
   check(
     "GitLab: a denied change shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-GitlabIssues .cds--inline-notification--error", { hasText: "#17 → closed" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-GitlabIssues cds-inline-notification[kind=error]", { hasText: "#17 → closed" }).count()) > 0 ? true : null))),
     (await text("GitlabIssues")).slice(0, 200),
   );
   check("GitLab: a denied change leaves the issue open", (await item(17))?.state === "opened");
@@ -1849,7 +1849,7 @@ block("google", async () => {
   await consent("calendar", "respond_to_event", "Deny");
   check(
     "calendar: a denied answer shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-GoogleCalendarEvent .cds--inline-notification--error", { hasText: "Answer not sent" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-GoogleCalendarEvent cds-inline-notification[kind=error]", { hasText: "Answer not sent" }).count()) > 0 ? true : null))),
     await text("GoogleCalendarEvent"),
   );
   check("calendar: back on the demo side", !!(await use("calendar", "demo", "list_calendars", {})));
@@ -1941,7 +1941,7 @@ block("zoom-discord", async () => {
   await consent("discord", "discord_send", "Deny");
   check(
     "discord: a denied message shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-DiscordChannels .cds--inline-notification--error", { hasText: "Discord did not do it" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-DiscordChannels cds-inline-notification[kind=error]", { hasText: "Discord did not do it" }).count()) > 0 ? true : null))),
     await text("DiscordChannels"),
   );
   check("discord: back on the demo side", !!(await use("discord", "demo", "discord_list_servers", {})));
@@ -2001,7 +2001,7 @@ block("cross", async () => {
   await consent("slack", "slack_send_message", "Deny");
   check(
     "cross: a denied reply shows as an error notification",
-    !!(await until(async () => ((await page.locator("#w-IssueTrail .cds--inline-notification--error", { hasText: "was not done" }).count()) > 0 ? true : null))),
+    !!(await until(async () => ((await page.locator("#w-IssueTrail cds-inline-notification[kind=error]", { hasText: "was not done" }).count()) > 0 ? true : null))),
     (await text("IssueTrail")).slice(0, 300),
   );
   check("cross: Slack back on the demo side", !!(await use("slack", "demo", "slack_search_channels", { query: "" })));

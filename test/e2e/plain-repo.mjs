@@ -423,7 +423,7 @@ for (const [width, height] of [[1440, 900], [2000, 1090]]) {
       const rows = await sized.evaluate(() => {
         const view = document.querySelector('.wb-view[data-view="scm"]');
         const edge = view.getBoundingClientRect().right;
-        return [...view.querySelectorAll(".w-table cds-table-row")].filter((row) => row.checkVisibility()).map((row) => {
+        return [...view.querySelectorAll("cds-table cds-table-row")].filter((row) => row.checkVisibility()).map((row) => {
           const parts = [row.querySelector("cds-tag, .w-badge, cds-table-cell:first-child .cds--stack-horizontal > :first-child"), row.querySelector("cds-table-cell:first-child cds-link")].filter(Boolean).map((part) => part.getBoundingClientRect());
           const box = row.getBoundingClientRect();
           return { text: row.innerText.replace(/\s+/g, " ").slice(0, 60), oneLine: parts.length === 2 && parts.every((part) => part.top < box.bottom && part.bottom > box.top && Math.abs(part.top + part.height / 2 - (parts[0].top + parts[0].height / 2)) < 4), inside: box.right <= edge + 1 && parts.every((part) => part.right <= edge + 1), tall: box.height <= 40 };

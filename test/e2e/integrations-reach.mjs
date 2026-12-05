@@ -133,12 +133,23 @@ const settled = (page, fn, arg, timeout = 20000) => page.waitForFunction(fn, arg
 const shot = async (page, name) => shots && page.screenshot({ path: join(shots, `${name}.png`) });
 const shown = () => {
   const view = document.querySelector('[data-view="integrations"]');
-  return !!view && view.getBoundingClientRect().width > 100 && !!view.querySelector(".w-panel");
+  return !!view && view.getBoundingClientRect().width > 100 && !!view.querySelector("cds-table");
 };
-const card = (title) =>
-  [...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => tile.querySelector("h1, h2, h3, h4, [class*='heading']")?.textContent.trim() === title)?.innerText ?? "";
-const tab = (page, name) =>
-  page.evaluate((name) => [...document.querySelectorAll('[data-view="integrations"] cds-tab')].find((each) => each.textContent.trim() === name)?.click(), name);
+// One category in the filter, then one integration picked by its row's radio: its detail draws beside the table
+const pick = async (page, category, name) => {
+  await page.evaluate((category) => {
+    // What the picked integration's column shows, its components' shadow text (labels, notifications) included
+    const said = (node) => [...node.childNodes, ...(node.shadowRoot?.childNodes ?? [])].map((child) => (child.nodeType === Node.TEXT_NODE ? child.textContent : child.nodeType === Node.ELEMENT_NODE ? said(child) : "")).join(" ");
+    window.detailOf = (title) => {
+      const column = [...document.querySelectorAll('[data-view="integrations"] h3')].find((heading) => heading.textContent.trim() === title)?.closest(".ui-grid")?.closest(".cds--css-grid-column");
+      return column ? said(column).replace(/\s+/g, " ") : "";
+    };
+    window.integrationRow = (name) => [...document.querySelectorAll('[data-view="integrations"] cds-table[is-selectable] cds-table-row')].find((each) => each.dataset.key === name.toLowerCase());
+    document.querySelector('[data-view="integrations"] cds-dropdown')?.dispatchEvent(new CustomEvent("cds-dropdown-selected", { bubbles: true, composed: true, detail: { item: { value: category } } }));
+  }, category);
+  await settled(page, (name) => !!window.integrationRow(name)?.shadowRoot?.querySelector("cds-radio-button"), name);
+  await page.evaluate((name) => window.integrationRow(name)?.shadowRoot?.querySelector("cds-radio-button")?.shadowRoot?.querySelector("input")?.click(), name);
+};
 
 try {
   const url = await core([project]);
@@ -169,43 +180,45 @@ try {
   check("each summon from a composer is journalled, none reaches a model", arranged().length === 2 && !existsSync(join(project, ".teaide/replay/received.jsonl")), String(arranged().length));
 
   // D61: where each integration stands, and a failing server leaves the others alone
-  await tab(page, "Test");
+  await pick(page, "Test", "Broken");
   check(
     "a server that exits says why and starts again",
     await settled(page, () => {
-      const broken = [...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Broken/.test(tile.innerText.trim()))?.innerText ?? "";
-      return /restarting/.test(broken) && /exited with code 2: the token is missing/.test(broken) && /replay/.test(broken);
+      const broken = window.detailOf("Broken");
+      return /Restarting/.test(broken) && /exited with code 2: the token is missing/.test(broken) && /Replay/.test(broken);
     }),
   );
+  await pick(page, "Test", "Notes");
   check(
     "the others run on replay",
     await settled(page, () => {
-      const notes = [...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Notes/.test(tile.innerText.trim()))?.innerText ?? "";
-      return /running/.test(notes) && /replay/.test(notes) && /Go live: NOTES_TOKEN/.test(notes);
+      const notes = window.detailOf("Notes");
+      return /Connected/.test(notes) && /Replay/.test(notes) && /Go live: NOTES_TOKEN/.test(notes);
     }),
   );
   await shot(page, "test-tab");
 
   // D60 and D61: a secret through the shell's own field, never echoed, then live
   await page.getByRole("button", { name: "Go live: NOTES_TOKEN" }).click();
-  const field = page.locator('[data-view="integrations"] input[data-secret="NOTES_TOKEN"]');
+  const field = page.locator('[data-view="integrations"] cds-password-input[data-secret="NOTES_TOKEN"] input');
   check("the secret field never echoes", (await field.getAttribute("type")) === "password");
   await field.fill(secret);
   await field.press("Enter");
   check(
     "the secret starts Notes live",
     await settled(page, () => {
-      const notes = [...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Notes/.test(tile.innerText.trim()))?.innerText ?? "";
-      return /running/.test(notes) && /\blive\b/.test(notes) && !/Go live/.test(notes);
+      const notes = window.detailOf("Notes");
+      return /Connected/.test(notes) && /\bLive\b/.test(notes) && !/Go live/.test(notes);
     }, null, 30000),
   );
   check("the integrations file says live, and holds no secret", /"use": "live"/.test(readFileSync(join(project, ".teaide/integrations.json"), "utf8")));
-  const broken = await page.evaluate(() => [...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Broken/.test(tile.innerText.trim()))?.innerText ?? "");
-  check("the failing server is still restarting on its own", /restarting/.test(broken), broken);
+  await pick(page, "Test", "Broken");
+  const broken = await page.evaluate(() => window.detailOf("Broken"));
+  check("the failing server is still restarting on its own", /Restarting/.test(broken), broken);
 
   // D61: Slack's typed answers reach its module
-  await tab(page, "Chat");
-  check("Slack runs on replay with its tools", await settled(page, () => /slack_read_channel/.test(([...document.querySelectorAll('[data-view="integrations"] .w-tile')].find((tile) => /^Slack/.test(tile.innerText.trim()))?.innerText ?? "").replaceAll("\u200B", ""))));
+  await pick(page, "Chat", "Slack");
+  check("Slack runs on replay with its tools", await settled(page, () => /slack_read_channel/.test(window.detailOf("Slack").replaceAll("\u200B", ""))));
 
   // D72: a widget whose integration fails says so in plain words, with what to do, at every width
   for (const [width, height] of [[390, 844], [768, 1024], [1440, 900]]) {
@@ -221,7 +234,8 @@ try {
       () => {
         const card = document.querySelector("#w-BrokenNews");
         card?.scrollIntoView();
-        const text = card?.innerText ?? "";
+        const said = (node) => [...node.childNodes, ...(node.shadowRoot?.childNodes ?? [])].map((child) => (child.nodeType === Node.TEXT_NODE ? child.textContent : child.nodeType === Node.ELEMENT_NODE ? said(child) : "")).join(" ");
+        const text = card ? said(card).replace(/\s+/g, " ") : "";
         return /Broken failed; it tries again in \d+ s/.test(text) && /exited with code 2: the token is missing/.test(text) && /fills in once it answers/.test(text);
       },
       null,
@@ -313,8 +327,8 @@ try {
       ),
     );
   };
-  for (const tabName of ["Chat", "Test"]) {
-    await tab(page, tabName);
+  for (const [tabName, picked] of [["Chat", "Slack"], ["Test", "Notes"]]) {
+    await pick(page, tabName, picked);
     await page.waitForTimeout(300);
     for (const width of [180, 240, 320, 480]) {
       const found = await page.evaluate(probe, width);

@@ -50,72 +50,48 @@ C-COMP-1 1440 3 machine connect
 C-COMP-1 1440 3 project switcher
 C-COMP-2 390 2 review screen
 C-COMP-2 1024 2 review screen
+C-COMP-4 390 1 agent pane
 C-COMP-4 390 1 header
 C-COMP-4 390 1 install consent card
-C-COMP-4 390 1 machine connect
-C-COMP-4 390 1 phones
-C-COMP-4 390 1 project switcher
+C-COMP-4 390 1 store
 C-COMP-4 390 2 palette
-C-COMP-4 390 2 store
-C-COMP-4 390 3 the scm view
 C-COMP-4 390 4 start screen
 C-COMP-4 390 5 full-screen tile
+C-COMP-4 390 5 integrations full screen
 C-COMP-4 390 5 store app page
 C-COMP-4 390 5 workspace switcher
-C-COMP-4 390 6 agent pane
-C-COMP-4 390 7 widgets gallery
-C-COMP-4 390 35 the integrations view
-C-COMP-4 390 40 integrations full screen
+C-COMP-4 768 1 agent pane
 C-COMP-4 768 1 install consent card
-C-COMP-4 768 1 machine connect
-C-COMP-4 768 1 phones
-C-COMP-4 768 1 project switcher
+C-COMP-4 768 1 store
 C-COMP-4 768 2 header
 C-COMP-4 768 2 palette
-C-COMP-4 768 2 store
-C-COMP-4 768 3 the scm view
 C-COMP-4 768 5 full-screen tile
+C-COMP-4 768 5 integrations full screen
 C-COMP-4 768 5 store app page
 C-COMP-4 768 5 workspace switcher
-C-COMP-4 768 6 agent pane
 C-COMP-4 768 6 start screen
-C-COMP-4 768 7 widgets gallery
-C-COMP-4 768 35 the integrations view
-C-COMP-4 768 40 integrations full screen
+C-COMP-4 1024 1 agent pane
 C-COMP-4 1024 1 install consent card
-C-COMP-4 1024 1 machine connect
-C-COMP-4 1024 1 phones
-C-COMP-4 1024 1 project switcher
+C-COMP-4 1024 1 store
 C-COMP-4 1024 2 decision toast
 C-COMP-4 1024 2 header
 C-COMP-4 1024 2 palette
-C-COMP-4 1024 2 store
-C-COMP-4 1024 3 the scm view
 C-COMP-4 1024 5 full-screen tile
+C-COMP-4 1024 5 integrations full screen
 C-COMP-4 1024 5 store app page
 C-COMP-4 1024 5 workspace switcher
-C-COMP-4 1024 6 agent pane
 C-COMP-4 1024 6 start screen
-C-COMP-4 1024 7 widgets gallery
-C-COMP-4 1024 35 the integrations view
-C-COMP-4 1024 40 integrations full screen
+C-COMP-4 1440 1 agent pane
 C-COMP-4 1440 1 install consent card
-C-COMP-4 1440 1 machine connect
-C-COMP-4 1440 1 phones
-C-COMP-4 1440 1 project switcher
+C-COMP-4 1440 1 store
 C-COMP-4 1440 2 decision toast
 C-COMP-4 1440 2 header
 C-COMP-4 1440 2 palette
-C-COMP-4 1440 2 store
-C-COMP-4 1440 3 the scm view
 C-COMP-4 1440 5 full-screen tile
+C-COMP-4 1440 5 integrations full screen
 C-COMP-4 1440 5 store app page
 C-COMP-4 1440 5 workspace switcher
-C-COMP-4 1440 6 agent pane
 C-COMP-4 1440 6 start screen
-C-COMP-4 1440 7 widgets gallery
-C-COMP-4 1440 35 the integrations view
-C-COMP-4 1440 40 integrations full screen
 C-COMP-9 390 1 agent pane
 C-COMP-9 390 1 store app page
 C-COMP-9 768 1 agent pane
@@ -131,37 +107,33 @@ C-GRID-11 390 4 project switcher
 C-GRID-11 390 5 store
 C-GRID-11 390 6 store app page
 C-GRID-11 768 6 store app page
-C-GRID-11 1024 1 the integrations view
 C-GRID-11 1024 6 store app page
-C-GRID-11 1440 1 agent pane
 C-GRID-11 1440 7 store app page
+C-GRID-21 390 1 agent pane
 C-GRID-21 390 1 all apps
 C-GRID-21 390 1 the scm view
-C-GRID-21 390 2 agent pane
+C-GRID-21 390 1 widget in a tab
+C-GRID-21 390 1 widgets gallery
 C-GRID-21 390 2 full-screen tile
 C-GRID-21 390 2 review screen
+C-GRID-21 390 3 integrations full screen
 C-GRID-21 390 3 start screen
-C-GRID-21 390 4 integrations full screen
-C-GRID-21 390 8 widget in a tab
-C-GRID-21 390 10 widgets gallery
 C-GRID-21 768 1 all apps
+C-GRID-21 768 1 integrations full screen
 C-GRID-21 768 1 the scm view
 C-GRID-21 768 2 start screen
 C-GRID-21 768 3 widgets gallery
-C-GRID-21 768 6 integrations full screen
-C-GRID-21 1024 1 agent pane
 C-GRID-21 1024 1 all apps
+C-GRID-21 1024 1 integrations full screen
 C-GRID-21 1024 1 review screen
 C-GRID-21 1024 1 the scm view
+C-GRID-21 1024 1 widget in a tab
+C-GRID-21 1024 1 widgets gallery
 C-GRID-21 1024 2 start screen
-C-GRID-21 1024 4 widget in a tab
-C-GRID-21 1024 6 integrations full screen
-C-GRID-21 1024 10 widgets gallery
 C-GRID-21 1440 1 all apps
 C-GRID-21 1440 1 the scm view
 C-GRID-21 1440 2 start screen
 C-GRID-21 1440 3 widgets gallery
-C-GRID-21 1440 6 integrations full screen
 C-ICON-1 390 2 agent pane
 C-ICON-1 768 2 agent pane
 C-ICON-1 1024 2 agent pane
@@ -190,16 +162,12 @@ C-P-OVERFLOW-3 390 1 all apps
 C-P-OVERFLOW-3 390 1 the agents view
 C-P-OVERFLOW-3 768 1 all apps
 C-P-OVERFLOW-3 768 1 header
-C-P-OVERFLOW-3 768 1 integrations full screen
 C-P-OVERFLOW-3 768 1 start screen
-C-P-OVERFLOW-3 768 1 the integrations view
 C-P-OVERFLOW-3 1024 1 all apps
 C-P-OVERFLOW-3 1024 1 header
-C-P-OVERFLOW-3 1024 1 integrations full screen
 C-P-OVERFLOW-3 1024 1 the agents view
 C-P-OVERFLOW-3 1440 1 all apps
 C-P-OVERFLOW-3 1440 1 header
-C-P-OVERFLOW-3 1440 1 integrations full screen
 C-P-OVERFLOW-3 1440 1 the agents view
 C-SPACE-1 390 1 agent pane
 C-SPACE-1 390 1 header
@@ -207,55 +175,37 @@ C-SPACE-1 390 1 review screen
 C-SPACE-1 390 1 the scm view
 C-SPACE-1 390 3 the search view
 C-SPACE-1 390 8 notifications
-C-SPACE-1 390 18 widgets gallery
+C-SPACE-1 390 17 widgets gallery
 C-SPACE-1 768 1 agent pane
 C-SPACE-1 768 1 review screen
 C-SPACE-1 768 1 start screen
 C-SPACE-1 768 1 the scm view
 C-SPACE-1 768 3 the search view
 C-SPACE-1 768 8 notifications
-C-SPACE-1 768 18 widgets gallery
+C-SPACE-1 768 17 widgets gallery
 C-SPACE-1 1024 1 agent pane
 C-SPACE-1 1024 1 review screen
 C-SPACE-1 1024 1 start screen
 C-SPACE-1 1024 1 the scm view
 C-SPACE-1 1024 3 the search view
 C-SPACE-1 1024 8 notifications
-C-SPACE-1 1024 18 widgets gallery
+C-SPACE-1 1024 17 widgets gallery
 C-SPACE-1 1440 1 agent pane
 C-SPACE-1 1440 1 review screen
 C-SPACE-1 1440 1 start screen
 C-SPACE-1 1440 1 the scm view
 C-SPACE-1 1440 3 the search view
 C-SPACE-1 1440 8 notifications
-C-SPACE-1 1440 18 widgets gallery
+C-SPACE-1 1440 17 widgets gallery
 C-SPACE-8 390 1 agent pane
 C-SPACE-8 390 1 header
 C-SPACE-8 390 2 review screen
-C-SPACE-8 390 2 widget in a tab
 C-SPACE-8 768 1 agent pane
 C-SPACE-8 768 1 header
-C-SPACE-8 768 7 widget in a tab
-C-SPACE-8 768 7 widgets gallery
 C-SPACE-8 1024 1 agent pane
 C-SPACE-8 1024 1 header
 C-SPACE-8 1024 1 review screen
 C-SPACE-8 1024 2 invite
-C-SPACE-8 1024 5 widget in a tab
 C-SPACE-8 1440 1 agent pane
 C-SPACE-8 1440 1 header
 C-SPACE-8 1440 2 invite
-C-SPACE-8 1440 7 widget in a tab
-C-SPACE-8 1440 7 widgets gallery
-C-TABLE-1 390 1 widget in a tab
-C-TABLE-1 390 1 widgets gallery
-C-TABLE-1 768 1 widget in a tab
-C-TABLE-1 768 1 widgets gallery
-C-TABLE-1 768 2 integrations full screen
-C-TABLE-1 768 2 the integrations view
-C-TABLE-1 1024 1 widget in a tab
-C-TABLE-1 1024 1 widgets gallery
-C-TABLE-1 1024 2 integrations full screen
-C-TABLE-1 1440 1 widget in a tab
-C-TABLE-1 1440 1 widgets gallery
-C-TABLE-1 1440 2 integrations full screen

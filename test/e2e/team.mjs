@@ -337,7 +337,7 @@ for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768],
     });
     return { page: document.documentElement.scrollWidth - document.documentElement.clientWidth, canvas: canvas.scrollWidth - canvas.clientWidth, past: past.slice(0, 3).map((node) => node.className || node.tagName) };
   });
-  const faces = await page.evaluate(() => [...document.querySelectorAll("#canvas .w-faces .w-face")].map((face) => face.title).join(" / "));
+  const faces = await page.evaluate(() => [...document.querySelectorAll("#canvas .w-faces .w-face")].map((face) => face.getAttribute("aria-label")).join(" / "));
   check(`the Room at ${width}: Mira, who only commented, is in the face row with what she did`, /Mira Sato · (commented|waiting to steer)$/m.test(faces.replaceAll(" / ", "\n")), faces);
   check(`the Room at ${width}: Sam's role reads "builder", as the roster has it`, /^Sam Okafor · builder\b/m.test(faces.replaceAll(" / ", "\n")), faces);
   const hues = await page.evaluate(() => [...document.querySelectorAll('#canvas .w-faces .w-face-mark[data-being="person"]')].map((mark) => mark.dataset.hue));

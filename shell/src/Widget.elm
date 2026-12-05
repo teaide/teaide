@@ -1541,7 +1541,27 @@ view widget =
                     , description = data.description
                     , toolbar = List.map (Ui.embed << toolbarItem) data.toolbar
                     , columns = data.columns
-                    , rows = List.map (\( rowKey, cells ) -> { key = rowKey, cells = List.map (cell (buttonSize data.density)) cells }) data.rows
+                    , rows =
+                        List.map
+                            (\( rowKey, cells ) ->
+                                { key = rowKey
+                                , cells =
+                                    List.map
+                                        (\content ->
+                                            case peek content of
+                                                Text Normal words ->
+                                                    Ui.Content.truncated Ui.Content.Prose words
+
+                                                Code words ->
+                                                    Ui.Content.truncated Ui.Content.Mono words
+
+                                                _ ->
+                                                    cell (buttonSize data.density) content
+                                        )
+                                        cells
+                                }
+                            )
+                            data.rows
                     }
                 )
 
@@ -2122,6 +2142,7 @@ view widget =
                                     "w-face"
                             )
                         , attribute "role" "listitem"
+                        , attribute "aria-label" (String.join " · " (List.filter (not << String.isEmpty) [ face.name, face.detail ]))
                         ]
                         [ faceMark "lg" face
                         , Html.span [ class "w-face-name cds--type-heading-compact-01" ] [ Html.text face.name ]
@@ -3130,7 +3151,7 @@ decoded depth wiring path =
                         at 1
                             (Decode.map6
                                 (\title description toolbar names rows pick ->
-                                    DataTable { title = title, description = description, toolbar = toolbar, columns = names, rows = rows, pick = pick, density = hooks.density }
+                                    DataTable { title = title, description = description, toolbar = toolbar, columns = names, rows = rows, pick = pick (List.map Tuple.first rows), density = hooks.density }
                                 )
                                 (text "title")
                                 (text "description")
@@ -3141,12 +3162,12 @@ decoded depth wiring path =
                                     (Decode.oneOf
                                         [ at 1
                                             (Decode.map2
-                                                (\host fallback ->
+                                                (\host fallback keys ->
                                                     Maybe.withDefault NoRowPick
                                                         (Maybe.map
                                                             (\compositor ->
                                                                 RowPicked
-                                                                    { picked = Maybe.withDefault fallback (Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host))
+                                                                    { picked = Maybe.withDefault fallback (Maybe.andThen (\found -> if List.member found keys then Just found else Nothing) (compositor.chosen host))
                                                                     , onPick = \row -> compositor.act (Choose host row)
                                                                     }
                                                             )
@@ -3156,7 +3177,7 @@ decoded depth wiring path =
                                                 (text "host")
                                                 (text "fallback")
                                             )
-                                        , Decode.succeed NoRowPick
+                                        , Decode.succeed (\_ -> NoRowPick)
                                         ]
                                     )
                                 )

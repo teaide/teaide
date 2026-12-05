@@ -15,7 +15,7 @@ own-class src/FirstRun.elm 44
 own-class src/Home.elm 61
 own-class src/Hosts.elm 10
 own-class src/Incoming.elm 9
-own-class src/Main.elm 93
+own-class src/Main.elm 88
 own-class src/Markdown.elm 17
 own-class src/Mobile.elm 73
 own-class src/Modal.elm 2
@@ -34,11 +34,11 @@ own-class src/Start.elm 52
 own-class src/Store.elm 79
 own-class src/Threads.elm 12
 own-class src/Tiles.elm 20
-own-class src/Widget.elm 191
+own-class src/Widget.elm 137
 style src/Faces.elm 2
 style src/Hosts.elm 13
 style src/Start.elm 6
-style src/Widget.elm 2
+style src/Widget.elm 1
 div src/Agents.elm 13
 div src/Changes.elm 7
 div src/Chrome.elm 45
@@ -52,7 +52,7 @@ div src/FirstRun.elm 6
 div src/Home.elm 8
 div src/Hosts.elm 15
 div src/Incoming.elm 2
-div src/Main.elm 61
+div src/Main.elm 50
 div src/Markdown.elm 7
 div src/Mobile.elm 57
 div src/Notices.elm 4
@@ -69,7 +69,7 @@ div src/Start.elm 20
 div src/Store.elm 35
 div src/Threads.elm 5
 div src/Tiles.elm 8
-div src/Widget.elm 101
+div src/Widget.elm 57
 span src/Agents.elm 4
 span src/Changes.elm 7
 span src/Chrome.elm 51
@@ -84,7 +84,7 @@ span src/FirstRun.elm 14
 span src/Home.elm 30
 span src/Hosts.elm 2
 span src/Incoming.elm 1
-span src/Main.elm 12
+span src/Main.elm 11
 span src/Markdown.elm 2
 span src/Mobile.elm 20
 span src/Notices.elm 5
@@ -98,10 +98,10 @@ span src/Start.elm 10
 span src/Store.elm 26
 span src/Threads.elm 5
 span src/Tiles.elm 3
-span src/Widget.elm 50
+span src/Widget.elm 33
 css www/canvas.css 292
 css www/first-run.css 244
 css www/mobile.css 47
-css www/shell.css 325
+css www/shell.css 319
 css www/start.css 215
-css www/workbench.css 614
+css www/workbench.css 590

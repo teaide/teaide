@@ -193,7 +193,7 @@ const switchTo = (label) =>
   });
 const prTab = (pattern) =>
   retried(async () => {
-    const item = page.locator("#screen .w-cds-tabs cds-tab", { hasText: pattern }).first();
+    const item = page.locator("#screen .cds--stack-vertical > cds-tabs cds-tab", { hasText: pattern }).first();
     await item.scrollIntoViewIfNeeded({ timeout: 3000 });
     await item.click({ timeout: 3000 });
   });
@@ -411,7 +411,7 @@ check("All includes read notifications", await onScreen(/1\.4\.0 release candida
 await press("Done", 0);
 await press("Mark all as read");
 await switchTo("Unread");
-check("Mark all as read empties the unread inbox", !!(await until(async () => (await (chrome.packed ? page.locator("#screen .w-empty", { hasText: "All caught up" }) : page.locator('#screen clabs-empty-state[title="All caught up"]')).count()) > 0)));
+check("Mark all as read empties the unread inbox", !!(await until(async () => (await page.evaluate(() => [...document.querySelectorAll("#screen clabs-empty-state")].filter((empty) => empty.title === "All caught up").length)) > 0)));
 await switchTo("All");
 await link("CI workflow run failed for feat/dark-mode-toggle branch");
 check("a notification opens what it is about", await onScreen(/CI #309/, 20000));

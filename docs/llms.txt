@@ -733,14 +733,14 @@ table : List String -> List (List (Widget msg)) -> Widget msg
 -}
 keyed : List ( String, Widget msg ) -> Widget msg
 
-{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
--}
 dataTable : { title : String, description : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
 
 choiceTable : { title : String, host : String, fallback : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
 
 tableSearch : String -> Widget msg
 
+{-| A table whose rows carry keys, so a row that moves keeps its place on screen.
+-}
 keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
 
 structuredList : List String -> List (List (Widget msg)) -> Widget msg

@@ -30,6 +30,8 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .w-page { display: flex; flex-direction: column; flex: 1 0 auto; }
 .w-page > .cds--page-header { flex: none; }
 .w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
+.w-page-tags { margin-block-start: var(--cds-spacing-05); }
+.w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
 .w-page-canvas { flex: 1 1 0; min-block-size: 24rem; display: flex; }
 .w-page-canvas > x-canvas { flex: 1; block-size: auto; }
 .w-page-fill { flex: 1 1 0; min-block-size: 24rem; display: flex; flex-direction: column; gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
@@ -69,10 +71,13 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .cds--stack-horizontal > * { min-inline-size: 0; }
 .cds--stack-vertical > .cds--stack-horizontal { justify-self: start; }
 .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input) { flex: 1 1 0; }
+.cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { display: flex; flex-wrap: nowrap; align-items: end; }
+.cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, cds-date-picker) { flex: 1 1 0; }
+.cds--stack-vertical > .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { justify-self: stretch; }
 .cds--stack-vertical > .cds--tag { justify-self: start; }
 
 /* Tiles and cards: a container takes the width its track gives it, never more; long words break inside it */
-.cds--tile, .cds--inline-notification { min-inline-size: 0; }
+.cds--tile, cds-inline-notification, cds-actionable-notification { min-inline-size: 0; }
 .cds--tile { overflow-wrap: break-word; }
 .cds--progress-bar__label-text { white-space: normal; }
 /* A card's footer wraps its code like a table's cell does, so a long query stays inside a narrow card */
@@ -102,6 +107,7 @@ x-lazy { display: block; }
 .sk-item { display: flex; flex-direction: column; gap: var(--cds-spacing-03); padding-block: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
 /* A surface's marker for the display channel; it draws nothing (display.js). */
 x-surface { display: contents; }
+.w-unseen { block-size: var(--w-lazy-size, 32rem); max-block-size: 40rem; content-visibility: auto; }
 
 /* Agents board */
 .node { box-sizing: border-box; inline-size: 20rem; }
@@ -127,10 +133,14 @@ x-surface { display: contents; }
    column with any phrase wraps and shares the rest of the room; a token over 20 characters inside a phrase (an id, a
    metric, a URL) may break anywhere, so it does not hold its column wide. More than ten rows page with Carbon's pagination
    under the table. A table that still cannot fit scrolls sideways inside its card */
-cds-table { inline-size: 100%; overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
+cds-table { display: block; inline-size: 100%; overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
 cds-table :is(cds-table-header-cell, cds-table-cell) { white-space: nowrap; }
-/* A button in a row keeps the row at its Carbon height: the cell gives up its padding above and below */
+/* A data table's words stay on one line: a cell too narrow for them cuts them with Carbon's truncated text and its tooltip */
+cds-table-cell > cds-truncated-text { display: flex; block-size: 1.125rem; min-inline-size: 0; white-space: normal; }
+/* A button in a row keeps the row at its Carbon height: the cell gives up its padding above and below, and the button
+   its last pixel to the row's rule */
 cds-table-cell:has(> cds-button) { padding-block: 0; vertical-align: middle; }
+cds-table-cell > cds-button { margin-block-end: -1px; }
 /* A structured list's label column keeps its words whole; the value beside it wraps */
 cds-structured-list-row > cds-structured-list-cell:first-child { white-space: nowrap; }
 /* Rows past a table's page wait hidden (x-paged); Carbon's row display would show them */

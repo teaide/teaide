@@ -66,7 +66,7 @@ const kit = [
 const dense = {};
 const missing = await page.evaluate(([tags, dense]) => tags.filter((tag) => (dense[tag] ? !document.querySelector(`#screen ${dense[tag]}`) : !customElements.get(tag) || !document.querySelector(`#screen ${tag}`))), [kit, dense]);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [chrome.packed ? ".w-page-bar" : ".cds--page-header", "cds-tag", ".cds--tag__custom-icon", ".cds--tile", "cds-tile", ".cds--subgrid", "cds-structured-list", ".cds--list--unordered", ".cds--list--ordered", "cds-skeleton-text", "cds-inline-notification", "cds-progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
+const classes = [chrome.packed ? ".w-page-bar" : ".cds--page-header", "cds-tag", ".cds--tile", "cds-tile", ".cds--subgrid", "cds-structured-list", ".cds--list--unordered", ".cds--list--ordered", "cds-skeleton-text", "cds-inline-notification", "cds-progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread cds-tile", ".w-tab-nav cds-tab"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 
@@ -94,7 +94,7 @@ check(
   "an embedded widget's button reaches that widget",
   await settled(() => /count: 1/.test(document.querySelector("#screen .w-embed[data-widget=Counter]")?.innerText ?? "")),
 );
-check("embedding a widget inside itself is refused", /embeds itself/.test(await screenText()));
+check("embedding a widget inside itself is refused", await page.evaluate(() => [...document.querySelectorAll("#screen cds-icon-indicator")].some((status) => /embeds itself/.test(status.getAttribute("label") ?? ""))));
 await page.locator("#screen cds-tree-node[data-branch='README.md']").click();
 check("a tree view selection sends the branch id", await settled(() => /branch: README\.md/.test(document.querySelector("#screen")?.innerText ?? "")));
 

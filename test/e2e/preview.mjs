@@ -107,7 +107,7 @@ check("the Preview screen appears in the side navigation", await settled(() => [
 await page.locator("cds-side-nav-link", { hasText: "Preview" }).click();
 check(
   "with nothing running, the Preview offers to start the dev server",
-  await settled(() => document.querySelector("#screen clabs-empty-state")?.getAttribute("title") === "Start the dev server", null, 30000),
+  await settled(() => document.querySelector("#screen clabs-empty-state")?.title === "Start the dev server", null, 30000),
 );
 if (shots) await page.screenshot({ path: join(shots, "preview-empty.png") });
 await page.locator("#screen clabs-empty-state cds-button", { hasText: `Start ${task}` }).click();
@@ -188,7 +188,7 @@ const stopped = await until(async () => {
 });
 check("Stop ends the process", stopped?.state === "exited" && typeof stopped?.exitCode === "number" && stopped?.url === undefined, JSON.stringify(stopped));
 check("the server no longer answers", await fetch(`${site}/`).then(() => false, () => true));
-check("the Preview returns to its empty state", await settled(() => document.querySelector("#screen clabs-empty-state")?.getAttribute("title") === "Start the dev server", null, 15000));
+check("the Preview returns to its empty state", await settled(() => document.querySelector("#screen clabs-empty-state")?.title === "Start the dev server", null, 15000));
 const again = await tool("stop_process", { name: task });
 check("stopping a stopped process is refused with a typed code", again.kind === "tool.refused" && JSON.stringify(again.payload).includes("not_running"), JSON.stringify(again));
 

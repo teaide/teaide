@@ -15,7 +15,7 @@ text-input cds-text-input[size=sm label=Email helper-text=Who to invite placehol
 search cds-search[close-button-label-text=Clear size=sm label-text=Search placeholder=Search tools .value=""]
 content-switcher cds-content-switcher[aria-label=Mode value=a size=sm low-contrast](cds-content-switcher-item[value=a]("Agents"))
 tabs cds-tabs[aria-label=Sections value=a type=contained size=lg](cds-tab[value=a]("Tools"))
-data-table cds-table[size=sm aria-label=Tools](cds-table-head(cds-table-header-row(cds-table-header-cell("Name"))) cds-table-body(cds-table-row(cds-table-cell("git"))))
+data-table cds-table[size=sm aria-label=Tools](cds-table-header-title[slot=title]("Tools") cds-table-toolbar[slot=toolbar size=sm](cds-table-toolbar-content[size=sm](cds-table-toolbar-search[persistent size=sm placeholder=Search tools label-text=Search tools])) cds-table-head(cds-table-header-row(cds-table-header-cell("Name"))) cds-table-body(cds-table-row[data-key=git selection-label=git](cds-table-cell("git"))))
 structured-list cds-structured-list[condensed flush](cds-structured-list-head(cds-structured-list-header-row(cds-structured-list-header-cell("Tool"))) cds-structured-list-body(cds-structured-list-row(cds-structured-list-cell("git"))))
 contained-list cds-contained-list[label=People kind=disclosed size=sm](cds-contained-list-item("Ada"))
 modal cds-modal[size=sm open](cds-modal-header(cds-modal-close-button cds-modal-label("Session") cds-modal-heading("Invite people")) cds-modal-body("body") cds-modal-footer(cds-modal-footer-button[kind=secondary data-modal-close]("Cancel") cds-modal-footer-button[kind=primary]("Invite")))
@@ -31,6 +31,6 @@ definition cds-definition-tooltip("Gate" span[slot=definition]("A check that blo
 toggletip cds-toggletip[button-label=About alignment=bottom](p[slot=body-text]("Why"))
 overflow cds-overflow-menu[kind=ghost size=sm](x-icon[slot=icon .glyph="overflow-menu--vertical"] span[slot=tooltip-content]("Options") cds-overflow-menu-body[size=sm](cds-overflow-menu-item[size=sm]("Rename") cds-overflow-menu-item[danger divider size=sm]("Delete")))
 empty-state clabs-empty-state[subtitle=Connect one. kind=noData size=sm .title="No tools yet"]
-page-header cds-page-header(cds-page-header-content[.title="Integrations"])
+page-header cds-page-header[full-width-grid](cds-page-header-content[title-level=h1 .title="Integrations"])
 side-panel cds-side-panel[label-text=TeaIDE size=md placement=right open .title="Settings"]("b")
 tearsheet cds-tearsheet[variant=narrow aria-label=Install](cds-tearsheet-header[slot=header](cds-tearsheet-header-content[slot=header-content .title="Install"](span[slot=label]("Store") span[slot=description]("d"))) cds-tearsheet-body[slot=body] cds-tearsheet-footer[slot=footer])
