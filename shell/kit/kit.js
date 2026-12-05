@@ -249,8 +249,17 @@ emptyState.prototype.willUpdate = function (changed) {
   this.illustrationTheme = document.documentElement.dataset.theme === "g10" ? "light" : "dark";
 };
 
+// An inline loading's spinner and status icon are decoration: the words beside them say what it waits for, so its
+// SVGs are hidden from assistive technology (Carbon leaves them unnamed, which reads as an unlabelled graphic)
+const inlineLoading = customElements.get("cds-inline-loading").prototype;
+const inlineLoadingUpdated = inlineLoading.updated;
+inlineLoading.updated = function (changed) {
+  inlineLoadingUpdated?.call(this, changed);
+  for (const icon of this.shadowRoot?.querySelectorAll("svg") ?? []) if (icon.getAttribute("aria-hidden") !== "true") icon.setAttribute("aria-hidden", "true");
+};
+
 // The shell's program may draw before this module runs: the elements it already made render once more, patched
-for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification, cds-table-row")) element.requestUpdate?.();
+for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification, cds-table-row, cds-inline-loading")) element.requestUpdate?.();
 // an empty state that holds its title as the native attribute (drawn before its definition) gives it to the property
 const untitled = (element) => {
   const title = element.getAttribute("title");
