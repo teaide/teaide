@@ -652,6 +652,12 @@ whatever it shows, so a layout picked on it later is never moved, and the person
 
 Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (every surface and state at 390, 768, 1024 and 1440). A violation blocks a merge, and in the widget maker it is a must-fix finding.
 
+0. **Only existing components, by their guidelines.**
+   - The shell, packs, widgets and apps are built only from a closed set: Carbon's components, used as Carbon's usage guidelines and patterns say (forms, data table, modal, structured list, empty states, notifications), plus TeaIDE's `Ui` layout primitives.
+   - Views write no raw HTML layout, no `class` or `style` of their own, and no CSS. Only the component modules may.
+   - A build check refuses anything else.
+   - A new component is a design decision with its guideline written in §7 before it is used.
+   - Widgets already speak only the widget library. Each of its constructors renders exactly one guideline pattern.
 1. **Grid.** Every inset and gap is a §4 token. Every row is 24, 32 or 40 px high.
 2. **One owner of space.** A container sets the gaps between its children and the host sets a surface's inset. A child never sets its own outer margin.
 3. **Alignment.**
