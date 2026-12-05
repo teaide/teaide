@@ -13,9 +13,11 @@ main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction:
 main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-inline-size: 0; }
 @media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
 main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
-.ui-ide-grid { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
+.ui-ide-grid, .ui-ide-split { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
 .ui-ide-grid > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; }
-.ui-ide-pane, .ui-ide-stack { display: flex; flex-direction: column; flex: 1 1 0; block-size: 100%; min-block-size: 0; overflow: hidden; }
+.ui-ide cds-resizer-grid:not([style*="transition"]) { transition: none; grid-template-columns: var(--ui-ide-start) auto var(--ui-ide-end); }
+.ui-ide cds-resizer-handle { position: relative; z-index: 1; --resizer-thickness: 1px; --resizer-grab-thickness: 4px; --resizer-grab-color: transparent; }
+.ui-ide-region, .ui-ide-pane, .ui-ide-stack { display: flex; flex-direction: column; flex: 1 1 0; block-size: 100%; min-block-size: 0; overflow: hidden; }
 .ui-ide-tabbar { flex: none; display: flex; align-items: center; }
 .ui-ide-tabbar > cds-tabs { flex: 1 1 auto; min-inline-size: 0; }
 .ui-ide-tabbar > .cds--stack-horizontal { flex: none; }
@@ -251,8 +253,6 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb .w-row-face { position: relative; display: block; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); margin-inline-end: var(--cds-spacing-02); }
 .wb .w-row-face > .w-face-mark { --w-face-size: var(--cds-spacing-07); --w-face-ring: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); }
 .wb .w-row-face .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
-.wb .w-row-face > .w-row-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02)); inset-block-end: calc(-1 * var(--cds-spacing-02)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); line-height: 0; }
-@media (prefers-reduced-motion: no-preference) { .wb .w-row-face > .w-row-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
 @keyframes w-row-running { to { rotate: 1turn; } }
 
 /* Faces (docs/design/DESIGN.md §13, The session): a person is Carbon's user avatar, a circle in a warm colour; an agent

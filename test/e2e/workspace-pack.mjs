@@ -81,7 +81,7 @@ const shoot = async (name) => shots && (await page.screenshot({ path: join(shots
 
 await page.goto(packed);
 check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-status"), null, 120000));
-check("the rail lists the pack's views", (await page.locator("#rail cds-side-nav-link").count()) === 10, String(await page.locator("#rail cds-side-nav-link").count()));
+check("the rail lists the pack's views", (await page.locator("#rail cds-side-nav-link[data-view]").count()) === 10, String(await page.locator("#rail cds-side-nav-link[data-view]").count()));
 check("the status bar shows the branch from git", await settled(() => /main|master/.test(document.querySelector('[data-status="branch"]')?.textContent ?? ""), null, 120000));
 check("the Explorer view shows the project tree", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 60000));
 
@@ -106,11 +106,12 @@ budget("first render: navigation to the Explorer's tree drawn", explorerDrawn, 1
 // rail switching
 const leftWidth = () => page.evaluate(() => document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0);
 await page.locator('#rail cds-side-nav-link[data-view="search"]').click();
-check("a rail item shows its view in the left dock", await settled(() => !!document.querySelector('.wb-view[data-view="search"]:not([hidden])') && !!document.querySelector('[active] [data-view="search"]'), null, 5000));
+check("a rail item shows its view in the left dock", await settled(() => !!document.querySelector('.wb-view[data-view="search"]:not([hidden])') && !!document.querySelector('#rail cds-side-nav-link[active][data-view="search"]'), null, 5000));
 await page.locator('#rail cds-side-nav-link[data-view="search"]').click();
-check("the current rail item again folds the dock away", await settled(() => (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000), String(await leftWidth()));
+check("the current rail item again folds the dock away", await settled(() => (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) === 0, null, 5000), String(await leftWidth()));
 await page.locator('#rail cds-side-nav-link[data-view="explorer"]').click();
 check("another rail item brings the dock back with its view", await settled(() => (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) > 100 && !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden])'), null, 5000));
+await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
 
 // the Explorer opens a file in the real editor
 const pick = async (branch) => {
@@ -200,9 +201,9 @@ const order = () => page.evaluate(() => [...document.querySelectorAll("#code-tab
 await page.locator('#code-tabs cds-tab[value="components/ui/button.tsx"]').dragTo(page.locator('#code-tabs cds-tab[value="app/api/posts/route.ts"]'));
 check("dragging a tab onto another moves it before that tab", await settled(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")).join(",") === "components/ui/button.tsx,app/api/posts/route.ts", null, 5000), (await order()).join(","));
 
-// a sash dragged at frame rate: no message to the core until it is let go, then one commit
+// a sash (the left dock's Carbon resizer handle) dragged at frame rate: no message to the core until it is let go, then one commit
 const sash = await page.evaluate(() => {
-  const box = document.querySelector(".wb-split-frame").shadowRoot.querySelector(".sash:not([hidden])").getBoundingClientRect();
+  const box = document.querySelector('cds-resizer-handle[role="separator"][aria-label="Resize the left dock"]').getBoundingClientRect();
   return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 });
 const widthBefore = await leftWidth();
@@ -244,11 +245,23 @@ check("no long task while dragging", longTasks.length === 0, longTasks.map((dura
 budget("drag frame interval p95 (120 Hz: 8.3 ms a frame)", percentile(intervals, 0.95), 10);
 const widthAfter = await leftWidth();
 check("the dragged sash widens the left dock", Math.abs(widthAfter - widthBefore - 120) <= 4, `${widthBefore} → ${widthAfter}`);
+const keyed = sent.length;
+await page.locator('cds-resizer-handle[aria-label="Resize the left dock"]').focus();
+await page.keyboard.press("ArrowLeft");
+await settled((width) => Math.abs((document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) - (width - 5)) <= 1, widthAfter, 5000);
+await page.keyboard.press("ArrowLeft");
+await settled((width) => Math.abs((document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) - (width - 10)) <= 1, widthAfter, 5000);
+const widthKeyed = await leftWidth();
+check("the arrow keys on the focused separator narrow the left dock, one commit a key", Math.abs(widthKeyed - (widthAfter - 10)) <= 1 && sent.slice(keyed).filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length === 2, `${widthAfter} → ${widthKeyed}`);
+await page.keyboard.press("Shift+ArrowRight");
+await settled((width) => Math.abs((document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 1, widthKeyed + 25, 5000);
+check("Shift and an arrow key take a large step", Math.abs((await leftWidth()) - (widthKeyed + 25)) <= 1, String(await leftWidth()));
+const widthFinal = await leftWidth();
 await page.reload();
 await settled(() => document.querySelector("#rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
 await page.waitForTimeout(1500);
 const widthReloaded = await leftWidth();
-check("the dock keeps the dragged size across a reload", Math.abs(widthReloaded - widthAfter) <= 2, `${widthAfter} → ${widthReloaded}`);
+check("the dock keeps the dragged and keyed size across a reload", Math.abs(widthReloaded - widthFinal) <= 2, `${widthFinal} → ${widthReloaded}`);
 check("the open tabs and their order come back after a reload", await settled(() => [...document.querySelectorAll("#code-tabs cds-tab")].map((tab) => tab.getAttribute("value")).join(",") === "components/ui/button.tsx,app/api/posts/route.ts", null, 15000), (await order()).join(","));
 
 // the agent pane: a goal from its composer, the question answered with a decision only the person makes
@@ -324,6 +337,8 @@ check("an accepted review offers no Accept any more", await settled(() => !docum
 // The agents' rows, not the chats' in the rail beside them
 const pickedIn = (target) => target.evaluate(() => document.querySelector('.wb-view[data-view="agent"] .w-row-picked:not(.w-chat) .w-row-title')?.textContent ?? "");
 const agentRows = '.wb-view[data-view="agent"] .w-row[role="button"]:not(.w-chat)';
+await page.locator("#invite-action").click();
+await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
 await page.locator("#people .invite").click();
 await page.locator(".invite-name input").fill("Ada");
 await page.locator(".invite-create").click();
@@ -434,7 +449,7 @@ check("a bottom tab dragged onto the left dock's header moves the view there", a
 // maximize and restore
 const leftBefore = await leftWidth();
 await page.locator(".ui-ide-tabbar").dblclick({ position: { x: 400, y: 10 } });
-check("a double click on the bottom panel's strip maximizes it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "bottom" && (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000));
+check("a double click on the bottom panel's strip maximizes it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "bottom" && (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) === 0, null, 5000));
 await page.locator(".ui-ide-tabbar").dblclick({ position: { x: 400, y: 10 } });
 check("a second double click restores every pane to its size", await settled((width) => document.querySelector(".wb")?.dataset.maximized === "" && Math.abs((document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 2, leftBefore, 5000), `${leftBefore} → ${await leftWidth()}`);
 
@@ -516,6 +531,7 @@ await shoot("code-1920");
 await page.setViewportSize({ width: 1440, height: 900 });
 const showView = async (view) => {
   if (!(await page.evaluate((view) => !!document.querySelector(`.wb-view[data-view="${view}"]`), view))) await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
+  await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
   await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden])`), view, 10000);
 };
 await showView("explorer");
@@ -587,7 +603,7 @@ check("the rail's agents board opens as a document with its canvas", await settl
 await showView("widgets");
 await page.locator('.ui-ide-stack cds-icon-button', { hasText: "Every widget as a card" }).click();
 check("the Widgets panel opens the gallery of cards as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:gallery" && document.querySelectorAll(".wb-document:not([hidden]) .wb-gallery x-lazy").length > 0, null, 10000));
-await page.locator('cds-header-menu[data-menu="project"]').click();
+await page.locator('cds-header-menu[data-menu="project-menu"]').click();
 await page.locator("cds-header-menu-item", { hasText: "Projects and hosts" }).click();
 check("the project menu opens the projects and hosts as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:projects" && !!document.querySelector(".wb-document:not([hidden]) .wb-projects"), null, 10000));
 await page.locator('.ui-ide-tabbar cds-tab[value="threads"]').click();

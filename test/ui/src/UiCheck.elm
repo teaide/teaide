@@ -59,11 +59,30 @@ main =
         , section "ide"
             [ Ui.Ide.window Ui.Ide.WithRail
                 { label = "Code", front = Just (Ui.Ide.front { picked = "editors", regions = [ { key = "editors", label = "Code" } ], onPick = \_ -> () }) }
-                [ Ui.Ide.region { key = "left", spans = Spans SmHidden MdHidden Lg3, ground = Ui.WithBackground }
-                    [ Ui.Ide.stack { drop = "left", surface = "view:explorer", onZoom = () } (Ui.Ide.titled { title = "Explorer", drag = "explorer" }) [] ]
-                , Ui.Ide.region { key = "bottom", spans = Spans Sm4 Md8 Lg13, ground = Ui.Transparent }
-                    [ Ui.Ide.stack { drop = "bottom", surface = "view:terminal", onZoom = () } (Ui.Ide.tabbed { picked = "terminal", tabs = [ { value = "terminal", label = "Terminal" } ], onPick = \_ -> () }) [ Html.text "act" ] ]
-                ]
+                (Ui.Ide.SideBySide
+                    (Ui.Ide.Leading
+                        { region =
+                            Ui.Ide.region { key = "left", ground = Ui.WithBackground }
+                                [ Ui.Ide.stack { drop = "left", surface = "view:explorer", onZoom = () } (Ui.Ide.titled { title = "Explorer", drag = "explorer" }) [] ]
+                        , width = Ui.Ide.Pixels 240
+                        , label = "Resize the left dock"
+                        , onResize = \_ -> ()
+                        , onReset = ()
+                        }
+                        (Ui.Ide.Trailing
+                            (Ui.Ide.Alone
+                                (Ui.Ide.region { key = "center", ground = Ui.Transparent }
+                                    [ Ui.Ide.stack { drop = "bottom", surface = "view:terminal", onZoom = () } (Ui.Ide.tabbed { picked = "terminal", tabs = [ { value = "terminal", label = "Terminal" } ], onPick = \_ -> () }) [ Html.text "act" ] ]
+                                )
+                            )
+                            { region = Ui.Ide.region { key = "code", ground = Ui.Transparent } [], width = Ui.Ide.Shares 5 8, label = "Resize the code panel", onResize = \_ -> (), onReset = () }
+                        )
+                    )
+                )
+                []
+            , Ui.Ide.window Ui.Ide.WithoutRail
+                { label = "Narrow", front = Just (Ui.Ide.front { picked = "left", regions = [ { key = "left", label = "Explorer" } ], onPick = \_ -> () }) }
+                (Ui.Ide.OneAtATime [ Ui.Ide.region { key = "left", ground = Ui.WithBackground } [] ])
                 []
             ]
         , block "text"

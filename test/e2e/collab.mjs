@@ -89,6 +89,8 @@ await a.goto(chrome.address(ownerUrl));
 await board(a);
 await attempt("the owner shows up in presence", a.waitForFunction(() => document.querySelector("#people")?.shadowRoot?.querySelectorAll(".person").length === 1, null, { timeout: 5000 }));
 
+await a.locator("#invite-action").click();
+await a.mouse.move(400, 400);
 await a.locator("#people .invite").click();
 await a.locator(".invite-name input").fill("Ada");
 await a.locator(".invite-create").click();
@@ -111,6 +113,8 @@ const titles = await people(b);
 check("presence carries names: B is Ada, A is Owen", titles.some((t) => t.startsWith("Ada (you)")) && titles.some((t) => t.startsWith("Owen")), JSON.stringify(titles));
 
 await openFile(a, "greet");
+await b.locator("#invite-action").click();
+await b.mouse.move(400, 400);
 await b.locator("#people .person:not([title*='(you)'])").click();
 await attempt(
   "follow mode: B follows A into the same file",
@@ -156,6 +160,8 @@ await attempt(
   b.waitForFunction((editor) => document.querySelector(`${editor} .collab-thread`)?.innerText.includes("Should this take a title?"), editor, { timeout: 3000 }),
 );
 
+await b.locator("#invite-action").click();
+await b.mouse.move(400, 400);
 await b.locator("#people .unfollow").click();
 await chrome.go(b, "Agents");
 await chrome.go(a, "Agents");

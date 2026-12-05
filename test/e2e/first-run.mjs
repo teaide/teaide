@@ -325,7 +325,7 @@ try {
   const folderUrl = await address(folder);
   const page = await opened(folderUrl);
   check("a folder with no repository says so in the prompt's line, with the way to make it one", await settled(page, () => /Not a git repository yet/.test(document.querySelector(".sp-state")?.textContent ?? "") && !!document.querySelector("#sp-init"), null, 120000));
-  check("the branch menu says No repository", await settled(page, () => [...document.querySelectorAll('[data-status="branch"], [data-menu="branch"]')].some((node) => /No repository/.test(`${node.textContent} ${node.getAttribute("trigger-content") ?? ""}`))));
+  check("the branch menu says No repository", await settled(page, () => [...document.querySelectorAll('[data-status="branch"], [data-menu="branch-menu"]')].some((node) => /No repository/.test(`${node.textContent} ${node.getAttribute("trigger-content") ?? ""}`))));
   await shot(page, "start-no-repository");
   await page.locator("#sp-init").click();
   check("Make it a repository runs git init and the first commit, then the line moves on to the model", await settled(page, () => /No model yet/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 30000));

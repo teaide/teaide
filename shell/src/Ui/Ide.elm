@@ -3,6 +3,10 @@ module Ui.Ide exposing
     , Head
     , Rail(..)
     , Region
+    , Regions(..)
+    , Sized
+    , Split(..)
+    , Width(..)
     , front
     , region
     , stack
@@ -11,12 +15,13 @@ module Ui.Ide exposing
     , window
     )
 
-{-| The IDE window on Carbon's 2x Grid (C-IDE-1): the UI shell's content region under the header and beside the rail, one full-width condensed grid whose columns are the regions, each a Layer with a pane bar (a contained list's header) over its own scroller; below `md` one region at a time, picked from a 48 px content switcher.
+{-| The IDE window (C-IDE-1): the UI shell's content region under the header and beside the rail, its regions each a Layer with a pane bar (a contained list's header) over its own scroller; from `md` side by side in Carbon's resizer (C-X-RESIZER-1), below `md` one region at a time on the 2x Grid, picked from a 48 px content switcher.
 -}
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
+import Html.Keyed
 import Json.Decode
 import Ui
 
@@ -28,10 +33,38 @@ type Rail
     | WithoutRail
 
 
-{-| A column of the window's grid holding one region: its key, its spans at each breakpoint, whether its Layer paints `$layer-01` (a dock) or leaves the `$background` (the editor area), and what it holds.
+{-| One region: its key, whether its Layer paints `$layer-01` (a dock) or leaves the `$background` (the editor area), and what it holds.
 -}
 type Region msg
-    = Region { key : String, spans : Ui.Spans, ground : Ui.Ground, body : List (Html msg) }
+    = Region { key : String, ground : Ui.Ground, body : List (Html msg) }
+
+
+{-| How the window lays out its regions: one at a time below `md`, or side by side from `md`.
+-}
+type Regions msg
+    = OneAtATime (List (Region msg))
+    | SideBySide (Split msg)
+
+
+{-| Regions side by side: one alone, a sized region before the rest, or the rest before a sized region.
+-}
+type Split msg
+    = Alone (Region msg)
+    | Leading (Sized msg) (Split msg)
+    | Trailing (Split msg) (Sized msg)
+
+
+{-| A region beside the rest: its width, its handle's name, what letting go of the handle commits (the region's new width in px) and what a double click on it commits.
+-}
+type alias Sized msg =
+    { region : Region msg, width : Width, label : String, onResize : Int -> msg, onReset : msg }
+
+
+{-| A sized region's width: the px kept for it (at most half the split), or its share against the rest's.
+-}
+type Width
+    = Pixels Int
+    | Shares Int Int
 
 
 {-| The content switcher that puts one region in front below `md`: the regions by key and name, and the one in front.
@@ -40,9 +73,9 @@ type Front msg
     = Front { picked : String, regions : List { key : String, label : String }, onPick : String -> msg }
 
 
-region : { key : String, spans : Ui.Spans, ground : Ui.Ground } -> List (Html msg) -> Region msg
+region : { key : String, ground : Ui.Ground } -> List (Html msg) -> Region msg
 region placed body =
-    Region { key = placed.key, spans = placed.spans, ground = placed.ground, body = body }
+    Region { key = placed.key, ground = placed.ground, body = body }
 
 
 front : { picked : String, regions : List { key : String, label : String }, onPick : String -> msg } -> Front msg
@@ -116,7 +149,7 @@ stack placed head actions =
         [ bar, Html.node "x-slot" [ attribute "surface" placed.surface, class "wb-slot" ] [] ]
 
 
-window : Rail -> { label : String, front : Maybe (Front msg) } -> List (Region msg) -> List (Html msg) -> Html msg
+window : Rail -> { label : String, front : Maybe (Front msg) } -> Regions msg -> List (Html msg) -> Html msg
 window rail frame regions after =
     let
         switcher (Front picking) =
@@ -155,22 +188,101 @@ window rail frame regions after =
                     picking.regions
                 )
 
-        column (Region placed) =
-            Html.div [ class (Ui.spanClasses placed.spans), attribute "data-region" placed.key ]
-                [ Html.div
-                    [ class
-                        (case placed.ground of
-                            Ui.WithBackground ->
-                                "cds--layer-two cds--layer__with-background ui-ide-pane"
+        pane (Region placed) =
+            Html.div
+                [ class
+                    (case placed.ground of
+                        Ui.WithBackground ->
+                            "cds--layer-two cds--layer__with-background ui-ide-pane"
 
-                            Ui.Transparent ->
-                                "ui-ide-pane"
-                        )
-                    ]
-                    placed.body
+                        Ui.Transparent ->
+                            "ui-ide-pane"
+                    )
                 ]
+                placed.body
+
+        column (Region placed) =
+            Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16", attribute "data-region" placed.key ] [ pane (Region placed) ]
+
+        panel attributes (Region placed) =
+            Html.node "cds-resizer-panel" (class "ui-ide-region" :: attribute "data-region" placed.key :: attributes) [ pane (Region placed) ]
+
+        handle sized sibling growth =
+            Html.node "cds-resizer-handle"
+                [ attribute "slot" "handle-horizontal"
+                , attribute "aria-label" sized.label
+                , Html.Events.on "resize-end"
+                    (Json.Decode.at [ "detail", "delta" ] Json.Decode.float
+                        |> Json.Decode.andThen
+                            (\delta ->
+                                if delta == 0 then
+                                    Json.Decode.fail "a click without a move"
+
+                                else
+                                    Json.Decode.map2
+                                        (\width dragged ->
+                                            sized.onResize
+                                                (Maybe.withDefault (width + round (growth delta)) (Maybe.map (\_ -> width) dragged))
+                                        )
+                                        (Json.Decode.at [ "target", sibling, "offsetWidth" ] Json.Decode.int)
+                                        (Json.Decode.maybe (Json.Decode.at [ "target", "dataset", "syntheticActive" ] Json.Decode.string))
+                            )
+                    )
+                , Html.Events.on "resize-reset" (Json.Decode.succeed sized.onReset)
+                ]
+                []
+
+        widths width =
+            case width of
+                Pixels size ->
+                    ( "min(" ++ String.fromInt size ++ "px, 50%)", "1fr" )
+
+                Shares own rest ->
+                    ( String.fromInt own ++ "fr", String.fromInt rest ++ "fr" )
+
+        grid attributes ( start, end ) halves =
+            Html.node "cds-resizer-grid"
+                (attribute "axis" "x"
+                    :: Html.Attributes.style "--ui-ide-start" start
+                    :: Html.Attributes.style "--ui-ide-end" end
+                    :: attributes
+                )
+                halves
+
+        split attributes arranged =
+            case arranged of
+                Alone placed ->
+                    panel attributes placed
+
+                Leading sized rest ->
+                    grid attributes
+                        (widths sized.width)
+                        [ panel [ attribute "slot" "left" ] sized.region, handle sized "previousElementSibling" identity, slotted "right" rest ]
+
+                Trailing rest sized ->
+                    grid attributes
+                        ((\( own, other ) -> ( other, own )) (widths sized.width))
+                        [ slotted "left" rest, handle sized "nextElementSibling" negate, panel [ attribute "slot" "right" ] sized.region ]
+
+        slotted side arranged =
+            case arranged of
+                Alone placed ->
+                    panel [ attribute "slot" side ] placed
+
+                _ ->
+                    Html.node "cds-resizer-panel" [ attribute "slot" side, class "ui-ide-region" ] [ split [] arranged ]
+        shape arranged =
+            case arranged of
+                Alone (Region placed) ->
+                    placed.key
+
+                Leading sized rest ->
+                    (\(Region placed) -> placed.key) sized.region ++ "|" ++ shape rest
+
+                Trailing rest sized ->
+                    shape rest ++ "|" ++ (\(Region placed) -> placed.key) sized.region
     in
-    Html.main_
+    Html.Keyed.node "main"
         [ class
             (case rail of
                 WithRail ->
@@ -184,12 +296,22 @@ window rail frame regions after =
         (Maybe.withDefault []
             (Maybe.map
                 (\picking ->
-                    [ Html.div [ class "cds--css-grid cds--css-grid--full-width" ]
-                        [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ] [ switcher picking ] ]
+                    [ ( "front"
+                      , Html.div [ class "cds--css-grid cds--css-grid--full-width" ]
+                            [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ] [ switcher picking ] ]
+                      )
                     ]
                 )
                 frame.front
             )
-            ++ Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--condensed cds--layer-one ui-ide-grid" ] (List.map column regions)
-            :: after
+            ++ (case regions of
+                    OneAtATime shown ->
+                        ( "one"
+                        , Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--condensed cds--layer-one ui-ide-grid" ] (List.map column shown)
+                        )
+
+                    SideBySide arranged ->
+                        ( "side:" ++ shape arranged, split [ class "cds--layer-one ui-ide-split" ] arranged )
+               )
+            :: List.indexedMap (\index each -> ( "after:" ++ String.fromInt index, each )) after
         )

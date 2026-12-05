@@ -3461,105 +3461,92 @@ view handlers parts arrangement current desktop =
                                 , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
                                 ]
 
-                        shownKeys =
+                        shownPanes =
                             List.filterMap
                                 (\pane ->
                                     case pane.shown of
                                         Shown ->
-                                            Just pane.key
+                                            Just pane
 
                                         Hidden ->
                                             Nothing
                                 )
                                 candidates
 
-                        side key =
-                            case key of
-                                "left" ->
-                                    3
-
-                                "code" ->
-                                    5
-
-                                _ ->
-                                    if frame.right.size >= 360 then
-                                        4
+                        placedRegion pane =
+                            Ui.Ide.region
+                                { key = pane.key
+                                , ground =
+                                    if pane.key == "left" || pane.key == "right" then
+                                        Ui.WithBackground
 
                                     else
-                                        3
+                                        Ui.Transparent
+                                }
+                                [ pane.body ]
 
-                        lg key =
-                            if key == "center" then
-                                16 - List.sum (List.map side (List.filter (\other -> other /= "center") shownKeys))
+                        kept key =
+                            Arrange.size layout.name "frame" key arrangement
 
-                            else
-                                side key
+                        framed key size =
+                            List.filterMap
+                                (\other ->
+                                    Maybe.map (Tuple.pair other)
+                                        (if other == key then
+                                            size
 
-                        second =
-                            List.head (List.filter (\key -> List.member key shownKeys) [ "right", "code", "left" ])
-
-                        md key =
-                            case ( key, second ) of
-                                ( "center", Nothing ) ->
-                                    Ui.Md8
-
-                                ( "center", Just "left" ) ->
-                                    Ui.Md5
-
-                                ( "center", Just _ ) ->
-                                    Ui.Md4
-
-                                ( "left", Just "left" ) ->
-                                    Ui.Md3
-
-                                _ ->
-                                    if second == Just key then
-                                        Ui.Md4
-
-                                    else
-                                        Ui.MdHidden
-
-                        large count =
-                            Maybe.withDefault Ui.Lg16
-                                (List.head
-                                    (List.drop (clamp 1 16 count - 1)
-                                        [ Ui.Lg1, Ui.Lg2, Ui.Lg3, Ui.Lg4, Ui.Lg5, Ui.Lg6, Ui.Lg7, Ui.Lg8, Ui.Lg9, Ui.Lg10, Ui.Lg11, Ui.Lg12, Ui.Lg13, Ui.Lg14, Ui.Lg15, Ui.Lg16 ]
-                                    )
-                                )
-
-                        spans key =
-                            case ( parts.span, shownKeys ) of
-                                ( Narrow _, _ ) ->
-                                    Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg16
-
-                                ( Wide, [ _ ] ) ->
-                                    Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg16
-
-                                ( Wide, _ ) ->
-                                    Ui.Spans Ui.Sm4 (md key) (large (lg key))
-                     in
-                     List.filterMap
-                        (\pane ->
-                            case pane.shown of
-                                Shown ->
-                                    Just
-                                        (Ui.Ide.region
-                                            { key = pane.key
-                                            , spans = spans pane.key
-                                            , ground =
-                                                if pane.key == "left" || pane.key == "right" then
-                                                    Ui.WithBackground
-
-                                                else
-                                                    Ui.Transparent
-                                            }
-                                            [ pane.body ]
+                                         else
+                                            kept other
                                         )
+                                )
+                                [ "left", "code", "right" ]
 
-                                Hidden ->
-                                    Nothing
-                        )
-                        candidates
+                        sized pane =
+                            { region = placedRegion pane
+                            , width =
+                                case ( pane.key, kept pane.key ) of
+                                    ( _, Just size ) ->
+                                        Ui.Ide.Pixels size
+
+                                    ( "left", Nothing ) ->
+                                        Ui.Ide.Pixels frame.left.size
+
+                                    ( "right", Nothing ) ->
+                                        Ui.Ide.Pixels frame.right.size
+
+                                    _ ->
+                                        Ui.Ide.Shares 5 8
+                            , label =
+                                if pane.key == "code" then
+                                    "Resize the code panel"
+
+                                else
+                                    "Resize the " ++ pane.key ++ " dock"
+                            , onResize = \size -> arrange [ Resized "frame" (framed pane.key (Just (clamp pane.least (Maybe.withDefault size pane.most) size))) ]
+                            , onReset = arrange [ Resized "frame" (framed pane.key Nothing) ]
+                            }
+
+                        nested others middle =
+                            List.foldr
+                                (\pane inner ->
+                                    if pane.key == "right" then
+                                        Ui.Ide.Trailing inner (sized pane)
+
+                                    else
+                                        Ui.Ide.Leading (sized pane) inner
+                                )
+                                (Ui.Ide.Alone (placedRegion middle))
+                                others
+                     in
+                     case ( parts.span, List.partition (\pane -> pane.key == "center") shownPanes ) of
+                        ( Wide, ( middle :: _, others ) ) ->
+                            Ui.Ide.SideBySide (nested others middle)
+
+                        ( Wide, ( [], first :: others ) ) ->
+                            Ui.Ide.SideBySide (nested others first)
+
+                        _ ->
+                            Ui.Ide.OneAtATime (List.map placedRegion shownPanes)
                     )
                     [ floats
                     , zones

@@ -335,12 +335,12 @@ await badgeMatches(page, "plain, all brought in");
 
 // The branches: the header's picker lists the person's branches, and the agents' apart, by their goal's words
 const goalBranch = git(plain, "branch", "--list", "teaide/g*", "--format=%(refname:short)").split("\n").find((name) => /^teaide\/g\d+$/.test(name)) ?? "";
-await page.locator('[data-menu="branch"]').click();
-const menu = await page.evaluate(() => [...document.querySelectorAll('[data-menu="branch"] > *')].map((item) => (item.classList.contains("wb-menu-heading") ? `# ${item.textContent.trim()}` : item.textContent.trim())));
+await page.locator('[data-menu="branch-menu"]').click();
+const menu = await page.evaluate(() => [...document.querySelectorAll('[data-menu="branch-menu"] > *')].map((item) => (item.classList.contains("wb-menu-heading") ? `# ${item.textContent.trim()}` : item.textContent.trim())));
 check("plain: the branch picker lists the person's branches, the current one marked", menu.includes("# Your branches") && menu.includes("ir2 · current") && menu.includes("main"), JSON.stringify(menu));
 check("plain: the agents' branches stand apart, labelled by their goal, never by a raw teaide/g… id", menu.includes("# Agents' branches") && menu.includes(goal) && !menu.some((item) => item.startsWith("teaide/")), JSON.stringify(menu));
 await shot(page, "plain-branch-picker-1440-g100");
-await page.locator('[data-menu="branch"] cds-header-menu-item', { hasText: "Show branches" }).click();
+await page.locator('[data-menu="branch-menu"] cds-header-menu-item', { hasText: "Show branches" }).click();
 check(
   "plain: Branches says where agents write and lists the goal's branch and its agent's worktree",
   await settled(
