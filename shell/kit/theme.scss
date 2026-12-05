@@ -21,6 +21,7 @@
 @use '@carbon/styles/scss/components/content-switcher/tokens' as content-switcher;
 @use '@carbon/styles/scss/components/icon-indicator/tokens' as icon-indicator;
 @use '@carbon/styles/scss/utilities/text-truncate' as truncate;
+@use '@carbon/motion' as motion;
 
 @include theme.add-component-tokens(button.$button-tokens);
 @include theme.add-component-tokens(content-switcher.$content-switcher-tokens);
@@ -29,6 +30,19 @@
 :root {
   @include theme.theme(themes.$g100);
   @include layout.emit-layout-tokens;
+  // Carbon's motion tokens as custom properties, so the shell's sheets move only by them (C-MOTION-2): the six
+  // durations and the productive and expressive easings
+  --cds-duration-fast-01: #{motion.$duration-fast-01};
+  --cds-duration-fast-02: #{motion.$duration-fast-02};
+  --cds-duration-moderate-01: #{motion.$duration-moderate-01};
+  --cds-duration-moderate-02: #{motion.$duration-moderate-02};
+  --cds-duration-slow-01: #{motion.$duration-slow-01};
+  --cds-duration-slow-02: #{motion.$duration-slow-02};
+  @each $name, $value in motion.$easings {
+    @each $mode, $curve in $value {
+      --cds-easing-#{$name}-#{$mode}: #{$curve};
+    }
+  }
 }
 
 // g100's syntax tokens that fall under 4.5:1 on layer-01 or on a diff's tinted lines move one step lighter on their

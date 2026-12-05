@@ -8,8 +8,8 @@
 
 .wb.st {
   --st-gap: var(--cds-spacing-03);
-  --st-move: 240ms;
-  --st-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --st-move: var(--cds-duration-moderate-02);
+  --st-ease: var(--cds-easing-standard-productive);
   --st-mix: 22%;
   --st-mix-hover: 32%;
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
@@ -51,7 +51,7 @@ button.st-fact { cursor: pointer; }
 button.st-fact:hover { color: var(--cds-text-primary); }
 button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-said { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); max-inline-size: 28rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
-.st-said[role="status"] { animation: wb-said 8110ms linear forwards; }
+.st-said[role="status"] { animation: wb-said var(--cds-duration-fast-02) var(--cds-easing-exit-productive) forwards; animation-delay: 8s; }
 .st-appbar { padding-inline: var(--cds-spacing-02) var(--cds-spacing-02); }
 .st-app-icon { flex: none; color: var(--cds-icon-secondary); margin-inline-start: var(--cds-spacing-02); }
 .st-app-title { margin: 0; flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
@@ -109,10 +109,10 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
   user-select: none;
   -webkit-user-select: none;
   touch-action: none;
-  transition: background-color 70ms var(--st-ease), scale 70ms var(--st-ease);
+  transition: background-color var(--cds-duration-fast-01) var(--st-ease), scale var(--cds-duration-fast-01) var(--st-ease);
 }
 /* Tiles flow to their places only while one is dragged; a change of the data or a menu's resize lands at once */
-.st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color 70ms var(--st-ease); }
+.st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color var(--cds-duration-fast-01) var(--st-ease); }
 .st-tile:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
 .st-tile:active { scale: 0.98; }
 .st-tile:has(> .st-open:focus-visible) { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
@@ -170,30 +170,12 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 .st-tail:not([data-ran]) .st-tail-command { font-family: inherit; font-weight: 600; }
 .st-tail-state { color: var(--cds-text-secondary); }
 
-/* Live frames: one shows at a time and slides up when the next comes */
-.st-flips-2 > .st-frame, .st-flips-3 > .st-frame, .st-flips-4 > .st-frame { animation-duration: calc(var(--st-frames) * 5s); animation-iteration-count: infinite; animation-fill-mode: both; animation-delay: calc(var(--i) * 5s - 0.3s - var(--s, 0) * 1.3s); will-change: transform, opacity; }
-.st-flips-2 { --st-frames: 2; }
-.st-flips-3 { --st-frames: 3; }
-.st-flips-4 { --st-frames: 4; }
-.st-flips-2 > .st-frame { animation-name: st-flip-2; }
-.st-flips-3 > .st-frame { animation-name: st-flip-3; }
-.st-flips-4 > .st-frame { animation-name: st-flip-4; }
-@keyframes st-flip-2 {
-  0% { transform: translateY(100%); opacity: 0; animation-timing-function: cubic-bezier(0, 0, 0.38, 0.9); }
-  5%, 46% { transform: translateY(0); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 1, 0.9); }
-  50%, 100% { transform: translateY(-100%); opacity: 0; }
-}
-@keyframes st-flip-3 {
-  0% { transform: translateY(100%); opacity: 0; animation-timing-function: cubic-bezier(0, 0, 0.38, 0.9); }
-  3.3%, 30.6% { transform: translateY(0); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 1, 0.9); }
-  33.3%, 100% { transform: translateY(-100%); opacity: 0; }
-}
-@keyframes st-flip-4 {
-  0% { transform: translateY(100%); opacity: 0; animation-timing-function: cubic-bezier(0, 0, 0.38, 0.9); }
-  2.5%, 23% { transform: translateY(0); opacity: 1; animation-timing-function: cubic-bezier(0.2, 0, 1, 0.9); }
-  25%, 100% { transform: translateY(-100%); opacity: 0; }
-}
-html[data-dragging] .st-frame { animation-play-state: paused; }
+/* Live frames: one shows at a time and slides up when the next comes (start.js says which, [data-flip]): the shown one
+   comes in from below in moderate-02 with the entrance easing, the one before leaves upwards with the exit easing, the
+   rest wait below, unseen */
+:is(.st-flips-2, .st-flips-3, .st-flips-4) > .st-frame { translate: 0 100%; opacity: 0; transition: none; }
+:is(.st-flips-2, .st-flips-3, .st-flips-4) > .st-frame:is([data-flip="shown"], :first-child:not([data-flip])) { translate: 0 0; opacity: 1; transition: translate var(--cds-duration-moderate-02) var(--cds-easing-entrance-productive), opacity var(--cds-duration-moderate-02) var(--cds-easing-entrance-productive); }
+:is(.st-flips-2, .st-flips-3, .st-flips-4) > .st-frame[data-flip="gone"] { translate: 0 -100%; opacity: 0; transition: translate var(--cds-duration-moderate-02) var(--cds-easing-exit-productive), opacity var(--cds-duration-moderate-02) var(--cds-easing-exit-productive); }
 
 /* A drag: the lifted tile follows the pointer (x-start sets --px and --py), a dashed place shows where it lands */
 .st-lifted { position: fixed; inset-block-start: 0; inset-inline-start: 0; transform: translate(var(--px, -999px), var(--py, -999px)); transition: none; z-index: 8000; pointer-events: none; box-shadow: 0 2px 6px var(--cds-shadow); scale: 1.03; }
@@ -248,7 +230,7 @@ body:has(#notices :is(cds-actionable-notification, cds-toast-notification)) .st-
 @media (max-width: 29.98rem) { .st-startbar .wb-presets { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
-  .st-frame { animation: none !important; }
+  .st-face > .st-frame { translate: none !important; opacity: 1 !important; transition: none !important; }
   .st-face > .st-frame:not(:first-child) { display: none; }
   .st-tile, .st-placeholder, .st-grid, .st-moving .st-tile, .st-moving .st-placeholder, .st-moving .st-grid { transition: none; }
 }

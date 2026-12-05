@@ -21,7 +21,7 @@
 
 /* The start prompt: a heading, one field on the first layer with Carbon's strong bottom edge, what it completes to, one
    quiet line. */
-.sp { container: sp / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); animation: sp-enter 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.sp { container: sp / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); animation: sp-enter var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
 @keyframes sp-enter { from { opacity: 0; transform: translateY(var(--cds-spacing-02)); } }
 @keyframes sp-fade { from { opacity: 0; } }
 .sp-heading { margin: 0 0 var(--cds-spacing-06); color: var(--cds-text-primary); text-wrap: balance; overflow-wrap: anywhere; }
@@ -31,7 +31,7 @@
   grid-template-columns: minmax(0, 1fr);
   background: var(--cds-layer-01);
   box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01);
-  transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9), background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+  transition: box-shadow var(--cds-duration-fast-01) var(--cds-easing-standard-productive), background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive);
 }
 .sp-box:hover:not(:has(.sp-field:focus)) { background: var(--cds-layer-hover-01); }
 .sp-box:has(.sp-field:focus) { box-shadow: inset 0 0 0 2px var(--cds-focus); }
@@ -62,7 +62,7 @@
    inner edge of section 7. Suggestions for an empty field show only while the prompt has the focus. */
 /* Rows hang: their label and glyphs sit on the column's edge with the question, the field and the line, and their
    highlight reaches 16 px past it. Inside the field (and inside a panel) text sits 16 px in. */
-.sp-completions { display: grid; align-content: start; margin: var(--cds-spacing-04) calc(-1 * var(--cds-spacing-05)) 0; animation: sp-fade 110ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.sp-completions { display: grid; align-content: start; margin: var(--cds-spacing-04) calc(-1 * var(--cds-spacing-05)) 0; animation: sp-fade var(--cds-duration-fast-02) var(--cds-easing-entrance-productive) both; }
 .sp:not(:focus-within) .sp-completions--on-focus, .sp:has(.fr-explain) .sp-completions--on-focus { display: none; }
 .sp-announce { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; margin: 0; }
 .sp-group + .sp-group { margin-block-start: var(--cds-spacing-03); }
@@ -86,7 +86,7 @@
   padding: var(--cds-spacing-02) var(--cds-spacing-05);
   color: var(--cds-text-secondary);
   cursor: pointer;
-  transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
+  transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive), color var(--cds-duration-fast-01) var(--cds-easing-standard-productive);
 }
 .sp-option:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
 .sp-option--active, .sp-option--active:hover { background: var(--cds-background-selected); color: var(--cds-text-primary); box-shadow: inset 3px 0 0 var(--cds-border-interactive); }
@@ -130,7 +130,7 @@
 @container sp (max-width: 28rem) { .sp-state:has(> .sp-link) > :is(.sp-state-text, .sp-dot) { display: none; } }
 /* Narrower still, the bar wraps: the send button stays inside the box, never cut off by the dock's edge */
 @container sp (max-width: 20rem) { .sp-bar { flex-wrap: wrap; row-gap: var(--cds-spacing-02); } }
-.sp-link { all: unset; flex: none; cursor: pointer; color: var(--cds-text-primary); text-decoration: underline; text-decoration-color: var(--cds-border-strong-01); text-underline-offset: 3px; transition: text-decoration-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.sp-link { all: unset; flex: none; cursor: pointer; color: var(--cds-text-primary); text-decoration: underline; text-decoration-color: var(--cds-border-strong-01); text-underline-offset: 3px; transition: text-decoration-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .sp-link:hover { text-decoration-color: currentColor; }
 .sp-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
 .sp-keys { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02) var(--cds-spacing-05); margin-inline-start: auto; }
@@ -160,11 +160,11 @@
 }
 
 /* The recent projects under the prompt: 48 px rows whose facts line up in fixed tracks. */
-.hm-projects { container: home / inline-size; display: grid; margin-inline: calc(-1 * var(--cds-spacing-05)); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-projects { container: home / inline-size; display: grid; margin-inline: calc(-1 * var(--cds-spacing-05)); animation: sp-fade var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
 .hm-group-label, .hm-side-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-03); color: var(--cds-text-helper); }
 .hm-rows { display: grid; }
 .hm-row, .hm-side-row { display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); box-sizing: border-box; }
-.hm-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.hm-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .hm-row:hover { background: var(--cds-background-hover); }
 .hm-row:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .hm-row--skeleton { cursor: default; grid-template-columns: minmax(0, 1fr); padding-inline-start: var(--cds-spacing-09); }
@@ -198,7 +198,7 @@
 @container home (max-width: 26rem) { .hm-facts { grid-template-columns: auto auto; } }
 
 /* With no project open, the setup: the ways to start, the model, the machines, side by side where there is room. */
-.hm-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--cds-spacing-07); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.hm-setup { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: var(--cds-spacing-07); animation: sp-fade var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
 .hm-side { display: grid; align-content: start; }
 .hm-side .hm-side-label { padding-inline: 0; }
 .hm-side .hm-side-row { padding-inline: 0; }
@@ -221,7 +221,7 @@
 .fr-link:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
 .fr-held { margin: 0; max-inline-size: none; }
 .fr-problem { max-inline-size: none; }
-.fr-explain { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); animation: sp-enter 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-explain { display: grid; gap: var(--cds-spacing-03); padding: var(--cds-spacing-05); background: var(--cds-layer-01); animation: sp-enter var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
 .fr-explain p { margin: 0; }
 .fr-explain-head { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-03); margin-block: calc(-1 * var(--cds-spacing-03)); }
 .fr-explain-body { color: var(--cds-text-secondary); }
@@ -238,7 +238,7 @@
 .fr-explain:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .fr-suggestions { display: grid; margin-block-start: var(--cds-spacing-03); margin-inline: calc(-1 * var(--cds-spacing-05)); }
 .fr-suggestions-label { margin: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-helper); }
-.fr-suggestion { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--cds-spacing-04); row-gap: var(--cds-spacing-01); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.fr-suggestion { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 1rem minmax(0, 1fr); column-gap: var(--cds-spacing-04); row-gap: var(--cds-spacing-01); padding: var(--cds-spacing-03) var(--cds-spacing-05); cursor: pointer; transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .fr-suggestion:hover { background: var(--cds-layer-hover-01); }
 .fr-suggestion:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .fr-suggestion-icon { grid-row: 1 / span 2; inline-size: 1rem; block-size: 1rem; margin-block-start: 2px; fill: var(--cds-icon-secondary); }
@@ -247,7 +247,7 @@
 
 /* The setup under the start prompt: what stands between the project and its agents, one step per row, each with its state
    in an icon and words and its one action in a fixed track; then the repository's suggestions. */
-.fr-setup { box-sizing: border-box; display: grid; gap: var(--cds-spacing-05); color: var(--cds-text-primary); animation: sp-fade 150ms cubic-bezier(0, 0, 0.38, 0.9) both; }
+.fr-setup { box-sizing: border-box; display: grid; gap: var(--cds-spacing-05); color: var(--cds-text-primary); animation: sp-fade var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
 .fr-setup-title { margin: 0; color: var(--cds-text-secondary); }
 .fr-steps { list-style: none; margin: 0; padding: 0; display: grid; border-block: 1px solid var(--cds-border-subtle-01); }
 .fr-step { display: grid; grid-template-columns: 1rem minmax(0, 1fr) 11rem; column-gap: var(--cds-spacing-05); align-items: start; padding-block: var(--cds-spacing-05); }

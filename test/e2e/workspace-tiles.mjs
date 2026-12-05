@@ -137,11 +137,17 @@ check("CI runs have a live tile of their own: what fails and passes among the la
 check("the pull request triage's tile counts the open pull requests and the checks", await settled(() => /open pull requests/.test(document.querySelector('.st-tile[data-tile="tab:doc:widget:PullRequestTriage"]')?.innerText ?? ""), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile="tab:doc:widget:PullRequestTriage"]')?.innerText ?? "none"));
 check("a widget with no live tile of its own gets an automatic summary", await settled(() => (document.querySelector('.st-tile[data-tile="view:widgets"] .st-face')?.innerText ?? "").trim().length > 0, null, 60000));
 check("the terminal's tile reads the live terminal from the start, without opening it", await settled(() => !(document.querySelector('.st-tile[data-tile="view:terminal"] x-tail')?.hasAttribute("data-empty") ?? true), null, 30000));
-check("a live tile's frames take turns: one slides up as the next comes (a CSS animation, on the compositor)", await page.evaluate(() => {
-  const frame = document.querySelector('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame');
-  const style = frame && getComputedStyle(frame);
-  return !!style && /st-flip-/.test(style.animationName) && style.animationIterationCount === "infinite";
-}));
+const flipped = () => [...document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame')].findIndex((frame) => frame.dataset.flip === "shown");
+const firstShown = await page.evaluate(flipped);
+check(
+  "a live tile's frames take turns: one slides up as the next comes, in Carbon's moderate-02",
+  firstShown >= 0 &&
+    (await settled((before) => {
+      const frames = [...document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame')];
+      const now = frames.findIndex((frame) => frame.dataset.flip === "shown");
+      return now >= 0 && now !== before && getComputedStyle(frames[now]).transitionDuration.split(",").every((value) => value.trim() === "0.24s");
+    }, firstShown, 8000)),
+);
 await shoot("start-1440");
 
 // first render with the core settled, from navigation to the tiles and to a widget's live face
@@ -393,7 +399,7 @@ const facesCut = async (view) => {
   for (const frame of [1, 2, 3, 4]) {
     await view.evaluate((frame) => {
       const style = document.getElementById("one-frame") ?? document.head.appendChild(Object.assign(document.createElement("style"), { id: "one-frame" }));
-      style.textContent = `.st-face > .st-frame { animation: none !important; transform: none !important; opacity: 1 !important; } .st-face > .st-frame:not(:nth-child(${frame})) { display: none !important; }`;
+      style.textContent = `.st-face > .st-frame { transition: none !important; translate: none !important; opacity: 1 !important; } .st-face > .st-frame:not(:nth-child(${frame})) { display: none !important; }`;
     }, frame);
     await view.waitForTimeout(100);
     const found = await view.evaluate(probe, { pane: ".st-groups .st-tile .st-face:not(.st-flips-0)", inset: 0, top: -Infinity });
@@ -519,7 +525,7 @@ await page.keyboard.press("Enter");
 check("the agent app shows the goal", await settled(() => /Fix the posts API crash/.test(document.querySelector('.wb-layer [data-surface="view:agent"]')?.innerText ?? ""), null, 60000));
 await home();
 check("the new goal is pinned as its agent's tile beside the agents", await settled(() => !!document.querySelector('.st-tile[data-tile="view:agent"]')?.closest(".st-group")?.querySelector('.st-tile[data-tile^="agent:"]'), null, 30000), JSON.stringify(await groups()));
-const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
+const decisionToast = '#notices cds-actionable-notification[data-toast^="decision:"]';
 check("the agent's question badges its tiles", await settled(() => !!document.querySelector('.st-tile[data-tile^="agent:"] .st-badge') && !!document.querySelector('.st-tile[data-tile="view:agent"] .st-badge'), null, 60000), await page.evaluate(() => document.querySelector('.st-tile[data-tile^="agent:"]')?.innerText ?? "none"));
 check("on Start, the question is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 await shoot("agent-badge-1440");

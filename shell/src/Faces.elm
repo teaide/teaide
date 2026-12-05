@@ -639,7 +639,7 @@ inner icon badge frames =
     Html.div [ class "st-inner" ]
         [ Widget.icon icon [ class "st-icon" ]
         , Html.div [ class ("st-face st-flips-" ++ String.fromInt (min 4 count)) ]
-            (List.indexedMap (\index frame -> Html.div [ class "st-frame", attribute "style" ("--i:" ++ String.fromInt index) ] frame) (List.take 4 frames))
+            (List.map (\frame -> Html.div [ class "st-frame" ] frame) (List.take 4 frames))
         , Maybe.withDefault (Html.text "") (Maybe.map (\number -> Html.span [ class "st-badge cds--type-label-01", attribute "role" "img", attribute "aria-label" (String.fromInt number ++ " new") ] [ Html.text (String.fromInt number) ]) badge)
         ]
 
@@ -648,7 +648,7 @@ terminalInner : String -> String -> Html msg
 terminalInner _ icon =
     Html.div [ class "st-inner" ]
         [ Widget.icon icon [ class "st-icon" ]
-        , Html.div [ class "st-face st-flips-1" ] [ Html.div [ class "st-frame st-tail-frame", attribute "style" "--i:0" ] [ Html.node "x-tail" [ attribute "surface" "view:terminal", class "st-tail" ] [] ] ]
+        , Html.div [ class "st-face st-flips-1" ] [ Html.div [ class "st-frame st-tail-frame" ] [ Html.node "x-tail" [ attribute "surface" "view:terminal", class "st-tail" ] [] ] ]
         ]
 
 

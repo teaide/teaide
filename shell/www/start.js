@@ -10,6 +10,10 @@
 //   taken at the window in the capture phase, before the editor or the terminal: `start-key` {run}. While ⌥ (or
 //   whichever modifier the switcher chord holds) stays down after a "next" or "previous", further presses step the
 //   switcher, and releasing it says `start-switched`, as Alt-Tab does.
+// - A live tile's frames (.st-face.st-flips-N > .st-frame) take turns: each stays 5 s, the tiles staggered 1.3 s apart
+//   by their --s, so the screen never moves at once; this marks the frame on show [data-flip=shown] and the one before
+//   it [data-flip=gone], and start.css slides them in Carbon's durations. Nothing moves while a tile is dragged or when
+//   the person prefers reduced motion.
 // <x-tail surface="view:terminal" lines="6"> shows the last lines of the terminal in that surface, read from its
 // element once a second while it is on screen, with nothing sent anywhere.
 (() => {
@@ -203,4 +207,23 @@
       }
     },
   );
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  setInterval(() => {
+    if (still.matches || document.documentElement.hasAttribute("data-dragging")) return;
+    const now = Date.now();
+    for (const face of document.querySelectorAll(".st-face:is(.st-flips-2, .st-flips-3, .st-flips-4)")) {
+      const frames = [...face.children].filter((child) => child.classList.contains("st-frame"));
+      const stagger = Number(getComputedStyle(face).getPropertyValue("--s")) || 0;
+      const shown = Math.floor((now + stagger * 1300) / 5000) % frames.length;
+      frames.forEach((frame, index) => {
+        const flip = index === shown ? "shown" : index === (shown + frames.length - 1) % frames.length ? "gone" : "waiting";
+        if (frame.dataset.flip === flip) return;
+        if (flip === "shown" && frame.dataset.flip === "gone") {
+          frame.dataset.flip = "waiting";
+          getComputedStyle(frame).translate;
+        }
+        frame.dataset.flip = flip;
+      });
+    }
+  }, 250);
 })();

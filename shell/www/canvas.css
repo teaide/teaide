@@ -42,7 +42,7 @@
 .wb-code-panel { box-sizing: border-box; display: flex; flex-direction: column; block-size: 100%; min-inline-size: 0; }
 .wb-code-panel > :last-child { flex: 1 1 auto; min-block-size: 0; }
 .wb-code-back { flex: none; display: flex; justify-content: flex-end; block-size: var(--wb-bar); padding-inline: var(--cds-spacing-03); border-block-end: 1px solid var(--wb-line); background: var(--cds-background); }
-.wb-code-back-button { all: unset; display: inline-flex; align-items: center; gap: var(--cds-spacing-03); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-code-back-button { all: unset; display: inline-flex; align-items: center; gap: var(--cds-spacing-03); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive), color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .wb-code-back-button:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
 .wb-code-back-button:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .wb-code-back-icon { color: var(--cds-icon-secondary); }
@@ -53,7 +53,7 @@
 
 /* The keyboard map (⌘/): a floating list under the header, as the palette floats; Esc or ⌘/ again closes it. */
 .wb-keymap-scrim { position: fixed; inset: 0; z-index: 9000; }
-.wb-keymap { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(44rem, calc(100vw - var(--cds-spacing-07))); max-block-size: calc(100vh - var(--cds-spacing-11, 5rem)); overflow: auto; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-palette-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-keymap { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(44rem, calc(100vw - var(--cds-spacing-07))); max-block-size: calc(100vh - var(--cds-spacing-11, 5rem)); overflow: auto; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-palette-in var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive); }
 .wb-keymap-head { position: sticky; inset-block-start: 0; display: flex; align-items: center; gap: var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-03) var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-01); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .wb-keymap-head > h2 { margin: 0; }
 .wb-keymap-hint { flex: 1 1 auto; color: var(--cds-text-secondary); }
@@ -86,7 +86,7 @@
 
 
 /* A code span in an agent's words is a way into the code: a path opens the code panel there, a name the symbols. */
-.wb-view code.w-md-code { cursor: pointer; text-decoration: underline; text-decoration-color: var(--cds-border-subtle-01); text-underline-offset: 3px; transition: text-decoration-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-view code.w-md-code { cursor: pointer; text-decoration: underline; text-decoration-color: var(--cds-border-subtle-01); text-underline-offset: 3px; transition: text-decoration-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .wb-view code.w-md-code:hover { text-decoration-color: var(--cds-border-strong-01); }
 
 /* The column has one right edge: the budget bar, the rows' facts and the composer's box all end 16 px inside it. */
@@ -159,7 +159,7 @@
 /* What changes arrives: an agent joining, its live line moving on, a step it took; each fades in rising 4 px with
    Carbon's productive entrance (moderate-01), and nothing moves at all under reduced motion. */
 @media (prefers-reduced-motion: no-preference) {
-  .wb-canvas-surface[data-view="agent"] :is(.w-row:has(> .w-row-face), .w-row-picked + .cds--stack-vertical > *, .w-row-detail) { transition: opacity 150ms cubic-bezier(0, 0, 0.38, 0.9), translate 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+  .wb-canvas-surface[data-view="agent"] :is(.w-row:has(> .w-row-face), .w-row-picked + .cds--stack-vertical > *, .w-row-detail) { transition: opacity var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive), translate var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive); }
   @starting-style { .wb-canvas-surface[data-view="agent"] :is(.w-row:has(> .w-row-face), .w-row-picked + .cds--stack-vertical > *, .w-row-detail) { opacity: 0; translate: 0 var(--cds-spacing-02); } }
 }
 
@@ -197,7 +197,7 @@
 .wb-canvas-surface[data-view="agent"] .w-rail > .cds--stack-vertical > .tone-muted { padding-inline: var(--cds-spacing-05); }
 
 /* New chat beside the composer's switch: quiet, a word and its key in the tooltip. */
-.wb-composer-new { appearance: none; margin: 0; border: 0; background: transparent; font: inherit; font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); box-sizing: border-box; display: inline-flex; align-items: center; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-composer-new { appearance: none; margin: 0; border: 0; background: transparent; font: inherit; font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); box-sizing: border-box; display: inline-flex; align-items: center; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); color: var(--cds-text-secondary); cursor: pointer; transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive), color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .wb-composer-new:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
 .wb-composer-new:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 
@@ -249,8 +249,8 @@
    it, as every row does (workbench.css, "The inset": a turn passes the flow on). */
 
 /* A session's settings: a small popover under its button, floating with Carbon's shadow, on the column's right edge. */
-.wb-tune { position: relative; flex: none; }
-.wb-tune-panel { position: absolute; inset-block-start: calc(100% + var(--cds-spacing-02)); inset-inline-end: calc(-1 * var(--cds-spacing-03)); z-index: 5; box-sizing: border-box; inline-size: 20rem; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-tune-in 150ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-tune { position: relative; flex: none; display: flex; }
+.wb-tune-panel { position: absolute; inset-block-start: calc(100% + var(--cds-spacing-02)); inset-inline-end: calc(-1 * var(--cds-spacing-03)); z-index: 5; box-sizing: border-box; inline-size: 20rem; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); animation: wb-tune-in var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive); }
 @keyframes wb-tune-in { from { opacity: 0; transform: translateY(calc(-1 * var(--cds-spacing-02))); } }
 .wb-tune-head { display: flex; align-items: center; justify-content: space-between; margin-inline-end: calc(-1 * var(--cds-spacing-03)); }
 .wb-tune-head > p { margin: 0; }
@@ -261,9 +261,9 @@
 /* What TeaIDE can do to itself, under words the person can send: quiet chips over the empty composer while it has the
    focus; a press puts the words in the field. */
 .wb-composer-examples { display: none; flex-wrap: wrap; gap: var(--cds-spacing-03); margin-block-end: var(--cds-spacing-03); }
-.wb-composer:focus-within .wb-composer-examples:not(:empty) { display: flex; animation: wb-examples-in 110ms cubic-bezier(0, 0, 0.38, 0.9); }
+.wb-composer:focus-within .wb-composer-examples:not(:empty) { display: flex; animation: wb-examples-in var(--cds-duration-fast-02) var(--cds-easing-entrance-productive); }
 @keyframes wb-examples-in { from { opacity: 0; } }
-.wb-composer-example { all: unset; box-sizing: border-box; block-size: var(--cds-spacing-06); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-spacing-06); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); white-space: nowrap; padding-inline: var(--cds-spacing-03); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); color: var(--cds-text-secondary); cursor: pointer; transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.wb-composer-example { all: unset; box-sizing: border-box; block-size: var(--cds-spacing-06); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-spacing-06); letter-spacing: var(--cds-label-01-letter-spacing, 0.32px); white-space: nowrap; padding-inline: var(--cds-spacing-03); border: 1px solid var(--cds-border-subtle-01); background: var(--cds-layer-01); color: var(--cds-text-secondary); cursor: pointer; transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive), color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
 .wb-composer-example:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
 .wb-composer-example:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 
