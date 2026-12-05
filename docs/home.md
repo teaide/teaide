@@ -2,6 +2,8 @@
 
 **Priority 1 (decided 2026-12-06).** This is the first thing we work on. Every other direction in [`roadmap.md`](roadmap.md) stays; this page goes ahead of them.
 
+**When.** The reorganisation was decided on 2026-12-06. `d08b43c` is the last commit before it; `47db6f9` is the first commit of it. The git tag `home-apps-decision` marks this point.
+
 TeaIDE OS is a mix of the iPhone and the Mac. It has a permanent home screen. A Mac-style dock sits at the bottom, and pages of live widgets sit above it. Every icon launches an app full screen. The editor, the diff and the Store are our own built-in apps, in our style. Apps from the Store may look like anything, but the system layer is always ours and always on top. The programmer is an operator, not a typist.
 
 Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the directions we explored; board F is the home screen.
@@ -28,6 +30,12 @@ Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the d
 - **Edit home** shows ✕ on each widget and an "Add a widget" row. Nothing shakes.
 
 ## 2. Apps
+
+**An app and its home widget are one program** (decided 2026-12-06). What we call a widget today becomes an app: its full view opens full screen, and its small view is the widget on the home screen, as on the iPhone. Today's widgets move over as they are, because the maker already checks them at tile and full-screen sizes.
+
+**Every app has an icon in the list of all apps,** like the iPhone's App Library. From there the person drags it into the dock, or pins its widget to the home screen. This answers part of the open question in §9.
+
+**A mixed app is the model case.** "Make an app from Slack, Jira and the microphone": the maker writes it, a consent card lists exactly what it will use (Slack, Jira, the microphone), and its icon lands in the list of all apps. The app gets only what the card names. The microphone is designed in `roadmap.md` (devices called from any surface) but not built.
 
 **Every icon launches an app full screen.** The editor, the terminal, review, chats, Slack and QueryLab are all apps. No one opens Slack itself any more: Slack is an app and a widget inside TeaIDE OS.
 
