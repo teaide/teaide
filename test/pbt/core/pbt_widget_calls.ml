@@ -124,7 +124,7 @@ let () =
             (oneof_list
                [
                  ("git", "git_checkout", `Assoc [ ("branch", `String "klean2") ], ("wants to switch the branch to klean2", `Bounded));
-                 ("terminal", "run_command", `Assoc [ ("command", `String "rm -rf ~") ], ("wants to run rm -rf ~", `Executes));
+                 ("terminal", "run_command", `Assoc [ ("command", `String "rm -rf ~") ], ("wants to run rm -rf ~; it removes ~", `Executes));
                  ("files", "delete_path", `Assoc [ ("path", `String "src") ], ("wants to call files.delete_path", `Executes));
                ]))
         (fun ((provenance, cause, steering, answer), (integration, tool, arguments, (wants, harm))) ->

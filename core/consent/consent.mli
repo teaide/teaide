@@ -14,10 +14,9 @@ val steering : untrusted:string list -> Value.source list -> Protocol.consent_ca
 
 val teagent : Device.question -> question
 
-(** What a call can do, as its consent card says it: [Call_reads] only for a terminal command TeaIDE knows reads and
-    changes nothing (such as [sqlite3 -readonly], [git log], [ls]), written without a shell metacharacter outside
-    quotes, its input at most one quoted here-document ([<<'SQL'] … [SQL], the last thing it holds) that [sqlite3]
-    reads as queries; every other call changes something. *)
+(** What a call can do, as its consent card says it: [Call_reads] only for a terminal command {!Shell_reach} reads as
+    reading (every command one TeaIDE knows reads, writes only to [/dev/null] or a temp folder the script made);
+    every other call changes something (D111). *)
 val reach : Protocol.consent_call -> Protocol.call_reach
 
 (** Where a widget's program comes from, as far as consent goes (docs/decisions.md, D103). *)

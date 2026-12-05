@@ -12,88 +12,10 @@ let teagent : Device.question -> question = function
   | Steered { question; by = first :: rest } -> Steered { call = Teagent_question { question }; by = (first, rest) }
 
 let reach = function
-  | Protocol.Integration_call { integration = "terminal"; arguments; _ } -> (
-      let rec words acc current quote = function
-        | [] -> (match quote with `None -> Some (List.rev (match current with "" -> acc | word -> word :: acc)) | `Single | `Double -> None)
-        | c :: rest -> (
-            match (quote, c) with
-            | `None, (';' | '&' | '|' | '<' | '>' | '`' | '$' | '(' | ')' | '\n' | '\\' | '*' | '?' | '~' | '{' | '}' | '!') -> None
-            | `Double, ('`' | '$' | '\\') -> None
-            | `None, ('\'' | '"') -> words acc current (match c with '\'' -> `Single | _ -> `Double) rest
-            | `Single, '\'' | `Double, '"' -> words acc current `None rest
-            | `None, (' ' | '\t') -> words (match current with "" -> acc | word -> word :: acc) "" `None rest
-            | (`None | `Single | `Double), c -> words acc (current ^ String.make 1 c) quote rest)
-      in
-      let tokens text = words [] "" `None (List.of_seq (String.to_seq text)) in
-      let fed command =
-        match String.index_opt command '\n' with
-        | None -> Option.map (fun line -> (line, [])) (tokens command)
-        | Some at -> (
-            let first = String.trim (String.sub command 0 at) and body = String.split_on_char '\n' (String.sub command (at + 1) (String.length command - at - 1)) in
-            match String.rindex_opt first '<' with
-            | Some before when before > 0 && first.[before - 1] = '<' && (before < 2 || first.[before - 2] <> '<') -> (
-                let tag = String.trim (String.sub first (before + 1) (String.length first - before - 1)) in
-                let delimiter =
-                  match String.length tag >= 3 && (tag.[0] = '\'' || tag.[0] = '"') && tag.[String.length tag - 1] = tag.[0] with
-                  | false -> None
-                  | true -> (
-                      let inner = String.sub tag 1 (String.length tag - 2) in
-                      match String.for_all (function 'A' .. 'Z' | 'a' .. 'z' | '0' .. '9' | '_' -> true | _ -> false) inner with
-                      | true -> Some inner
-                      | false -> None)
-                in
-                let rec split taken = function
-                  | [] -> None
-                  | line :: rest when Some line = delimiter -> (
-                      match List.for_all (fun line -> String.trim line = "") rest with true -> Some (List.rev taken) | false -> None)
-                  | line :: rest -> split (line :: taken) rest
-                in
-                match (delimiter, tokens (String.sub first 0 (before - 1))) with
-                | Some _, Some line -> Option.map (fun lines -> (line, lines)) (split [] body)
-                | None, _ | _, None -> None)
-            | Some _ | None -> None)
-      in
-      let query text =
-        let squeezed = String.concat "" (String.split_on_char ' ' (String.lowercase_ascii (String.concat "" (String.split_on_char '\t' text)))) in
-        let holds needle =
-          let n = String.length needle in
-          let rec from at = at + n <= String.length squeezed && (String.sub squeezed at n = needle || from (at + 1)) in
-          from 0
-        in
-        match String.split_on_char ' ' (String.trim text) with
-        | dot :: _ when String.starts_with ~prefix:"." dot -> List.mem dot [ ".tables"; ".schema"; ".indexes"; ".databases" ]
-        | _ -> not (List.exists holds [ "writefile("; "edit("; "load_extension("; "fts3_tokenizer("; "vacuum" ])
-      in
-      let reads stdin = function
-        | ("ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "which" | "file" | "stat" | "du" | "df" | "grep" | "rg") :: _ -> true
-        | "git" :: ("status" | "log" | "diff" | "show" | "rev-parse" | "ls-files" | "blame") :: rest ->
-            not (List.exists (fun word -> String.starts_with ~prefix:"--output" word || word = "-o") rest)
-        | "sqlite3" :: rest -> (
-            let rec split flags texts = function
-              | [] -> (flags, List.rev texts)
-              | ("-separator" | "-newline" | "-nullvalue") as flag :: _ :: more -> split (flag :: flags) texts more
-              | word :: more when String.starts_with ~prefix:"-" word -> split (word :: flags) texts more
-              | word :: more -> split flags (word :: texts) more
-            in
-            match split [] [] rest with
-            | flags, _ :: queries ->
-                List.mem "-readonly" flags
-                && List.for_all
-                     (fun flag ->
-                       List.mem flag
-                         [ "-readonly"; "-header"; "-noheader"; "-json"; "-csv"; "-column"; "-line"; "-list"; "-box"; "-table"; "-markdown"; "-batch"; "-bail"; "-tabs"; "-quote"; "-separator"; "-newline"; "-nullvalue" ])
-                     flags
-                && List.for_all query (queries @ stdin)
-            | _, [] -> false)
-        | _ -> false
-      in
-      match
-        Option.map
-          (fun (line, stdin) -> reads stdin line)
-          (Option.bind (Yojson.Safe.Util.(to_string_option (member "command" arguments))) fed)
-      with
-      | Some true -> Protocol.Call_reads
-      | Some false | None -> Call_changes)
+  | Protocol.Integration_call { integration = "terminal"; arguments = `Assoc fields; _ } -> (
+      match Option.map Shell_reach.of_script (Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None)) with
+      | Some Reads -> Protocol.Call_reads
+      | Some (Changes _) | None -> Call_changes)
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
 type provenance = Shipped | Made | Foreign
@@ -151,7 +73,13 @@ let offered log ~session asker ~who ~control call steered =
         | "git", ("git_push" | "git_pull" | "git_fetch") -> who ^ " wants to " ^ String.sub tool 4 (String.length tool - 4)
         | "git", _ ->
             who ^ " wants to run git " ^ String.map (function '_' -> ' ' | c -> c) (if String.starts_with ~prefix:"git_" tool then String.sub tool 4 (String.length tool - 4) else tool)
-        | "terminal", _ -> who ^ " wants to run " ^ text "command"
+        | "terminal", _ -> (
+            match List.filter (fun line -> String.trim line <> "") (String.split_on_char '\n' (text "command")) with
+            | [] -> who ^ " wants to run the task " ^ text "name"
+            | lines ->
+                who ^ " wants to run "
+                ^ (match lines with [ line ] -> line | _ -> Printf.sprintf "a %d-line shell script" (List.length lines))
+                ^ match Shell_reach.of_script (text "command") with Reads -> ", which only reads" | Changes change -> "; " ^ Shell_reach.said change)
         | _ -> who ^ " wants to call " ^ integration ^ "." ^ tool)
     | Teagent_question { question } -> who ^ " asks: " ^ question
     | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
