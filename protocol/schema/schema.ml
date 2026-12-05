@@ -379,6 +379,15 @@ let protocol =
         { name = "elsewhere"; cases = [ case "machine_form" [ field "choice" String ] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
+        {
+          name = "agent_note";
+          cases =
+            [
+              named "dotted" "note_dotted" [ field "path" String ];
+              named "ignored" "note_ignored" [ field "path" String ];
+              named "cut" "note_cut" [ field "glob" String; field "why" String ];
+            ];
+        };
         { name = "token_count"; cases = [ named "reported" "tokens_reported" []; named "estimated" "tokens_estimated" [] ] };
         {
           name = "turn_step";
@@ -1072,6 +1081,7 @@ let protocol =
           fields = [ field "agent" (Id "agent"); field "read" (List String); field "changed" (List String) ];
         };
         { kind = "agent.ran"; fields = [ field "agent" (Id "agent"); field "command" String; field "code" Int ] };
+        { kind = "agent.noted"; fields = [ field "agent" (Id "agent"); field "notes" (List (Variant "agent_note")) ] };
         { kind = "agent.stopped"; fields = [ field "agent" (Id "agent"); field "cause" (Variant "stop_cause") ] };
         {
           kind = "goal.budget_raised";

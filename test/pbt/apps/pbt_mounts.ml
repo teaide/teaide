@@ -33,10 +33,13 @@ let () =
           let reached = ref [] in
           let core = Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]) in
           let mounts = Servers.Core.mounts core in
-          Servers.Mounts.mounted mounts ~name:"scratch" Writes ~heard:ignore
+          Servers.Mounts.mounted mounts ~name:"scratch" ~handle:"scratch" Writes ~heard:ignore
             (Answering
-               (fun (request : Scheme.request) ->
-                 (match request with Write { path; _ } | Remove path -> reached := path :: !reached | List _ | Read _ | Search _ | Stat _ -> ());
+               (fun ~caller:_ (request : Scheme.request) ->
+                 (match request with
+                 | Write { path; _ } | Remove path -> reached := path :: !reached
+                 | Commit written -> reached := List.map (fun ({ path; _ } : Scheme.written) -> path) written @ !reached
+                 | List _ | Read _ | Search _ | Stat _ -> ());
                  Server.Program.answered served request));
           let os = Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[] in
           let source =
@@ -47,7 +50,7 @@ let () =
                   writes)
             ^ "\n"
           in
-          let read name = Lwt_main.run (Servers.Mounts.answered mounts ~name:"scratch" (Read name)) in
+          let read name = Lwt_main.run (Servers.Mounts.answered mounts ~name:"scratch" ~caller:Unnamed (Read name)) in
           let seeded = Array.map read names in
           match
             Result.map

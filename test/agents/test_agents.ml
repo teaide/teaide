@@ -195,19 +195,19 @@ let () =
   git ~cwd:built [ "init"; "-q"; "-b"; "main" ];
   git ~cwd:built [ "add"; "-A" ];
   git ~cwd:built [ "-c"; "user.name=T"; "-c"; "user.email=t@e"; "commit"; "-qm"; "start" ];
-  check "a build's output that .gitignore covers never reaches an agent's diff, and the agent is told it was not kept"
+  check "a build's output that .gitignore covers never reaches an agent's diff, its output stays the command's own, and a note says it was not kept"
     (match run (Worktree.opened ~project:built ~name:"g3") with
     | Error (`Worktree error) -> Error (Worktree.report error)
     | Ok tree -> (
         match Os.moved (Worktree.directory tree) (Servers.granted ~project:built ~apis:[] ~untrusted:[]) with
         | Error report -> Error report
         | Ok os -> (
-            let ran, changes =
+            let ran, changes, notes =
               run (Tools.contained (Os.workspace os) [] "mkdir -p build && printf x > build/app.exe && printf o > src/app.o && printf 'let x = 2\\n' > src/app.ml")
             in
-            match List.map (fun (change : Tools.change) -> (change.path :> string)) changes with
-            | [ "src/app.ml" ] when within ran.out "teagent: not kept, because git ignores them: build/app.exe, src/app.o" -> Ok ()
-            | paths -> Error (Printf.sprintf "staged [%s], said %S" (String.concat ", " paths) ran.out))));
+            match (List.map (fun (change : Tools.change) -> (change.path :> string)) changes, Tools.noted notes) with
+            | [ "src/app.ml" ], [ "Not kept, because git ignores them: build/app.exe, src/app.o" ] when not (within ran.out "not kept") -> Ok ()
+            | paths, said -> Error (Printf.sprintf "staged [%s], out %S, notes %s" (String.concat ", " paths) ran.out (String.concat "; " said)))));
   let dir = Filename.temp_dir "teaide-consent" "" in
   (match Log.open_ ~dir with
   | Error _ -> check "consent log" (Error "no log")

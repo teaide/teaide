@@ -24,7 +24,7 @@ let machines t = List.map view t.slots
 let down alias = "the ssh link to " ^ alias ^ " is down; TeaIDE reconnects by itself"
 let shared access = match (access : Protocol.machine_access) with Machine_reads -> Servers.Mounts.Reads | Machine_writes -> Writes
 
-let mounted_as alias =
+let handle_of alias =
   let words =
     List.rev
       (List.filter (fun word -> word <> "")
@@ -37,11 +37,27 @@ let mounted_as alias =
   in
   let camel = String.concat "" (List.mapi (fun at word -> match at with 0 -> String.lowercase_ascii word | _ -> String.capitalize_ascii (String.lowercase_ascii word)) words) in
   match (camel, String.length camel > 0 && camel.[0] >= 'a' && camel.[0] <= 'z') with
-  | ("" | "steer" | "layer"), _ | _, false -> "machine" ^ String.capitalize_ascii camel
+  | ("" | "steer" | "layer" | "ui"), _ | _, false -> "machine" ^ String.capitalize_ascii camel
   | _, true -> camel
 
-let answered_by t slot request =
-  let kind = match (request : Scheme.request) with List _ -> "list" | Read _ -> "read" | Stat _ -> "stat" | Search _ -> "search" | Write _ -> "write" | Remove _ -> "remove" in
+let mounted_as alias =
+  match Tools.place ("/" ^ alias) with
+  | `Root name when not (List.mem name [ "steer"; "layer"; "ui" ]) -> name
+  | `Root _ | `Project ->
+      "machine-"
+      ^ String.map (function ('a' .. 'z' | '0' .. '9' | '-' | '_' | '.') as c -> c | 'A' .. 'Z' as c -> Char.lowercase_ascii c | _ -> '-') alias
+
+let answered_by t slot ~caller:_ request =
+  let kind =
+    match (request : Scheme.request) with
+    | List _ -> "list"
+    | Read _ -> "read"
+    | Stat _ -> "stat"
+    | Search _ -> "search"
+    | Write _ -> "write"
+    | Remove _ -> "remove"
+    | Commit _ -> "commit"
+  in
   slot.counted <- (kind, 1 + Option.value ~default:0 (List.assoc_opt kind slot.counted)) :: List.remove_assoc kind slot.counted;
   Option.fold
     ~none:(Lwt.return (Scheme.Unavailable (Failure.explained No_daemon)))
@@ -78,10 +94,10 @@ let create log ~session ~project ~socket mounts =
                   let found = List.find_opt (fun host -> Yojson.Safe.Util.member "id" host = `String slot.machine.key) hosts in
                   let mount = mounted_as slot.machine.alias in
                   match (Option.map (fun host -> Yojson.Safe.Util.member "state" host) found, slot.now) with
-                  | Some (`String "connected"), Offline _ -> Servers.Mounts.mounted t.mounts ~name:mount (shared slot.machine.access) ~heard:ignore (Answering (answered_by t slot))
+                  | Some (`String "connected"), Offline _ -> Servers.Mounts.mounted t.mounts ~name:mount ~handle:(handle_of slot.machine.alias) (shared slot.machine.access) ~heard:ignore (Answering (answered_by t slot))
                   | Some (`String "connected"), (Connected _ | Connecting | Failed _) -> ()
                   | state, (Connected _ | Offline _ | Connecting | Failed _) ->
-                      Servers.Mounts.mounted t.mounts ~name:mount (shared slot.machine.access) ~heard:ignore
+                      Servers.Mounts.mounted t.mounts ~name:mount ~handle:(handle_of slot.machine.alias) (shared slot.machine.access) ~heard:ignore
                         (Stopped
                            (match state with
                            | Some (`String ("reconnecting" | "connecting")) -> down slot.machine.alias
@@ -108,9 +124,12 @@ let connect t (wish : wish) =
   | _, Error _ -> refused "bad_jump" (Option.value ~default:"" wish.jump ^ " is not a host to jump through")
   | Ok target, Ok jump -> (
       let alias = Node.Target.host_text target and key = Node.Target.key target in
-      let mount = mounted_as alias in
+      let mount = mounted_as alias and handle = handle_of alias in
       let path = Option.value ~default:"~" (List.find_map Fun.id [ Option.bind wish.path (function "" -> None | path -> Some path); target.path ]) in
-      match (t.socket, List.exists (fun slot -> mounted_as slot.machine.alias = mount && slot.machine.alias <> alias) t.slots) with
+      match
+        ( t.socket,
+          List.exists (fun slot -> (mounted_as slot.machine.alias = mount || handle_of slot.machine.alias = handle) && slot.machine.alias <> alias) t.slots )
+      with
       | None, _ -> Lwt.return_error (`Machine Failure.No_daemon)
       | _, true -> refused "name_taken" ("/" ^ mount ^ " is another machine's mount already")
       | Some socket, false -> (
@@ -144,14 +163,14 @@ let connect t (wish : wish) =
                          | Offline why -> Mount_offline { mount; widget = None; why }))
                   in
                   Servers.Mounts.unmounted t.mounts ~name:mount;
-                  Servers.Mounts.mounted t.mounts ~name:mount (shared wish.access) ~heard (Answering (answered_by t slot));
+                  Servers.Mounts.mounted t.mounts ~name:mount ~handle (shared wish.access) ~heard (Answering (answered_by t slot));
                   ignore
                     (Log.append t.log ~session:t.session
                        (Machine_connected { machine = alias; target = slot.machine.target; path; mount = "/" ^ mount; access = wish.access }));
                   Lwt.return_ok (view slot))))
 
 let disconnect t named =
-  match List.find_opt (fun slot -> slot.machine.alias = named || slot.machine.key = named || mounted_as slot.machine.alias = named) t.slots with
+  match List.find_opt (fun slot -> slot.machine.alias = named || slot.machine.key = named || mounted_as slot.machine.alias = named || handle_of slot.machine.alias = named) t.slots with
   | None -> Lwt.return_error (`Machine (Failure.Refused { code = "unknown_machine"; report = named ^ " is not connected from here" }))
   | Some slot ->
       t.slots <- List.filter (fun known -> known != slot) t.slots;
@@ -188,8 +207,8 @@ let to_json machine =
      ]
     @ (match machine.state with
       | Connecting -> [ ("state", `String "connecting") ]
-      | Connected { mount } -> [ ("state", `String "connected"); ("mount", `String mount) ]
-      | Offline { mount; why } -> [ ("state", `String "offline"); ("mount", `String mount); ("why", `String why) ]
+      | Connected { mount } -> [ ("state", `String "connected"); ("mount", `String mount); ("handle", `String (handle_of machine.alias)) ]
+      | Offline { mount; why } -> [ ("state", `String "offline"); ("mount", `String mount); ("handle", `String (handle_of machine.alias)); ("why", `String why) ]
       | Failed failure -> [ ("state", `String "failed"); ("why", `String (Failure.explained failure)); ("failure", Failure.to_json failure) ])
     @ [ ("asked", `Assoc (List.map (fun (kind, count) -> (kind, `Int count)) (List.sort compare machine.asked))) ])
 

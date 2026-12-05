@@ -2,12 +2,16 @@
 // proposing the aliases of the person's ssh config and "another…"; on a phone at 390 and 320 the person picks
 // "another…" by touch and by keyboard and gets the connect form with the host field to type in; at 1440 they pick
 // "work" on the question card and allow it; its folder is mounted as /<alias>; an agent's grep reaches it as one
-// Search; the link is cut; the card and the agent's step line say offline.
+// Search; the link is cut; the card and the agent's step line say offline; the link comes back, and a commit to the
+// machine's folder sent while the link is cut at a random moment lands whole or not at all (R-T180).
 // The transport is fixtures/fake-ssh.mjs and HOME is a scratch folder with its own ~/.ssh: the person's real ssh is
 // never read. The model is a recorded script. Usage: node machines.mjs [build dir].
 import { chromium } from "playwright-core";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { connect } from "node:net";
+import fc from "fast-check";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -236,12 +240,15 @@ check("an agent's grep of /work found notes/needle.txt on the machine", !!search
 check("the grep reached the remote daemon as exactly one Search", (await machine())?.asked?.search === 1, JSON.stringify(await machine()));
 
 // 3. The link is cut: the card says offline, and so does the next agent's step line.
-writeFileSync(down, "");
-const killed = spawnSync("pgrep", ["-f", "--", "-M -N -S"], { encoding: "utf8" })
-  .stdout.trim()
-  .split("\n")
-  .filter((pid) => pid && spawnSync("ps", ["-ww", "-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim().endsWith("-- work"))
-  .map((pid) => (process.kill(Number(pid), "SIGKILL"), pid));
+const cut = () => {
+  writeFileSync(down, "");
+  return spawnSync("pgrep", ["-f", "--", "-M -N -S"], { encoding: "utf8" })
+    .stdout.trim()
+    .split("\n")
+    .filter((pid) => pid && spawnSync("ps", ["-ww", "-o", "command=", "-p", pid], { encoding: "utf8" }).stdout.trim().endsWith("-- work"))
+    .map((pid) => (process.kill(Number(pid), "SIGKILL"), pid));
+};
+const killed = cut();
 check("the ssh link to work was cut", killed.length > 0, "no ssh master found");
 const offline = await until(async () => {
   const found = await machine();
@@ -260,6 +267,73 @@ await tool("agents", "start_goal", { text: "Look for the haystack on work" });
 const stepped = await until(async () => events().find((e) => e.kind === "agent.step" && /^offline: \/work: /.test(e.payload.description)), 60000);
 check("the next agent's step line says /work is offline", !!stepped, JSON.stringify(events().filter((e) => e.kind === "agent.step").map((e) => e.payload.description)));
 check("no page errors", errors.length === 0, errors.join("; "));
+
+// 4. The link comes back. A commit to work's folder, with the link cut at a random moment while it travels, lands whole
+// or not at all: it is one request the remote daemon applies by renaming temporary files, never file by file.
+rmSync(down, { force: true });
+const back = await until(async () => {
+  const found = await machine();
+  return found?.state === "connected" ? found : null;
+}, 60000, 500);
+check("work is connected again once the link comes back", !!back, JSON.stringify(await machine()));
+const localHome = join(scratch, "local");
+const near = join(localHome, "run");
+const socket = join(near.length <= 70 ? near : `/tmp/teaide-${process.getuid()}-${createHash("sha256").update(localHome).digest("hex").slice(0, 12)}`, "daemon.sock");
+const daemon = (envelope) =>
+  new Promise((answered, failed) => {
+    const link = connect(socket);
+    let buffer = "";
+    link.on("connect", () => link.write(JSON.stringify(envelope) + "\n"));
+    link.on("data", (data) => {
+      buffer += data;
+      const line = buffer.split("\n").find((l) => l.trim() && JSON.parse(l).id === envelope.id);
+      if (line) {
+        link.end();
+        answered(JSON.parse(line));
+      }
+    });
+    link.on("error", failed);
+  });
+let round = 0;
+let broken = "";
+await fc
+  .assert(
+    fc.asyncProperty(
+      fc.uniqueArray(fc.constantFrom("a.txt", "lib/b.ml", "lib/deep/c.ml", "d.txt"), { minLength: 2, maxLength: 4 }),
+      fc.integer({ min: 0, max: 40 }),
+      async (files, delay) => {
+        round += 1;
+        const folder = `landed/${round}`;
+        for (const file of files) {
+          mkdirSync(dirname(join(home, folder, file)), { recursive: true });
+          writeFileSync(join(home, folder, file), `old ${file}`);
+        }
+        const asked = daemon({
+          id: "1",
+          host: back?.host ?? "work",
+          op: "files",
+          folder: "~",
+          asked: { op: "commit", written: files.map((file) => ({ path: `${folder}/${file}`, text: `new ${file} ${round}` })) },
+        });
+        await sleep(delay);
+        cut();
+        await sleep(300);
+        rmSync(down, { force: true });
+        const answer = await Promise.race([asked, sleep(60000).then(() => ({ timeout: true }))]);
+        await until(async () => (await machine())?.state === "connected", 60000, 500);
+        const now = files.map((file) => readFileSync(join(home, folder, file), "utf8"));
+        const whole = now.every((text, at) => text === `new ${files[at]} ${round}`);
+        const none = now.every((text, at) => text === `old ${files[at]}`);
+        const stray = readdirSync(join(home, folder), { recursive: true }).filter((name) => /\.teaide-(commit|was)$/.test(String(name)));
+        const ok = (whole || none) && (!(answer.ok && "done" in answer.ok) || whole) && stray.length === 0;
+        if (!ok) broken = JSON.stringify({ files, delay, answer, now, stray });
+        return ok;
+      },
+    ),
+    { numRuns: 4 },
+  )
+  .catch(() => {});
+check("a commit cut midway by a dropped link left work's files all new or all old, never half", broken === "", broken);
 
 await browser.close();
 const failed = results.filter((r) => !r.ok);

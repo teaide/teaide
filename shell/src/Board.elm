@@ -741,6 +741,9 @@ settle body board =
         AgentRan _ ->
             board
 
+        AgentNoted _ ->
+            board
+
         SessionMarked marked ->
             case marked.session of
                 Protocol.GoalSession pinned ->

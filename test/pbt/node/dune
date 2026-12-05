@@ -1,3 +1,9 @@
 (test
  (name pbt_node)
+ (modules pbt_node)
  (libraries pbt protocol node apps unix yojson qcheck-core))
+
+(test
+ (name pbt_remote_files)
+ (modules pbt_remote_files)
+ (libraries pbt node unix yojson qcheck-core lwt lwt.unix teagent.scheme teagent.tools teagent.os))

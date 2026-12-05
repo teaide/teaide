@@ -1562,6 +1562,37 @@ stopCauseDecoder =
                         Decode.fail ("unknown stop_cause " ++ tag)
             )
 
+type AgentNote
+    = NoteDotted { path : String }
+    | NoteIgnored { path : String }
+    | NoteCut { glob : String, why : String }
+
+agentNoteDecoder : Decode.Decoder AgentNote
+agentNoteDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "dotted" ->
+                        Decode.map
+                            (\path -> NoteDotted { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "ignored" ->
+                        Decode.map
+                            (\path -> NoteIgnored { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "cut" ->
+                        Decode.map2
+                            (\glob why -> NoteCut { glob = glob, why = why })
+                            (Decode.field "glob" Decode.string)
+                            (Decode.field "why" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown agent_note " ++ tag)
+            )
+
 type TokenCount
     = TokensReported
     | TokensEstimated
@@ -4695,6 +4726,7 @@ type Body
     | GoalMeasured { goal : GoalId, turns : Int, inputTokens : Int, cachedTokens : Int, outputTokens : Int, seconds : Float, waitedSeconds : Maybe Float }
     | AgentTouched { agent : AgentId, read : List String, changed : List String }
     | AgentRan { agent : AgentId, command : String, code : Int }
+    | AgentNoted { agent : AgentId, notes : List AgentNote }
     | AgentStopped { agent : AgentId, cause : StopCause }
     | GoalBudgetRaised { goal : GoalId, previous : Int, budget : Int, by : String }
     | AgentResumed { agent : AgentId, replayed : Int }
@@ -5092,6 +5124,11 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "command" Decode.string)
                 (Decode.field "code" Decode.int)
+        "agent.noted" ->
+            Decode.map2
+                (\agent notes -> AgentNoted { agent = agent, notes = notes })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "notes" (Decode.list agentNoteDecoder))
         "agent.stopped" ->
             Decode.map2
                 (\agent cause -> AgentStopped { agent = agent, cause = cause })

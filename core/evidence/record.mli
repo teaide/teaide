@@ -29,6 +29,9 @@ type check_kind = Test | Command
 (** A command the writing agent ran before it staged the change, and how it exited. *)
 type check = { agent : string; command : string; code : int; kind : check_kind; at : float }
 
+(** What teagent noted of a call of one of the change's agents: a file not kept, a cut search (R-T177, R-T181). *)
+type note = { agent : string; note : Protocol.agent_note }
+
 (** Whether text from outside steered a call, and which sources. *)
 type steering = Plain | Steered of string list
 
@@ -64,6 +67,7 @@ type t = private {
   origin : origin;
   files : file list;
   checks : check list;
+  notes : note list;  (** In its JSON only when there is one, so records from before notes read the same. *)
   consents : consent list;
   operators : Person.t list;  (** People who steered the change's agents. *)
   rulings : Ruling.t list;  (** Every ruling on the change, in order. *)

@@ -418,8 +418,8 @@ let ran bus program task =
               | Missing path, _ -> Error (Value.V_string ("missing: " ^ path))
               | Refused why, _ -> Error (Value.V_string ("refused: " ^ why))
               | Unavailable why, _ -> Error (Value.V_string ("offline: " ^ why))
-              | (Listing _ | Contents _ | Done | Found _ | Stated _ | Unsupported), _ -> Error (Value.V_string ("refused: " ^ scheme ^ ": does not answer that")))
-            (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme
+              | (Listing _ | Contents _ | Done | Found _ | Cut _ | Stated _ | Unsupported), _ -> Error (Value.V_string ("refused: " ^ scheme ^ ": does not answer that")))
+            (Servers.Mounts.answered (Servers.Core.mounts bus.host.core) ~name:scheme ~caller:(let (Protocol.Widget_id widget) = bus.widget in Named ("widget " ^ widget))
                (if name = "schemes.list" then Scheme.List path else Scheme.Read path)))
         (Option.bind (field "scheme") (fun scheme -> Option.map (fun path -> (scheme, path)) (field "path")))
     else if name = "fetch.get" || name = "fetch.post" then Device.fetched ~hosts:(Manifest.hosts bus.manifest) ~name argument
@@ -1056,7 +1056,7 @@ let run (t : t) =
                             let mounted serving =
                               Option.iter (fun job -> Job.kill job (app.title ^ " was loaded again")) (Hashtbl.find_opt t.serving scheme);
                               Hashtbl.remove t.serving scheme;
-                              Servers.Mounts.mounted (Servers.Core.mounts t.core) ~name:scheme
+                              Servers.Mounts.mounted (Servers.Core.mounts t.core) ~name:scheme ~handle:scheme
                                 (Option.value ~default:Servers.Mounts.Reads
                                    (List.find_map (function Apps.App.Kind.Filesystem -> Some Servers.Mounts.Writes | View | Canvas | Server | Agent | Layer | Game -> None) (fst app.kinds :: snd app.kinds)))
                                 ~heard serving
@@ -1088,7 +1088,7 @@ let run (t : t) =
                                     | Ok served ->
                                         let answer = Server.Program.answered served in
                                         (match List.exists (function Apps.App.Kind.Filesystem -> true | View | Canvas | Server | Agent | Layer | Game -> false) (fst app.kinds :: snd app.kinds) with
-                                        | false -> mounted (Answering answer)
+                                        | false -> mounted (Answering (fun ~caller:_ request -> answer request))
                                         | true ->
                                             let quota = Store.Storage.Quota.of_settings ~config:t.workspace.config app.name in
                                             let kept path = Store.Storage.Path.of_string (scheme ^ "/" ^ path) in
@@ -1100,22 +1100,36 @@ let run (t : t) =
                                                   | _ -> Lwt.return_unit)
                                                 (Store.Storage.files storage)
                                             in
-                                            mounted
-                                              (Answering
-                                                 (fun (request : Scheme.request) ->
-                                                   Lwt.bind restored (fun () ->
-                                                       match request with
-                                                       | Write { path; text } -> (
-                                                           match Option.map (fun place -> Store.Storage.written storage quota place text) (kept path) with
-                                                           | Some (Error (`Storage problem)) -> Lwt.return (Scheme.Refused (Store.Storage.explained problem))
-                                                           | Some (Ok ()) | None -> answer request)
-                                                       | Remove path ->
-                                                           Lwt.map
-                                                             (fun (response : Scheme.response) ->
-                                                               (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
-                                                               response)
-                                                             (answer request)
-                                                       | List _ | Read _ | Search _ | Stat _ -> answer request))));
+                                            let rec kept_answer (request : Scheme.request) =
+                                              match request with
+                                              | Write { path; text } -> (
+                                                  match Option.map (fun place -> Store.Storage.written storage quota place text) (kept path) with
+                                                  | Some (Error (`Storage problem)) -> Lwt.return (Scheme.Refused (Store.Storage.explained problem))
+                                                  | Some (Ok ()) | None -> answer request)
+                                              | Remove path ->
+                                                  Lwt.map
+                                                    (fun (response : Scheme.response) ->
+                                                      (match response with Done -> Option.iter (fun place -> ignore (Store.Storage.removed storage place)) (kept path) | _ -> ());
+                                                      response)
+                                                    (answer request)
+                                              | List _ | Read _ | Search _ | Stat _ -> answer request
+                                              | Commit written ->
+                                                  let put path = function Some text -> kept_answer (Write { path; text }) | None -> kept_answer (Remove path) in
+                                                  let undone undo failed = Lwt.map (fun () -> failed) (Lwt_list.iter_s (fun (path, previous) -> Lwt.map ignore (put path previous)) undo) in
+                                                  let rec applied undo = function
+                                                    | [] -> Lwt.return Scheme.Done
+                                                    | ({ path; text } : Scheme.written) :: rest ->
+                                                        let replaced previous =
+                                                          Lwt.bind (put path text) (function Done -> applied ((path, previous) :: undo) rest | failed -> undone ((path, previous) :: undo) failed)
+                                                        in
+                                                        Lwt.bind (answer (Read path)) (function
+                                                          | Contents { text = was; _ } -> replaced (Some was)
+                                                          | Missing _ -> replaced None
+                                                          | failed -> undone undo failed)
+                                                  in
+                                                  applied [] written
+                                            in
+                                            mounted (Answering (fun ~caller:_ request -> Lwt.bind restored (fun () -> kept_answer request))));
                                         Hashtbl.replace t.serving scheme job)))
                         | (Entry _ | Alone _ | Unreadable _), _, _ -> ());
                         let built =

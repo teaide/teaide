@@ -17,9 +17,11 @@ module Journal : sig
 end
 
 (** Folders that programs or the host serve with the scheme protocol, mounted as [/<name>] in the OS of every goal,
-    question and the core's root through a handle of that name (R-T168, docs/apps.md): an app's server or filesystem,
-    later a machine over ssh. Each answers through here, so a server that restarts keeps its mount, a stopped one
-    answers [Unavailable], and whoever mounted it hears when it goes offline or comes back. *)
+    question and the core's root through a handle named apart (R-T182): an app's server or filesystem, a machine over
+    ssh, and the core's own [/ui]. Each root is built once when it is mounted and put into every OS as it is (R-T179),
+    so every goal stays a child of the core's root. Each answers through here, told which process asks (R-T183), so a
+    server that restarts keeps its mount, a stopped one answers [Unavailable], and whoever mounted it hears when it
+    goes offline or comes back. *)
 module Mounts : sig
   type t
 
@@ -29,12 +31,13 @@ module Mounts : sig
   (** How a mount answered last. *)
   type state = Online | Offline of string
 
-  (** What answers a mount now: a server, or nothing, and why. *)
-  type serving = Answering of (Scheme.request -> Scheme.response Lwt.t) | Stopped of string
+  (** What answers a mount now: a server told who asks, or nothing, and why. *)
+  type serving = Answering of (caller:Scheme.caller -> Scheme.request -> Scheme.response Lwt.t) | Stopped of string
 
-  val mounted : t -> name:string -> access -> heard:(state -> unit) -> serving -> unit
+  val mounted : t -> name:string -> handle:string -> access -> heard:(state -> unit) -> serving -> unit
+  val kept : t -> name:string -> (caller:Scheme.caller -> Scheme.request -> Scheme.response Lwt.t) -> unit
   val unmounted : t -> name:string -> unit
-  val answered : t -> name:string -> Scheme.request -> Scheme.response Lwt.t
+  val answered : t -> name:string -> caller:Scheme.caller -> Scheme.request -> Scheme.response Lwt.t
   val offline : t -> string -> (string * string) option
   val named : t -> string list
 

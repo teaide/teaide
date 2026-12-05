@@ -10,6 +10,7 @@ type lines = Counted of { added : int; removed : int } | Not_shown
 type file = { path : string; lines : lines }
 type check_kind = Test | Command
 type check = { agent : string; command : string; code : int; kind : check_kind; at : float }
+type note = { agent : string; note : Protocol.agent_note }
 type steering = Plain | Steered of string list
 type answer = Unanswered | Answered of { grant : Protocol.grant; by : Person.t option; at : float }
 type consent = { id : string; agent : string; what : string; reach : Protocol.call_reach option; steering : steering; answer : answer }
@@ -25,6 +26,7 @@ type t = {
   origin : origin;
   files : file list;
   checks : check list;
+  notes : note list;
   consents : consent list;
   operators : Person.t list;
   rulings : Ruling.t list;
@@ -169,7 +171,7 @@ let of_events (events : Protocol.event list) =
           | false -> latest)
         [] rulings
     in
-    let assemble ~origin ~checks ~consents ~operators ~cited =
+    let assemble ~origin ~checks ~notes ~consents ~operators ~cited =
       {
         change = diff;
         claim;
@@ -177,6 +179,7 @@ let of_events (events : Protocol.event list) =
         origin;
         files;
         checks;
+        notes;
         consents;
         operators;
         rulings;
@@ -202,7 +205,7 @@ let of_events (events : Protocol.event list) =
       }
     in
     match author with
-    | By_person -> Some (assemble ~origin:Person_written ~checks:[] ~consents:[] ~operators:[] ~cited:[])
+    | By_person -> Some (assemble ~origin:Person_written ~checks:[] ~notes:[] ~consents:[] ~operators:[] ~cited:[])
     | By_agent (Agent_id agent) ->
         Option.bind (spawn agent) (fun ((_, (authored : spawn)) as spawned) ->
             Option.map
@@ -274,6 +277,11 @@ let of_events (events : Protocol.event list) =
                     (function Protocol.Agent_ran { agent = Agent_id ran; command; code } when String.equal ran agent -> Some (command, code) | _ -> None)
                     (List.filter (fun (event : Protocol.event) -> event.seq > floor) earlier)
                 in
+                let noted =
+                  found
+                    (function Protocol.Agent_noted { agent = Agent_id noted; notes } when List.mem noted keys -> Some (noted, notes) | _ -> None)
+                    (List.filter (fun (event : Protocol.event) -> event.seq > floor) earlier)
+                in
                 let asked_for =
                   found
                     (function
@@ -322,6 +330,7 @@ let of_events (events : Protocol.event list) =
                          branch = Option.map (fun (_, (branch, _)) -> branch) launched;
                        })
                   ~checks:(List.map (fun ((event : Protocol.event), (command, code)) -> { agent; command; code; kind = tested command; at = event.ts }) ran)
+                  ~notes:(List.concat_map (fun (_, (agent, notes)) -> List.map (fun note -> { agent; note }) notes) noted)
                   ~consents:(List.map snd consents) ~operators
                   ~cited:
                     ((created.seq :: seqs agents)
@@ -330,7 +339,7 @@ let of_events (events : Protocol.event list) =
                     @ seqs (Option.to_list launched)
                     @ seqs operated
                     @ Option.fold ~none:[] ~some:(fun (event : Protocol.event) -> [ event.seq ]) previous
-                    @ seqs ran @ seqs asked_for
+                    @ seqs ran @ seqs noted @ seqs asked_for
                     @ List.concat_map fst consents))
               (first (function Protocol.Goal_created { goal; text } when goal = authored.goal -> Some text | _ -> None) events))
   in
@@ -380,7 +389,7 @@ let to_json t =
   in
   let person = Option.fold ~none:`Null ~some:Person.to_json in
   `Assoc
-    [
+    ([
       ("change", `String t.change);
       ("claim", `String t.claim);
       ("staged", `Assoc (moment t.staged));
@@ -415,6 +424,24 @@ let to_json t =
                  ([ ("agent", `String check.agent); ("command", `String check.command); ("code", `Int check.code); ("kind", `String (match check.kind with Test -> "test" | Command -> "command")) ]
                  @ moment check.at))
              t.checks) );
+    ]
+    @ (match t.notes with
+      | [] -> []
+      | _ :: _ ->
+          [
+            ( "notes",
+              `List
+                (List.map
+                   (fun ({ agent; note } : note) ->
+                     `Assoc
+                       (("agent", `String agent)
+                       :: (match note with
+                          | Note_dotted { path } -> [ ("note", `String "dotted"); ("path", `String path) ]
+                          | Note_ignored { path } -> [ ("note", `String "ignored"); ("path", `String path) ]
+                          | Note_cut { glob; why } -> [ ("note", `String "cut"); ("glob", `String glob); ("why", `String why) ])))
+                   t.notes) );
+          ])
+    @ [
       ( "consents",
         `List
           (List.map
@@ -460,4 +487,4 @@ let to_json t =
                     | Available command -> `Assoc [ ("command", `String command); ("used", `Null) ]
                     | Used { command; change; commit; at } -> `Assoc [ ("command", `String command); ("used", `Assoc ([ ("change", `String change); ("commit", `String commit) ] @ moment at)) ] );
                 ]) );
-    ]
+    ])

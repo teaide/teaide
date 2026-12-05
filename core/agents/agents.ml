@@ -99,6 +99,7 @@ type t = {
   code : code;
   waits : (string, waiting) Hashtbl.t;  (** Each running goal's waits on the person, by goal. *)
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
+  callers : (string, Os.t) Hashtbl.t;  (** The OS each running agent's calls run in, by the agent's id, its caller's name. *)
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -163,7 +164,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -266,6 +267,17 @@ let widgets_of events =
 
 let catalogue t events =
   Self.Catalogue.of_live events (match Lwt.state t.arranged with Lwt.Return arranging -> arranging.seen () | Lwt.Fail _ | Lwt.Sleep -> Self.Catalogue.unseen)
+
+let for_agent t os =
+  Self.Catalogue.for_agents
+    (catalogue t (Log.since t.log 0))
+    ~shown:(fun (ref : Self.Ref.t) ->
+      match ref.kind with
+      | File -> (
+          match Result.map (Tools.mounted (Os.workspace os)) (Tools.Path.of_string ref.id) with
+          | Ok (Some Hidden) | Error _ -> false
+          | Ok (Some (Readonly | Scratch) | None) -> true)
+      | _ -> true)
 
 let summoned t events ~within text = Self.Summoning.read (catalogue t events) ~within text
 
@@ -399,6 +411,15 @@ let mapped t ~root ~task ~budget ~apis =
     (fun _ -> Lwt.return_none)
 
 let host t =
+  Servers.Mounts.kept (Servers.Core.mounts t.core) ~name:"ui" (fun ~caller request ->
+      Lwt.return
+        (Self.Directory.served
+           (match caller with
+           | Named "person" -> catalogue t (Log.since t.log 0)
+           | Named agent ->
+               for_agent t (Option.value ~default:(Servers.granted ~project:t.project ~apis:[] ~untrusted:[]) (Hashtbl.find_opt t.callers agent))
+           | Unnamed -> for_agent t (Servers.granted ~project:t.project ~apis:[] ~untrusted:[]))
+           request));
   let rec indexing () =
     let* () = Lwt.catch (fun () -> Lwt.map ignore (symbolized t)) (fun problem -> Lwt.return (prerr_endline ("teaide: the code index pass failed: " ^ Printexc.to_string problem))) in
     let* () = Lwt_unix.sleep 20. in
@@ -617,6 +638,24 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                "agents.step");
         append t (Agent_step { agent; step = !steps; description = now })
     | None, _, _, _, _ -> ());
+    (match (event.happened, !replay) with
+    | Logged (Performed { notes = _ :: _ as notes; _ }), Live ->
+        List.iter
+          (fun said ->
+            incr steps;
+            append t (Agent_step { agent; step = !steps; description = said }))
+          (Tools.noted notes);
+        append t
+          (Agent_noted
+             {
+               agent;
+               notes =
+                 List.map
+                   (function
+                     | Tools.Dotted path -> Protocol.Note_dotted { path } | Ignored path -> Note_ignored { path } | Cut { glob; why } -> Note_cut { glob; why })
+                   notes;
+             })
+    | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> ());
     (match event.happened with
     | Logged (Performed { tool = Read path | Write { path; _ } | Edit { path; _ } | Grep { glob = path; _ }; result = Error _; _ }) ->
         Option.iter
@@ -698,18 +737,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   in
                   Handler.Performed (result, state)
               | Some { integration = "ui"; tool; arguments; _ } -> (
-                  let workspace = Os.workspace (Job.os own) in
-                  let map =
-                    Self.Catalogue.for_agents
-                      (catalogue t (Log.since t.log 0))
-                      ~shown:(fun (ref : Self.Ref.t) ->
-                        match ref.kind with
-                        | File -> (
-                            match Result.map (Tools.mounted workspace) (Tools.Path.of_string ref.id) with
-                            | Ok (Some Hidden) | Error _ -> false
-                            | Ok (Some (Readonly | Scratch) | None) -> true)
-                        | _ -> true)
-                  in
+                  let map = for_agent t (Job.os own) in
                   let told json = Value.V_string (Yojson.Safe.to_string json) in
                   match (Self.Directory.read_of_tool tool, tool) with
                   | Some read, _ -> Lwt.return (Handler.Performed (Result.map told (Result.map_error told (Self.Directory.answered map read arguments)), state))
@@ -845,28 +873,13 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                           (function Value.V_number code -> append t (Agent_ran { agent; command; code = Float.to_int code }) | _ -> ())
                           (List.assoc_opt "code" fields)
                     | Ok _ | Error _ -> ());
-                    let result =
-                      match ran with
-                      | Ok (Value.V_record [ ("code", code); ("out", V_string out) ]) when String.ends_with ~suffix:"\n" out ->
-                          let body = String.sub out 0 (String.length out - 1) in
-                          let kept =
-                            Option.fold ~none:out
-                              ~some:(fun at ->
-                                match String.starts_with ~prefix:"teagent: not kept, because git ignores them: " (String.sub body (at + 1) (String.length body - at - 1)) with
-                                | true -> String.sub out 0 at
-                                | false -> out)
-                              (String.rindex_opt body '\n')
-                          in
-                          Ok (Value.V_record [ ("code", code); ("out", V_string kept) ])
-                      | Ok _ | Error _ -> ran
-                    in
                     let fresh = Handler.Overlay.since state after in
                     let among changes (change : Tools.change) = List.exists (fun (other : Tools.change) -> other.path = change.path) changes in
                     Lwt.map
                       (fun kept ->
                         match List.filter (fun change -> not (among kept change)) fresh with
-                        | [] -> Handler.Performed (result, after)
-                        | ignored -> Handler.Performed (result, Handler.Overlay.after after tool (List.filter (among ignored) (Handler.Overlay.since after state))))
+                        | [] -> Handler.Performed (ran, after)
+                        | ignored -> Handler.Performed (ran, Handler.Overlay.after after tool (List.filter (among ignored) (Handler.Overlay.since after state))))
                       (Staging.trackable ~root:(Worktree.directory tree) fresh)
                 | (Blocked | Exhausted) as step -> Lwt.return step)
           | Read _ | Write _ | Edit _ | Grep _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
@@ -990,7 +1003,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         | Asking _ -> "question"
         | Critiquing _ -> "critic")
     in
-    let own = run.child ~name:named (fun goal -> Result.map (Os.only calls) (Os.moved (Worktree.directory tree) goal)) in
+    let own = run.child ~name:named (fun goal -> Result.map (fun os -> Os.calling (Named agent_key) (Os.only calls os)) (Os.moved (Worktree.directory tree) goal)) in
+    Hashtbl.replace t.callers agent_key (Job.os own);
     let session = Result.value ~default:own (Job.child ~name:(named ^ ", session") own ~journal:Job.Journal.unkept (Job.os own) Job.Quota.unlimited) in
     Lwt.on_success (Lwt.choose [ Lwt.map halted_by cancelled; Lwt.map (fun () -> "Retried by the person.") retried ]) (Job.kill session);
     let* ran =
@@ -1005,6 +1019,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             (fun problem -> Lwt.return (Broke (Printexc.to_string problem))))
         (fun () ->
           Job.kill own "The agent's session ended.";
+          Hashtbl.remove t.callers agent_key;
           Lwt.return_unit)
     in
     match (ran, Lwt.state retried, Lwt.state cancelled) with

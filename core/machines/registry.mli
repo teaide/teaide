@@ -1,8 +1,9 @@
 (** The machines this core reaches over the person's own ssh (docs/collaboration.md, "Machines"). Connecting asks
     this machine's daemon to connect ([teaide remote] underneath: the person's ssh, agent and known_hosts, never a
-    password), then mounts the folder there in [Servers.Mounts] as [/<name>], the alias in lowerCamelCase, answered by
-    the remote daemon over that connection (List, Read, Stat, Search, Write, Remove; writes reach it only through a
-    commit the person approved). The mount answers [Unavailable] while the link is down, and the core watches the
+    password), then mounts the folder there in [Servers.Mounts] as [/<alias>], the alias as typed ([/build-box]), with
+    a handle named in lowerCamelCase apart from it ([buildBox]; R-T182), answered by the remote daemon over that
+    connection (List, Read, Stat, Search, Write, Remove, Commit; writes reach it only through a commit the person
+    approved, all files of it or none). The mount answers [Unavailable] while the link is down, and the core watches the
     daemon so the mount, its card and the journal ([mount.offline], [mount.online]) follow the link. *)
 
 type t
