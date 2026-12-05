@@ -3467,13 +3467,31 @@ view handlers parts arrangement current desktop =
                                             _ ->
                                                 Shown
                                     , body =
-                                        splitter "center"
-                                            Widget.Down
-                                            (List.filterMap identity
-                                                [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
-                                                , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
-                                                ]
-                                            )
+                                        let
+                                            lower =
+                                                dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
+
+                                            pane key body =
+                                                Html.div [ class "wb-pane", attribute "data-pane" key ] [ body ]
+                                        in
+                                        Ui.Ide.stacked
+                                            { key = "center"
+                                            , label = "Resize the bottom panel"
+                                            , rows =
+                                                case ( zoomedTo EditorsPane Shown, Maybe.map .shown lower ) of
+                                                    ( Shown, Just Shown ) ->
+                                                        Ui.Ide.Both (Maybe.withDefault frame.bottom.size (Arrange.size layout.name "center" "bottom" arrangement))
+
+                                                    ( Hidden, Just Shown ) ->
+                                                        Ui.Ide.LowerAlone
+
+                                                    _ ->
+                                                        Ui.Ide.UpperAlone
+                                            , onResize = \height -> arrange [ Resized "center" [ ( "bottom", max 80 height ) ] ]
+                                            , onReset = arrange [ Resized "center" [] ]
+                                            }
+                                            (pane "editors" centre)
+                                            (pane "bottom" (Maybe.withDefault (Html.text "") (Maybe.map .body lower)))
                                     }
                                 , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
                                 ]

@@ -14,9 +14,11 @@ main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-
 @media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
 main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
 main.ui-ide .cds--page-header .cds--css-grid { --cds-grid-margin: var(--cds-spacing-05); }
-.ui-ide-grid, .ui-ide-split { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
-.ui-ide-grid > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; }
-.ui-ide cds-resizer-grid:not([style*="transition"]) { transition: none; grid-template-columns: var(--ui-ide-start) auto var(--ui-ide-end); }
+.ui-ide-grid, .ui-ide-split { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); & > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; } }
+/* Carbon's resizer keeps the sizes the shell gives it (--ui-ide-start, --ui-ide-end) except while a handle is dragged; the
+   centre's rows (Ui.Ide.stacked) hold their slots in place, so a region put away ([data-fold=shut]) leaves its rows empty */
+.ui-ide cds-resizer-grid:not([style*="transition"]) { transition: none; grid-template-columns: var(--ui-ide-start) auto var(--ui-ide-end); &[axis="y"] { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--ui-ide-start) auto var(--ui-ide-end); } }
+.ui-ide cds-resizer-grid[axis="y"] { flex: 1 1 auto; min-block-size: 0; & > [slot="top"] { grid-row: 1; } & > [slot="handle-vertical"] { grid-row: 2; } & > [slot="bottom"] { grid-row: 3; } & > [data-fold="shut"] { display: none; } }
 .ui-ide cds-resizer-handle { position: relative; z-index: 1; --resizer-thickness: 1px; --resizer-grab-thickness: 4px; --resizer-grab-color: transparent; }
 .ui-ide-region, .ui-ide-pane, .ui-ide-stack { display: flex; flex-direction: column; flex: 1 1 0; block-size: 100%; min-block-size: 0; overflow: hidden; }
 .ui-ide-tabbar { flex: none; display: flex; align-items: center; }

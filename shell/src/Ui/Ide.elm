@@ -4,12 +4,14 @@ module Ui.Ide exposing
     , Rail(..)
     , Region
     , Regions(..)
+    , Rows(..)
     , Sized
     , Split(..)
     , Width(..)
     , front
     , region
     , stack
+    , stacked
     , tabbed
     , titled
     , window
@@ -65,6 +67,15 @@ type alias Sized msg =
 type Width
     = Pixels Int
     | Shares Int Int
+
+
+{-| A region over a lower one (the editors over the bottom panel): both, the lower one so many px high; or one alone, the other
+kept in the page but not drawn, so what it holds keeps its place.
+-}
+type Rows
+    = Both Int
+    | UpperAlone
+    | LowerAlone
 
 
 {-| The content switcher that puts one region in front below `md`: the regions by key and name, and the one in front.
@@ -149,6 +160,64 @@ stack placed head actions =
         [ bar, Html.node "x-slot" [ attribute "surface" placed.surface, class "wb-slot" ] [] ]
 
 
+stacked : { key : String, label : String, rows : Rows, onResize : Int -> msg, onReset : msg } -> Html msg -> Html msg -> Html msg
+stacked split upper lower =
+    let
+        ( ( start, end ), ( upperFold, handleFold, lowerFold ) ) =
+            case split.rows of
+                Both height ->
+                    ( ( "minmax(0, 1fr)", "min(" ++ String.fromInt height ++ "px, 75%)" ), ( [], [], [] ) )
+
+                UpperAlone ->
+                    ( ( "minmax(0, 1fr)", "0px" ), ( [], shut, shut ) )
+
+                LowerAlone ->
+                    ( ( "0px", "minmax(0, 1fr)" ), ( shut, shut, [] ) )
+
+        shut =
+            [ attribute "data-fold" "shut" ]
+    in
+    Html.node "cds-resizer-grid"
+        [ attribute "axis" "y"
+        , attribute "data-split" split.key
+        , Html.Attributes.style "--ui-ide-start" start
+        , Html.Attributes.style "--ui-ide-end" end
+        ]
+        [ Html.node "cds-resizer-panel" (attribute "slot" "top" :: class "ui-ide-region" :: upperFold) [ upper ]
+        , resizer { slot = "handle-vertical", sibling = "nextElementSibling", extent = "offsetHeight", growth = negate } split handleFold
+        , Html.node "cds-resizer-panel" (attribute "slot" "bottom" :: class "ui-ide-region" :: lowerFold) [ lower ]
+        ]
+
+
+resizer : { slot : String, sibling : String, extent : String, growth : Float -> Float } -> { a | label : String, onResize : Int -> msg, onReset : msg } -> List (Html.Attribute msg) -> Html msg
+resizer placed sized attributes =
+    Html.node "cds-resizer-handle"
+        ([ attribute "slot" placed.slot
+         , attribute "aria-label" sized.label
+         , Html.Events.on "resize-end"
+            (Json.Decode.at [ "detail", "delta" ] Json.Decode.float
+                |> Json.Decode.andThen
+                    (\delta ->
+                        if delta == 0 then
+                            Json.Decode.fail "a click without a move"
+
+                        else
+                            Json.Decode.map2
+                                (\size dragged ->
+                                    sized.onResize
+                                        (Maybe.withDefault (size + round (placed.growth delta)) (Maybe.map (\_ -> size) dragged))
+                                )
+                                (Json.Decode.at [ "target", placed.sibling, placed.extent ] Json.Decode.int)
+                                (Json.Decode.maybe (Json.Decode.at [ "target", "dataset", "syntheticActive" ] Json.Decode.string))
+                    )
+            )
+         , Html.Events.on "resize-reset" (Json.Decode.succeed sized.onReset)
+         ]
+            ++ attributes
+        )
+        []
+
+
 window : Rail -> { label : String, front : Maybe (Front msg) } -> Regions msg -> List (Html msg) -> Html msg
 window rail frame regions after =
     let
@@ -208,29 +277,7 @@ window rail frame regions after =
             Html.node "cds-resizer-panel" (class "ui-ide-region" :: attribute "data-region" placed.key :: attributes) [ pane (Region placed) ]
 
         handle sized sibling growth =
-            Html.node "cds-resizer-handle"
-                [ attribute "slot" "handle-horizontal"
-                , attribute "aria-label" sized.label
-                , Html.Events.on "resize-end"
-                    (Json.Decode.at [ "detail", "delta" ] Json.Decode.float
-                        |> Json.Decode.andThen
-                            (\delta ->
-                                if delta == 0 then
-                                    Json.Decode.fail "a click without a move"
-
-                                else
-                                    Json.Decode.map2
-                                        (\width dragged ->
-                                            sized.onResize
-                                                (Maybe.withDefault (width + round (growth delta)) (Maybe.map (\_ -> width) dragged))
-                                        )
-                                        (Json.Decode.at [ "target", sibling, "offsetWidth" ] Json.Decode.int)
-                                        (Json.Decode.maybe (Json.Decode.at [ "target", "dataset", "syntheticActive" ] Json.Decode.string))
-                            )
-                    )
-                , Html.Events.on "resize-reset" (Json.Decode.succeed sized.onReset)
-                ]
-                []
+            resizer { slot = "handle-horizontal", sibling = sibling, extent = "offsetWidth", growth = growth } sized []
 
         widths width =
             case width of
