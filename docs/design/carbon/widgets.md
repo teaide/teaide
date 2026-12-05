@@ -1,0 +1,91 @@
+# Carbon: the widget library
+
+Each constructor of `Widget` (the authoring library, `core/widgets/lib/Widget.elm`, and the shell's renderer of the same
+type, `shell/src/Widget.elm`) mapped to exactly one Carbon component or pattern of this rulebook. When the renderer is
+rewritten (after the maintainer approves the mock-ups), each constructor renders that one thing through `shell/src/Ui*.elm`,
+and its renderer function is listed in `shell/law0/allowed`. A constructor with no Carbon component is either an IDE
+surface (embedded by C-IDE in `surfaces.md`), a part of agents and collaboration (C-AI in `ai.md` applies), or has no
+markup of its own.
+
+IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 ships them (see `ibm-products.md`).
+
+## Mapped
+
+| Constructor | Carbon component or pattern | Rules |
+| --- | --- | --- |
+| `Stack` | Stack (`Ui.stack`, a Carbon spacing step) | C-SPACE |
+| `Grid` | 2x Grid, columns (`Ui.grid`, `Ui.column`) | C-GRID |
+| `Keyed` | Stack whose items keep their keys | C-SPACE |
+| `Text` | Type token `body-compact-01` with a text token per tone | C-TYPE, C-COLOR |
+| `Label` | Type token `label-01` | C-TYPE |
+| `Heading` | Type token `heading-compact-01` / `-02` | C-TYPE |
+| `Ago` | Type token `helper-text-01` (a time beside a fact) | C-TYPE |
+| `Markdown` | Carbon type set for running text (`body-01`, headings, lists, code snippet) | C-TYPE, C-SNIPPET |
+| `Glyph` | Icon (`@carbon/icons`, 16 px) | C-ICON |
+| `Status`, `Indicator` | Status indicator (`cds-icon-indicator`, icon + label) | C-P-STATUS |
+| `Table`, `KeyedTable` | Data table (`cds-table`) | C-TABLE |
+| `StructuredList` | Structured list (`cds-structured-list`) | C-SLIST |
+| `ContainedList`, `ListRow`, `Chat` | Contained list and its items (`cds-contained-list`) | C-CLIST |
+| `Bullets`, `Numbered` | Unordered and ordered list (`cds-unordered-list`, `cds-ordered-list`) | C-TYPE |
+| `Tree`, `Files` | Tree view (`cds-tree-view`, `xs`) | C-TREE |
+| `Button`, `Act` | Button | C-BUTTON |
+| `IconButton` | Icon button with its tooltip | C-ICONBTN |
+| `Link`, `ExternalLink` | Link (with the launch icon when it leaves TeaIDE) | C-LINK |
+| `Tag` | Tag | C-TAG |
+| `Notification` | Inline notification | C-NOTIF, C-P-NOTIF |
+| `Callout`, `Sticky` | Callout notification (`cds-callout-notification`) | C-NOTIF, C-P-NOTIF-7 |
+| `Tooltip` | Definition tooltip | C-TOOLTIP |
+| `Code` | Code snippet | C-SNIPPET |
+| `Copy` | Copy button (`cds-copy-button`) | C-SNIPPET |
+| `Avatar`, `Faces` | User avatar (`cds-user-avatar`) | C-X-USERAVATAR |
+| `Steps` | Progress indicator | C-PROGRESS |
+| `InlineLoading`, `Since` | Inline loading with what it waits for | C-LOADING, C-P-LOADING |
+| `Skeleton` | Skeleton text | C-SKELETON, C-P-LOADING-1 |
+| `Pagination` | Pagination | C-PAGER |
+| `Breadcrumb` | Breadcrumb | C-CRUMB |
+| `Field`, `TextInput`, `ReplaceInFiles` | Text input | C-INPUT, C-P-FORM |
+| `Secret` | Password input (`cds-password-input`) | C-INPUT |
+| `TextArea` | Text area | C-TEXTAREA |
+| `Search`, `FindInFiles` | Search | C-SEARCH, C-P-SEARCH |
+| `Toggle`, `ControlledToggle` | Toggle | C-TOGGLE |
+| `Checkbox` | Checkbox | C-CHECK |
+| `Radio` | Radio button group | C-RADIO |
+| `Select` | Select | C-SELECT |
+| `Dropdown`, `ComboBox`, `MultiSelect` | Dropdown, combo box, multiselect | C-DROPDOWN |
+| `NumberInput` | Number input | C-NUMBER |
+| `Slider` | Slider (`cds-slider`) | C-FORM |
+| `DatePicker` | Date picker (`cds-date-picker`) | C-FORM |
+| `OverflowMenu` | Overflow menu | C-OVERFLOW |
+| `MenuButton` | Menu button | C-OVERFLOW |
+| `Tabs`, `TabNav` | Tabs | C-TABS |
+| `Switcher` | Content switcher, low contrast | C-SWITCH |
+| `Accordion` | Accordion | C-ACCORDION, C-P-DISCLOSE |
+| `Thinking`, `Thought` | Accordion (a disclosure) marked as agent content | C-P-DISCLOSE, C-AI-GEN-1 |
+| `Tile`, `LiveTile` | Tile | C-TILE |
+| `ClickableTile` | Clickable tile | C-TILE |
+| `Card`, `EvidenceCard` | Card (`cds-card`, IBM Products productive card) | C-X-CARD |
+| `BigNumber`, `Stat` | Big number (`cds-big-number`) | C-X-BIGNUMBER |
+| `Gauge`, `Plot` | Carbon Charts (`x-chart` over `@carbon/charts`) | C-P-DATAVIZ |
+| `Form` | Form pattern (`cds-form`), one column | C-FORM, C-P-FORM |
+| `Modal` | Modal: transactional or danger dialog | C-MODAL, C-P-DIALOG |
+| `EmptyState` | Empty state (`clabs-empty-state`, IBM Products EmptyState) | C-P-EMPTY, C-X-EMPTYSTATE |
+| `PageHeader` | Page header (`cds-page-header`, the current one, never the deprecated) | C-X-PAGEHEADER |
+| `Screen` | Page: page header over a 2x Grid | C-X-PAGEHEADER, C-GRID |
+| `Toolbar`, `PaneBar` | Table toolbar (`cds-table-toolbar`) of icon buttons and one overflow menu | C-TABLE, C-ICONBTN |
+| `Split` | Resizer (`cds-resizer-grid`, `cds-resizer-panel`, `cds-resizer-handle`) | C-X-RESIZER |
+| `Rail` | UI shell side nav, rail mode | C-SHELL |
+| `Terminal` | WebTerminal pattern (React-only; composed as `ibm-products.md` says), embedded by C-IDE | C-X-WEBTERMINAL, C-IDE-5 |
+| `Composer`, `Prompt`, `Turn` | AI chat, on Carbon components until `@carbon/ai-chat` is installed | C-AI-CHAT |
+
+## No Carbon component or pattern
+
+These are listed so the maintainer can decide; none is drawn with a TeaIDE pattern of its own without a decision.
+
+- **IDE surfaces, embedded by C-IDE (`surfaces.md`):** `Source`, `Editable` (code editor), `Diff`, `ReviewDiff` (diff),
+  `Canvas` (node canvas), `Drawing` (WebGL), `Preview` (a served page).
+- **Agents and collaboration, with C-AI's marking rules:** `Spoken`, `Note` (entries of a conversation), `Presenting`,
+  `Spotlight`, `Byline`, `SharedWheel`, `Ruling`.
+- **Lists of moments:** `Timeline`, `Journal`. Carbon has no timeline; the closest is a vertical progress indicator
+  (C-PROGRESS), which says steps, not times.
+- **Others:** `Labelled` (a ruler of labels beside a body), `Excerpt` (a search hit with its match marked).
+- **No markup of their own (composition only):** `Keys` (keyboard focus), `Embed`, `Choice`, `Projects`, `Setup`.
