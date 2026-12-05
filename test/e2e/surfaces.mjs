@@ -1,42 +1,41 @@
-// Every surface the Classic IDE can show, opened one after another at 390, 768, 1024 and 1440 px (the workbench
-// forced, as narrow.mjs does; the phone has mobile.mjs), and measured: the geometry probe (geometry-probe.mjs: insets,
-// one left edge, the spacing scale between blocks, nothing cut or sideways), then the controls (docs/design/DESIGN.md
-// "Controls"):
-//   narrow   no field narrower than 8 rem, and no control whose own text is cut: a button's label, a select's or a
-//            dropdown's value;
-//   row      controls standing in one row share their top and bottom edges (a 32 px button beside a 40 px field is two
-//            rows);
-//   label    a field's label sits above it, on its left edge; a field in a dialog has a label;
-//   overlap  no two controls overlap, and none runs past the dialog, menu or view that holds it;
-//   focus    each control's focus ring, keyboard focused, stays inside that container.
-// The surfaces: every view of the rail, every header menu, the palette, the notifications, the review queue with a
-// consent card (an app install) on it, Invite a person, the IDE Store and an app's page, Connect to a machine, Pair a
-// phone, Set up a model, and the Widgets gallery with a widget that builds, one that waits for an integration and one
-// that fails to build. One page per width.
-// Usage: node surfaces.mjs [build dir] [screenshots dir]; SURFACES_ONLY=<name,...> a subset of the surfaces,
-// SURFACES_ALL=1 every finding rather than the first six of each surface, SURFACES_WIDTHS=<w,...> other widths.
+// The geometry gate (docs/design/DESIGN.md §14, "Laws"): every surface the shell can show, opened one after another at
+// 390, 768, 1024 and 1440 px (the workbench forced, as narrow.mjs does; one page per width) and measured against the
+// checkable rules of the Carbon rulebook (docs/design/carbon/) that a DOM measurement decides: carbon-rules.mjs, plus
+// the geometry probe (geometry-probe.mjs) on each surface's pane. Every finding is filed under its rule id.
+// The surfaces: the header, every view of the rail, the project, branch and layout menus and the workspace switcher,
+// the palette, the notifications, the agent pane with a question card, the review screen, the review queue with an app's
+// install consent card, a decision toast, Invite a person, the IDE Store and an app's page, the project switcher, Connect
+// to a machine, Pair a phone, Set up a model, the Widgets gallery with a widget that builds, one that waits for an
+// integration and one that fails to build, a widget in a tab; then in Live tiles the start (launcher) screen, All apps, a
+// full-screen tile and the Integrations widget full screen. The agents run on a replay script (no model).
+// A ratchet like shell/law0: surfaces.baseline holds the violation count per rule, surface and width, and the run
+// fails when a count rises or a surface does not open. `--lower` writes the counts of this run into the baseline (it
+// refuses while one rose); a subset run keeps the other entries.
+// Usage: node surfaces.mjs [build dir] [contact sheet dir] [--lower]. The contact sheet dir receives a jpg of every
+// surface at each width and index.html, grouped by surface with its counts and top rule ids. SURFACES_ONLY=<name,...>
+// a subset of the surfaces ("views" for the rail), SURFACES_WIDTHS=<w,...> other widths, SURFACES_ALL=1 every finding.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { cpSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start, widgetSource } from "./harness.mjs";
 import { probe } from "./geometry-probe.mjs";
+import { audit, probeRule, rules } from "./carbon-rules.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
-const build = resolve(process.argv[2] ?? join(root, "_build/default"));
-const shots = process.argv[3];
-if (shots) mkdirSync(shots, { recursive: true });
+const [buildArg, sheet] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
+const build = resolve(buildArg || join(root, "_build/default"));
+const lowering = process.argv.includes("--lower") ? "lower" : "check";
+const baselineFile = join(here, "surfaces.baseline");
+if (sheet) mkdirSync(sheet, { recursive: true });
 const only = (process.env.SURFACES_ONLY ?? "").split(",").filter(Boolean);
-const every = process.env.SURFACES_ALL === "1";
-const results = [];
-const check = (name, ok, detail = "") => {
-  results.push({ name, ok, detail });
-  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
-};
+const widths = (process.env.SURFACES_WIDTHS ?? "390,768,1024,1440").split(",").map(Number);
+const quoted = process.env.SURFACES_ALL === "1" ? Infinity : 4;
+const wanted = (name) => only.length === 0 || only.includes(name);
 
 const project = mkdtempSync(join(tmpdir(), "teaide-surfaces-"));
 const git = (...args) => execFileSync("git", ["-C", project, ...args], { encoding: "utf8" }).trim();
@@ -55,7 +54,43 @@ git("commit", "-qm", "Start");
 writeFileSync(join(project, "src/report.ml"), 'let rows = [ ("January", 12); ("February", 9); ("March", 14) ]\n');
 mkdirSync(join(project, ".teaide"), { recursive: true });
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
-writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/arranging.json") }));
+const program = (lines, imports) => ["```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => `import ${name}`), "", "", "main : Task String String", "main =", ...lines, "```"];
+const turns = {
+  goals: [
+    {
+      goal: "tidy the report",
+      planner: [
+        { reply: ["Reading the README first.", "", ...program(['    read "README.md"', '        |> mapErr (\\_ -> "no file")', '        |> map (\\_ -> "read")'], [])], input: 600, output: 50 },
+        {
+          reply: ["Two parts.", "", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Tidy the report", brief: "Tidy src/report.ml" }, { title: "Note the schedule", brief: "Add a line about the schedule to README.md" }], split: "The report and the README are separate files; neither waits for the other." }), "```"],
+          input: 700,
+          output: 60,
+        },
+      ],
+      parts: [
+        {
+          part: "src/report.ml",
+          turns: [
+            { reply: ["Asking first.", "", ...program(['    Person.ask "Should the report keep the months in calendar order?"', '        [ "Calendar order", "By count" ]', '        |> mapErr (\\_ -> "nobody answered")'], ["Person"])], input: 1200, output: 160 },
+            { reply: ["Done."], input: 1400, output: 40 },
+          ],
+        },
+        {
+          part: "README.md",
+          turns: [
+            { reply: ["Adding the line.", "", ...program([`    shell ${JSON.stringify("printf '\\nRuns on the first day of each month.\\n' >> README.md")}`, '        |> map (\\_ -> "changed")'], [])], input: 1200, output: 160 },
+            { reply: ["README.md says when the report runs."], input: 1400, output: 40 },
+          ],
+        },
+      ],
+    },
+  ],
+  questions: [],
+  threads: [],
+  widgets: [],
+};
+writeFileSync(join(project, ".teaide/turns.json"), JSON.stringify(turns));
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
 const store = join(project, ".teaide/store");
 cpSync(join(root, "examples/store"), store, { recursive: true });
 mkdirSync(join(process.env.TEAIDE_CONFIG, "workspace"), { recursive: true });
@@ -71,171 +106,103 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
-const address = new URL(url);
-address.searchParams.set("workspace", "classic-ide");
-address.searchParams.set("layout", "Code");
-address.searchParams.set("arrangement", "workbench");
+const address = (workspace) => {
+  const at = new URL(url);
+  at.searchParams.set("workspace", workspace);
+  if (workspace === "classic-ide") at.searchParams.set("layout", "Code");
+  at.searchParams.set("arrangement", "workbench");
+  return at.toString();
+};
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 
 const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const settled = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
-
-// The controls of a surface, measured in the page: `root` is the surface's selector; a dialog's controls stay in its
-// container (in the modal's shadow root), any other surface's in the surface.
-const controls = ({ root: selector, dialog }) => {
-  const found = { narrow: [], row: [], label: [], overlap: [], focus: [] };
-  const surface = document.querySelector(selector);
-  if (!surface) return found;
-  const px = (value) => Math.round(value * 10) / 10;
-  const shown = (element) => element.checkVisibility({ opacityProperty: true, visibilityProperty: true }) && element.getBoundingClientRect().width > 0;
-  const describe = (element) => `${element.localName}${element.id ? "#" + element.id : ""}${[...element.classList].slice(0, 2).map((name) => "." + name).join("")} "${(element.getAttribute("label-text") ?? element.getAttribute("label") ?? element.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 30)}"`;
-  const modal = surface.closest("cds-modal") ?? (surface.localName === "cds-modal" ? surface : null);
-  const container = modal?.shadowRoot?.querySelector(".cds--modal-container") ?? surface;
-  const room = container.getBoundingClientRect();
-  const fields = "cds-text-input, cds-textarea, cds-select, cds-dropdown, cds-combo-box, cds-multi-select, cds-number-input, cds-search";
-  const all = [...surface.querySelectorAll(`${fields}, cds-button, cds-icon-button, cds-modal-footer-button`)].filter(shown).filter((element) => !element.parentElement?.closest("cds-button, cds-icon-button, x-editor, x-terminal, .cm-editor"));
-  const inner = (element) => {
-    const own = element.shadowRoot;
-    if (!own) return element;
-    return own.querySelector("input:not([type=hidden]), textarea, select, .cds--list-box, [role=combobox], button, a") ?? element;
-  };
-  for (const control of all) {
-    const field = control.matches(fields);
-    const box = inner(control);
-    const rect = box.getBoundingClientRect();
-    if (field && rect.width < 128) found.narrow.push(`${describe(control)} is ${px(rect.width)} px wide, under 8 rem`);
-    if (!field && box.scrollWidth > box.clientWidth + 1) found.narrow.push(`${describe(control)} cuts its label (${box.scrollWidth} px of text in ${box.clientWidth})`);
-    if (box.localName === "select" && box.selectedOptions[0]) {
-      const style = getComputedStyle(box);
-      const canvas = document.createElement("canvas").getContext("2d");
-      canvas.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
-      const text = canvas.measureText(box.selectedOptions[0].textContent.trim()).width;
-      const space = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-      if (text > space + 1) found.narrow.push(`${describe(control)} cuts its value "${box.selectedOptions[0].textContent.trim().slice(0, 30)}" (${px(text)} px in ${px(space)})`);
-    }
-    const shownLabel = control.shadowRoot?.querySelector(".cds--list-box__label");
-    if (shownLabel && shownLabel.scrollWidth > shownLabel.clientWidth + 1) found.narrow.push(`${describe(control)} cuts its value "${shownLabel.textContent.trim().slice(0, 30)}"`);
-    if (field) {
-      const named = (control.getAttribute("label-text") ?? control.getAttribute("label") ?? control.getAttribute("title-text") ?? "").trim() !== "";
-      const label = [...(control.shadowRoot?.querySelectorAll("label, .cds--label") ?? [])].find((each) => each.textContent.trim() !== "" && shown(each));
-      if (dialog && !named && !control.getAttribute("aria-label")) found.label.push(`${describe(control)} has no label`);
-      if (named && !label && !control.hasAttribute("hide-label")) found.label.push(`${describe(control)} has a label that is not shown`);
-      if (label) {
-        const own = label.getBoundingClientRect();
-        if (own.bottom > rect.top + 1) found.label.push(`the label of ${describe(control)} is not above its field (its foot at ${px(own.bottom)}, the field's top at ${px(rect.top)})`);
-        else if (Math.abs(own.left - rect.left) > 1) found.label.push(`the label of ${describe(control)} starts ${px(own.left - rect.left)} px off its field's left edge`);
-      }
-    }
-    if (rect.left < room.left - 1 || rect.right > room.right + 1 || rect.top < room.top - 1 || rect.bottom > room.bottom + 1)
-      if (getComputedStyle(container).overflowY === "visible" || rect.right > room.right + 1 || rect.left < room.left - 1)
-        found.overlap.push(`${describe(control)} runs past ${dialog ? "the dialog" : describe(container)} (${px(rect.left - room.left)} px from its left, ${px(room.right - rect.right)} px from its right)`);
-  }
-  const boxes = all.map((control) => ({ control, rect: inner(control).getBoundingClientRect(), host: control.getBoundingClientRect() }));
-  for (let at = 0; at < boxes.length; at++)
-    for (let next = at + 1; next < boxes.length; next++) {
-      const [a, b] = [boxes[at], boxes[next]];
-      if (a.control.contains(b.control) || b.control.contains(a.control)) continue;
-      const across = Math.min(a.host.right, b.host.right) - Math.max(a.host.left, b.host.left);
-      const down = Math.min(a.host.bottom, b.host.bottom) - Math.max(a.host.top, b.host.top);
-      if (across > 1 && down > 1) found.overlap.push(`${describe(a.control)} and ${describe(b.control)} overlap by ${px(across)} × ${px(down)} px`);
-      const shared = Math.min(a.rect.bottom, b.rect.bottom) - Math.max(a.rect.top, b.rect.top);
-      const sideBySide = across <= 1 && shared > 0.5 * Math.min(a.rect.height, b.rect.height);
-      if (sideBySide && a.control.parentElement === b.control.parentElement && (Math.abs(a.rect.top - b.rect.top) > 1 || Math.abs(a.rect.bottom - b.rect.bottom) > 1))
-        found.row.push(`${describe(a.control)} (${px(a.rect.top)}..${px(a.rect.bottom)}) and ${describe(b.control)} (${px(b.rect.top)}..${px(b.rect.bottom)}) stand in one row with different edges`);
-    }
-  const deepest = () => {
-    let at = document.activeElement;
-    while (at?.shadowRoot?.activeElement) at = at.shadowRoot.activeElement;
-    return at;
-  };
-  const focusable = [...surface.querySelectorAll(`${fields}, cds-button, cds-icon-button, cds-modal-footer-button, cds-modal-close-button, cds-content-switcher-item, cds-tab, cds-overflow-menu, a[href], button, input, select, textarea, [tabindex="0"]`)]
-    .filter(shown)
-    .filter((element) => !element.closest("x-editor, x-terminal, .cm-editor") && !element.parentElement?.closest("cds-button, cds-icon-button"))
-    .slice(0, 16);
-  if (modal) focusable.unshift(...[...modal.querySelectorAll("cds-modal-close-button")].filter(shown));
-  const ringOf = (element) => {
-    const style = getComputedStyle(element);
-    const rect = element.getBoundingClientRect();
-    let grow = 0;
-    if (style.outlineStyle !== "none" && parseFloat(style.outlineWidth) > 0) grow = Math.max(grow, parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset));
-    for (const shadow of style.boxShadow === "none" ? [] : style.boxShadow.split(/,(?![^(]*\))/)) {
-      if (/inset/.test(shadow)) continue;
-      const lengths = shadow.replace(/rgba?\([^)]*\)|#[0-9a-f]+/gi, "").trim().split(/\s+/).map(parseFloat).filter((value) => !Number.isNaN(value));
-      grow = Math.max(grow, (lengths[3] ?? 0) + Math.max(Math.abs(lengths[0] ?? 0), Math.abs(lengths[1] ?? 0)));
-    }
-    return { left: rect.left - grow, right: rect.right + grow, top: rect.top - grow, bottom: rect.bottom + grow, grow };
-  };
-  const holder = (element) => {
-    for (let at = element; at; at = at.parentNode ?? at.host) {
-      if (at.nodeType !== 1) continue;
-      if (at === container) return room;
-      const style = getComputedStyle(at);
-      if (at !== element && (style.overflowX !== "visible" || style.overflowY !== "visible") && at.scrollHeight <= at.clientHeight + 1 && at.scrollWidth <= at.clientWidth + 1) return at.getBoundingClientRect();
-    }
-    return room;
-  };
-  for (const element of focusable) {
-    element.focus();
-    const focused = deepest();
-    if (!focused || focused === document.body || !(element === focused || element.contains(focused) || element.shadowRoot?.contains(focused))) continue;
-    const ring = ringOf(focused);
-    const edge = holder(focused);
-    const past = Math.max(edge.left - ring.left, ring.right - edge.right, edge.top - ring.top, ring.bottom - edge.bottom);
-    if (ring.grow > 0 && past > 0.5) found.focus.push(`the focus ring of ${describe(element)} runs ${px(past)} px past ${edge === room && dialog ? "the dialog" : "its container"}`);
-  }
-  document.activeElement?.blur?.();
-  for (const key of Object.keys(found)) found[key] = [...new Set(found[key])];
-  return found;
-};
-
-const kinds = ["inset", "edge", "words", "rhythm", "clipped", "gaps", "fields", "sideways"];
-const tally = { findings: 0 };
-const measure = async (page, width, name, surface) => {
-  await page.mouse.move(2, 2);
-  await frames(page);
-  const shape = surface.pane ? await page.evaluate(probe, { pane: surface.pane, inset: 16, top: 8 }) : null;
-  await page.keyboard.press("Shift");
-  const held = await page.evaluate(controls, { root: surface.root, dialog: surface.dialog === true });
-  const findings = [
-    ...(shape ? kinds.flatMap((kind) => shape[kind].map((finding) => `${kind}: ${finding}`)) : []),
-    ...Object.entries(held).flatMap(([kind, list]) => list.map((finding) => `${kind}: ${finding}`)),
-  ];
-  tally.findings += findings.length;
-  check(`${width}, ${name}: passes the geometry probe and the controls' checks`, findings.length === 0, (every ? findings : findings.slice(0, 6)).join("; "));
-  if (shots) await page.screenshot({ path: join(shots, `${width}-${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}.png`) });
-};
+const visible = (page, selector) => page.locator(selector).first().isVisible().catch(() => false);
 const escape = async (page) => {
-  for (let tries = 0; tries < 3 && (await page.evaluate(() => !!document.querySelector("cds-modal[open], #finder, cds-header-menu[expanded], #notifications-panel, .invite-modal"))); tries++) {
+  if (await visible(page, "#notifications-panel")) await page.locator("#notifications-action").click();
+  if (await visible(page, ".st-apps")) await page.locator("[data-apps-close]").click();
+  for (let tries = 0; tries < 3 && (await page.evaluate(() => [...document.querySelectorAll("cds-modal[open], #finder, cds-header-menu[expanded], .invite-modal[open], cds-menu-button[open], .st-apps")].some((open) => open.checkVisibility()))); tries++) {
     await page.keyboard.press("Escape");
     await frames(page);
   }
 };
+const palette = async (page) => {
+  if (await visible(page, "#command-centre")) await page.locator("#command-centre").click();
+  else await page.keyboard.press(process.platform === "darwin" ? "Meta+p" : "Control+p");
+  await page.waitForSelector("#finder", { timeout: 5000 });
+};
 const command = async (page, name) => {
   await escape(page);
-  await page.locator("#command-centre").click();
-  await page.waitForSelector("#finder", { timeout: 5000 });
+  await palette(page);
   await page.locator("#file-search input").fill(`>${name}`);
   const option = page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: name }) }).first();
   await option.waitFor({ timeout: 5000 });
   await option.click();
   await page.waitForSelector("#finder", { state: "detached", timeout: 5000 });
 };
+const front = async (page, region) => {
+  const item = page.locator(`cds-content-switcher-item[value="${region}"]`).first();
+  if (await item.isVisible().catch(() => false)) await item.click();
+};
+const agentPane = async (page) => {
+  await escape(page);
+  await front(page, "right");
+  if (!(await settled(page, () => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility(), null, 3000))) await command(page, "Toggle the agent pane");
+  await page.waitForSelector('.wb-view[data-view="agent"] .w-spotlight', { timeout: 20000 });
+};
+const headerMenu = (selector) => async (page) => {
+  const menu = page.locator(selector).first();
+  if (!(await menu.isVisible().catch(() => false))) return "absent";
+  await menu.click();
+  await page.waitForSelector("cds-header-menu[expanded]", { timeout: 5000 });
+};
 
-// Each surface: how to open it, its root and the pane the probe measures (a dialog's body; a menu has no probe).
-const surfaces = [
-  { name: "palette", open: async (page) => (await page.locator("#command-centre").click(), page.waitForSelector("#finder", { timeout: 5000 })), root: "#finder", pane: "#finder cds-modal-body", dialog: true },
-  { name: "layout menu", open: (page) => page.locator("#layout-menu").click(), root: ".wb-header", pane: null },
+// Each surface: how to open it, its root (what the rules measure), the pane the probe measures (none for a menu), and
+// whether it is left open for the next surface (`leave: "open"`) rather than closed.
+const classic = [
+  { name: "header", open: async () => {}, root: "cds-header, .wb-header", pane: null },
+  { name: "palette", open: palette, root: "#finder", pane: "#finder cds-modal-body" },
+  { name: "project menu", open: headerMenu(".wb-header-menu cds-header-menu:has(cds-header-menu-item:has-text('Projects and hosts'))"), root: "cds-header-menu[expanded]", pane: null },
+  { name: "branch menu", open: headerMenu(".wb-header-menu cds-header-menu:has(cds-header-menu-item:has-text('Show branches'))"), root: "cds-header-menu[expanded]", pane: null },
+  { name: "layout menu", open: headerMenu("#layout-menu"), root: "#layout-menu", pane: null },
   {
-    name: "header menus",
+    name: "workspace switcher",
     open: async (page) => {
-      const menu = page.locator(".wb-header-menu cds-header-menu").first();
-      if (!(await menu.isVisible())) return "absent";
-      await menu.click();
+      if (!(await visible(page, "#presets"))) return "absent";
+      await page.locator("#presets").click();
+      await settled(page, () => document.querySelector("#presets cds-menu")?.open || document.querySelector("#presets")?.hasAttribute("open"), null, 5000);
     },
-    root: ".wb-header",
+    root: "#presets",
     pane: null,
   },
-  { name: "notifications", open: async (page) => (await page.locator("#notifications-action").click(), page.waitForSelector("#notifications-panel, #notifications-panel-loading", { timeout: 5000 })), root: "#notifications-panel", pane: "#notifications-panel" },
+  { name: "notifications", open: async (page) => (await page.locator("#notifications-action").click(), await page.waitForSelector("#notifications-panel, #notifications-panel-loading", { timeout: 5000 })), root: "#notifications-panel", pane: "#notifications-panel" },
+  { name: "agent pane", open: agentPane, root: '.wb-view[data-view="agent"]', pane: '.wb-view[data-view="agent"]', leave: "open" },
+  { name: "question card", open: agentPane, root: '.wb-view[data-view="agent"] .w-spotlight', pane: '.wb-view[data-view="agent"] .w-spotlight', leave: "open" },
+  {
+    name: "review screen",
+    open: async (page) => {
+      await agentPane(page);
+      await page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" }).first().evaluate((button) => button.click());
+      await front(page, "editors");
+      await page.waitForSelector(".wb-layer .wb-document:not([hidden]) .wb-review .wb-review-file", { timeout: 10000 });
+    },
+    root: ".wb-layer .wb-document:not([hidden]) .wb-review",
+    pane: ".wb-layer .wb-document:not([hidden]) .wb-review",
+    leave: "open",
+  },
+  { name: "review queue", open: async (page) => (await escape(page), await page.locator("#queue-action").click(), await page.waitForSelector("#queue[open] .cds--modal-container, #queue[open]", { timeout: 10000 })), root: "#queue", pane: "#queue cds-modal-body" },
+  {
+    name: "decision toast",
+    open: async (page) => {
+      await escape(page);
+      if (await visible(page, 'cds-content-switcher-item[value="editors"]')) await front(page, "editors");
+      else if (await visible(page, '.wb-view[data-view="agent"]')) await command(page, "Toggle the agent pane");
+      if (!(await settled(page, () => !!document.querySelector("#notices .wb-decision")?.checkVisibility(), null, 10000))) return "absent";
+    },
+    root: "#notices",
+    pane: null,
+    leave: "open",
+  },
   {
     name: "invite",
     open: async (page) => {
@@ -246,76 +213,259 @@ const surfaces = [
     },
     root: ".invite-modal",
     pane: ".invite-modal cds-modal-body",
-    dialog: true,
   },
-  { name: "store", open: async (page) => (await command(page, "Open the IDE Store"), page.waitForSelector("#store .store-row[data-app]", { timeout: 20000 })), root: "#store", pane: "#store" },
+  { name: "store", open: async (page) => (await command(page, "Open the IDE Store"), await front(page, "editors"), await page.waitForSelector("#store .store-row[data-app]", { timeout: 20000 })), root: "#store", pane: "#store", leave: "open" },
   {
     name: "store app page",
     open: async (page) => {
-      await page.locator('#store .store-row[data-app="snake"] .store-row-main').click();
+      await page.locator('#store .store-row[data-app="snake"] .store-row-main').evaluate((row) => row.click());
       await page.waitForSelector('#store-page[data-app="snake"] .store-rights', { timeout: 10000 });
     },
     root: "#store-page",
     pane: "#store-page",
+    leave: "open",
   },
   {
     name: "install consent card",
     open: async (page) => {
-      if (await page.locator('#store-page [data-store="install"]').isVisible().catch(() => false)) await page.locator('#store-page [data-store="install"]').click();
-      await settled(page, () => /\d/.test(document.querySelector("#queue-action")?.textContent ?? "") || !!document.querySelector("#queue-action cds-badge-indicator"), null, 10000);
+      await escape(page);
       await page.locator("#queue-action").click();
-      await page.waitForSelector("#queue .consent-rights", { timeout: 10000 });
+      await page.waitForSelector("#queue[open]", { timeout: 10000 });
+      for (let tries = 0; tries < 4 && !(await visible(page, "#queue .consent-rights")); tries++) {
+        await page.keyboard.press("j");
+        await frames(page);
+      }
+      await page.waitForSelector("#queue .consent-rights", { timeout: 5000 });
     },
     root: "#queue",
     pane: "#queue cds-modal-body",
-    dialog: true,
   },
-  { name: "machine connect", open: async (page) => (await command(page, "Connect to a machine over SSH"), page.waitForSelector("#hosts cds-text-input, .wb-document cds-text-input", { timeout: 10000 })), root: ".wb-document-page:has(cds-text-input), #hosts", pane: ".wb-document-page:has(cds-text-input)" },
-  { name: "phones", open: async (page) => (await command(page, "Pair a phone or a tablet"), page.waitForSelector("#devices, #devices-loading", { timeout: 10000 })), root: "#devices", pane: "#devices cds-modal-body", dialog: true },
-  { name: "model setup", open: async (page) => (await command(page, "Set up a model"), frames(page)), root: "cds-modal[open], .wb-document-page", pane: "cds-modal[open] cds-modal-body" },
-  { name: "widgets gallery", open: async (page) => (await command(page, "Show Widgets"), page.waitForSelector(".wb-document-page .w-row, .wb-document-page .cds--tile", { timeout: 20000 })), root: ".wb-document-page", pane: ".wb-document-page" },
-].filter((surface) => only.length === 0 || only.includes(surface.name) || only.includes("views"));
+  { name: "project switcher", open: async (page) => (await command(page, "Show Projects"), await front(page, "editors"), await page.waitForSelector(".wb-document:not([hidden]) .wb-projects", { timeout: 10000 })), root: ".wb-document:not([hidden]) .wb-projects", pane: ".wb-document:not([hidden]) .wb-projects", leave: "open" },
+  { name: "machine connect", open: async (page) => (await command(page, "Connect to a machine over SSH"), await front(page, "editors"), await page.waitForSelector("#hosts cds-text-input, .wb-document:not([hidden]) cds-text-input", { timeout: 10000 })), root: ".wb-document:not([hidden]) .wb-document-page:has(cds-text-input), #hosts", pane: ".wb-document:not([hidden]) .wb-document-page:has(cds-text-input)" },
+  { name: "phones", open: async (page) => (await command(page, "Pair a phone or a tablet"), await page.waitForSelector("#devices, #devices-loading", { timeout: 10000 })), root: "#devices", pane: "#devices cds-modal-body" },
+  { name: "model setup", open: async (page) => (await command(page, "Set up a model"), await front(page, "editors"), await frames(page)), root: "cds-modal[open], .wb-document:not([hidden]) .wb-document-page", pane: "cds-modal[open] cds-modal-body" },
+  { name: "widgets gallery", open: async (page) => (await command(page, "Show Widgets"), await front(page, "editors"), await page.waitForSelector(".wb-document:not([hidden]) .wb-gallery .hosted, .wb-document:not([hidden]) .wb-gallery x-lazy", { timeout: 20000 })), root: ".wb-document:not([hidden]) .wb-gallery", pane: ".wb-document:not([hidden]) .wb-gallery", leave: "open" },
+  {
+    name: "widget in a tab",
+    open: async (page) => {
+      await escape(page);
+      await front(page, "left");
+      await page.locator('.wb-rail-item[data-view="widgets"]').click();
+      const row = page.locator('.wb-view[data-view="widgets"] .w-row', { has: page.locator(".w-row-title", { hasText: /^Sprint$/ }) }).first();
+      await row.waitFor({ timeout: 20000 });
+      await row.evaluate((element) => element.click());
+      await front(page, "editors");
+      await page.waitForSelector(".wb-layer .wb-document:not([hidden]) #screen.wb-document-page", { timeout: 15000 });
+    },
+    root: ".wb-layer .wb-document:not([hidden]):has(#screen.wb-document-page)",
+    pane: ".wb-layer .wb-document:not([hidden]):has(#screen.wb-document-page)",
+    leave: "open",
+  },
+];
+const tiles = [
+  { name: "start screen", open: async (page) => await page.waitForSelector(".st-screen[data-start] .st-tile", { timeout: 30000 }), root: ".wb.st", pane: ".st-screen[data-start]" },
+  { name: "all apps", open: async (page) => (await page.locator("[data-start-all]").click(), await page.waitForSelector(".st-apps .st-entry", { timeout: 10000 })), root: ".st-apps", pane: ".st-apps-list" },
+  {
+    name: "full-screen tile",
+    open: async (page) => {
+      await escape(page);
+      await page.locator('.st-groups .st-tile[data-tile="view:explorer"]').click();
+      await page.waitForSelector('.wb-layer > [data-surface="view:explorer"] cds-tree-node', { timeout: 20000 });
+    },
+    root: ".wb.st",
+    pane: '.wb-layer > [data-surface="view:explorer"]',
+  },
+  {
+    name: "integrations full screen",
+    open: async (page) => {
+      await page.locator("[data-start-home]").click();
+      await page.locator("[data-start-all]").click();
+      await page.locator('.st-apps .st-entry[data-entry="view:integrations"] .st-entry-open').click();
+      await page.waitForSelector('.wb-layer > [data-surface="view:integrations"] cds-tabs', { timeout: 20000 });
+      await settled(page, () => !document.querySelector('.wb-layer > [data-surface="view:integrations"] .cds--skeleton'), null, 5000);
+    },
+    root: ".wb.st",
+    pane: '.wb-layer > [data-surface="view:integrations"]',
+  },
+];
 
-for (const width of (process.env.SURFACES_WIDTHS ?? "390,768,1024,1440").split(",").map(Number)) {
-  const page = await browser.newPage({ viewport: { width, height: 900 } });
-  const errors = [];
-  page.on("pageerror", (error) => errors.push(String(error)));
-  await page.goto(address.toString());
-  if (!(await page.waitForSelector(".wb-rail", { timeout: 120000 }).then(() => true, () => false))) {
-    check(`${width}: the workbench draws`, false, (await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300));
-    await page.close();
-    continue;
-  }
-  await settled(page, () => document.querySelectorAll(".wb-view[data-view='explorer'] cds-tree-node, .wb-view[data-view='explorer'] .cds--tree-node").length > 0, null, 20000);
+const measured = [];
+const failures = [];
+const measure = async (page, width, name, surface) => {
+  await page.mouse.move(2, 2);
   await frames(page);
-  if (only.length === 0 || only.includes("views")) {
-    const views = await page.evaluate(() => [...document.querySelectorAll(".wb-rail-item[data-view]")].map((item) => item.dataset.view));
-    for (const view of views) {
-      await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
-      if (!(await settled(page, (view) => !!document.querySelector(`.wb-view[data-view="${view}"][data-placed="here"]`)?.checkVisibility(), view, 5000))) continue;
-      await settled(page, (view) => !document.querySelector(`.wb-view[data-view="${view}"] .cds--skeleton, .wb-view[data-view="${view}"] cds-skeleton-text`), view, 5000);
-      const selector = `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`;
-      await measure(page, width, `the ${view} view`, { root: selector, pane: selector });
-    }
+  const counts = {};
+  const findings = {};
+  const add = (rule, finding) => (findings[rule] ??= []).push(finding);
+  if (surface.pane) {
+    const shape = await page.evaluate(probe, { pane: surface.pane, inset: width < 672 ? 12 : 16, top: 8 });
+    for (const kind of ["inset", "edge", "words", "rhythm", "clipped", "gaps", "fields", "sideways"]) for (const finding of shape[kind]) add(probeRule(kind, finding), `${kind}: ${finding}`);
   }
-  for (const surface of surfaces) {
-    const opened = await surface.open(page).then((said) => said ?? "open", (error) => `failed: ${String(error).split("\n")[0]}`);
-    if (opened === "absent") continue;
+  await page.keyboard.press("Shift");
+  for (const [rule, list] of Object.entries(await page.evaluate(audit, surface.root))) for (const finding of list) add(rule, finding);
+  for (const [rule, list] of Object.entries(findings)) counts[rule] = new Set(list).size;
+  const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+  const shot = sheet ? `${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${width}.jpg` : null;
+  if (shot) await page.screenshot({ path: join(sheet, shot), type: "jpeg", quality: 62 });
+  measured.push({ name, width, counts, findings, shot });
+  console.log(`      ${width}, ${name}: ${total} violation${total === 1 ? "" : "s"}${total ? " (" + Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([rule, count]) => `${rule} ${count}`).join(", ") + ")" : ""}`);
+};
+const sweep = async (page, width, list) => {
+  for (const surface of list.filter((each) => wanted(each.name))) {
+    const opened = await surface.open(page).then((said) => (said === "absent" ? "absent" : "open"), (error) => `failed: ${String(error).split("\n")[0]}`);
+    if (opened === "absent") {
+      measured.push({ name: surface.name, width, absent: true });
+      console.log(`      ${width}, ${surface.name}: not on this width`);
+      continue;
+    }
     if (opened !== "open") {
-      check(`${width}, ${surface.name}: opens`, false, opened);
+      failures.push(`${width}, ${surface.name}: does not open — ${opened}`);
+      console.log(`FAIL  ${width}, ${surface.name}: does not open — ${opened}`);
+      if (sheet) await page.screenshot({ path: join(sheet, `${surface.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${width}.jpg`), type: "jpeg", quality: 62 });
+      measured.push({ name: surface.name, width, failed: opened, shot: sheet ? `${surface.name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${width}.jpg` : null });
       await escape(page);
       continue;
     }
     await frames(page);
     await measure(page, width, surface.name, surface);
-    if (!surface.name.startsWith("store")) await escape(page);
+    if (surface.leave !== "open") await escape(page);
   }
-  check(`${width}: no page errors`, errors.length === 0, errors.join(" | "));
+};
+
+// Once, before the sweep: the agents' goal, whose one part asks the person a question and the other stages a change,
+// and an app's install, so that every width finds the same queue.
+{
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(address("classic-ide"));
+  await page.waitForSelector(".wb-rail", { timeout: 120000 });
+  await page.locator(".wb-composer-field").first().click();
+  await page.keyboard.type("Please tidy the report and note when it runs");
+  await page.keyboard.press("Enter");
+  const asked = await page.locator('.wb-view[data-view="agent"] .w-spotlight').first().waitFor({ timeout: 60000 }).then(() => true, () => false);
+  const staged = await page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" }).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
+  if (!asked || !staged) failures.push(`the replayed goal ${asked ? "" : "asks no question"}${!asked && !staged ? " and " : ""}${staged ? "" : "stages no change"}`);
+  const install = await command(page, "Open the IDE Store")
+    .then(() => page.locator('#store .store-row[data-app="snake"] .store-row-main').click({ timeout: 20000 }))
+    .then(() => page.locator('#store-page [data-store="install"]').click({ timeout: 10000 }))
+    .then(() => page.waitForFunction(() => /: [3-9]/.test(document.querySelector("#queue-action")?.getAttribute("aria-label") ?? ""), null, { timeout: 10000 }))
+    .then(() => "asked", (error) => String(error).split("\n")[0]);
+  if (install !== "asked") failures.push(`installing Snake asks no consent — ${install}`);
   await page.close();
 }
 
+for (const width of widths) {
+  const page = await browser.newPage({ viewport: { width, height: 900 } });
+  page.setDefaultTimeout(8000);
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.goto(address("classic-ide"));
+  if (!(await page.waitForSelector(".wb-rail", { timeout: 120000 }).then(() => true, () => false))) {
+    failures.push(`${width}: the workbench does not draw — ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300)}`);
+    await page.close();
+    continue;
+  }
+  await settled(page, () => document.querySelectorAll(".wb-view[data-view='explorer'] cds-tree-node, .wb-view[data-view='explorer'] .cds--tree-node").length > 0, null, 20000);
+  await frames(page);
+  if (wanted("views")) {
+    const views = await page.evaluate(() => [...document.querySelectorAll(".wb-rail-item[data-view]")].map((item) => item.dataset.view));
+    for (const view of views) {
+      await escape(page);
+      await front(page, "left");
+      const placed = `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`;
+      const tab = await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
+      if (!(await settled(page, (placed) => !!document.querySelector(placed)?.checkVisibility(), placed, 1000))) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+      const shows = await settled(page, ({ placed, tab }) => !!document.querySelector(placed)?.checkVisibility() || (document.querySelector("#code-tabs")?.getAttribute("value") ?? "") !== tab, { placed, tab }, 5000);
+      if (!shows) {
+        failures.push(`${width}, the ${view} view: does not show`);
+        console.log(`FAIL  ${width}, the ${view} view: does not show`);
+        continue;
+      }
+      const selector = (await visible(page, placed)) ? placed : (await front(page, "editors"), ".wb-layer > .wb-document:not([hidden])");
+      await settled(page, (selector) => !document.querySelector(`${selector} .cds--skeleton, ${selector} cds-skeleton-text`), selector, 5000);
+      await measure(page, width, `the ${view} view`, { root: selector, pane: selector });
+    }
+  }
+  await sweep(page, width, classic);
+  if (tiles.some((surface) => wanted(surface.name))) {
+    await page.goto(address("tiles"));
+    await sweep(page, width, tiles);
+  }
+  if (errors.length) failures.push(`${width}: page errors — ${errors.join(" | ")}`);
+  await page.close();
+}
 await browser.close();
 child.kill("SIGTERM");
-const failed = results.filter((result) => !result.ok);
-console.log(`${tally.findings} findings; ${results.length - failed.length}/${results.length} passed`);
-process.exit(failed.length > 0 ? 1 : 0);
+
+// The ratchet: a line per rule, width and surface, `<rule> <width> <count> <surface>`.
+const key = (rule, width, name) => `${rule} ${width} ${name}`;
+const baseline = new Map(
+  existsSync(baselineFile)
+    ? readFileSync(baselineFile, "utf8")
+        .split("\n")
+        .filter((line) => line.trim() !== "" && !line.startsWith("#"))
+        .map((line) => line.match(/^(\S+) (\d+) (\d+) (.+)$/))
+        .map(([, rule, width, count, name]) => [key(rule, width, name), Number(count)])
+    : [],
+);
+const current = new Map(measured.filter((each) => each.counts).flatMap((each) => Object.entries(each.counts).map(([rule, count]) => [key(rule, each.width, each.name), count])));
+const covered = new Set(measured.filter((each) => each.counts).map((each) => `${each.width} ${each.name}`));
+const risen = [...current].filter(([at, count]) => count > (baseline.get(at) ?? 0));
+const fallen = [...baseline].filter(([at, count]) => covered.has(at.split(" ").slice(1).join(" ")) && (current.get(at) ?? 0) < count);
+for (const [at, count] of risen) {
+  const [rule, width, ...name] = at.split(" ");
+  const findings = measured.find((each) => each.width === Number(width) && each.name === name.join(" ")).findings[rule];
+  console.log(`FAIL  ${width}, ${name.join(" ")}: ${rule} (${rules[rule]}) rose from ${baseline.get(at) ?? 0} to ${count} — ${findings.slice(0, quoted).join("; ")}`);
+}
+if (lowering === "lower") {
+  if (risen.length && baseline.size) console.log(`surfaces: refusing to write a baseline that lets ${risen.length} count${risen.length === 1 ? "" : "s"} rise`);
+  else {
+    const kept = [...baseline].filter(([at]) => !covered.has(at.split(" ").slice(1).join(" ")));
+    const lines = [...kept, ...current].filter(([, count]) => count > 0).map(([at, count]) => {
+      const [rule, width, ...name] = at.split(" ");
+      return `${rule} ${width} ${count} ${name.join(" ")}`;
+    });
+    lines.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+    writeFileSync(baselineFile, `# The geometry gate's ratchet (test/e2e/surfaces.mjs, docs/design/DESIGN.md §14): violations per Carbon rule, width and\n# surface, as <rule> <width> <count> <surface>. Every count may only fall. Lower it with \`node surfaces.mjs --lower\`.\n${lines.join("\n")}\n`);
+    console.log(`surfaces: wrote ${lines.length} counts to surfaces.baseline`);
+  }
+} else if (fallen.length) console.log(`surfaces: ${fallen.length} count${fallen.length === 1 ? "" : "s"} fell below the baseline; lower it with \`node surfaces.mjs --lower\``);
+
+if (sheet) {
+  const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
+  const totalOf = (each) => Object.values(each.counts ?? {}).reduce((sum, count) => sum + count, 0);
+  const names = [...new Set(measured.map((each) => each.name))];
+  const perRule = {};
+  for (const each of measured) for (const [rule, count] of Object.entries(each.counts ?? {})) perRule[rule] = (perRule[rule] ?? 0) + count;
+  const ranked = names.map((name) => ({ name, total: measured.filter((each) => each.name === name).reduce((sum, each) => sum + totalOf(each), 0) })).sort((a, b) => b.total - a.total);
+  const figure = (each) => {
+    const top = Object.entries(each.counts ?? {}).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const state = each.absent ? "not on this width" : each.failed ? `does not open: ${each.failed}` : `${totalOf(each)} violation${totalOf(each) === 1 ? "" : "s"}`;
+    const details = Object.entries(each.findings ?? {}).sort((a, b) => b[1].length - a[1].length).map(([rule, list]) => `<li><b>${rule}</b> ${escapeHtml(rules[rule] ?? "")}<ul>${list.slice(0, 8).map((finding) => `<li>${escapeHtml(finding)}</li>`).join("")}${list.length > 8 ? `<li>… ${list.length - 8} more</li>` : ""}</ul></li>`).join("");
+    return `<figure>${each.shot ? `<a href="${each.shot}"><img loading="lazy" src="${each.shot}" alt="${escapeHtml(each.name)} at ${each.width} px"></a>` : `<div class="none">${escapeHtml(state)}</div>`}<figcaption><b>${each.width} px</b> · ${escapeHtml(state)}${top.length ? `<br>${top.map(([rule, count]) => `${rule} ×${count}`).join(", ")}` : ""}${details ? `<details><summary>Findings</summary><ul>${details}</ul></details>` : ""}</figcaption></figure>`;
+  };
+  const html = `<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TeaIDE surfaces: contact sheet</title>
+<style>
+body{margin:0;padding:24px 32px;background:#161616;color:#f4f4f4;font:14px/20px "IBM Plex Sans",system-ui,sans-serif}
+h1{font-size:28px;line-height:36px;font-weight:400;margin:0 0 8px}h2{font-size:20px;line-height:28px;font-weight:400;margin:40px 0 16px}
+p{color:#c6c6c6;margin:0 0 16px;max-width:80ch}table{border-collapse:collapse;margin:0 0 16px}td,th{padding:4px 16px 4px 0;text-align:left;vertical-align:top}th{color:#c6c6c6;font-weight:400}
+.row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;align-items:start}figure{margin:0;background:#262626}figure img{display:block;width:100%;height:auto;max-height:560px;object-fit:cover;object-position:top}
+figcaption{padding:8px 12px 12px;color:#c6c6c6}figcaption b{color:#f4f4f4}.none{padding:48px 12px;color:#8d8d8d}details{margin-top:8px}summary{cursor:pointer;color:#78a9ff}details ul{padding-left:16px;margin:4px 0;font-size:12px;line-height:16px;word-break:break-word}
+.count{color:#ff8389}a{color:#78a9ff}nav a{margin-right:16px;white-space:nowrap;display:inline-block}
+</style></head><body>
+<h1>TeaIDE surfaces: contact sheet</h1>
+<p>Every surface at ${widths.join(", ")} px, measured against the checkable rules of the Carbon rulebook (docs/design/carbon/) by test/e2e/surfaces.mjs. ${measured.reduce((sum, each) => sum + totalOf(each), 0)} violations in ${measured.filter((each) => each.counts).length} screens.</p>
+<h2>Worst surfaces</h2><table><tr><th>Surface</th><th>Violations, all widths</th></tr>${ranked.slice(0, 8).map((each) => `<tr><td><a href="#${encodeURIComponent(each.name)}">${escapeHtml(each.name)}</a></td><td class="count">${each.total}</td></tr>`).join("")}</table>
+<h2>Violations per rule</h2><table><tr><th>Rule</th><th>Count</th><th>What it measures</th></tr>${Object.entries(perRule).sort((a, b) => b[1] - a[1]).map(([rule, count]) => `<tr><td>${rule}</td><td class="count">${count}</td><td>${escapeHtml(rules[rule] ?? "")}</td></tr>`).join("")}</table>
+<nav>${names.map((name) => `<a href="#${encodeURIComponent(name)}">${escapeHtml(name)}</a>`).join("")}</nav>
+${names.map((name) => `<section id="${encodeURIComponent(name)}"><h2>${escapeHtml(name)} <span class="count">${ranked.find((each) => each.name === name).total}</span></h2><div class="row">${measured.filter((each) => each.name === name).map(figure).join("")}</div></section>`).join("\n")}
+</body></html>
+`;
+  writeFileSync(join(sheet, "index.html"), html);
+  console.log(`surfaces: the contact sheet is ${join(sheet, "index.html")}`);
+}
+
+for (const failure of failures) console.log(`FAIL  ${failure}`);
+const total = measured.reduce((sum, each) => sum + Object.values(each.counts ?? {}).reduce((all, count) => all + count, 0), 0);
+console.log(`${total} violations on ${measured.filter((each) => each.counts).length} screens; ${risen.length} count${risen.length === 1 ? "" : "s"} above the baseline; ${failures.length} surface${failures.length === 1 ? "" : "s"} failed`);
+process.exit(risen.length > 0 && !(lowering === "lower" && baseline.size === 0) ? 1 : failures.length > 0 ? 1 : 0);
