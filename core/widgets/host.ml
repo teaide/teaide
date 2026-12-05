@@ -27,8 +27,11 @@ type making = Alone of string | Entry of { folder : string; app : Apps.App.t } |
 (** Whether the sources moved a widget's model on. *)
 type course = Still | Moved
 
-(** Where a widget file comes from: the project's [widgets/], or a workspace pack, by the pack's name. *)
-type origin = Project | Pack of string
+(** Where a widget file comes from: the person's config folder, the project's own folders, or a workspace pack, by the pack's name. *)
+type origin = Personal | Project | Pack of string
+
+(** Whether the widget files were read yet, and the names found then. *)
+type scan = Unscanned | Scanned of string list
 
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 
@@ -74,7 +77,9 @@ type t = {
   core : Servers.Core.t;  (** The core's root job, parent of each app server's job, and the mounts the servers answer. *)
   serving : (string, Job.t) Hashtbl.t;  (** The job of each app server running now, by its scheme. *)
   project : string;
-  folders : string list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
+  folders : (string * origin) list;  (** Where widgets are read from, the person's own first: an earlier folder's widget wins. *)
+  own : Config_folder.t;  (** The person's config folder, whose identity personal-place events carry. *)
+  mutable scanned : scan;  (** The widget files the host found the last time it read them. *)
   packs : string list;  (** Folders of workspace packs, one folder per pack; an earlier folder's pack wins over a later one's. *)
   packed : (string, string) Hashtbl.t;  (** The widgets of packs already announced, with their pack. *)
   teaide : Device.t list;
@@ -90,7 +95,7 @@ type t = {
   people : Yojson.Safe.t ref;  (** Who is in the session now, as the [people] source answers it. *)
   thoughts : Thoughts.t;  (** The model turns agents are in the middle of, as the [thinking] source answers them. *)
   display : Display.t;
-  rows : (int * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length they were folded at. *)
+  rows : ((int * scan) * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length and the widget files they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
   workspace : workspace;
   mutable stacked : ((string * Layers.Stack.viewer) * stacked ref) list;  (** Each starter pack's stack for each viewer, the default pack's owner's first. *)
@@ -151,10 +156,12 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     project;
     folders =
       [
-        Filename.concat workspace.config "widgets";
-        List.fold_left Filename.concat project [ ".teaide"; "workspace"; "widgets" ];
-        Filename.concat project "widgets";
+        (Filename.concat workspace.config "widgets", Personal);
+        (List.fold_left Filename.concat project [ ".teaide"; "workspace"; "widgets" ], Project);
+        (Filename.concat project "widgets", Project);
       ];
+    own = Config_folder.opened workspace.config;
+    scanned = Unscanned;
     packs = Filename.concat project "packs" :: packs;
     packed = Hashtbl.create 4;
     teaide =
@@ -210,7 +217,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     watchers = Hashtbl.create 4;
     watcher = ref 0;
     display;
-    rows = ref (-1, []);
+    rows = ref ((-1, Unscanned), []);
     digests = Hashtbl.create 64;
     viewer =
       lazy
@@ -286,14 +293,23 @@ let made t order =
         match Sys.readdir folder with
         | exception Sys_error _ -> []
         | names -> List.filter_map (Filename.chop_suffix_opt ~suffix:".elm") (Array.to_list names))
-      t.folders
+      (List.map fst t.folders)
   in
   Blueprint.written t.hub ~project:t.project ~layer:(Layer.personal ~config:t.workspace.config ~project:t.project) ~names:{ reserved = taken t; present } order
 
 let make t order ~reply = Lwt.bind (made t order) (fun made -> reply (Blueprint.replied made))
 let rows t =
-  let last = Log.last t.log in
-  if fst !(t.rows) <> last then t.rows := (last, Rows.sources (Log.since t.log 0));
+  let key = (Log.last t.log, t.scanned) in
+  let here : Standing.here =
+    { config = t.own; project = t.project; present = (fun path -> match Sys.file_exists path with true -> Present | false -> Absent) }
+  in
+  let standing (hosted : Rows.hosted) : Standing.t =
+    match t.scanned with
+    | Unscanned -> Here
+    | Scanned names ->
+        Standing.of_place here ~name:hosted.name (Option.fold ~none:Standing.Not_hosted ~some:(fun _ -> Standing.Hosted_here) (List.find_opt (String.equal hosted.name) names)) hosted.place
+  in
+  if fst !(t.rows) <> key then t.rows := (key, Rows.sources ~standing (Log.since t.log 0));
   snd !(t.rows)
 
 let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name; manifest }
@@ -664,7 +680,7 @@ let libraries sources =
   [ ("Action", Library.action); ("Bus", Library.bus); ("Widget", Library.widget); ("Feed", Library.feed); ("Auto", Library.auto) ]
   @ List.filter (fun (name, _) -> List.mem_assoc name picked) optional
 
-let build (t : t) name modules ceiling =
+let build (t : t) name modules ceiling ~path ~config =
   Telemetry.Span.lwt Entry "widget.build" [ ("teaide.widget", `String name) ] @@ fun span ->
   Lwt.map (fun built ->
       ignore (Telemetry.Span.outcome span Fun.id (Result.map_error (fun _ -> "widget.failed") (Result.map ignore built)));
@@ -695,7 +711,7 @@ let build (t : t) name modules ceiling =
                    (Live.listening live)
                  |> List.sort_uniq compare
                in
-               append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources });
+               append t (Widget_installed { widget = Widget_id name; title = name; source = String.concat ", " sources; path; config });
                let* live, fed, _ = listened t name manifest program live [] in
                let* drawn = Lwt.return (drew t name live None) in
                Lwt.return_ok { program; manifest; live; fed; view = Current drawn }))
@@ -914,16 +930,17 @@ let run (t : t) =
     let found =
       List.fold_left
         (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
-        (List.concat_map (fun folder -> files folder Project) (t.folders @ Store.Installed.folders ~config:t.workspace.config))
+        (List.concat_map (fun (folder, origin) -> files folder origin) (t.folders @ List.map (fun folder -> (folder, Personal)) (Store.Installed.folders ~config:t.workspace.config)))
         (List.filter
            (fun (name, _, origin) ->
              match origin with
              | Pack pack when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
-             | Pack _ | Project -> true)
+             | Pack _ | Personal | Project -> true)
            (List.concat_map
               (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
               t.packs))
     in
+    t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found);
     let integrations =
       lazy
         ( List.filter_map
@@ -955,7 +972,7 @@ let run (t : t) =
         | Pack pack when Hashtbl.find_opt t.packed name <> Some pack ->
             Hashtbl.replace t.packed name pack;
             append t (Pack_installed { widget = Widget_id name; pack })
-        | Pack _ | Project -> ());
+        | Pack _ | Personal | Project -> ());
         let generation = Integration.Hub.generation t.hub in
         let times paths =
           List.filter_map (fun path -> match (Unix.stat path).st_mtime with time -> Some (Printf.sprintf "%h" time) | exception Unix.Unix_error _ -> None) paths
@@ -1141,7 +1158,9 @@ let run (t : t) =
                           | Error failure, _, _ -> broken t name failure
                         in
                         Hashtbl.replace t.entries name { stamp; generation; key; built; doc; accepts })
-                      (build t name modules ceiling))))
+                      (build t name modules ceiling
+                         ~path:(match making with Alone path -> Some path | Entry { folder; _ } -> Some (Filename.concat folder (name ^ ".elm")) | Unreadable { folder; _ } -> Some folder)
+                         ~config:(match origin with Personal -> Some (Config_folder.id t.own) | Project | Pack _ -> None)))))
       found
   in
   let draw () =
@@ -1401,6 +1420,31 @@ let present t people =
   end
 
 let poke t = Lwt_condition.broadcast t.poked ()
+let drop t ~widget = append t (Widget_dropped { widget; config = Some (Config_folder.id t.own) })
+
+let restore t ~widget ~reply =
+  let (Protocol.Widget_id name) = widget in
+  let refused report = reply (Protocol.Problem { problem = Widget_unrestorable { widget; report } }) in
+  let file path =
+    match Filename.basename path = name ^ ".elm" with
+    | false -> None
+    | true -> ( match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None)
+  in
+  match
+    ( Layer.Name.parsed name,
+      Option.bind
+        (List.find_opt (fun (hosted : Rows.hosted) -> hosted.name = name) (Rows.fold (Log.since t.log 0)).hosted)
+        (fun (hosted : Rows.hosted) -> Option.fold ~none:(Option.bind hosted.place.path file) ~some:Option.some hosted.place.source) )
+  with
+  | None, _ -> refused ("not a widget name: " ^ name)
+  | Some _, None -> refused ("neither the journal nor another folder keeps the source of " ^ name)
+  | Some parsed, Some source ->
+      let layer = Layer.personal ~config:(Config_folder.folder t.own) ~project:t.project in
+      Lwt.bind (Layer.written layer parsed source) (function
+        | Error (`Layer report) -> refused report
+        | Ok () ->
+            poke t;
+            reply (Protocol.Info { info = Widget_restored { widget; path = Layer.file layer parsed } }))
 let thoughts t = t.thoughts
 
 let programs t =

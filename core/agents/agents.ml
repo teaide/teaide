@@ -1540,12 +1540,19 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
             | Shared -> "this project's shared workspace (.teaide/workspace/widgets; commit it to share it)"
           in
           let previous = List.assoc_opt name before in
-          append t (Widget_made { goal; widget = made; path = Widgets.Layer.file layer name; previous });
+          let source = match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None in
+          append t
+            (Widget_made
+               {
+                 goal;
+                 widget = made;
+                 path = Widgets.Layer.file layer name;
+                 previous;
+                 source;
+                 config = (match place with Personal -> Some (Widgets.Config_folder.id (Widgets.Config_folder.opened t.person)) | Shared -> None);
+               });
           let acts =
-            match
-              Integration.Hub.changing t.hub
-                (match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> source | exception Sys_error _ -> "")
-            with
+            match Integration.Hub.changing t.hub (Option.value ~default:"" source) with
             | [] -> ""
             | reached ->
                 " It acts outside TeaIDE through "
@@ -1562,6 +1569,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           match choice with
           | `Chose "Discard" ->
               let+ restored = Widgets.Layer.restored layer name previous in
+              (match previous with None -> append t (Widget_dropped { widget = made; config = None }) | Some _ -> ());
               append t
                 (Agent_finished
                    {

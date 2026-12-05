@@ -476,6 +476,37 @@ let () =
           | Ended (Ok (Made _)) -> true
           | Ended (Ok (Needs what)) -> Test.fail_reportf "it asked for %s" what
           | Ended (Error _) | Stopped | Cut _ -> Test.fail_report "no widget was made");
+      Test.make ~name:"maker: the brief for a game shows Canvas (draw, gl, onPointer) beside the Carbon constructors" ~count:1
+        Gen.(pure ())
+        (fun () ->
+          let observed =
+            observed ~asked:"Make a Flappy Bird game"
+              {
+                answers = [ Module { name = "Flappy"; body = "main = 1" } ];
+                builds = [];
+                sights = [];
+                shots = [];
+                critics = [];
+                attempts = 1;
+                fixes = 0;
+                start = Fresh;
+                folder = Absent;
+                stop = Not_stopped;
+              }
+          in
+          let holds needle text =
+            let n = String.length needle in
+            let rec from at = at + n <= String.length text && (String.sub text at n = needle || from (at + 1)) in
+            from 0
+          in
+          match observed.received with
+          | [] -> Test.fail_report "the replayed model received no prompt"
+          | prompts ->
+              List.for_all
+                (fun prompt ->
+                  List.for_all (fun needle -> holds needle prompt) [ "module Canvas"; "\ndraw : "; "\ngl :"; "\nonPointer : "; "`Widget.drawing` with a `Canvas`"; "module Widget" ]
+                  || Test.fail_reportf "the prompt does not show Canvas: %s" prompt)
+                prompts);
       Test.make ~name:"maker: the smallest widget the brief shows builds and runs as it stands" ~count:1
         Gen.(pure ())
         (fun () ->

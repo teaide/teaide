@@ -37,6 +37,8 @@ type elsewhere = {
   editor_focused : path:string option -> unit Lwt.t;
   ref_focused : ref:string option -> unit Lwt.t;
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  widget_drop : widget:Protocol.widget_id -> unit Lwt.t;
+  widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -88,7 +90,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Trust_grant _ ->
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
@@ -153,6 +155,8 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       | Open () -> append (Decision_answered { decision; choice })
       | Closed Settled -> problem (Decision_settled { decision })
       | Closed Missing -> problem (Decision_not_found { decision }))
+  | Widget_drop { widget } -> elsewhere.widget_drop ~widget
+  | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
   | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply

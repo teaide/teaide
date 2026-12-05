@@ -33,8 +33,17 @@ view widgets =
                             Bus.Building ->
                                 Widget.RunningIcon
 
+                            Bus.Waiting _ ->
+                                Widget.TimeIcon
+
                             Bus.Broken ->
                                 Widget.FailureIcon
+
+                            Bus.Gone _ ->
+                                Widget.WarningIcon
+
+                            Bus.Elsewhere _ ->
+                                Widget.InfoIcon
                         )
                 , title = hosted.name
                 , detail =
@@ -45,8 +54,17 @@ view widgets =
                         Bus.Building ->
                             "Building"
 
+                        Bus.Waiting integration ->
+                            "Waiting for " ++ integration
+
                         Bus.Broken ->
                             "Did not build"
+
+                        Bus.Gone path ->
+                            "File is gone: " ++ path
+
+                        Bus.Elsewhere path ->
+                            "Made in another config: " ++ path
                 , meta = ""
                 , pick = Widget.Unpicked
                 , run = Just (Open (Hosted hosted.name))

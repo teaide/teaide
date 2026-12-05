@@ -81,8 +81,15 @@ type verdict = Pending | Accepted | Returned of string | Rejected | Merged | Con
 (** A diff staged for review: who wrote it, what it claims, its hunks and what became of it. *)
 type staged = { diff : string; author : string; claim : string; hunks : Protocol.hunk list; verdict : verdict }
 
-(** A widget as the log tells it: whether it builds, and whether its root is a screen. *)
-type hosted = { name : string; built : [ `Live | `Building | `Failed ]; shape : [ `Screen | `Card ] }
+(** How a widget builds as the log tells it. *)
+type built =
+  | Live
+  | Building
+  | Waiting of string  (** For the integration with this title to connect. *)
+  | Failed
+
+(** A widget as the log tells it: whether it builds, whether its root is a screen, and where its file is. *)
+type hosted = { name : string; built : built; shape : [ `Screen | `Card ]; place : Standing.place }
 
 (** A question an agent asked, by decision, so its answer lands in the agent's trail. *)
 type asked = { decision : string; asker : string; question : string }
@@ -116,7 +123,7 @@ let fold events =
     let judged key verdict = List.map (fun (d : staged) -> if d.diff = key then { d with verdict } else d) folded.staged in
     let hosting name change =
       (if List.exists (fun (h : hosted) -> h.name = name) folded.hosted then folded.hosted
-       else folded.hosted @ [ { name; built = `Building; shape = `Card } ])
+       else folded.hosted @ [ { name; built = Building; shape = `Card; place = { config = None; path = None; source = None; dropped = [] } } ])
       |> List.map (fun (h : hosted) -> if h.name = name then change h else h)
     in
     let folded =
@@ -155,8 +162,12 @@ let fold events =
           trails = List.filter (fun (t : trail) -> not (gone t.agent)) folded.trails;
           staged = List.filter (fun (d : staged) -> not (gone d.author)) folded.staged;
         }
-    | Widget_made { goal = Goal_id id; widget = Widget_id name; _ } ->
-        { folded with goals = List.map (fun (g : goal) -> if g.id = id then { g with made = name } else g) folded.goals }
+    | Widget_made { goal = Goal_id id; widget = Widget_id name; path; source; config; _ } ->
+        {
+          folded with
+          goals = List.map (fun (g : goal) -> if g.id = id then { g with made = name } else g) folded.goals;
+          hosted = hosting name (fun h -> { h with place = { config; path = Some path; source; dropped = [] } });
+        }
     | Session_marked { session; pin = Pinned_session } -> { folded with pinned = session :: List.filter (fun known -> known <> session) folded.pinned }
     | Session_marked { session; pin = Unpinned_session } -> { folded with pinned = List.filter (fun known -> known <> session) folded.pinned }
     | Question_asked { question = Question_id key; text; conversation; _ } ->
@@ -298,14 +309,31 @@ let fold events =
           ~some:(fun (asked : asked) ->
             { answered with trails = traced asked.asker (fun t -> { t with answers = (asked.question, choice) :: t.answers }) answered.trails })
           (List.find_opt (fun (asked : asked) -> asked.decision = key) folded.asked)
-    | Widget_installed { widget = Widget_id name; _ } ->
-        { folded with hosted = hosting name (fun h -> { h with built = (match h.built with `Live -> `Live | `Building | `Failed -> `Building) }) }
-    | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Failed }) }
-    | Widget_waiting { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = `Building }) }
+    | Widget_installed { widget = Widget_id name; path; config; _ } ->
+        {
+          folded with
+          hosted =
+            hosting name (fun h ->
+                {
+                  h with
+                  built = (match h.built with Live -> Live | Building | Waiting _ | Failed -> Building);
+                  place =
+                    Option.fold ~none:h.place
+                      ~some:(fun at -> { h.place with config; path = Some at; source = (match h.place.path with Some known when known = at -> h.place.source | Some _ | None -> None) })
+                      path;
+                });
+        }
+    | Widget_failed { widget = Widget_id name; failure = Integration_off { integration; _ } | Integration_failed { integration; _ } } ->
+        { folded with hosted = hosting name (fun h -> { h with built = Waiting integration }) }
+    | Widget_failed { widget = Widget_id name; _ } -> { folded with hosted = hosting name (fun h -> { h with built = Failed }) }
+    | Widget_waiting { widget = Widget_id name; integration } -> { folded with hosted = hosting name (fun h -> { h with built = Waiting integration }) }
+    | Widget_dropped { widget = Widget_id name; config = None } -> { folded with hosted = List.filter (fun (h : hosted) -> h.name <> name) folded.hosted }
+    | Widget_dropped { widget = Widget_id name; config = Some config } ->
+        { folded with hosted = hosting name (fun h -> { h with place = { h.place with dropped = config :: List.filter (( <> ) config) h.place.dropped } }) }
     | Widget_live { widget = Widget_id name; shape; _ } ->
         {
           folded with
-          hosted = hosting name (fun h -> { h with built = `Live; shape = (match shape with Screen_shape _ -> `Screen | Card_shape -> `Card) });
+          hosted = hosting name (fun h -> { h with built = Live; shape = (match shape with Screen_shape _ -> `Screen | Card_shape -> `Card) });
         }
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
@@ -321,7 +349,7 @@ let fold events =
     { goals = []; authors = []; agents = []; waiting = []; trails = []; asked = []; staged = []; hosted = []; packed = []; threads = []; pinned = []; asked_threads = [] }
     events
 
-let sources events =
+let sources ~standing events =
   let folded = fold events in
   let waits id = List.exists (fun (w : waiting) -> w.agent = id) folded.waiting in
   let state (a : agent) =
@@ -507,13 +535,20 @@ let sources events =
            (fun (h : hosted) ->
              if List.mem h.name folded.packed then None
              else
+               let recovery : Standing.recovery -> Yojson.Safe.t = function Recoverable -> `String "recoverable" | Unrecoverable -> `String "unrecoverable" in
+               let built, more =
+                 match ((standing h : Standing.t), h.built) with
+                 | Dropped, _ -> ("dropped", [])
+                 | Gone gone, _ -> ("gone", [ ("path", `String gone.path); ("recovery", recovery gone.recovery) ])
+                 | Elsewhere elsewhere, _ -> ("elsewhere", [ ("path", `String elsewhere.path); ("recovery", recovery elsewhere.recovery) ])
+                 | Here, Live -> ("live", [])
+                 | Here, Building -> ("building", [])
+                 | Here, Waiting integration -> ("waiting", [ ("integration", `String integration) ])
+                 | Here, Failed -> ("failed", [])
+               in
                Some
                  (`Assoc
-                   [
-                     ("name", `String h.name);
-                     ("built", `String (match h.built with `Live -> "live" | `Building -> "building" | `Failed -> "failed"));
-                     ("shape", `String (match h.shape with `Screen -> "screen" | `Card -> "card"));
-                   ]))
+                   ([ ("name", `String h.name); ("built", `String built); ("shape", `String (match h.shape with `Screen -> "screen" | `Card -> "card")) ] @ more)))
            folded.hosted) );
     ( "trails",
       `List

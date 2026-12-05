@@ -232,6 +232,11 @@ let () =
           editor_focused = Widgets.Host.focus host;
           ref_focused = (fun ~ref:_ -> Lwt.return_unit);
           evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
+          widget_drop =
+            (fun ~widget ->
+              Widgets.Host.drop host ~widget;
+              Lwt.return_unit);
+          widget_restore = (fun ~widget ~reply -> Widgets.Host.restore host ~widget ~reply);
         }
       in
       Lwt_main.run
@@ -277,6 +282,11 @@ let () =
                     Lwt.map
                       (Result.map_error (fun error -> Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
                       (Integration.Hub.keep_secret hub ~integration ~variable value));
+                use =
+                  (fun ~integration side ->
+                    Lwt.map
+                      (Result.map_error (fun error -> Protocol.Integration_unchanged { integration; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                      (Integration.Hub.choose hub ~integration side));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

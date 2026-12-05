@@ -16,6 +16,9 @@ module Board exposing
     , Pull
     , Ruled
     , Hosted
+    , Lateness(..)
+    , Recovery(..)
+    , Standing(..)
     , Resolution(..)
     , Reviewing(..)
     , Reviewed
@@ -25,6 +28,9 @@ module Board exposing
     , Wheel
     , agentsOf
     , apply
+    , awaited
+    , overdue
+    , placed
     , callTitle
     , installTitle
     , installNotice
@@ -212,11 +218,36 @@ type Shown
     | Kept WidgetFailure
 
 
-{-| A widget as the log tells it, with the latest tree the display channel delivered, and the folders its app serves that
-did not answer the last time they were asked, each with why.
+{-| Where a widget stands for this core's config folder, as the core's Widgets list says (D99): its own, its file
+gone, made in another config folder, or taken out of this folder's list.
+-}
+type Standing
+    = Here
+    | FileGone { path : String, recovery : Recovery }
+    | MadeElsewhere { path : String, recovery : Recovery }
+    | Dropped
+
+
+{-| Whether a widget's source can come back into this config folder.
+-}
+type Recovery
+    = Recoverable
+    | Unrecoverable
+
+
+{-| Whether a widget that waits (for its program, or for its integration) has waited past the bound.
+-}
+type Lateness
+    = OnTime
+    | Overdue
+
+
+{-| A widget as the log tells it, with the latest tree the display channel delivered, the folders its app serves that
+did not answer the last time they were asked, each with why, where it stands for this config folder, and since
+when it waits.
 -}
 type alias Hosted =
-    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ) }
+    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ), standing : Standing, since : Float, late : Lateness }
 
 
 {-| A surface's tree as the display channel delivered it.
@@ -299,7 +330,113 @@ apply event board =
         board
 
     else
-        settle event.body { board | last = event.seq }
+        let
+            touched =
+                case event.body of
+                    WidgetInstalled installed ->
+                        Just installed.widget
+
+                    WidgetLive live ->
+                        Just live.widget
+
+                    WidgetWaiting waiting ->
+                        Just waiting.widget
+
+                    WidgetFailed failed ->
+                        Just failed.widget
+
+                    WidgetKept kept ->
+                        Just kept.widget
+
+                    _ ->
+                        Nothing
+
+            settled =
+                settle event.body { board | last = event.seq }
+        in
+        Maybe.withDefault settled
+            (Maybe.map (\id -> { settled | hosted = Dict.update (widgetIdToString id) (Maybe.map (\hosted -> { hosted | since = event.ts, late = OnTime })) settled.hosted }) touched)
+
+
+awaited : Board -> List Hosted
+awaited board =
+    List.filter
+        (\hosted ->
+            case ( hosted.late, hosted.shown, hosted.tree ) of
+                ( Overdue, _, _ ) ->
+                    False
+
+                ( OnTime, Waiting _, _ ) ->
+                    True
+
+                ( OnTime, Building, Nothing ) ->
+                    True
+
+                ( OnTime, Live, Nothing ) ->
+                    True
+
+                ( OnTime, Kept _, Nothing ) ->
+                    True
+
+                _ ->
+                    False
+        )
+        (Dict.values board.hosted)
+
+
+overdue : { now : Float, opened : Float, bound : Float } -> Board -> Board
+overdue clock board =
+    List.foldl
+        (\hosted known ->
+            if clock.now - max hosted.since clock.opened > clock.bound then
+                { known | hosted = Dict.insert (widgetIdToString hosted.id) { hosted | late = Overdue } known.hosted }
+
+            else
+                known
+        )
+        board
+        (awaited board)
+
+
+placed : Decode.Value -> Board -> Board
+placed list board =
+    let
+        recovery =
+            Decode.map
+                (\tag ->
+                    if tag == "recoverable" then
+                        Recoverable
+
+                    else
+                        Unrecoverable
+                )
+                (Decode.oneOf [ Decode.field "recovery" Decode.string, Decode.succeed "" ])
+
+        path =
+            Decode.oneOf [ Decode.field "path" Decode.string, Decode.succeed "" ]
+
+        standing =
+            Decode.field "built" Decode.string
+                |> Decode.andThen
+                    (\built ->
+                        case built of
+                            "gone" ->
+                                Decode.map2 (\at kept -> FileGone { path = at, recovery = kept }) path recovery
+
+                            "elsewhere" ->
+                                Decode.map2 (\at kept -> MadeElsewhere { path = at, recovery = kept }) path recovery
+
+                            "dropped" ->
+                                Decode.succeed Dropped
+
+                            _ ->
+                                Decode.succeed Here
+                    )
+
+        listed =
+            Dict.fromList (Result.withDefault [] (Decode.decodeValue (Decode.list (Decode.map2 Tuple.pair (Decode.field "name" Decode.string) standing)) list))
+    in
+    { board | hosted = Dict.map (\key hosted -> { hosted | standing = Maybe.withDefault Here (Dict.get key listed) }) board.hosted }
 
 
 settle : Body -> Board -> Board
@@ -764,6 +901,17 @@ settle body board =
         WidgetMade widget ->
             { board | made = Dict.insert (widgetIdToString widget.widget) widget.goal board.made }
 
+        WidgetDropped dropped ->
+            case dropped.config of
+                Nothing ->
+                    { board
+                        | hosted = Dict.remove (widgetIdToString dropped.widget) board.hosted
+                        , hostedOrder = List.filter (\known -> known /= dropped.widget) board.hostedOrder
+                    }
+
+                Just _ ->
+                    board
+
         GoalArranged arranged ->
             goalOf arranged.goal (\g -> { g | arranged = Standing })
 
@@ -1072,7 +1220,7 @@ settle body board =
 
 unknown : WidgetId -> Hosted
 unknown id =
-    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [], offline = [] }
+    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [], offline = [], standing = Here, since = 0, late = OnTime }
 
 
 displayed : List Frame -> Board -> Board
@@ -1108,7 +1256,16 @@ widgets board =
                 Nothing
 
             else
-                Dict.get (widgetIdToString id) board.hosted
+                Maybe.andThen
+                    (\hosted ->
+                        case hosted.standing of
+                            Dropped ->
+                                Nothing
+
+                            _ ->
+                                Just hosted
+                    )
+                    (Dict.get (widgetIdToString id) board.hosted)
         )
         board.hostedOrder
 

@@ -14,6 +14,7 @@ type check =
   | Field_icons
   | Accessibility
   | Hand_made
+  | Repeated
   | Behaviour
 type severity = Must_fix | Should_fix | Consider | Verify
 type finding = { check : check; severity : severity; summary : string; places : string list }
@@ -79,7 +80,7 @@ type measured = {
   emptied : string list;
 }
 
-let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made ]
+let checks = [ Contrast; Hierarchy; Spacing; Type_scale; Overflow; States; Density; Inset; Alignment; Word_breaks; Clipped_text; Gaps; Field_icons; Accessibility; Hand_made; Repeated ]
 
 let check_name = function
   | Contrast -> "contrast"
@@ -97,6 +98,7 @@ let check_name = function
   | Field_icons -> "field_icons"
   | Accessibility -> "accessibility"
   | Hand_made -> "hand_made"
+  | Repeated -> "repeated"
   | Behaviour -> "behaviour"
 
 let severity_name = function Must_fix -> "must_fix" | Should_fix -> "should_fix" | Consider -> "consider" | Verify -> "verify"
@@ -554,7 +556,39 @@ let judge (scale : Scale.t) measured =
         (`Emoji, "a status of emoji is Widget.status, a status icon in a row, or a tag with a word");
       ]
   in
-  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made ]
+  let repeated =
+    let blocks =
+      List.rev_map List.rev
+        (List.fold_left
+           (fun blocks (text : text) ->
+             match (text.heading, blocks) with
+             | `Heading, _ -> [ text ] :: blocks
+             | `Text, block :: rest -> (text :: block) :: rest
+             | `Text, [] -> blocks)
+           [] measured.texts)
+    in
+    let said block = List.map (fun (text : text) -> text.words) block in
+    List.filter_map
+      (fun (block : text list) ->
+        let copies = List.filter (fun other -> said other = said block) blocks in
+        match (copies, block) with
+        | ([] | [ _ ]), _ | _, [] -> None
+        | _ :: _ :: rest, (heading : text) :: shown ->
+            let severity = match (rest, shown) with _ :: _, _ -> Some Must_fix | [], _ :: _ -> Some Should_fix | [], [] -> None in
+            Option.map
+              (fun severity ->
+                {
+                  check = Repeated;
+                  severity;
+                  summary =
+                    Printf.sprintf "The block under \"%s\" is drawn %d times, word for word: draw it once, or give each its own content" heading.words
+                      (List.length copies);
+                  places = places (List.concat_map (fun copy -> List.filter_map (fun (text : text) -> match text.heading with `Heading -> Some text.where | `Text -> None) copy) copies);
+                })
+              severity)
+      (List.sort_uniq (fun a b -> compare (said a) (said b)) blocks)
+  in
+  List.concat [ contrast; hierarchy; spacing; type_scale; overflow; states; density; inset; alignment; word_breaks; clipped_text; gaps; field_icons; accessibility; hand_made; repeated ]
 
 let plain (finding : finding) =
   let named selector =

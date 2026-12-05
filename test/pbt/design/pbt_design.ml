@@ -332,6 +332,38 @@ let () =
           let findings = Design.Critique.judge Design.Scale.carbon (Design.Critique.measured (measured ~texts ~spacing:[] ~page:1000)) in
           List.length (List.filter (fun (finding : Design.Critique.finding) -> finding.check = Hand_made && finding.severity = Should_fix) findings)
           = List.length (List.sort_uniq compare (List.filter_map kind words)));
+      Test.make ~name:"the critique: a block under a heading drawn three times word for word is a must-fix, twice with content a should-fix, once nothing" ~count:(Pbt.count 300)
+        ~print:Print.(list (pair string (list string)))
+        Gen.(list_size (int_range 0 7) (pair (oneof_list [ "Field"; "Score"; "Bird" ]) (list_size (int_range 0 2) (oneof_list [ "0"; "Press space"; "Pipes" ]))))
+        (fun blocks ->
+          let texts =
+            List.concat
+              (List.mapi
+                 (fun at (heading, words) ->
+                   List.mapi
+                     (fun line text ->
+                       match text_json ~where:(Printf.sprintf "b%d-%d" at line) ~colour:"rgb(0, 0, 0)" ~background:"rgb(255, 255, 255)" with
+                       | `Assoc fields ->
+                           `Assoc
+                             (List.map
+                                (fun (key, value) -> match key with "text" -> (key, `String text) | "heading" -> (key, `Bool (line = 0)) | _ -> (key, value))
+                                fields)
+                       | other -> other)
+                     (heading :: words))
+                 blocks)
+          in
+          let findings = Design.Critique.judge Design.Scale.carbon (Design.Critique.measured (measured ~texts ~spacing:[] ~page:1000)) in
+          let expected =
+            List.filter_map
+              (fun ((_, words) as block) ->
+                match (List.length (List.filter (( = ) block) blocks), words) with
+                | count, _ when count >= 3 -> Some Design.Critique.Must_fix
+                | 2, _ :: _ -> Some Should_fix
+                | _ -> None)
+              (List.sort_uniq compare blocks)
+          in
+          List.sort compare (List.filter_map (fun (finding : Design.Critique.finding) -> match finding.check with Repeated -> Some finding.severity | _ -> None) findings)
+          = List.sort compare expected);
       Test.make
         ~name:
           "the critique's insets: one inset finding exactly when a line is closer than the inset to its region's side, a should-fix when one touches it; one alignment finding exactly when a block is more than 1 px off its heading's edge; one for broken words"

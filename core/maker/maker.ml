@@ -185,7 +185,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   let attempts = tuning.effort.attempts and fixes = tuning.effort.fixes in
   let catalogue =
     Brief.Catalogue.make
-      ~primitives:[ Widgets.Library.widget; Widgets.Library.action; Widgets.Library.feed; Widgets.Library.auto ]
+      ~primitives:[ Widgets.Library.widget; Widgets.Library.action; Widgets.Library.feed; Widgets.Library.auto; Agent.canvas ]
       ~modules:(Widgets.Library.bus :: bench.outlines ())
   in
   let referenced text =
@@ -213,6 +213,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
         "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
+        "A game, an animation or a free drawing can use `Widget.drawing` with a `Canvas`; data uses the Carbon constructors of `Widget`.";
         "Every widget exposes `main`, built with `Live.program`. The Live module is all of this; there is no `Live.element`, `Live.sandbox` or `Browser`:";
         "```elm\nmodule Live exposing (Program, program, attempt, perform, listen)\n\nprogram :\n    { init : ( model, Cmd msg ), update : msg -> model -> ( model, Cmd msg ), view : model -> view, subscriptions : model -> Sub msg }\n    -> Program model msg view\n\nattempt : (Result e a -> msg) -> Task e a -> Cmd msg\n\nperform : (a -> msg) -> Task Never a -> Cmd msg\n\nlisten : String -> (Json.Decode.Value -> msg) -> Sub msg\n```";
         "A whole widget at its smallest:";
@@ -464,7 +465,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
           in
           let judgement (finding : Design.Critique.finding) =
             match finding.check with
-            | States | Gaps | Inset | Alignment | Hand_made | Behaviour -> weighty finding
+            | States | Gaps | Inset | Alignment | Hand_made | Repeated | Behaviour -> weighty finding
             | Contrast | Hierarchy | Spacing | Type_scale | Overflow | Density | Word_breaks | Clipped_text | Field_icons | Accessibility -> false
           in
           let* criticised =

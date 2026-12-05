@@ -432,6 +432,7 @@ let protocol =
             ];
         };
         { name = "workspace_place"; cases = [ case "personal" []; case "shared" [] ] };
+        { name = "integration_side"; cases = [ named "demo" "demo_side" []; named "live" "live_side" []; named "off" "off_side" [] ] };
         { name = "workspace_surface"; cases = [ case "widget" []; case "layer" []; case "arrangement" [] ] };
         {
           name = "interjection_source";
@@ -535,6 +536,8 @@ let protocol =
               case "integration_needs_login" [ field "integration" String; field "url" String ];
               case "integration_needs_secrets" [ field "integration" String; field "variables" (List String) ];
               case "secret_refused" [ field "integration" String; field "variable" String; field "report" String ];
+              case "integration_unchanged" [ field "integration" String; field "report" String ];
+              case "widget_unrestorable" [ field "widget" (Id "widget"); field "report" String ];
               case "tool_failed" [ field "integration" String; field "tool" String; field "report" String ];
               case "model_not_configured" [ field "setup" (Variant "model_setup") ];
               case "model_failed" [ field "fault" (Variant "model_fault") ];
@@ -645,6 +648,8 @@ let protocol =
               case "ruling_recorded" [ field "item" (Variant "review_item"); field "standing" (Variant "review_standing") ];
               case "github_saved" [ field "login" String ];
               case "secret_kept" [ field "integration" String; field "variable" String ];
+              case "integration_used" [ field "integration" String; field "use" (Variant "integration_side") ];
+              case "widget_restored" [ field "widget" (Id "widget"); field "path" String ];
               case "evidence_exported"
                 [ field "html" String; field "json" String; field "changes" Int; field "independent" Int; field "exceptions" Int ];
               case "store_opened" [ field "view" (Variant "store_view"); field "said" String ];
@@ -917,6 +922,7 @@ let protocol =
               named "field_icons" "design_field_icons" [];
               named "accessibility" "design_accessibility" [];
               named "hand_made" "design_hand_made" [];
+              named "repeated" "design_repeated" [];
               named "behaviour" "design_behaviour" [];
             ];
         };
@@ -992,7 +998,14 @@ let protocol =
         };
         {
           kind = "widget.installed";
-          fields = [ field "widget" (Id "widget"); field "title" String; field "source" String ];
+          fields =
+            [
+              field "widget" (Id "widget");
+              field "title" String;
+              field "source" String;
+              field "path" (Option String);
+              field "config" (Option String);
+            ];
         };
         {
           kind = "widget.failed";
@@ -1000,6 +1013,7 @@ let protocol =
         };
         { kind = "widget.kept"; fields = [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ] };
         { kind = "widget.waiting"; fields = [ field "widget" (Id "widget"); field "integration" String ] };
+        { kind = "widget.dropped"; fields = [ field "widget" (Id "widget"); field "config" (Option String) ] };
         { kind = "mount.online"; fields = [ field "mount" String; field "widget" (Option (Id "widget")) ] };
         {
           kind = "app.installed";
@@ -1274,7 +1288,15 @@ let protocol =
         };
         {
           kind = "widget.made";
-          fields = [ field "goal" (Id "goal"); field "widget" (Id "widget"); field "path" String; field "previous" (Option String) ];
+          fields =
+            [
+              field "goal" (Id "goal");
+              field "widget" (Id "widget");
+              field "path" String;
+              field "previous" (Option String);
+              field "source" (Option String);
+              field "config" (Option String);
+            ];
         };
         {
           kind = "goal.arranged";
@@ -1354,6 +1376,9 @@ let protocol =
         { kind = "invite.revoke"; fields = [ field "invite" String ] };
         { kind = "github.connect"; fields = [ field "token" String ] };
         { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
+        { kind = "integration.use"; fields = [ field "integration" String; field "use" (Variant "integration_side") ] };
+        { kind = "widget.drop"; fields = [ field "widget" (Id "widget") ] };
+        { kind = "widget.restore"; fields = [ field "widget" (Id "widget") ] };
         { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
         { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
         { kind = "push.subscribe"; fields = [ field "subscription" Json ] };

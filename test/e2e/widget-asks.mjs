@@ -50,11 +50,33 @@ const widget = (name, title) => [
   "        }",
   "```",
 ];
+// A 2048 is driven by the maker with the arrow keys (D69), so its widget binds them and every press changes what it shows.
+const played = (name) => [
+  "```elm",
+  `module ${name} exposing (main)`,
+  "",
+  "import Live",
+  "import Widget",
+  "",
+  "",
+  "main : Live.Program Int () (Widget.Widget ())",
+  "main =",
+  "    Live.program",
+  "        { init = ( 0, Cmd.none )",
+  "        , update = \\_ moves -> ( moves + 1, Cmd.none )",
+  "        , view =",
+  "            \\moves ->",
+  "                Widget.keys [ ( \"ArrowLeft\", () ), ( \"ArrowRight\", () ), ( \"ArrowUp\", () ), ( \"ArrowDown\", () ) ]",
+  "                    (Widget.emptyState Widget.NoData (\"Moves: \" ++ String.fromInt moves) \"Press an arrow key or swipe.\" [])",
+  "        , subscriptions = \\_ -> Sub.none",
+  "        }",
+  "```",
+];
 writeFileSync(
   join(project, ".teaide/replay.json"),
   JSON.stringify({
     widgets: [
-      { widget: "2048", turns: [{ reply: widget("Game2048", "No game yet") }] },
+      { widget: "2048", turns: [{ reply: played("Game2048") }] },
       { widget: "todomvc", turns: [{ reply: widget("Todomvc", "No todos yet") }] },
     ],
   }),

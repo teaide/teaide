@@ -45,6 +45,9 @@ type elsewhere = {
   ref_focused : ref:string option -> unit Lwt.t;  (** The person put the focus on an object a view presents, or off it. *)
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Writes the evidence pack of the scope beside the journal. *)
+  widget_drop : widget:Protocol.widget_id -> unit Lwt.t;  (** Takes a widget out of this config folder's Widgets list. *)
+  widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** Writes a gone widget, or one from another config folder, into the person's own widgets. *)
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t

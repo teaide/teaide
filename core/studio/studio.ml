@@ -110,6 +110,7 @@ let shoot t caller target ~label look viewports =
                                   | Field_icons -> Design_field_icons
                                   | Accessibility -> Design_accessibility
                                   | Hand_made -> Design_hand_made
+                                  | Repeated -> Design_repeated
                                   | Behaviour -> Design_behaviour);
                                 severity =
                                   (match finding.severity with
@@ -508,6 +509,7 @@ let serve t caller ~tool arguments =
                            | Design_field_icons -> Field_icons
                            | Design_accessibility -> Accessibility
                            | Design_hand_made -> Hand_made
+                           | Design_repeated -> Repeated
                            | Design_behaviour -> Behaviour);
                          severity =
                            (match finding.severity with

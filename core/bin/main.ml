@@ -401,6 +401,11 @@ let () =
                   Seen.focused_ref seen ref;
                   Lwt.return_unit);
               evidence_export = (fun ~scope ~reply -> reply (exported (Evidence.Export.scope ~now:(Unix.gettimeofday ()) scope)));
+              widget_drop =
+                (fun ~widget ->
+                  Widgets.Host.drop host ~widget;
+                  Lwt.return_unit);
+              widget_restore = (fun ~widget ~reply -> Widgets.Host.restore host ~widget ~reply);
             }
           in
           let team =
@@ -497,6 +502,12 @@ let () =
                           (Result.map_error (fun error ->
                                Protocol.Secret_refused { integration; variable; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
                           (Integration.Hub.keep_secret hub ~integration ~variable value));
+                    use =
+                      (fun ~integration side ->
+                        Lwt.map
+                          (Result.map_error (fun error ->
+                               Protocol.Integration_unchanged { integration; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+                          (Integration.Hub.choose hub ~integration side));
                   })
                (fun started ->
                  let address = started.url ^ match room with Node.Served.Launcher _ -> "&launcher=1" | Project -> "" in

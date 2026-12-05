@@ -86,6 +86,10 @@ val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `
 val present : t -> Yojson.Safe.t -> unit
 val poke : t -> unit
 
+val drop : t -> widget:Protocol.widget_id -> unit
+
+val restore : t -> widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
+
 val programs : t -> Self.Catalogue.program list
 
 val desktop : t -> Layers.Desktop.t option

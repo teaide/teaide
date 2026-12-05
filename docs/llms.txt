@@ -1277,12 +1277,15 @@ type alias Pull =
     , failed : Int
     }
 
-{-| Whether a widget builds.
+{-| Whether a widget builds: it runs, it is building, it waits for the integration with this title to connect, it did not build, its file is no longer at this path, or another config folder made it at this path.
 -}
 type Built
     = Healthy
     | Building
+    | Waiting String
     | Broken
+    | Gone String
+    | Elsewhere String
 
 {-| Whether a widget's root is a whole screen or a card.
 -}

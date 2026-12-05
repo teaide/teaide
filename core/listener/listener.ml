@@ -19,6 +19,7 @@ type commands = {
   standing : unit -> Trust.standing;
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
+  use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
   pages : (string * string) list;
 }
 type push_key = { key : string; note : string option }
@@ -610,6 +611,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                 | Launch ->
                     Lwt.bind (commands.secret ~integration ~variable value)
                       (Result.fold ~ok:(fun () -> say (Info { info = Secret_kept { integration; variable } })) ~error:problem)
+                | Member _ | Phone _ -> problem Owner_only)
+          | Protocol.Integration_use { integration; use }, _, _ ->
+              Some
+                (match principal with
+                | Launch ->
+                    Lwt.bind
+                      (commands.use ~integration (match use with Demo_side -> `Demo | Live_side -> `Live | Off_side -> `Off))
+                      (Result.fold ~ok:(fun () -> say (Info { info = Integration_used { integration; use } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Tool_call ({ integration = "agents"; arguments = `Assoc fields; _ } as call), _, _ ->
               Some

@@ -63,7 +63,7 @@ let problem (problem : Protocol.problem) =
   | other -> failed "refused" [ ("problem", other) ]
 
 let host log ~session ~project ~skills agents converse ~owner ~members hub =
-  let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources (Log.since log 0))) in
+  let rows key = Option.value ~default:`Null (List.assoc_opt key (Widgets.Rows.sources ~standing:(fun _ -> Widgets.Standing.Here) (Log.since log 0))) in
   let text key arguments = Yojson.Safe.Util.(to_string_option (member key arguments)) in
   let number key arguments =
     match Yojson.Safe.Util.member key arguments with `Int n -> Some n | `String s -> int_of_string_opt s | _ -> None

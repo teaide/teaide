@@ -33,6 +33,8 @@ type commands = {
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;  (** Records the owner's trust and starts what it lets run. *)
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
       (** Keeps a secret an integration needs in the Keychain and starts that integration live with it; owner only. *)
+  use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
+      (** Switches an integration to its demo, its live side or off; owner only. *)
   pages : (string * string) list;  (** Plain text the core serves by path besides the shell, such as [/llms.txt]. *)
 }
 

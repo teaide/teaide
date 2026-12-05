@@ -18,6 +18,7 @@ let system =
       ^ String.concat ", " (List.map Critique.check_name Critique.checks)
       ^ ". Say nothing you cannot point at.";
       "hand_made is anything drawn by hand where Carbon has a component: a table of pipes or of aligned text, a board of characters, a checkbox of brackets, status as emoji or colour alone, a tab bar or a button made of plain text.";
+      "repeated is a block, a heading with what is under it, drawn more than once word for word.";
       "Answer with one ```json block and nothing after it: {\"items\": [{\"id\": 1, \"verdict\": \"defect\" | \"no_defect\", \"why\": \"...\"}], \"claims\": [{\"summary\": \"...\", \"x\": 120, \"y\": 40, \"check\": \"alignment\"}]}";
     ]
 

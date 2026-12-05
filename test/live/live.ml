@@ -62,6 +62,7 @@ let () =
                 trusted = (fun () -> Lwt.return_ok ());
                 pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));
+                use = (fun ~integration _ -> Lwt.return_error (Protocol.Integration_unchanged { integration; report = "no integrations here" }));
               })
            (fun started ->
              Printf.printf "%s\n%!" started.url;

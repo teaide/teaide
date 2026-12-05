@@ -149,7 +149,7 @@ let written hub ~project ~layer ~names order =
             ~ok:(fun name ->
               write name [ "Auto" ] (Printf.sprintf "    Auto.bus %s %s" (elm_string (humanized source)) (elm_string source)))
             (named name ("Bus" ^ String.capitalize_ascii source)))
-        (List.find_opt (fun known -> known = source) (List.map fst (Rows.sources []) @ [ "integrations" ]))
+        (List.find_opt (fun known -> known = source) (List.map fst (Rows.sources ~standing:(fun _ -> Standing.Here) []) @ [ "integrations" ]))
   | Tool { name; integration; tool; arguments } ->
       Result.fold ~error:Lwt.return_error
         ~ok:(fun (reach : Integration.Hub.reach) ->

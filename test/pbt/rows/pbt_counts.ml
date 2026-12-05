@@ -71,7 +71,7 @@ let () =
           let base = file 2379 in
           let changed = applied base [ Put (2373, [ "    \"option_list\" >:: test_option_list;" ]); Put (2329, List.init 12 (Printf.sprintf "  assert_equal %d")) ] in
           let row bodies =
-            match Yojson.Safe.Util.to_list (List.assoc "staged" (Widgets.Rows.sources (List.mapi (fun at body -> { Protocol.seq = at + 1; ts = float_of_int at; session = Session_id "s"; body }) bodies))) with
+            match Yojson.Safe.Util.to_list (List.assoc "staged" (Widgets.Rows.sources ~standing:(fun _ -> Widgets.Standing.Here) (List.mapi (fun at body -> { Protocol.seq = at + 1; ts = float_of_int at; session = Session_id "s"; body }) bodies))) with
             | [ staged ] -> (
                 match Yojson.Safe.Util.(to_list (member "files" staged)) with
                 | [ file ] -> Yojson.Safe.Util.(to_int (member "added" file), to_int (member "removed" file))

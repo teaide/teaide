@@ -400,7 +400,7 @@ let made (catalogue : Catalogue.t) (choice : Choice.t) =
         ([
            "# The modules a widget calls";
            "## Primitives";
-           "Every widget draws with `Widget` and acts with `Action`; `Feed` carries an integration's typed answer; `Auto` draws any answer with no view to write.";
+           "Every widget draws with `Widget` and acts with `Action`; `Feed` carries an integration's typed answer; `Auto` draws any answer with no view to write; `Canvas` is a free drawing, 2D shapes or WebGL, that `Widget.drawing` puts in a view.";
          ]
         @ List.map (fun (elm : Elm.t) -> fenced elm.name (headline elm.about) elm.declarations) catalogue.primitives
         @ [

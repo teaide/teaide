@@ -170,7 +170,31 @@ desktop context model =
             List.length model.decisions
 
         screens =
-            List.filter (\hosted -> hosted.shape == Bus.Screen && hosted.built /= Bus.Broken) model.widgets
+            List.filter
+                (\hosted ->
+                    hosted.shape
+                        == Bus.Screen
+                        && (case hosted.built of
+                                Bus.Healthy ->
+                                    True
+
+                                Bus.Building ->
+                                    True
+
+                                Bus.Waiting _ ->
+                                    True
+
+                                Bus.Broken ->
+                                    False
+
+                                Bus.Gone _ ->
+                                    False
+
+                                Bus.Elsewhere _ ->
+                                    False
+                           )
+                )
+                model.widgets
 
         view id title icon shows =
             { id = id, title = title, icon = icon, mark = Unmarked, shows = shows }

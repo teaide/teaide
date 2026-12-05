@@ -1814,6 +1814,30 @@ workspacePlaceDecoder =
                         Decode.fail ("unknown workspace_place " ++ tag)
             )
 
+type IntegrationSide
+    = DemoSide
+    | LiveSide
+    | OffSide
+
+integrationSideDecoder : Decode.Decoder IntegrationSide
+integrationSideDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "demo" ->
+                        Decode.succeed DemoSide
+
+                    "live" ->
+                        Decode.succeed LiveSide
+
+                    "off" ->
+                        Decode.succeed OffSide
+
+                    _ ->
+                        Decode.fail ("unknown integration_side " ++ tag)
+            )
+
 type WorkspaceSurface
     = Widget
     | Layer
@@ -2236,6 +2260,8 @@ type Problem
     | IntegrationNeedsLogin { integration : String, url : String }
     | IntegrationNeedsSecrets { integration : String, variables : List String }
     | SecretRefused { integration : String, variable : String, report : String }
+    | IntegrationUnchanged { integration : String, report : String }
+    | WidgetUnrestorable { widget : WidgetId, report : String }
     | ToolFailed { integration : String, tool : String, report : String }
     | ModelNotConfigured { setup : ModelSetup }
     | ModelFailed { fault : ModelFault }
@@ -2456,6 +2482,18 @@ problemDecoder =
                             (\integration variable report -> SecretRefused { integration = integration, variable = variable, report = report })
                             (Decode.field "integration" Decode.string)
                             (Decode.field "variable" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "integration_unchanged" ->
+                        Decode.map2
+                            (\integration report -> IntegrationUnchanged { integration = integration, report = report })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "widget_unrestorable" ->
+                        Decode.map2
+                            (\widget report -> WidgetUnrestorable { widget = widget, report = report })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
                             (Decode.field "report" Decode.string)
 
                     "tool_failed" ->
@@ -2937,6 +2975,8 @@ type Info
     | RulingRecorded { item : ReviewItem, standing : ReviewStanding }
     | GithubSaved { login : String }
     | SecretKept { integration : String, variable : String }
+    | IntegrationUsed { integration : String, use : IntegrationSide }
+    | WidgetRestored { widget : WidgetId, path : String }
     | EvidenceExported { html : String, json : String, changes : Int, independent : Int, exceptions : Int }
     | StoreOpened { view : StoreView, said : String }
 
@@ -2996,6 +3036,18 @@ infoDecoder =
                             (\integration variable -> SecretKept { integration = integration, variable = variable })
                             (Decode.field "integration" Decode.string)
                             (Decode.field "variable" Decode.string)
+
+                    "integration_used" ->
+                        Decode.map2
+                            (\integration use -> IntegrationUsed { integration = integration, use = use })
+                            (Decode.field "integration" Decode.string)
+                            (Decode.field "use" integrationSideDecoder)
+
+                    "widget_restored" ->
+                        Decode.map2
+                            (\widget path -> WidgetRestored { widget = widget, path = path })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.field "path" Decode.string)
 
                     "evidence_exported" ->
                         Decode.map5
@@ -4312,6 +4364,7 @@ type DesignCheck
     | DesignFieldIcons
     | DesignAccessibility
     | DesignHandMade
+    | DesignRepeated
     | DesignBehaviour
 
 designCheckDecoder : Decode.Decoder DesignCheck
@@ -4364,6 +4417,9 @@ designCheckDecoder =
 
                     "hand_made" ->
                         Decode.succeed DesignHandMade
+
+                    "repeated" ->
+                        Decode.succeed DesignRepeated
 
                     "behaviour" ->
                         Decode.succeed DesignBehaviour
@@ -4440,6 +4496,19 @@ encodeEvidenceScope value =
 
         EvidenceChange fields ->
             Encode.object [ ( "tag", Encode.string "change" ), ( "diff", Encode.string (diffIdToString fields.diff) ) ]
+
+
+encodeIntegrationSide : IntegrationSide -> Encode.Value
+encodeIntegrationSide value =
+    case value of
+        DemoSide ->
+            Encode.object [ ( "tag", Encode.string "demo" ) ]
+
+        LiveSide ->
+            Encode.object [ ( "tag", Encode.string "live" ) ]
+
+        OffSide ->
+            Encode.object [ ( "tag", Encode.string "off" ) ]
 
 
 encodeLayoutFold : LayoutFold -> Encode.Value
@@ -4702,10 +4771,11 @@ type Body
     | DiffRejected { diff : DiffId }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere }
     | DecisionAnswered { decision : DecisionId, choice : String }
-    | WidgetInstalled { widget : WidgetId, title : String, source : String }
+    | WidgetInstalled { widget : WidgetId, title : String, source : String, path : Maybe String, config : Maybe String }
     | WidgetFailed { widget : WidgetId, failure : WidgetFailure }
     | WidgetKept { widget : WidgetId, failure : WidgetFailure }
     | WidgetWaiting { widget : WidgetId, integration : String }
+    | WidgetDropped { widget : WidgetId, config : Maybe String }
     | MountOnline { mount : String, widget : Maybe WidgetId }
     | AppInstalled { app : String, version : String, hash : String, seal : AppSeal, source : String, rights : List String }
     | AppUpdated { app : String, from : String, version : String, hash : String, seal : AppSeal, source : String, grown : List String }
@@ -4790,7 +4860,7 @@ type Body
     | SessionMarked { session : SessionRef, pin : SessionPin }
     | LogRepaired { backup : String, lines : List Int }
     | LogSetAside { kind : Maybe String, reason : SetAside, bytes : Int, file : String }
-    | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String }
+    | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String, source : Maybe String, config : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
@@ -4824,6 +4894,9 @@ type Command
     | InviteRevoke { invite : String }
     | GithubConnect { token : String }
     | IntegrationSecret { integration : String, variable : String, value : String }
+    | IntegrationUse { integration : String, use : IntegrationSide }
+    | WidgetDrop { widget : WidgetId }
+    | WidgetRestore { widget : WidgetId }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
     | PushSubscribe { subscription : Decode.Value }
@@ -4976,11 +5049,13 @@ bodyDecoder kind =
                 (Decode.field "decision" (Decode.map DecisionId Decode.string))
                 (Decode.field "choice" Decode.string)
         "widget.installed" ->
-            Decode.map3
-                (\widget title source -> WidgetInstalled { widget = widget, title = title, source = source })
+            Decode.map5
+                (\widget title source path config -> WidgetInstalled { widget = widget, title = title, source = source, path = path, config = config })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "title" Decode.string)
                 (Decode.field "source" Decode.string)
+                (Decode.oneOf [ Decode.field "path" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "config" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "widget.failed" ->
             Decode.map2
                 (\widget failure -> WidgetFailed { widget = widget, failure = failure })
@@ -4996,6 +5071,11 @@ bodyDecoder kind =
                 (\widget integration -> WidgetWaiting { widget = widget, integration = integration })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "integration" Decode.string)
+        "widget.dropped" ->
+            Decode.map2
+                (\widget config -> WidgetDropped { widget = widget, config = config })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.oneOf [ Decode.field "config" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "mount.online" ->
             Decode.map2
                 (\mount widget -> MountOnline { mount = mount, widget = widget })
@@ -5510,12 +5590,14 @@ bodyDecoder kind =
                 (Decode.field "bytes" Decode.int)
                 (Decode.field "file" Decode.string)
         "widget.made" ->
-            Decode.map4
-                (\goal widget path previous -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous })
+            Decode.map6
+                (\goal widget path previous source config -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous, source = source, config = config })
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "path" Decode.string)
                 (Decode.oneOf [ Decode.field "previous" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "source" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "config" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "goal.arranged" ->
             Decode.map5
                 (\goal ops said before audience -> GoalArranged { goal = goal, ops = ops, said = said, before = before, audience = audience })
@@ -5793,6 +5875,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "integration.secret" )
                 , ( "payload", Encode.object [ ( "integration", Encode.string payload.integration ), ( "variable", Encode.string payload.variable ), ( "value", Encode.string payload.value ) ] )
+                ]
+        IntegrationUse payload ->
+            Encode.object
+                [ ( "kind", Encode.string "integration.use" )
+                , ( "payload", Encode.object [ ( "integration", Encode.string payload.integration ), ( "use", (encodeIntegrationSide payload.use) ) ] )
+                ]
+        WidgetDrop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.drop" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ) ] )
+                ]
+        WidgetRestore payload ->
+            Encode.object
+                [ ( "kind", Encode.string "widget.restore" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ) ] )
                 ]
         DevicePair payload ->
             Encode.object

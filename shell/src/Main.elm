@@ -488,7 +488,15 @@ type alias Model =
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , trail : List Spot
+    , clock : Clock
     }
+
+
+{-| When this page first counted a widget's wait, by the browser's clock: waits are counted from it at the earliest.
+-}
+type Clock
+    = Unstarted
+    | OpenedAt Float
 
 
 type Msg
@@ -619,6 +627,8 @@ type Msg
     | FirstRunTick
     | FocusComposer
     | KeepSecret { integration : String, variable : String } String
+    | Commanded Protocol.Command
+    | Ticked Time.Posix
 
 
 main : Program Decode.Value Model Msg
@@ -1136,6 +1146,7 @@ main =
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , trail = []
+                  , clock = Unstarted
                   }
                 , Cmd.none
                 )
@@ -1326,6 +1337,9 @@ update msg model =
                         model.incoming
                 in
                 ( { model | incoming = { incoming | labels = Result.withDefault incoming.labels (Decode.decodeValue Incoming.decodeLabels changed.value) } }, Cmd.none )
+
+            else if changed.source == "widgets" then
+                ( { model | board = Board.placed changed.value model.board }, Cmd.none )
 
             else if changed.source == "integrations" then
                 ( { model
@@ -2187,6 +2201,24 @@ update msg model =
 
         KeepSecret asked value ->
             ( model, send (IntegrationSecret { integration = asked.integration, variable = asked.variable, value = value }) )
+
+        Commanded command ->
+            ( model, send command )
+
+        Ticked posix ->
+            let
+                now =
+                    toFloat (Time.posixToMillis posix) / 1000
+
+                opened =
+                    case model.clock of
+                        Unstarted ->
+                            now
+
+                        OpenedAt at ->
+                            at
+            in
+            ( { model | clock = OpenedAt opened, board = Board.overdue { now = now, opened = opened, bound = 20 } model.board }, Cmd.none )
 
         Drafted text ->
             let
@@ -6416,7 +6448,7 @@ sources model =
                 Builtin ->
                     []
     in
-    [ "integrations", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
+    [ "integrations", "widgets", Debugging.stateSource, Debugging.breakpointsSource, noticesSource model.viewer, viewerSource model.viewer ]
         ++ diffing
         ++ List.map Conversation.source (Maybe.withDefault [] (Maybe.map List.singleton (talking model)))
         ++ (case ( model.panel, model.arrangement, model.mobile.screen ) of
@@ -7333,6 +7365,12 @@ problemText problem =
         Protocol.SecretRefused p ->
             p.variable ++ " was not kept for " ++ p.integration ++ ": " ++ p.report
 
+        Protocol.IntegrationUnchanged p ->
+            p.integration ++ " was not switched: " ++ p.report
+
+        Protocol.WidgetUnrestorable p ->
+            Protocol.widgetIdToString p.widget ++ " was not put back: " ++ p.report
+
         Protocol.ToolFailed p ->
             p.integration ++ "." ++ p.tool ++ ": " ++ p.report
 
@@ -7659,6 +7697,17 @@ infoText info =
         Protocol.SecretKept p ->
             p.variable ++ " is kept in the Keychain; " ++ p.integration ++ " starts again with it."
 
+        Protocol.IntegrationUsed p ->
+            case p.use of
+                Protocol.OffSide ->
+                    p.integration ++ " is off."
+
+                _ ->
+                    p.integration ++ " is on; widgets that wait for it build once it connects."
+
+        Protocol.WidgetRestored p ->
+            Protocol.widgetIdToString p.widget ++ " is back in your own widgets: " ++ p.path
+
         Protocol.FolderTrusted ->
             "This folder is trusted: its integrations, toolchain and model start now."
 
@@ -7962,6 +8011,13 @@ subscriptions model =
     Sub.batch
         (inbound socket
             :: Typing.ticking (\_ -> TypingTicked) model.typing
+            :: (case Board.awaited model.board of
+                    [] ->
+                        Sub.none
+
+                    _ :: _ ->
+                        Time.every 4000 Ticked
+               )
             :: (case model.room of
                     InLauncher ->
                         Time.every 15000 (\_ -> HomeTick)
@@ -8371,20 +8427,29 @@ workbench model =
         ( built, broken ) =
             List.foldl
                 (\hosted ( live, failed ) ->
-                    case hosted.shown of
-                        Board.Live ->
+                    case ( hosted.standing, hosted.shown ) of
+                        ( Board.Here, Board.Live ) ->
                             ( live + 1, failed )
 
-                        Kept _ ->
+                        ( Board.Here, Kept _ ) ->
                             ( live + 1, failed )
 
-                        Broken _ ->
+                        ( Board.Here, Broken _ ) ->
                             ( live, failed + 1 )
 
-                        Building ->
+                        ( Board.Here, Building ) ->
                             ( live, failed )
 
-                        Board.Waiting _ ->
+                        ( Board.Here, Board.Waiting _ ) ->
+                            ( live, failed )
+
+                        ( Board.FileGone _, _ ) ->
+                            ( live, failed + 1 )
+
+                        ( Board.MadeElsewhere _, _ ) ->
+                            ( live, failed )
+
+                        ( Board.Dropped, _ ) ->
                             ( live, failed )
                 )
                 ( 0, 0 )
@@ -9664,42 +9729,161 @@ hooks density =
 drawn : Drawing -> String -> Hosted -> Widget Msg
 drawn drawing scope hosted =
     let
+        drop label =
+            Link { label = label, onPress = Commanded (WidgetDrop { widget = hosted.id }) }
+
+        restore label recovery =
+            case recovery of
+                Board.Recoverable ->
+                    [ Button { label = label, tone = Accent, onPress = Commanded (WidgetRestore { widget = hosted.id }) } ]
+
+                Board.Unrecoverable ->
+                    []
+
         building =
-            Stack Column [ InlineLoading { state = Widget.Active, label = "Building " ++ hosted.title }, Skeleton 4 ]
+            case hosted.late of
+                Board.OnTime ->
+                    Stack Column [ InlineLoading { state = Widget.Active, label = "Building " ++ hosted.title }, Skeleton 4 ]
 
-        own =
-            case ( hosted.shown, hosted.tree ) of
-                ( Building, Nothing ) ->
-                    building
-
-                ( Board.Live, Nothing ) ->
-                    building
-
-                ( Building, Just tree ) ->
-                    wired drawing scope hosted tree
-
-                ( Board.Live, Just tree ) ->
-                    wired drawing scope hosted tree
-
-                ( Kept _, Nothing ) ->
-                    building
-
-                ( Board.Waiting integration, _ ) ->
+                Board.Overdue ->
                     EmptyState
-                        { kind = Widget.NoNotifications
-                        , title = "Waiting for " ++ integration
-                        , text = hosted.title ++ " reads " ++ integration ++ ", which is not connected yet. It draws as soon as " ++ integration ++ " connects."
-                        , actions = [ Button { label = "Turn on", tone = Normal, onPress = Acted (Widget.InOrder [ Widget.ShowView "integrations", Widget.Choose "IdeIntegrations/integration" integration ]) } ]
+                        { kind = Widget.Unexpected
+                        , title = hosted.title ++ " did not arrive"
+                        , text = "The core sent no program for it in 20 seconds: it may not build, or the core does not host it now. Reload the page to ask again."
+                        , actions = [ drop "Remove" ]
                         , density = Widget.Dense
                         }
 
-                ( Kept failure, Just tree ) ->
+        waited integration =
+            let
+                found =
+                    List.head
+                        (List.filter (\entry -> entry.title == integration)
+                            (Result.withDefault []
+                                (Decode.decodeValue
+                                    (Decode.list
+                                        (Decode.map4 (\name title tag modes -> { name = name, title = title, tag = tag, modes = modes })
+                                            (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
+                                            (Decode.oneOf [ Decode.field "title" Decode.string, Decode.succeed "" ])
+                                            (Decode.oneOf [ Decode.at [ "link", "tag" ] Decode.string, Decode.succeed "" ])
+                                            (Decode.oneOf [ Decode.field "modes" (Decode.list Decode.string), Decode.succeed [] ])
+                                        )
+                                    )
+                                    drawing.catalog
+                                )
+                            )
+                        )
+
+                turnOn =
+                    case found of
+                        Just entry ->
+                            if entry.tag == "off" then
+                                Commanded
+                                    (IntegrationUse
+                                        { integration = entry.name
+                                        , use =
+                                            if List.member "demo" entry.modes then
+                                                Protocol.DemoSide
+
+                                            else
+                                                Protocol.LiveSide
+                                        }
+                                    )
+
+                            else
+                                Acted (Widget.InOrder [ Widget.ShowView "integrations", Widget.Choose "IdeIntegrations/integration" integration ])
+
+                        Nothing ->
+                            Acted (Widget.InOrder [ Widget.ShowView "integrations", Widget.Choose "IdeIntegrations/integration" integration ])
+
+                why =
+                    case ( hosted.late, Maybe.map .tag found ) of
+                        ( _, Just "off" ) ->
+                            integration ++ " is off in this project, so " ++ hosted.title ++ " cannot draw. Turn it on and it draws once " ++ integration ++ " connects."
+
+                        ( Board.OnTime, _ ) ->
+                            hosted.title ++ " reads " ++ integration ++ ", which is not connected yet. It draws as soon as " ++ integration ++ " connects."
+
+                        ( Board.Overdue, Just "needs_secrets" ) ->
+                            integration ++ " needs a secret to connect in this project. Set it in Integrations and " ++ hosted.title ++ " draws."
+
+                        ( Board.Overdue, Just "needs_auth" ) ->
+                            integration ++ " needs you to sign in before it connects."
+
+                        ( Board.Overdue, Just "authorizing" ) ->
+                            integration ++ " waits for the sign-in you opened."
+
+                        ( Board.Overdue, Just "failed" ) ->
+                            integration ++ " did not connect in this project. Its card in Integrations says why."
+
+                        ( Board.Overdue, Just "restarting" ) ->
+                            integration ++ "'s server keeps ending; TeaIDE starts it again with a growing pause. Its card in Integrations says why."
+
+                        ( Board.Overdue, _ ) ->
+                            integration ++ " has not connected in 20 seconds, so " ++ hosted.title ++ " has not drawn yet. Its card in Integrations says what it waits for."
+            in
+            EmptyState
+                { kind = Widget.NoNotifications
+                , title = "Waiting for " ++ integration
+                , text = why
+                , actions = [ Button { label = "Turn on", tone = Normal, onPress = turnOn }, drop "Hide" ]
+                , density = Widget.Dense
+                }
+
+        own =
+            case ( hosted.standing, hosted.shown, hosted.tree ) of
+                ( Board.FileGone gone, _, _ ) ->
+                    EmptyState
+                        { kind = Widget.NotFound
+                        , title = "File is gone: " ++ gone.path
+                        , text = "The journal remembers " ++ hosted.title ++ ", but its file is no longer there, so it cannot run."
+                        , actions = restore "Restore" gone.recovery ++ [ drop "Remove" ]
+                        , density = Widget.Dense
+                        }
+
+                ( Board.MadeElsewhere elsewhere, _, _ ) ->
+                    EmptyState
+                        { kind = Widget.NotFound
+                        , title = "Made in another config: " ++ elsewhere.path
+                        , text = hosted.title ++ " was made in another TeaIDE config folder, so it does not run in yours."
+                        , actions = restore "Copy here" elsewhere.recovery ++ [ drop "Drop" ]
+                        , density = Widget.Dense
+                        }
+
+                ( Board.Dropped, _, _ ) ->
+                    EmptyState { kind = Widget.NoData, title = hosted.title ++ " is not in your widgets", text = "It was taken out of this config's list.", actions = [], density = Widget.Dense }
+
+                ( Board.Here, Building, Nothing ) ->
+                    building
+
+                ( Board.Here, Board.Live, Nothing ) ->
+                    building
+
+                ( Board.Here, Building, Just tree ) ->
+                    wired drawing scope hosted tree
+
+                ( Board.Here, Board.Live, Just tree ) ->
+                    wired drawing scope hosted tree
+
+                ( Board.Here, Kept _, Nothing ) ->
+                    building
+
+                ( Board.Here, Board.Waiting integration, _ ) ->
+                    waited integration
+
+                ( Board.Here, Broken (Protocol.IntegrationOff off), _ ) ->
+                    waited off.integration
+
+                ( Board.Here, Broken (Protocol.IntegrationFailed unlinked), _ ) ->
+                    waited unlinked.integration
+
+                ( Board.Here, Kept failure, Just tree ) ->
                     Stack Column
                         [ Notification { kind = Widget.Warning, title = "The last good version runs", subtitle = "The new source did not load: " ++ failureText failure }
                         , wired drawing scope hosted tree
                         ]
 
-                ( Broken failure, _ ) ->
+                ( Board.Here, Broken failure, _ ) ->
                     let
                         file =
                             "widgets/" ++ Protocol.widgetIdToString hosted.id ++ ".elm"

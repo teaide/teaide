@@ -206,12 +206,15 @@ type alias Pull =
     }
 
 
-{-| Whether a widget builds.
+{-| Whether a widget builds: it runs, it is building, it waits for the integration with this title to connect, it did not build, its file is no longer at this path, or another config folder made it at this path.
 -}
 type Built
     = Healthy
     | Building
+    | Waiting String
     | Broken
+    | Gone String
+    | Elsewhere String
 
 
 {-| Whether a widget's root is a whole screen or a card.
@@ -627,24 +630,46 @@ staged =
 widgets : Source (List Hosted)
 widgets =
     Source "widgets"
-        (Decode.list
-            (Decode.map3 Hosted
-                (Decode.field "name" Decode.string)
-                (Decode.map
-                    (\tag ->
-                        case tag of
-                            "live" ->
-                                Healthy
+        (Decode.map (List.filterMap identity)
+            (Decode.list
+                (Decode.field "built" Decode.string
+                    |> Decode.andThen
+                        (\tag ->
+                            let
+                                text key =
+                                    Decode.oneOf [ Decode.field key Decode.string, Decode.succeed "" ]
 
-                            "failed" ->
-                                Broken
+                                hosted built =
+                                    Decode.map Just
+                                        (Decode.map3 Hosted
+                                            (Decode.field "name" Decode.string)
+                                            built
+                                            (Decode.map (\root -> if root == "screen" then Screen else Card) (Decode.field "shape" Decode.string))
+                                        )
+                            in
+                            case tag of
+                                "dropped" ->
+                                    Decode.succeed Nothing
 
-                            _ ->
-                                Building
-                    )
-                    (Decode.field "built" Decode.string)
+                                "live" ->
+                                    hosted (Decode.succeed Healthy)
+
+                                "failed" ->
+                                    hosted (Decode.succeed Broken)
+
+                                "waiting" ->
+                                    hosted (Decode.map Waiting (text "integration"))
+
+                                "gone" ->
+                                    hosted (Decode.map Gone (text "path"))
+
+                                "elsewhere" ->
+                                    hosted (Decode.map Elsewhere (text "path"))
+
+                                _ ->
+                                    hosted (Decode.succeed Building)
+                        )
                 )
-                (Decode.map (\root -> if root == "screen" then Screen else Card) (Decode.field "shape" Decode.string))
             )
         )
         []

@@ -58,7 +58,7 @@ let interleaved stories =
 let scenario = Gen.(list_size (int_range 1 3) story >>= fun stories -> map (fun bodies -> (stories, bodies)) (interleaved stories))
 
 let events bodies = List.mapi (fun at body -> { Protocol.seq = at + 1; ts = float_of_int at; session = Session_id "s"; body }) bodies
-let source name bodies = Yojson.Safe.Util.to_list (List.assoc name (Widgets.Rows.sources (events bodies)))
+let source name bodies = Yojson.Safe.Util.to_list (List.assoc name (Widgets.Rows.sources ~standing:(fun _ -> Widgets.Standing.Here) (events bodies)))
 let field name json = Yojson.Safe.Util.(to_string (member name json))
 let print (stories, _) = String.concat " | " (List.map (fun story -> Printf.sprintf "%S %d workers %d asks" story.words (List.length story.workers) (List.length story.asks)) stories)
 
