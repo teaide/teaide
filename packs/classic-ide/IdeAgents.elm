@@ -150,26 +150,26 @@ view model =
                 waits agent decision =
                     case decision.waiting of
                         Bus.Question ->
-                            Widget.callout Widget.Warning
+                            Widget.agentCallout agent.title Widget.Warning
                                 (agent.title ++ " asks you")
                                 [ Widget.text decision.title
                                 , Widget.line (List.map (\option -> Widget.ruling (Widget.Answer decision.id option)) decision.options)
                                 ]
 
                         Bus.Consent ->
-                            Widget.callout Widget.Warning
+                            Widget.agentCallout agent.title Widget.Warning
                                 (agent.title ++ " wants to call " ++ decision.title)
                                 [ Widget.line [ Widget.ruling (Widget.Allow decision.id), Widget.ruling (Widget.Deny decision.id) ] ]
 
                         Bus.Review ->
-                            Widget.callout Widget.Info
+                            Widget.agentCallout agent.title Widget.Info
                                 (agent.title ++ ": a change waits for your review")
                                 [ Widget.text decision.title
                                 , Widget.line [ Widget.act (Open (Review decision.id)) "Review the change", Widget.ruling (Widget.Accept decision.id) ]
                                 ]
 
                         Bus.Conflict ->
-                            Widget.callout Widget.Error
+                            Widget.agentCallout agent.title Widget.Error
                                 (agent.title ++ ": merge conflict")
                                 [ Widget.text decision.title
                                 , Widget.line [ Widget.ruling (Widget.KeepBranch decision.id), Widget.ruling (Widget.TakeChange decision.id) ]

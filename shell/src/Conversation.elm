@@ -13,6 +13,7 @@ import Markdown
 import Modal
 import Skeleton
 import Protocol exposing (Citation, ContextItem, QuestionFault(..))
+import Ui.Notification
 
 
 {-| Who wrote a turn: a person with their Carbon tag colour, or the read-only session and its model.
@@ -256,7 +257,6 @@ view actions talk shown =
                                 [ Html.node "cds-link"
                                     [ attribute "href" "#"
                                     , attribute "size" "sm"
-                                    , attribute "title" citation.path
                                     , Html.Events.preventDefaultOn "click" (Decode.succeed ( actions.open citation, True ))
                                     ]
                                     [ Html.text
@@ -303,8 +303,8 @@ view actions talk shown =
 
                             Unanswered fault ->
                                 [ Html.node "cds-inline-notification"
-                                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "Not answered", attribute "subtitle" (faultText fault) ]
-                                    []
+                                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" (faultText fault) ]
+                                    [ Ui.Notification.title "Not answered" ]
                                 ]
                        )
                 )

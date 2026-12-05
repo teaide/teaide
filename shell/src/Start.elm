@@ -596,7 +596,7 @@ view config drawn =
                     at x
                         y
                         [ menuItem "Rename group" (event (Renaming (Naming index))) []
-                        , menuItem "Remove group" (event (Ungrouped index)) [ attribute "title" "Its tiles join the group before it" ]
+                        , menuItem "Remove group" (event (Ungrouped index)) []
                         ]
 
                 Unmenued ->

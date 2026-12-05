@@ -63,9 +63,12 @@ export const audit = (selector) => {
   for (const element of everything) {
     const style = getComputedStyle(element);
     const off = [];
+    // Carbon's data table pads a sm or md row's cells 7 px over and 6 px under (16 px less the row's 1 px rule): Carbon's
+    // own measure for its own component, not a spacing the shell chose
+    const carbonRow = element.matches("cds-table-cell, cds-table-header-cell") ? { top: 7, bottom: 6 } : {};
     for (const side of element.matches("cds-modal-heading, cds-modal-label") ? ["top", "bottom"] : ["top", "right", "bottom", "left"]) {
       const value = Math.abs(parseFloat(style[`padding-${side}`]));
-      if (!scale.has(Math.round(value))) off.push(`padding-${side} ${px(value)}`);
+      if (!scale.has(Math.round(value)) && carbonRow[side] !== Math.round(value)) off.push(`padding-${side} ${px(value)}`);
     }
     if (/flex|grid/.test(style.display))
       for (const property of ["row-gap", "column-gap"]) {
@@ -148,7 +151,7 @@ export const audit = (selector) => {
     if (other) file("C-TABLE-1", `${describe(table)}: its header row is ${px(tall)} px tall, a row ${px(other.getBoundingClientRect().height)} px`);
   }
 
-  const agentMade = '.wb-view[data-view="agent"] .w-spotlight, .wb-view[data-view="agent"] .w-turn, .wb-view[data-view="agent"] .w-callout, .wb-review-file, #queue cds-modal-body:not(:has(.consent-rights)), #notices .wb-decision, .w-thoughts';
+  const agentMade = '.wb-view[data-view="agent"] .w-spotlight, .wb-view[data-view="agent"] .w-turn, .wb-view[data-view="agent"] .w-callout, .wb-review-file, #queue cds-modal-body:not(:has(.consent-rights)), #notices [data-toast^="decision:"], #notices [data-toast^="consent:"], .w-thoughts';
   for (const content of [...(surface.matches(agentMade) ? [surface] : []), ...surface.querySelectorAll(agentMade)])
     if (shown(content) && !content.querySelector("cds-ai-label") && !content.closest("[ai-label]")?.querySelector(":scope > cds-ai-label")) file("C-AI-GEN-1", `${describe(content)} is agent-made and carries no AI label`);
 

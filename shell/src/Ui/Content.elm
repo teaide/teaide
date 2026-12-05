@@ -1,4 +1,4 @@
-module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), Typeface(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip, tooltip, truncated)
+module Ui.Content exposing (Copying(..), Maker(..), Snippet(..), Tip(..), Typeface(..), aiLabel, madeBy, clickableTile, code, codeSnippet, definition, tile, toggletip, tooltip, truncated)
 
 {-| Carbon's tile, code snippet, tooltip, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -7,6 +7,13 @@ import Html exposing (Html)
 import Html.Attributes exposing (attribute)
 import Html.Events
 import Ui
+
+
+{-| Who made a block: TeaIDE or a person, or an agent, whose block carries Carbon's AI label read as these words (C-AI-GEN-1).
+-}
+type Maker
+    = Made
+    | AgentMade String
 
 
 {-| Carbon's code snippet kinds.
@@ -75,6 +82,16 @@ codeSnippet kind copying code =
             )
             [ Html.text code ]
         )
+
+
+madeBy : Maker -> List (Html msg)
+madeBy maker =
+    case maker of
+        Made ->
+            []
+
+        AgentMade words ->
+            [ Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" words ] [] ]
 
 
 aiLabel : Tip -> { label : String, title : String, body : String } -> Ui.Block msg

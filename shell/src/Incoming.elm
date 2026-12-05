@@ -10,6 +10,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Review
+import Ui.Content
 import Widget exposing (Act(..), Ref(..))
 
 
@@ -225,6 +226,7 @@ view handlers incoming goal =
         Just preview ->
             Review.sheet
                 { id = "bring:" ++ goal.branch
+                , maker = Ui.Content.AgentMade "Written by an agent"
                 , arrange = handlers.arrange
                 , act = handlers.act
                 , presentation = handlers.presentation

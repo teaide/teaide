@@ -40,6 +40,7 @@ module Widget exposing
     , breadcrumb
     , bullets
     , button
+    , agentCallout
     , callout
     , choice
     , canvas
@@ -217,6 +218,13 @@ type Tone
     | Good
     | Attention
     | Danger
+
+
+{-| Who wrote a callout's words: the widget, or the agent named (the shell gives its callout Carbon's AI label).
+-}
+type Maker
+    = Made
+    | AgentMade String
 
 
 {-| A Carbon support role: Info is blue, Success green, Warning yellow, Error red.
@@ -701,7 +709,7 @@ type Widget msg
       -- A dense row of a list: icon, title, second line, a fact at the right, its action; a participant's face leads it.
     | ListRow { face : Maybe { name : String, color : Color }, icon : Maybe Icon, title : String, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) }
       -- A block with a coloured edge that asks for attention: a label over its content.
-    | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Callout { kind : Support, label : String, body : List (Widget msg), maker : Maker }
       -- The body of the item the person chose under the host key (Action.Choose), else of the fallback: each person who looks sees their own choice.
     | Choice { host : String, fallback : String, choices : List { key : String, body : Widget msg } }
       -- A decision only the person makes, drawn by the shell.
@@ -1752,7 +1760,12 @@ participant spec =
 
 callout : Support -> String -> List (Widget msg) -> Widget msg
 callout kind name body =
-    Callout { kind = kind, label = name, body = body }
+    Callout { kind = kind, label = name, body = body, maker = Made }
+
+
+agentCallout : String -> Support -> String -> List (Widget msg) -> Widget msg
+agentCallout agent kind name body =
+    Callout { kind = kind, label = name, body = body, maker = AgentMade agent }
 
 
 choice : String -> String -> List ( String, Widget msg ) -> Widget msg

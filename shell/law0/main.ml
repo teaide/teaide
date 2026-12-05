@@ -63,7 +63,7 @@ let () =
           | [] ->
               Out_channel.with_open_bin baseline_file (fun channel ->
                   Out_channel.output_string channel (Law0.to_baseline counts));
-              [ Law0.Own_class; Style; Div; Span; Css ]
+              [ Law0.Own_class; Style; Div; Span; Css; Title; Unsized ]
               |> List.map (fun metric -> Printf.sprintf "%s %d" (Law0.metric_name metric) (Law0.total metric counts))
               |> String.concat ", "
               |> ( ^ ) "law 0: "

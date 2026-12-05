@@ -291,7 +291,7 @@ header brand menus actions navigation =
 
         sideDropdown named =
             Html.node "cds-side-nav-menu"
-                [ attribute "title" named.trigger ]
+                [ Html.Attributes.property "title" (Json.Encode.string named.trigger) ]
                 (glyph "title-icon" named.glyph
                     :: List.filterMap
                         (\each ->

@@ -9,6 +9,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Problem(..))
+import Ui.Notification
 
 
 {-| Whether this device gets push notifications, or why it cannot.
@@ -230,10 +231,9 @@ view wrap form =
                         , attribute "kind" "error"
                         , attribute "low-contrast" ""
                         , attribute "hide-close-button" ""
-                        , attribute "title" "Not paired"
                         , attribute "subtitle" (problemText problem)
                         ]
-                        []
+                        [ Ui.Notification.title "Not paired" ]
                     ]
 
                 _ ->

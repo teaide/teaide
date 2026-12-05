@@ -12,6 +12,8 @@ import Debugging
 import Modal
 import Protocol exposing (Command(..))
 import Widget
+import Ui.Notification
+import Ui.Products
 
 
 {-| A line and a column, from 1, the column in characters.
@@ -1806,7 +1808,7 @@ view model =
             Blank ->
                 Html.div [ class "board-empty" ]
                     [ Html.node "clabs-empty-state"
-                        [ attribute "title" "Open a file"
+                        [ Ui.Products.emptyTitle "Open a file"
                         , attribute "subtitle" "Press Space to find a file, pick one in the Explorer widget, or follow a link from a widget. ⌘T finds a symbol."
                         , attribute "kind" "noData"
                         , attribute "size" "lg"
@@ -1934,8 +1936,8 @@ groups wrap documents model editing laid =
 
                                 Just (Uncompared reason) ->
                                     Html.node "cds-inline-notification"
-                                        [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The commit could not be read", attribute "subtitle" reason ]
-                                        []
+                                        [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" reason ]
+                                        [ Ui.Notification.title "The commit could not be read" ]
 
                                 _ ->
                                     Widget.view (Widget.Skeleton 12)
@@ -2350,7 +2352,7 @@ dialogs model =
         Acting acting ->
             Modal.view { name = "code-actions", label = "Code actions", heading = "Quick fixes and refactorings", size = Modal.Medium, close = Dismissed }
                 [ if List.isEmpty acting.actions then
-                    Html.node "clabs-empty-state" [ attribute "title" "No code actions here", attribute "subtitle" "Move the cursor to a problem or a name and try again.", attribute "kind" "noData", attribute "size" "sm" ] []
+                    Html.node "clabs-empty-state" [ Ui.Products.emptyTitle "No code actions here", attribute "subtitle" "Move the cursor to a problem or a name and try again.", attribute "kind" "noData", attribute "size" "sm" ] []
 
                   else
                     Html.node "cds-contained-list"
@@ -2417,8 +2419,8 @@ editor blame visibility group tab buffer =
 
             Unopenable reason ->
                 [ Html.node "cds-inline-notification"
-                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" "The file did not open", attribute "subtitle" reason ]
-                    []
+                    [ attribute "kind" "error", attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" reason ]
+                    [ Ui.Notification.title "The file did not open" ]
                 ]
 
             Open contents ->
@@ -2429,11 +2431,11 @@ editor blame visibility group tab buffer =
                             , attribute "low-contrast" ""
                             , attribute "inline" ""
                             , attribute "hide-close-button" ""
-                            , attribute "title" "The file changed on disk"
                             , attribute "subtitle" ("Someone wrote " ++ tab.path ++ " after you opened it (now " ++ String.left 8 conflict.version ++ "). Overwrite it with your text, or reload and lose your edits.")
                             , class "code-conflict"
                             ]
-                            [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (Overwrite tab.path) ] [ Html.text "Overwrite" ]
+                            [ Ui.Notification.title "The file changed on disk"
+                            , Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (Overwrite tab.path) ] [ Html.text "Overwrite" ]
                             , Html.node "cds-button" [ attribute "slot" "action", attribute "kind" "ghost", attribute "size" "sm", Html.Events.onClick (Reload tab.path) ] [ Html.text "Reload" ]
                             ]
 
@@ -2479,10 +2481,10 @@ editor blame visibility group tab buffer =
                                                 [ attribute "data-fit" "fits" ]
 
                                             OneSided ->
-                                                [ attribute "data-fit" "one-sided", attribute "title" "Shown inline: an added or deleted file has only one side." ]
+                                                [ attribute "data-fit" "one-sided", attribute "aria-description" "Shown inline: an added or deleted file has only one side." ]
 
                                             Narrow ->
-                                                [ attribute "data-fit" "narrow", attribute "title" "Shown inline: this pane is narrower than 720 px, too narrow for two columns." ]
+                                                [ attribute "data-fit" "narrow", attribute "aria-description" "Shown inline: this pane is narrower than 720 px, too narrow for two columns." ]
                                        )
                                     ++ [ Html.Events.on "cds-content-switcher-selected"
                                             (Decode.at [ "detail", "item", "value" ] Decode.string
@@ -3039,7 +3041,6 @@ side panes pane active symbols references problems tree =
                             , attribute "kind" "info"
                             , attribute "low-contrast" ""
                             , attribute "hide-close-button" ""
-                            , attribute "title" (heading unavailable.direction)
                             , attribute "subtitle"
                                 (case unavailable.problem of
                                     "unsupported" ->
@@ -3052,7 +3053,7 @@ side panes pane active symbols references problems tree =
                                         "The language server did not answer (" ++ other ++ ")."
                                 )
                             ]
-                            []
+                            [ Ui.Notification.title (heading unavailable.direction) ]
 
                     Rooted rooted ->
                         let

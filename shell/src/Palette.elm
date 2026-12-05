@@ -13,6 +13,7 @@ import Modal
 import Ranking
 import Protocol
 import Skeleton
+import Ui.Products
 
 
 {-| Where the palette floats: centred as a Carbon modal over the built-in screens, or dropped from a workspace pack's command centre as a floating layer with key chips (visual.md 2.11).
@@ -716,7 +717,7 @@ option placement wanted chosen numbered =
                     Html.text ""
 
                   else
-                    Html.span [ class "cds--type-code-01 palette-folder", attribute "title" (String.join "/" folders) ]
+                    Html.span [ class "cds--type-code-01 palette-folder" ]
                         [ Html.span [ class "palette-folder-head" ]
                             (if String.isEmpty head then
                                 []
@@ -789,7 +790,7 @@ option placement wanted chosen numbered =
                         ( name, folders ) =
                             split symbol.path
                       in
-                      Html.span [ class "cds--type-code-01 palette-folder", attribute "title" (symbol.path ++ ":" ++ String.fromInt symbol.line) ]
+                      Html.span [ class "cds--type-code-01 palette-folder" ]
                         [ Html.span [ class "palette-folder-head" ] [ Html.text (symbol.kind ++ " · " ++ String.concat (List.map (\folder -> folder ++ "/") folders)) ]
                         , Html.span [ class "palette-folder-tail" ] [ Html.text (name ++ ":" ++ String.fromInt symbol.line) ]
                         ]
@@ -885,7 +886,7 @@ view context wiring model =
                             ""
 
                 empty title =
-                    Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
+                    Html.node "clabs-empty-state" [ Ui.Products.emptyTitle title, attribute "subtitle" "Try a shorter or different part of the name.", attribute "kind" "notFound", attribute "size" "sm" ] []
             in
             Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                 [ Html.node "cds-search"

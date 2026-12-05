@@ -237,7 +237,7 @@ view config drawn =
                 , Html.Events.on "dblclick" (Decode.succeed (config.event (Arranged Tiling.ToggleMonocle)))
                 ]
                 [ Widget.icon (Maybe.withDefault "document" (Maybe.map .icon found)) [ class "wb-tile-icon" ]
-                , Html.span [ class "wb-tile-title cds--type-label-01", attribute "title" title ] [ Html.text title ]
+                , Html.span [ class "wb-tile-title cds--type-label-01" ] [ Html.text title ]
                 , case Maybe.map .mark found of
                     Just Dirty ->
                         Widget.icon "circle--filled" [ class "wb-tile-dirty", attribute "aria-label" "Unsaved" ]

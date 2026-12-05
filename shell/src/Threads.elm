@@ -12,6 +12,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Skeleton
 import Widget
+import Ui.Products
 
 
 type Listing
@@ -259,7 +260,7 @@ view place wrap panel =
                                     (\who ->
                                         case who of
                                             Person person ->
-                                                Just (Html.node "cds-user-avatar" [ attribute "name" person.name, attribute "size" "sm", attribute "title" person.name ] [])
+                                                Just (Html.node "cds-user-avatar" [ attribute "name" person.name, attribute "size" "sm" ] [])
 
                                             Assistant _ ->
                                                 Nothing
@@ -359,7 +360,7 @@ view place wrap panel =
                     , case ( panel.rows, panel.query ) of
                         ( [], "" ) ->
                             Html.node "clabs-empty-state"
-                                [ attribute "title" "No threads here yet"
+                                [ Ui.Products.emptyTitle "No threads here yet"
                                 , attribute "subtitle" "Switch the command line to Ask and ask about the project: every question starts a thread you can follow up, fork and share."
                                 , attribute "kind" "noData"
                                 , attribute "size" "sm"
@@ -369,7 +370,7 @@ view place wrap panel =
 
                         ( [], _ ) ->
                             Html.node "clabs-empty-state"
-                                [ attribute "title" "No thread matches"
+                                [ Ui.Products.emptyTitle "No thread matches"
                                 , attribute "subtitle" "Every word of the search must start a word of the thread. Try fewer or shorter words."
                                 , attribute "kind" "noData"
                                 , attribute "size" "sm"

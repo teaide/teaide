@@ -45,14 +45,6 @@ cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { d
    line tabs, takes the bar height, so a pane's tabs, fields and buttons line up with its 32 px header; a modal keeps md */
 .wb :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-07); }
 .wb cds-modal :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-08); }
-/* Toasts (errors, and decisions that cannot wait) sit at the bottom right of the editor area, as VS Code's do: never
-   over the docks, the agent pane, the editor tabs or the header's menus; at most two decisions show at once */
-#notices.wb-notices { z-index: 7000; inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
-.wb .wb-editors { anchor-name: --wb-editors; }
-@supports (anchor-name: --wb-editors) {
-  #notices.wb-notices { position-anchor: --wb-editors; inset-block-start: auto; inset-block-end: calc(anchor(bottom) + var(--cds-spacing-03)); inset-inline-end: calc(anchor(right) + var(--cds-spacing-03)); max-inline-size: calc(anchor-size(width) - 2 * var(--cds-spacing-03)); }
-}
-#notices.wb-notices cds-actionable-notification { max-inline-size: 100%; }
 
 .wb-view { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; }
 .wb-view[hidden] { display: none; }
@@ -125,7 +117,10 @@ cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { d
 .wb .cds--stack-vertical > .cds--stack-horizontal:has(> cds-button[kind$="ghost"]):not(:has(> :not(cds-button[kind$="ghost"]))) > cds-button { margin-inline-start: 0; }
 /* A button never shrinks under its label: the row of buttons wraps instead of breaking a word */
 .cds--stack-horizontal > :is(cds-button, cds-icon-button) { min-inline-size: max-content; }
-/* A stack spaces its checkboxes and radios by its own gap; Carbon's 6 px under each would put them 14 px apart */
+/* Carbon keeps 6 px under each checkbox, off its own spacing scale (C-SPACE-1): a lone checkbox keeps none, a group's
+   boxes stand 4 px apart, and a stack spaces its checkboxes and radios by its own gap */
+cds-checkbox { margin-block-end: 0; }
+cds-checkbox-group > cds-checkbox:not(:last-child) { margin-block-end: var(--cds-spacing-02); }
 .cds--stack-vertical > :is(cds-checkbox, cds-radio-button) { margin-block-end: 0; }
 /* A screen's page header drawn in a card keeps the card's inset instead of adding its grid's own */
 .cds--tile .cds--page-header .cds--css-grid { padding-inline: 0; }
@@ -287,13 +282,13 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 :is(.w-face-mark, .w-row-face)[data-hue="cool-gray"] { --w-face-hue: var(--w-cool-gray); }
 .w-face-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02)); inset-block-end: calc(-1 * var(--cds-spacing-02)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: var(--w-face-ring); line-height: 0; }
 .w-face-mark-sm > .w-face-badge { display: none; }
-.w-face-mark-md > .w-face-badge svg { inline-size: var(--cds-spacing-04); block-size: var(--cds-spacing-04); }
+.w-face-mark-md > .w-face-badge svg { inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); }
 @media (prefers-reduced-motion: no-preference) { .w-face-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
 
 /* A row of faces: people, a hairline, then agents; each name and what it does under its face, on the face's left edge
    (the row's first face on the column's edge), one line each. Where the row has no room for names they wait in each
    face's title, the faces stand closer, and a row too long for its place wraps rather than runs off. */
-.w-faces { container: faces / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--cds-spacing-03) clamp(var(--cds-spacing-03), 2.5cqi, var(--cds-spacing-06)); padding-block: var(--cds-spacing-03); }
+.w-faces { container: faces / inline-size; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--cds-spacing-03) var(--cds-spacing-04); padding-block: var(--cds-spacing-03); }
 .w-face { display: grid; flex: 1 1 6rem; justify-items: start; gap: var(--cds-spacing-02); min-inline-size: var(--cds-spacing-10); max-inline-size: 10rem; text-align: start; }
 /* Every face in the row sits in a thin ring of its own, cut out of the surface; the face the moment belongs to is
    ringed in its colour. */
@@ -519,7 +514,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-evidence { display: grid; grid-template-columns: minmax(0, 1fr); }
 .wb-evidence-head { display: flex; align-items: start; gap: var(--cds-spacing-03); padding-block: var(--cds-spacing-03); padding-inline-end: var(--cds-spacing-05); border-block-end: 1px solid var(--wb-line); }
 .wb-evidence-head > .w-row { flex: 1 1 auto; }
-.wb-ai-label { flex: none; margin-block-start: var(--cds-spacing-02); }
+.wb-evidence-head > cds-ai-label { flex: none; margin-block-start: var(--cds-spacing-02); }
 .wb-evidence-claim { padding: var(--cds-spacing-05); margin: 0; border-block-end: 1px solid var(--wb-line); }
 .wb-review-hunk { padding: var(--cds-spacing-02) var(--cds-spacing-05); background: var(--cds-layer-02); color: var(--cds-text-secondary); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .wb-evidence-vendor { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03); padding: var(--cds-spacing-03) var(--cds-spacing-05) 0; }

@@ -10,6 +10,8 @@ import Html.Keyed
 import Modal
 import Skeleton
 import Protocol exposing (Body(..), DeviceId, Event, Reach(..), deviceIdToString)
+import Ui.Notification
+import Ui.Products
 
 
 {-| Whether a device gets push notifications.
@@ -109,13 +111,13 @@ view actions offer devices =
 
         notification kind title subtitle =
             Html.node "cds-inline-notification"
-                [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ]
-                []
+                [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ]
+                [ Ui.Notification.title title ]
 
         listing =
             if List.isEmpty devices then
                 Html.node "clabs-empty-state"
-                    [ attribute "title" "No phone is paired"
+                    [ Ui.Products.emptyTitle "No phone is paired"
                     , attribute "subtitle" "Pair a phone to review diffs, answer agents and allow calls while you are away from this computer."
                     , attribute "kind" "noData"
                     , attribute "size" "sm"

@@ -10,6 +10,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Review
+import Ui.Content
 import Widget exposing (Act(..), Ref(..))
 
 
@@ -613,6 +614,7 @@ view handlers changes =
             Html.div [ class "wb-changes" ]
                 (Review.sheet
                     { id = "changes"
+                    , maker = Ui.Content.Made
                     , arrange = handlers.arrange
                     , act = handlers.act
                     , presentation = handlers.presentation

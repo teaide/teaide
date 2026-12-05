@@ -892,7 +892,7 @@ view model =
 
         input identity label placeholder value typed =
             Html.node "cds-text-input"
-                [ id identity
+                [ id identity, attribute "size" "md"
                 , attribute "label" label
                 , attribute "placeholder" placeholder
                 , property "value" (Encode.string value)

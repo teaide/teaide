@@ -79,7 +79,7 @@ view config =
                 , Html.Events.preventDefaultOn "mousedown" (Decode.succeed ( row.chosen, True ))
                 ]
                 [ Widget.icon row.icon [ class "sp-option-icon" ]
-                , Html.span [ class "sp-option-title cds--type-body-compact-01", attribute "title" row.title ] [ Html.text row.title ]
+                , Html.span [ class "sp-option-title cds--type-body-compact-01" ] [ Html.text row.title ]
                 , Html.span [ class "sp-option-end" ]
                     ((case row.detail of
                         Just (Place text) ->

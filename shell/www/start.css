@@ -18,8 +18,6 @@
 :root[data-theme="g10"] .wb.st { --st-mix: 40%; --st-mix-hover: 55%; }
 .wb.st:not([data-showing="start"]) { grid-template-rows: var(--cds-spacing-07) minmax(0, 1fr); }
 
-/* Toasts sit at the bottom right, over the start screen's empty corner, never over the bar */
-.wb.st #notices.wb-notices { inset-block: auto var(--cds-spacing-05); inset-inline: auto var(--cds-spacing-05); }
 
 /* Bars. The start bar is three regions on one 32 px line, 16 px in from the window's edges: the place and the workspace
    at the left, the command centre in the middle (32 rem at most, centred on the window while the sides leave room), and
@@ -61,23 +59,23 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 
 /* Body: the start screen or the app */
 .st-body { position: relative; display: block; min-block-size: 0; min-inline-size: 0; overflow: hidden; }
-/* The start screen is one grid of square cells with one 8 px gutter. A group is six cells wide, and the next group
-   starts one cell further on, so every tile edge on the screen sits on the same column lines. As many groups stand
+/* The start screen: groups of square cells with one 8 px gutter. A group is six cells wide, and groups stand 48 px
+   apart (spacing-09, C-SPACE-1). As many groups stand
    side by side as fit with cells of 4 rem at least (1 under 58 rem, 2 under 89.5 rem, 3 under 121 rem, else 4), never
    more than there are groups; the cells then grow to fill the width, up to 7.5 rem, and the grid is centred when they
    can grow no more. The narrow form (a phone, a tablet) has groups four cells wide: one column of them, two from 36 rem. */
 .st-screen { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: var(--cds-spacing-07) var(--cds-spacing-07) var(--cds-spacing-10); container-type: inline-size; }
 .st-screen > * {
   --st-fit: 1;
-  --st-across: calc(7 * min(var(--st-fit), var(--st-count, 1)) - 1);
-  --st-cell: clamp(4rem, (100cqi - (var(--st-across) - 1) * var(--st-gap)) / var(--st-across) - 0.05px, 7.5rem);
+  --st-side: min(var(--st-fit), var(--st-count, 1));
+  --st-cell: clamp(4rem, (100cqi - (var(--st-side) - 1) * var(--cds-spacing-09) - 5 * var(--st-side) * var(--st-gap)) / (6 * var(--st-side)) - 0.05px, 7.5rem);
   --st-pitch: calc(var(--st-cell) + var(--st-gap));
   --st-group: calc(6 * var(--st-pitch) - var(--st-gap));
 }
 @container (min-width: 58rem) { .st-screen > * { --st-fit: 2; } }
 @container (min-width: 89.5rem) { .st-screen > * { --st-fit: 3; } }
 @container (min-width: 121rem) { .st-screen > * { --st-fit: 4; } }
-.st-groups { display: grid; grid-template-columns: repeat(auto-fill, var(--st-group)); gap: var(--cds-spacing-07) calc(var(--st-pitch) + var(--st-gap)); align-items: start; justify-content: center; }
+.st-groups { display: grid; grid-template-columns: repeat(auto-fill, var(--st-group)); gap: var(--cds-spacing-07) var(--cds-spacing-09); align-items: start; justify-content: center; }
 .st-group { display: flex; flex-direction: column; gap: var(--cds-spacing-03); min-inline-size: 0; }
 .st-group-head { block-size: var(--cds-spacing-07); display: flex; align-items: center; }
 .st-group-name { all: unset; box-sizing: border-box; max-inline-size: calc(100% + var(--cds-spacing-02)); block-size: var(--cds-spacing-07); margin-inline-start: calc(-1 * var(--cds-spacing-02)); padding-inline: var(--cds-spacing-02); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); cursor: text; }
@@ -207,9 +205,7 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 
 /* A phone: one column of groups four cells wide, the cell a quarter of the width */
 .st-narrow .st-screen { padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-10); }
-/* On a phone a toast stands over the foot of the screen: the screen scrolls far enough that no tile stays under it */
-body:has(#notices :is(cds-actionable-notification, cds-toast-notification)) .st-narrow .st-screen { padding-block-end: calc(var(--cds-spacing-10) + 10rem); }
-.st-narrow .st-screen > * { --st-fit: 1; --st-across: calc(5 * min(var(--st-fit), var(--st-count, 1)) - 1); --st-cell: calc((100cqi - (var(--st-across) - 1) * var(--st-gap)) / var(--st-across) - 0.05px); --st-group: calc(4 * var(--st-pitch) - var(--st-gap)); }
+.st-narrow .st-screen > * { --st-fit: 1; --st-side: min(var(--st-fit), var(--st-count, 1)); --st-cell: calc((100cqi - (var(--st-side) - 1) * var(--cds-spacing-09) - 3 * var(--st-side) * var(--st-gap)) / (4 * var(--st-side)) - 0.05px); --st-group: calc(4 * var(--st-pitch) - var(--st-gap)); }
 @container (min-width: 36rem) { .st-narrow .st-screen > * { --st-fit: 2; } }
 @media (max-width: 80rem) { .st-said { max-inline-size: 14rem; } }
 @media (max-width: 71.98rem) {
@@ -218,7 +214,6 @@ body:has(#notices :is(cds-actionable-notification, cds-toast-notification)) .st-
 }
 @media (max-width: 55.98rem) { .st-startbar .wb-keys { display: none; } }
 @media (max-width: 41.98rem) {
-  .wb.st #notices.wb-notices { inset-block: auto var(--cds-spacing-05); inset-inline: var(--cds-spacing-05); inline-size: auto; }
   .st-startbar { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: var(--cds-spacing-02); }
   .st-startbar .st-search > span:not(.wb-keys), .st-startbar .st-said-host, .st-appbar .wb-presets { display: none; }
   .st-startbar .st-centre { justify-content: flex-end; }

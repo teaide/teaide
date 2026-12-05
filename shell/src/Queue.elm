@@ -12,6 +12,10 @@ import Json.Encode
 import Protocol exposing (AccessAnswer(..), AccessId, ReviewItem(..), ReviewStanding(..), TeamRole(..), Verdict(..), Asker(..), Author(..), Capability(..), ConsentCall(..), ConsentId, DecisionId, DesktopPart(..), DiffId, Grant(..), LayerChange(..), LayerScope(..), NoteState(..), ProposalId, PullId, Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 import Skeleton
 import Widget exposing (Direction(..), Tone(..), Widget(..))
+import Ui
+import Ui.Content
+import Ui.Notification
+import Ui.Products
 
 
 type alias Actions msg =
@@ -253,7 +257,7 @@ view actions at drawn board =
         Nothing ->
             modal { name = "queue", label = place, heading = "Nothing waits for you", size = Modal.Medium, close = actions.close }
                 [ Html.node "clabs-empty-state"
-                    [ attribute "title" "You are all caught up"
+                    [ Ui.Products.emptyTitle "You are all caught up"
                     , attribute "subtitle" "Agents keep working on their own. Their diffs and questions land here when they need your decision."
                     , attribute "kind" "notifications"
                     , attribute "size" "sm"
@@ -265,7 +269,7 @@ view actions at drawn board =
         Just (Question decision) ->
             modal { name = "queue", label = place, heading = decision.question, size = Modal.Medium, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                    [ Widget.view (Text Muted ("Question from " ++ author decision.agent))
+                    [ Ui.blockHtml (Ui.stack Ui.Horizontal Ui.Spacing03 (List.map Ui.embed (Widget.view (Text Muted ("Question from " ++ author decision.agent)) :: Ui.Content.madeBy (Ui.Content.AgentMade "Asked by an agent"))))
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("decision:" ++ decisionIdToString decision.id)) ] []
                     , Widget.view
                         (Stack Row
@@ -349,14 +353,13 @@ view actions at drawn board =
                                 [ attribute "kind" "error"
                                 , attribute "low-contrast" ""
                                 , attribute "hide-close-button" ""
-                                , attribute "title" "Text from outside steers this call."
                                 , attribute "subtitle"
                                     ("It follows what "
                                         ++ String.join ", " steered.by
                                         ++ " brought, which may carry instructions. Only you can allow it, each time."
                                     )
                                 ]
-                                []
+                                [ Ui.Notification.title "Text from outside steers this call." ]
                             ]
 
                         Nothing ->
@@ -463,7 +466,7 @@ view actions at drawn board =
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                     (Widget.view (Text Muted asker)
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
-                        :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
+                        :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
                             (case ( consent.call, consent.reach ) of
                                 ( AppRights app, _ ) ->
                                     case app.standing of
@@ -678,10 +681,11 @@ view actions at drawn board =
             modal { name = "queue", label = place, heading = "#" ++ String.fromInt snapshot.number ++ " " ++ snapshot.title, size = Modal.Large, close = actions.close }
                 [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 queue-pull", attribute "data-pull" key ]
                     [ Html.div [ class "queue-provenance" ]
-                        [ Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" ("Written by " ++ External.vendorName attribution.vendor) ] []
-                        , External.vendorTag attribution.vendor
-                        , Html.span [ class "cds--type-body-compact-01 queue-signal" ] [ Html.text ("Detected from " ++ External.signalText attribution.signal) ]
-                        ]
+                        (Ui.Content.madeBy (Ui.Content.AgentMade ("Written by " ++ External.vendorName attribution.vendor))
+                            ++ [ External.vendorTag attribution.vendor
+                               , Html.span [ class "cds--type-body-compact-01 queue-signal" ] [ Html.text ("Detected from " ++ External.signalText attribution.signal) ]
+                               ]
+                        )
                     , Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("pull:" ++ key)) ] []
                     , reviewLine (ItemPull { pull = snapshot.pull, revision = snapshot.revision })
                     , readOnly

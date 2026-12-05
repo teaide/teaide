@@ -133,6 +133,7 @@ module Widget exposing
     , breadcrumb
     , bullets
     , button
+    , agentCallout
     , callout
     , choice
     , canvas
@@ -932,6 +933,8 @@ row : { icon : Maybe Icon, title : String, detail : String, meta : String, pick 
 participant : { name : String, color : Color, state : Icon, detail : String, meta : String, pick : Pick, run : Maybe (Action msg) } -> Widget msg
 
 callout : Support -> String -> List (Widget msg) -> Widget msg
+
+agentCallout : String -> Support -> String -> List (Widget msg) -> Widget msg
 
 choice : String -> String -> List ( String, Widget msg ) -> Widget msg
 

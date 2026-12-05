@@ -274,26 +274,26 @@ const answer = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText:
 check("the agent's question comes with its options as the person's rulings", await answer.first().waitFor({ timeout: 60000 }).then(() => true, () => false));
 check("the status bar counts what waits, live", await settled(() => /^[1-9]\d* needs? you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? ""), null, 10000), await page.locator('[data-status="waiting"]').innerText());
 check("the token count in the status bar moves", await settled(() => !/^0 tokens/.test(document.querySelector('[data-status="tokens"]')?.textContent ?? "0 tokens"), null, 10000), await page.locator('[data-status="tokens"]').innerText());
-// a decision that cannot wait: while the agent pane shows it, nothing repeats it; out of sight, an actionable toast at the
-// editor area's bottom right, never over the docks or the editor tabs
-const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
+// a decision that cannot wait: while the agent pane shows it, nothing repeats it; out of sight, an actionable toast in the
+// one toast host, at the top right under the header (C-P-NOTIF-4)
+const decisionToast = '#notices cds-actionable-notification[data-toast^="decision:"]';
 await page.waitForTimeout(1000);
 check("while the agent pane shows the question, no toast repeats it", await page.evaluate((selector) => !document.querySelector(selector), decisionToast));
 await page.locator('[data-region="right"] [data-dock-close]').first().click();
 check("with the agent pane out of sight, a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 const toastPlace = await page.evaluate((selector) => {
   const box = (element) => element?.getBoundingClientRect().toJSON();
-  return { toast: box(document.querySelector(selector)), editors: box(document.querySelector(".wb-editors")), tabs: box(document.querySelector(".code-group #code-tabs")), toasts: document.querySelectorAll("#notices .wb-decision").length };
+  return { toast: box(document.querySelector(selector)), header: box(document.querySelector(".wb-header, cds-header")), width: innerWidth, toasts: document.querySelectorAll('#notices :is([data-toast^="decision:"], [data-toast^="consent:"], [data-toast^="access:"])').length };
 }, decisionToast);
 check(
-  "the decision toast sits over the editor area, not over the docks or the editor tabs",
-  !!toastPlace.toast && !!toastPlace.editors && toastPlace.toast.right <= toastPlace.editors.right + 1 && toastPlace.toast.left >= toastPlace.editors.left - 1 && toastPlace.toast.top >= toastPlace.editors.top - 1 && toastPlace.toast.bottom <= toastPlace.editors.bottom + 1 && (!toastPlace.tabs || toastPlace.toast.top >= toastPlace.tabs.bottom),
+  "the decision toast sits at the top right, 16 px in, under the header",
+  !!toastPlace.toast && Math.abs(toastPlace.width - 16 - toastPlace.toast.right) <= 1 && (!toastPlace.header || toastPlace.toast.top >= toastPlace.header.bottom + 15) && toastPlace.toast.top <= 48 + 16 + 1,
   JSON.stringify(toastPlace),
 );
 check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
 check("a decision toast does not take the focus from what the person is doing", await page.evaluate(() => !document.querySelector("#notices")?.contains(document.activeElement)), await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 120) ?? ""));
 await shoot("code-question-1440");
-check("the toast names the agent that asks, and offers its chat", await page.evaluate((selector) => / asks you$/.test(document.querySelector(selector)?.getAttribute("title") ?? "") && /^An agent/.test(document.querySelector(selector)?.getAttribute("title") ?? "") === false && document.querySelector(`${selector} cds-actionable-notification-button`)?.textContent === "Open chat", decisionToast), await page.evaluate((selector) => document.querySelector(selector)?.getAttribute("title") ?? "", decisionToast));
+check("the toast names the agent that asks, and offers its chat", await page.evaluate((selector) => / asks you$/.test(document.querySelector(selector)?.querySelector("[slot=title]")?.textContent.trim() ?? "") && /^An agent/.test(document.querySelector(selector)?.querySelector("[slot=title]")?.textContent.trim() ?? "") === false && document.querySelector(`${selector} cds-actionable-notification-button`)?.textContent === "Open chat", decisionToast), await page.evaluate((selector) => document.querySelector(selector)?.querySelector("[slot=title]")?.textContent.trim() ?? "", decisionToast));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
 check("Open chat shows the agents' chat with the question inline, and the toast goes", await settled((selector) => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility() && /Yes, both routes/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? "") && !document.querySelector(selector), decisionToast, 5000));
 await page.locator('[data-region="right"] [data-dock-close]').first().click();

@@ -173,7 +173,7 @@ await page.locator("#pin .pin-action").click();
 check("Pin as widget turns the shown result into a live widget", await drawn("JiraSearchJiraIssuesUsingJql2", "cds-table-row"));
 check(
   "the shell says the widget was created",
-  await page.waitForFunction(() => [...document.querySelectorAll("#notices .notice")].some((n) => /was created/.test(n.getAttribute("subtitle") ?? "")), null, { timeout: 5000 }).then(() => true, () => false),
+  await page.waitForFunction(() => [...document.querySelectorAll('#notices [data-toast^="notice:"]')].some((n) => /was created/.test(n.getAttribute("subtitle") ?? "")), null, { timeout: 5000 }).then(() => true, () => false),
 );
 
 check("no requests outside the core origin", foreign.length === 0, JSON.stringify(foreign));

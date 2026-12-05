@@ -136,10 +136,22 @@ type Room
     | InLauncher
 
 
-{-| What a ruling's buttons read from the board: whether the diff, decision, consent, conflict or pull still waits.
+{-| The one call a surface draws as its primary button (C-BUTTON-1); every other call that would be primary is secondary.
+-}
+type Lead
+    = QuestionLeads String
+    | DiffLeads String
+    | ConsentLeads String
+    | ConflictLeads String
+    | PullLeads String
+    | GoalLeads
+
+
+{-| What a ruling's buttons read from the board: whether the diff, decision, consent, conflict or pull still waits, and which call leads.
 -}
 type alias Rulings =
-    { diffs : Dict String Board.Diff
+    { lead : Lead
+    , diffs : Dict String Board.Diff
     , decisions : Dict String Board.Decision
     , consents : Dict String Board.Consent
     , conflicts : Dict String Board.Conflict
@@ -4558,7 +4570,27 @@ rearranged layout changes model =
 
 rulings : Board -> Aim.Next -> Tuning -> Maybe { a | person : String, role : Protocol.TeamRole } -> Rulings
 rulings board next tuning me =
-    { diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents, next = next, tuning = tuning, pins = board.pins, wheels = board.wheels, me = Maybe.map (\found -> { person = found.person, role = found.role }) me }
+    let
+        firstOpen found =
+            List.head (Dict.keys (Dict.filter (\_ each -> each.resolution == Board.Open) found))
+    in
+    { lead =
+        List.foldr (\( leads, key ) fallback -> Maybe.withDefault fallback (Maybe.map leads key))
+            GoalLeads
+            [ ( QuestionLeads, firstOpen board.decisions ), ( DiffLeads, firstOpen board.diffs ), ( ConsentLeads, firstOpen board.consents ), ( ConflictLeads, firstOpen board.conflicts ), ( PullLeads, firstOpen board.pulls ) ]
+    , diffs = board.diffs, decisions = board.decisions, consents = board.consents, conflicts = board.conflicts, pulls = board.pulls, goals = board.goals, agents = board.agents, next = next, tuning = tuning, pins = board.pins, wheels = board.wheels, me = Maybe.map (\found -> { person = found.person, role = found.role }) me }
+
+
+leadingOn : String -> Rulings -> Rulings
+leadingOn key found =
+    { found
+        | lead =
+            if Dict.member key found.pulls then
+                PullLeads key
+
+            else
+                DiffLeads key
+    }
 
 
 runningGoal : Board -> String -> Maybe Halt
@@ -4836,7 +4868,7 @@ composing reads =
                                             [ Widget.icon "at" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Mention a file, symbol, terminal, commit or problem" ] ]
                                          , case ( reads.rulings.goals, reads.rulings.next ) of
                                             ( _ :: _, Aim.FollowUp _ ) ->
-                                                Html.button [ class "wb-composer-new cds--type-label-01", attribute "type" "button", attribute "title" "New chat (⌘N)", Html.Events.onClick (Ruled Widget.NewGoal) ] [ Html.text "New chat" ]
+                                                Html.button [ class "wb-composer-new cds--type-label-01", attribute "type" "button", attribute "aria-keyshortcuts" "Meta+N", Html.Events.onClick (Ruled Widget.NewGoal) ] [ Html.text "New chat" ]
 
                                             _ ->
                                                 Html.text ""
@@ -5538,6 +5570,13 @@ ruling pending decision =
         pressed kind label =
             Html.node "cds-button" [ attribute "kind" kind, attribute "size" "sm", class "wb-ruling", attribute "data-ruling" label, Html.Events.onClick (Ruled decision) ] [ Html.text label ]
 
+        leading lead =
+            if lead == pending.lead then
+                "primary"
+
+            else
+                "secondary"
+
         quiet glyph label =
             Html.node "cds-icon-button"
                 [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-ruling", attribute "data-ruling" label, attribute "aria-label" label, Html.Events.onClick (Ruled decision) ]
@@ -5579,7 +5618,7 @@ ruling pending decision =
                     List.length (List.foldl (\hunk found -> if List.member hunk.file found then found else hunk.file :: found) [] (Maybe.withDefault [] (Maybe.map .hunks (Dict.get diff pending.diffs))))
             in
             waitingDiff diff
-                "primary"
+                (leading (DiffLeads diff))
                 ("Accept "
                     ++ String.fromInt files
                     ++ (if files == 1 then
@@ -5597,7 +5636,7 @@ ruling pending decision =
             waitingDiff diff "danger-tertiary" "Reject"
 
         Widget.Sign diff ->
-            waitingDiff diff "primary" "Approve and sign"
+            waitingDiff diff (leading (DiffLeads diff)) "Approve and sign"
 
         Widget.Answer decisionId choice ->
             case Dict.get decisionId pending.decisions of
@@ -5605,7 +5644,7 @@ ruling pending decision =
                     if found.resolution == Board.Open && List.member choice found.options then
                         pressed
                             (if List.head found.options == Just choice then
-                                "primary"
+                                leading (QuestionLeads decisionId)
 
                              else
                                 "tertiary"
@@ -5619,7 +5658,7 @@ ruling pending decision =
                     Html.text ""
 
         Widget.Allow consent ->
-            waitingConsent consent "primary" "Allow once"
+            waitingConsent consent (leading (ConsentLeads consent)) "Allow once"
 
         Widget.Deny consent ->
             waitingConsent consent "danger-tertiary" "Deny"
@@ -5628,12 +5667,12 @@ ruling pending decision =
             waitingConflict diff "secondary" "Keep the goal branch"
 
         Widget.TakeChange diff ->
-            waitingConflict diff "primary" "Take the agent's change"
+            waitingConflict diff (leading (ConflictLeads diff)) "Take the agent's change"
 
         Widget.AcceptPull pull ->
             case Maybe.map .resolution (Dict.get pull pending.pulls) of
                 Just Board.Open ->
-                    pressed "primary" "Approve on GitHub"
+                    pressed (leading (PullLeads pull)) "Approve on GitHub"
 
                 _ ->
                     Html.text ""
@@ -5647,7 +5686,7 @@ ruling pending decision =
                     Html.text ""
 
         Widget.Continue goal ->
-            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> pressed "primary" "Raise budget and continue") (spentGoal pending goal))
+            Maybe.withDefault (Html.text "") (Maybe.map (\_ -> pressed (leading GoalLeads) "Raise budget and continue") (spentGoal pending goal))
 
         Widget.StopGoal goal ->
             case List.filter (\found -> Protocol.goalIdToString found.id == goal) pending.goals of
@@ -5665,10 +5704,10 @@ ruling pending decision =
         Widget.Retry agent ->
             case Maybe.map (\found -> ( found.phase, found.silence )) (Dict.get agent pending.agents) of
                 Just ( Board.Spawned, Board.Unheard _ ) ->
-                    pressed "primary" "Retry the turn"
+                    pressed (leading GoalLeads) "Retry the turn"
 
                 Just ( Board.Working _, Board.Unheard _ ) ->
-                    pressed "primary" "Retry the turn"
+                    pressed (leading GoalLeads) "Retry the turn"
 
                 _ ->
                     Html.text ""
@@ -5934,7 +5973,7 @@ ruling pending decision =
                 , attribute "size" "sm"
                 , class "wb-ruling wb-new-chat"
                 , attribute "data-ruling" "New chat"
-                , attribute "title" "New chat (⌘N)"
+                , attribute "aria-keyshortcuts" "Meta+N"
                 , attribute "data-aria-pressed"
                     (case pending.next of
                         Aim.FreshGoal ->
@@ -6033,7 +6072,7 @@ packView model name toasting =
                                                         ( key
                                                         , { title = Review.title model.board (String.dropLeft 7 key)
                                                           , icon = "compare"
-                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning model.me) } layout.name model.arranged model.board (String.dropLeft 7 key)
+                                                          , body = Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (leadingOn (String.dropLeft 7 key) (rulings model.board (nextOf model) model.tuning model.me)) } layout.name model.arranged model.board (String.dropLeft 7 key)
                                                           }
                                                         )
 
@@ -6217,12 +6256,13 @@ packView model name toasting =
                                                     , attribute "low-contrast" ""
                                                     , attribute "timeout" "10000"
                                                     , property "hasFocus" (Encode.bool False)
-                                                    , attribute "title" "TeaIDE now starts on Agents"
                                                     , attribute "subtitle" (previous ++ " is still in the Layout menu; code is a key away (⌘E).")
                                                     , attribute "close-button-label" "Keep Agents"
                                                     , Html.Events.on "cds-notification-closed" (Decode.succeed (MoveSeen previous))
                                                     ]
-                                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ] ]
+                                                    [ Ui.Notification.title "TeaIDE now starts on Agents"
+                                                    , Html.node "cds-actionable-notification-button" [ attribute "slot" "action", id "moved-back", Html.Events.onClick (MovedBack previous) ] [ Html.text ("Back to " ++ previous) ]
+                                                    ]
                                                 ]
 
                                         _ ->
@@ -6241,7 +6281,7 @@ packView model name toasting =
                                                 { section = \value -> Rearranged "" [ Arrange.Picked "diff/section" value ]
                                                 , pick = \key -> Rearranged "" [ Arrange.Picked "review" key, Arrange.Picked "diff/section" "review" ]
                                                 , ruled = ruling (rulings model.board (nextOf model) model.tuning model.me)
-                                                , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (rulings model.board (nextOf model) model.tuning model.me) } layout.name model.arranged model.board key
+                                                , review = \key -> Review.document { arrange = \change -> Rearranged layout.name [ change ], act = Acted, ruled = ruling (leadingOn key (rulings model.board (nextOf model) model.tuning model.me)) } layout.name model.arranged model.board key
                                                 , bring = Incoming.view { bring = BroughtIn, leave = \branch -> Rearranged "" [ Arrange.Marked "bring/left" branch Arrange.Viewed ], arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.incoming
                                                 , changes = \_ -> Changes.view { send = FromChanges, arrange = \change -> Rearranged layout.name [ change ], act = Acted, presentation = presentation } model.changes
                                                 , board = model.board
@@ -6686,7 +6726,6 @@ waitingForYou model widget =
                                     [ attribute "kind" "info"
                                     , attribute "low-contrast" ""
                                     , attribute "hide-close-button" ""
-                                    , attribute "title" "Waiting for your yes"
                                     , attribute "subtitle"
                                         (case consent.call of
                                             Protocol.IntegrationCall call ->
@@ -6705,7 +6744,7 @@ waitingForYou model widget =
                                                 "TeaIDE uses opam switch " ++ toolchain.switch ++ " once you allow it."
                                         )
                                     ]
-                                    []
+                                    [ Ui.Notification.title "Waiting for your yes" ]
                                 , Html.node "cds-button" [ attribute "kind" "primary", attribute "size" "sm", class "wb-waiting-open", Html.Events.onClick (Clicked (Notices.OnConsent (Protocol.consentIdToString consent.id))) ] [ Html.text "Review the call" ]
                                 ]
                             )
@@ -8521,178 +8560,153 @@ workbench model =
                 cards
 
         toasting =
-            Html.Keyed.node "div"
-            (id "notices"
-                :: (case model.workspace of
+            Ui.Notification.toasts
+                (List.map
+                    (\toast ->
+                        Ui.Notification.toast
+                            { key = "notice:" ++ String.fromInt toast.number
+                            , kind =
+                                case toast.severity of
+                                    News ->
+                                        Ui.Notification.Info
+
+                                    Caution ->
+                                        Ui.Notification.Warning
+
+                                    Fault ->
+                                        Ui.Notification.Error
+                            , subtitle = toast.text
+                            , lasting =
+                                case toast.severity of
+                                    Fault ->
+                                        Ui.Notification.UntilClosed
+
+                                    _ ->
+                                        Ui.Notification.For 8000
+                            , closeLabel = "Close"
+                            , onClose = Dismissed toast.number
+                            }
+                    )
+                    (case model.workspace of
                         Builtin ->
-                            []
+                            model.toasts
 
                         Packed _ ->
-                            [ class "wb-notices" ]
-                   )
-            )
-            (List.map
-                (\toast ->
-                    ( String.fromInt toast.number
-                    , Html.node "cds-toast-notification"
-                        [ class "notice"
-                        , attribute "kind"
-                            (case toast.severity of
-                                News ->
-                                    "info"
-
-                                Caution ->
-                                    "warning"
-
-                                Fault ->
-                                    "error"
-                            )
-                        , attribute "subtitle" toast.text
-                        , attribute "low-contrast" ""
-                        , attribute "close-button-label" "Close"
-                        , attribute "timeout"
-                            (case toast.severity of
-                                News ->
-                                    "8000"
-
-                                Caution ->
-                                    "8000"
-
-                                Fault ->
-                                    "0"
-                            )
-                        , Html.Events.on "cds-notification-closed" (Decode.succeed (Dismissed toast.number))
-                        ]
-                        []
+                            List.filter (\toast -> toast.severity == Fault) model.toasts
                     )
-                )
-                (case model.workspace of
-                    Builtin ->
-                        model.toasts
+                    ++ (case List.filter (\aside -> aside.seq > Maybe.withDefault 0 (Maybe.andThen String.toInt (Arrange.picked "" "set-aside" model.arranged))) model.asides of
+                            [] ->
+                                []
 
-                    Packed _ ->
-                        List.filter (\toast -> toast.severity == Fault) model.toasts
-                )
-                ++ (case List.filter (\aside -> aside.seq > Maybe.withDefault 0 (Maybe.andThen String.toInt (Arrange.picked "" "set-aside" model.arranged))) model.asides of
-                        [] ->
-                            []
-
-                        newest :: older ->
-                            [ ( "set-aside"
-                              , Html.node "cds-actionable-notification"
-                                    [ class "notice-aside"
-                                    , attribute "kind" "info"
-                                    , property "hasFocus" (Encode.bool False)
-                                    , attribute "low-contrast" ""
-                                    , attribute "title"
-                                        (case older of
+                            newest :: older ->
+                                [ Ui.Notification.actionableToast
+                                    { key = "aside:" ++ String.fromInt newest.seq
+                                    , kind = Ui.Notification.Info
+                                    , maker = Ui.Content.Made
+                                    , title =
+                                        case older of
                                             [] ->
                                                 "A log line was set aside"
 
                                             _ :: _ ->
                                                 String.fromInt (List.length older + 1) ++ " log lines were set aside"
-                                        )
-                                    , attribute "subtitle" ("Seq " ++ String.fromInt newest.seq ++ ", " ++ newest.why ++ ". The rest of the log goes on.")
-                                    , attribute "close-button-label" "Dismiss"
-                                    , attribute "data-aside" (String.fromInt newest.seq)
-                                    , Html.Events.on "cds-notification-closed" (Decode.succeed (AsideSeen newest.seq))
-                                    ]
-                                    [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick (AsideOpened newest) ] [ Html.text "Open" ] ]
-                              )
-                            ]
-                   )
-                ++ List.map
-                    (\( key, ( label, opening ), ( title, words ) ) ->
-                        ( key
-                        , Html.node "cds-actionable-notification"
-                            [ class "wb-decision"
-                            , attribute "inline" ""
-                            , attribute "kind" "info"
-                            , property "hasFocus" (Encode.bool False)
-                            , property "closeOnEscape" (Encode.bool False)
-                            , attribute "low-contrast" ""
-                            , attribute "title" title
-                            , attribute "subtitle" words
-                            , attribute "close-button-label" "Not now"
-                            , attribute "data-pending" key
-                            , Html.Events.on "cds-notification-closed" (Decode.succeed (Hushed key))
-                            ]
-                            [ Html.node "cds-actionable-notification-button" [ attribute "slot" "action", Html.Events.onClick opening ] [ Html.text label ] ]
+                                    , subtitle = "Seq " ++ String.fromInt newest.seq ++ ", " ++ newest.why ++ ". The rest of the log goes on."
+                                    , closeLabel = "Dismiss"
+                                    , action = "Open"
+                                    , onAction = AsideOpened newest
+                                    , onClose = AsideSeen newest.seq
+                                    }
+                                ]
+                       )
+                    ++ List.map
+                        (\( key, ( label, opening ), ( maker, title, words ) ) ->
+                            Ui.Notification.actionableToast
+                                { key = key
+                                , kind = Ui.Notification.Info
+                                , maker = maker
+                                , title = title
+                                , subtitle = words
+                                , closeLabel = "Not now"
+                                , action = label
+                                , onAction = opening
+                                , onClose = Hushed key
+                                }
                         )
-                    )
-                    (case ( model.workspace, agentSight ) of
-                        ( Builtin, _ ) ->
-                            []
+                        (case ( model.workspace, agentSight ) of
+                            ( Builtin, _ ) ->
+                                []
 
-                        ( Packed _, Just Arrange.Shown ) ->
-                            []
+                            ( Packed _, Just Arrange.Shown ) ->
+                                []
 
-                        ( Packed _, _ ) ->
-                            List.take 2
-                                (List.reverse
-                                    (List.filterMap
-                                        (\( position, pending ) ->
-                                            Maybe.map
-                                                (\said ->
-                                                    ( pendingKey pending
-                                                    , case pending of
-                                                        Board.Question decision ->
-                                                            Maybe.withDefault ( "Review", OpenQueue position )
-                                                                (Maybe.map (\agent -> ( "Open chat", ChatOpened (Protocol.goalIdToString agent.goal) )) (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
+                            ( Packed _, _ ) ->
+                                List.take 2
+                                    (List.reverse
+                                        (List.filterMap
+                                            (\( position, pending ) ->
+                                                Maybe.map
+                                                    (\said ->
+                                                        ( pendingKey pending
+                                                        , case pending of
+                                                            Board.Question decision ->
+                                                                Maybe.withDefault ( "Review", OpenQueue position )
+                                                                    (Maybe.map (\agent -> ( "Open chat", ChatOpened (Protocol.goalIdToString agent.goal) )) (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
 
-                                                        _ ->
-                                                            ( "Review", OpenQueue position )
-                                                    , said
+                                                            _ ->
+                                                                ( "Review", OpenQueue position )
+                                                        , said
+                                                        )
                                                     )
-                                                )
-                                                (case pending of
-                                                    Board.Question decision ->
-                                                        Just
-                                                            ( Maybe.withDefault "An agent asks you" (Maybe.map (\agent -> agent.title ++ " asks you") (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
-                                                            , decision.question
-                                                            )
+                                                    (case pending of
+                                                        Board.Question decision ->
+                                                            Just
+                                                                ( Ui.Content.AgentMade "Asked by an agent"
+                                                                , Maybe.withDefault "An agent asks you" (Maybe.map (\agent -> agent.title ++ " asks you") (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
+                                                                , decision.question
+                                                                )
 
-                                                    Board.Permission consent ->
-                                                        Just
-                                                            ( "An agent asks for your consent"
-                                                            , case consent.call of
-                                                                Protocol.IntegrationCall call ->
-                                                                    "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+                                                        Board.Permission consent ->
+                                                            Just
+                                                                ( Ui.Content.AgentMade "Asked by an agent"
+                                                                , "An agent asks for your consent"
+                                                                , case consent.call of
+                                                                    Protocol.IntegrationCall call ->
+                                                                        "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
 
-                                                                Protocol.TeagentQuestion asked ->
-                                                                    asked.question
+                                                                    Protocol.TeagentQuestion asked ->
+                                                                        asked.question
 
-                                                                Protocol.AppRights app ->
-                                                                    "Allow " ++ app.title ++ " its rights?"
+                                                                    Protocol.AppRights app ->
+                                                                        "Allow " ++ app.title ++ " its rights?"
 
-                                                                Protocol.AppInstall app ->
-                                                                    Board.installTitle app
+                                                                    Protocol.AppInstall app ->
+                                                                        Board.installTitle app
 
-                                                                Protocol.ToolchainSwitch toolchain ->
-                                                                    "Use opam switch " ++ toolchain.switch ++ " for this project?"
-                                                            )
+                                                                    Protocol.ToolchainSwitch toolchain ->
+                                                                        "Use opam switch " ++ toolchain.switch ++ " for this project?"
+                                                                )
 
-                                                    Board.Review _ ->
-                                                        Nothing
+                                                        Board.Review _ ->
+                                                            Nothing
 
-                                                    Board.Clash _ ->
-                                                        Nothing
+                                                        Board.Clash _ ->
+                                                            Nothing
 
-                                                    Board.Proposed _ ->
-                                                        Nothing
+                                                        Board.Proposed _ ->
+                                                            Nothing
 
-                                                    Board.Requested access ->
-                                                        Just ( access.name ++ " asks for access", "Allow " ++ access.capability ++ "?" )
+                                                        Board.Requested access ->
+                                                            Just ( Ui.Content.Made, access.name ++ " asks for access", "Allow " ++ access.capability ++ "?" )
 
-                                                    Board.External _ ->
-                                                        Nothing
-                                                )
+                                                        Board.External _ ->
+                                                            Nothing
+                                                    )
+                                            )
+                                            (List.filter (\( _, pending ) -> not (List.member (pendingKey pending) model.hushed)) (List.indexedMap Tuple.pair (Board.queue model.board)))
                                         )
-                                        (List.filter (\( _, pending ) -> not (List.member (pendingKey pending) model.hushed)) (List.indexedMap Tuple.pair (Board.queue model.board)))
                                     )
-                                )
-                    )
-            )
+                        )
+                )
 
         overlays =
             (case model.overlay of
@@ -8993,7 +9007,7 @@ workbench model =
                                             prompting.items
                                         )
                                     , Html.node "cds-text-input"
-                                        [ id "selection-prompt"
+                                        [ id "selection-prompt", attribute "size" "md"
                                         , attribute "label" "What should the agents do or answer?"
                                         , attribute "placeholder" "Why does this fail? / Make this return 503"
                                         , property "value" (Encode.string prompting.text)

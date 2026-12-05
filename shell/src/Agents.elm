@@ -10,6 +10,8 @@ import Html.Keyed
 import Json.Encode as Encode
 import Protocol exposing (AgentId, ConsentCall(..), ConsentId, DecisionId, DiffId, GoalId, Grant(..))
 import Widget exposing (State(..))
+import Ui.Content
+import Ui.Products
 
 
 {-| What the person did on the agents board.
@@ -149,8 +151,12 @@ canvas goals agents diffs decisions consents conflicts order =
                     Html.text ""
 
                 given ->
-                    Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-rules", attribute "title" "Project rules this agent was given" ]
-                        [ Widget.icon "rule" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map .path given)) ] ]
+                    Ui.Content.tooltip Ui.Content.Above
+                        { key = "rules-" ++ agentKey agent.id, label = "Project rules this agent was given" }
+                        (\described ->
+                            Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-rules", described ]
+                                [ Widget.icon "rule" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map .path given)) ] ]
+                        )
 
         spent agent =
             Html.div [ class "cds--stack-vertical cds--stack-scale-2" ]
@@ -361,8 +367,12 @@ canvas goals agents diffs decisions consents conflicts order =
                                     Html.text ""
 
                                 else
-                                    Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-context", attribute "title" "Context the goal was given" ]
-                                        [ Widget.icon "document" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map (\item -> Composer.sourceLabel item.source) goal.context)) ] ]
+                                    Ui.Content.tooltip Ui.Content.Above
+                                        { key = "context-" ++ goalKey goal.id, label = "Context the goal was given" }
+                                        (\described ->
+                                            Html.div [ class "cds--stack-horizontal cds--stack-scale-2 tone-muted node-context", described ]
+                                                [ Widget.icon "document" [], Html.span [ class "cds--type-label-01" ] [ Html.text (String.join " · " (List.map (\item -> Composer.sourceLabel item.source) goal.context)) ] ]
+                                        )
                                )
                             :: (case goal.course of
                                     Written ->
@@ -406,7 +416,7 @@ canvas goals agents diffs decisions consents conflicts order =
     if List.isEmpty goals then
         Html.div [ class "board-empty" ]
             [ Html.node "clabs-empty-state"
-                [ attribute "title" "Give the agents a goal"
+                [ Ui.Products.emptyTitle "Give the agents a goal"
                 , attribute "subtitle" "Type what you want done in the command bar above and press Enter. Agents plan it, work in parallel and bring their diffs and questions here for your review."
                 , attribute "kind" "noData"
                 , attribute "size" "lg"

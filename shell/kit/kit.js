@@ -237,10 +237,12 @@ tableRow.updated = function (changed) {
 // An empty state's title is a property only: reflected (Carbon Labs reflects it), it would be the host's native tooltip
 // (C-COMP-4), so a title attribute sets the property instead; its illustration follows the theme the shell set
 const emptyState = customElements.get("clabs-empty-state");
-emptyState.prototype.setAttribute = function (name, value) {
-  if (name !== "title") HTMLElement.prototype.setAttribute.call(this, name, value);
-  else if (this.title !== value) this.title = value;
-};
+// the tearsheet's header reflects its title the same way
+for (const reflecting of [emptyState, customElements.get("cds-tearsheet-header-content")].filter(Boolean))
+  reflecting.prototype.setAttribute = function (name, value) {
+    if (name !== "title") HTMLElement.prototype.setAttribute.call(this, name, value);
+    else if (this.title !== value) this.title = value;
+  };
 const emptyWillUpdate = emptyState.prototype.willUpdate;
 emptyState.prototype.willUpdate = function (changed) {
   emptyWillUpdate?.call(this, changed);

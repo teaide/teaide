@@ -20,7 +20,9 @@ cds-select { box-sizing: border-box; }
 .place.screen:empty, .place[hidden] { display: none; }
 .place > x-canvas { flex: 1; min-block-size: 0; }
 .board-empty { flex: 1; padding: var(--cds-spacing-05); }
-#notices { position: fixed; inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-05)); inset-inline-end: var(--cds-spacing-05); z-index: 9000; display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
+/* The one toast host (Ui.Notification.toasts): top right under the 48 px header, 16 px in (C-P-NOTIF-4), under menus and
+   dialogs; a phone's toasts span its width */
+#notices { position: fixed; inset-block-start: var(--cds-spacing-10); inset-inline-end: var(--cds-spacing-05); inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); z-index: 7000; display: flex; flex-direction: column; align-items: flex-end; gap: var(--cds-spacing-03); & > * { max-inline-size: 100%; } }
 
 /* Page: the page header, then the body, both on the narrow 2x grid: titles, type and container edges share one
    left edge, 16 px in from the place. A full-height surface (canvas, terminal, preview, editor) ends the page
@@ -285,17 +287,17 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 /* A proposed workspace change in the review queue: the status bar now and after, the changed items marked. */
 .queue-preview {
   display: grid;
-  gap: 1rem;
-  padding: 1rem;
+  gap: var(--cds-spacing-05);
+  padding: var(--cds-spacing-05);
 }
 
 .queue-statusbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.25rem 1rem;
-  min-block-size: 1.5rem;
-  padding-inline: 0.5rem;
+  gap: var(--cds-spacing-02) var(--cds-spacing-05);
+  min-block-size: var(--cds-spacing-06);
+  padding-inline: var(--cds-spacing-03);
   border-block-start: 1px solid var(--cds-border-subtle-01);
   background: var(--cds-background);
   color: var(--cds-text-secondary);
@@ -359,9 +361,9 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .store-pair { display: flex; flex-wrap: wrap; }
 .store-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--cds-spacing-03); padding-block: var(--cds-spacing-07); }
 .store-empty p { margin: 0; }
-.store-back { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); color: var(--cds-text-secondary); text-decoration: none; align-self: flex-start; }
+.store-back { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: var(--cds-spacing-06); color: var(--cds-text-secondary); text-decoration: none; align-self: flex-start; }
 .store-back:hover { color: var(--cds-text-primary); }
-.store-back:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 2px; }
+.store-back:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .store-page { display: flex; flex-direction: column; gap: var(--cds-spacing-05); }
 .store-page-head { display: grid; grid-template-columns: 3rem minmax(0, 1fr) auto; gap: var(--cds-spacing-05); align-items: start; }
 .store-page-title { display: flex; flex-direction: column; gap: var(--cds-spacing-03); min-inline-size: 0; }

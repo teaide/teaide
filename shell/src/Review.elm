@@ -14,6 +14,7 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Author(..), CheckState(..), FileChange(..), NoteState(..), PullRuling(..))
+import Ui.Content
 import Unified
 import Widget exposing (Act(..), Ref(..), Ruling(..))
 
@@ -150,7 +151,7 @@ document handlers layout arrangement board key =
                                 []
                            )
             in
-            page handlers layout arrangement key changed threads [ Return key, Reject key, Accept key ]
+            page handlers layout arrangement { id = key, maker = Ui.Content.AgentMade "Written by an agent" } changed threads [ Return key, Reject key, Accept key ]
 
         ( Nothing, Just pull ) ->
             let
@@ -208,7 +209,7 @@ document handlers layout arrangement board key =
                                 []
                            )
             in
-            page handlers layout arrangement key changed threads [ ReturnPull key, AcceptPull key ]
+            page handlers layout arrangement { id = key, maker = Ui.Content.AgentMade ("Written by " ++ External.vendorName pull.snapshot.attribution.vendor) } changed threads [ ReturnPull key, AcceptPull key ]
 
         ( Nothing, Nothing ) ->
             Html.div [ class "wb-review-missing" ] [ Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "This review is not in the log any more." ] ]
@@ -223,11 +224,11 @@ tally hunk =
     ( counted.added, counted.removed )
 
 
-page : Handlers msg -> String -> Arrangement -> String -> List File -> (Int -> String -> List (Html msg)) -> List Ruling -> Html msg
-page handlers layout arrangement reviewId changed threads rulings =
+page : Handlers msg -> String -> Arrangement -> { id : String, maker : Ui.Content.Maker } -> List File -> (Int -> String -> List (Html msg)) -> List Ruling -> Html msg
+page handlers layout arrangement review changed threads rulings =
     let
         key =
-            "review:" ++ reviewId
+            "review:" ++ review.id
 
         viewed =
             Arrange.marked layout key arrangement
@@ -297,7 +298,8 @@ page handlers layout arrangement reviewId changed threads rulings =
             }
     in
     sheet
-        { id = reviewId
+        { id = review.id
+        , maker = review.maker
         , arrange = handlers.arrange
         , act = handlers.act
         , presentation = presentation layout arrangement
@@ -316,6 +318,7 @@ presentation layout arrangement =
 -}
 type alias Sheet msg =
     { id : String
+    , maker : Ui.Content.Maker
     , arrange : Change -> msg
     , act : Act -> msg
     , presentation : String
@@ -445,9 +448,10 @@ sheet given =
                         , Html.text " "
                         , Html.span [ class "tone-danger" ] [ Html.text ("−" ++ String.fromInt file.removed) ]
                         ]
-                     , Html.span [ class "wb-review-spacer" ] []
                      ]
-                        ++ file.actions
+                        ++ Ui.Content.madeBy given.maker
+                        ++ Html.span [ class "wb-review-spacer" ] []
+                        :: file.actions
                     )
                     :: file.above
                     ++ List.concatMap
@@ -540,12 +544,12 @@ evidence board active =
             Html.div [ class "w-row" ]
                 [ Widget.icon icon [ class ("w-row-icon " ++ tone) ]
                 , Html.div [ class "w-row-text" ]
-                    (Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" heading ] [ Html.text heading ]
+                    (Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text heading ]
                         :: (if String.isEmpty detail then
                                 []
 
                             else
-                                [ Html.span [ class "w-row-detail cds--type-label-01", attribute "title" detail ] [ Html.text detail ] ]
+                                [ Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text detail ] ]
                            )
                     )
                 ]
@@ -575,7 +579,7 @@ evidence board active =
             in
             Html.div [ class "wb-evidence", attribute "data-pull" (Protocol.pullIdToString snapshot.pull) ]
                 [ Html.div [ class "wb-evidence-head" ]
-                    [ row
+                    ([ row
                         (case pull.resolution of
                             Open ->
                                 "warning--alt--filled"
@@ -598,8 +602,9 @@ evidence board active =
                         )
                         (Maybe.withDefault snapshot.title snapshot.task)
                         (String.join " · " [ snapshot.repository ++ "#" ++ String.fromInt snapshot.number, snapshot.head ++ " → " ++ snapshot.base ])
-                    , Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" ("Written by " ++ External.vendorName attribution.vendor), class "wb-ai-label" ] []
                     ]
+                        ++ Ui.Content.madeBy (Ui.Content.AgentMade ("Written by " ++ External.vendorName attribution.vendor))
+                    )
                 , Html.div [ class "wb-evidence-vendor" ] [ External.vendorTag attribution.vendor, External.checksLine snapshot.checks ]
                 , Html.p [ class "cds--type-body-01 wb-evidence-claim" ] [ Html.text snapshot.title ]
                 , section "Written by"
@@ -721,7 +726,7 @@ evidence board active =
             in
             Html.div [ class "wb-evidence", attribute "data-diff" (Protocol.diffIdToString diff.id) ]
                 [ Html.div [ class "wb-evidence-head" ]
-                    [ row
+                    ([ row
                         (case diff.resolution of
                             Open ->
                                 "warning--alt--filled"
@@ -764,8 +769,9 @@ evidence board active =
                                 ]
                             )
                         )
-                    , Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" "Written by an agent", class "wb-ai-label" ] []
                     ]
+                        ++ Ui.Content.madeBy (Ui.Content.AgentMade "Written by an agent")
+                    )
                 , Html.p [ class "cds--type-body-01 wb-evidence-claim" ] [ Html.text diff.claim ]
                 , section "Checked"
                     (if List.isEmpty checks then

@@ -543,7 +543,7 @@ type Widget msg
     | Byline { face : Face, text : String }
     | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
     | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
-    | Callout { kind : Support, label : String, body : List (Widget msg) }
+    | Callout { kind : Support, label : String, body : List (Widget msg), maker : Ui.Content.Maker }
     | Rail { label : String, body : Widget msg }
     | Presenting { ref : String, body : Widget msg, offers : List (MenuItem msg), pointed : msg }
     | Spoken { text : String, at : Float }
@@ -1277,13 +1277,15 @@ view widget =
                 (List.map
                     (\panel ->
                         Html.node "cds-accordion-item"
-                            [ property "title" (Encode.string panel.label), attribute "data-label" panel.label ]
-                            (case panel.aside of
+                            [ attribute "data-label" panel.label ]
+                            (Html.p [ attribute "slot" "title" ] [ Html.text panel.label ]
+                                :: (case panel.aside of
                                 [] ->
                                     [ view panel.body ]
 
                                 aside ->
                                     [ Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.stack Ui.Horizontal Ui.Spacing03 (List.map (Ui.embed << view) aside), Ui.embed (view panel.body) ]) ]
+                                   )
                             )
                     )
                     accordion.panels
@@ -1639,7 +1641,7 @@ view widget =
         DatePicker picker ->
             Html.node "cds-date-picker"
                 [ attribute "date-format" "Y-m-d", attribute "value" picker.value, picked "cds-date-picker-changed" (Decode.at [ "target", "value" ] Decode.string) picker.onDate ]
-                [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "yyyy-mm-dd" ] [] ]
+                [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "size" "md", attribute "label-text" picker.label, attribute "placeholder" "yyyy-mm-dd" ] [] ]
 
         OverflowMenu items ->
             Html.node "cds-overflow-menu"
@@ -2179,13 +2181,14 @@ view widget =
                     ([ faceMark "sm" spot.face
                      , Html.span [] [ Html.strong [ class "w-spotlight-who" ] [ Html.text spot.face.name ], Html.text (" " ++ spot.label) ]
                      ]
-                        ++ (case spot.face.being of
+                        ++ Ui.Content.madeBy
+                            (case spot.face.being of
                                 Agent _ ->
-                                    [ Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" ("Written by " ++ spot.face.name ++ ", an agent") ] [] ]
+                                    Ui.Content.AgentMade ("Written by " ++ spot.face.name ++ ", an agent")
 
                                 Person _ ->
-                                    []
-                           )
+                                    Ui.Content.Made
+                            )
                     )
                     :: Html.p [ class "w-spotlight-words" ] [ Html.text spot.words ]
                     :: List.map view spot.body
@@ -2255,7 +2258,7 @@ view widget =
 
         Callout callout ->
             Html.div [ class ("w-callout w-callout-" ++ supportName callout.kind) ]
-                (Html.p [ class "cds--type-label-01 w-callout-label" ] [ Html.text callout.label ] :: List.map view callout.body)
+                (Html.p [ class "cds--type-label-01 w-callout-label" ] (Html.text callout.label :: List.concatMap (\mark -> [ Html.text " ", mark ]) (Ui.Content.madeBy callout.maker)) :: List.map view callout.body)
 
         Rail rail ->
             Html.node "aside" [ class "w-rail", attribute "aria-label" rail.label ] [ view rail.body ]
@@ -2270,7 +2273,7 @@ view widget =
             Html.p [ class "w-note cds--type-label-01" ] [ Html.text note.text, Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat note.at), attribute "kind" "ago" ] [] ]
 
         Turn turn ->
-            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] [ Html.text turn.label, Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" "Written by an agent" ] [] ] :: List.map view turn.body)
+            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] (Html.text turn.label :: Ui.Content.madeBy (Ui.Content.AgentMade "Written by an agent")) :: List.map view turn.body)
 
         Chat chat ->
             Html.div
@@ -3782,10 +3785,15 @@ decoded depth wiring path =
 
                     "Callout" ->
                         at 1
-                            (Decode.map3 (\kind label body -> Callout { kind = kind, label = label, body = body })
+                            (Decode.map4 (\kind label body maker -> Callout { kind = kind, label = label, body = body, maker = maker })
                                 (Decode.field "kind" supportOf)
                                 (text "label")
                                 (Decode.field "body" (children [ int 1, key "body" ]))
+                                (Decode.oneOf
+                                    [ Decode.field "maker" (at 1 (Decode.map (\agent -> Ui.Content.AgentMade ("Written by " ++ agent ++ ", an agent")) Decode.string))
+                                    , Decode.succeed Ui.Content.Made
+                                    ]
+                                )
                             )
 
                     "Ruling" ->

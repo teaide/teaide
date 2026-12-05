@@ -7,6 +7,7 @@ module Ui.Products exposing
     , Placement(..)
     , Width(..)
     , emptyState
+    , emptyTitle
     , pageHeader
     , sidePanel
     , tearsheet
@@ -78,6 +79,11 @@ type Placement
 type Width
     = Wide
     | Narrow
+
+
+emptyTitle : String -> Html.Attribute msg
+emptyTitle words =
+    Html.Attributes.property "title" (Json.Encode.string words)
 
 
 emptyState : EmptyKind -> EmptySize -> Picture -> { title : String, subtitle : String, actions : List (Ui.Block msg), links : List (Ui.Block msg) } -> Ui.Block msg

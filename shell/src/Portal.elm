@@ -7,6 +7,7 @@ import Json.Decode
 import Modal
 import Skeleton
 import Widget exposing (Access(..), Support(..), Widget(..))
+import Ui.Notification
 
 
 type File
@@ -80,11 +81,10 @@ view actions portal =
                     [ Html.node "cds-inline-notification"
                         [ attribute "kind" "error"
                         , attribute "low-contrast" ""
-                        , attribute "title" "The file did not open"
                         , attribute "subtitle" missing.reason
                         , Html.Events.on "cds-notification-closed" (Json.Decode.succeed actions.close)
                         ]
-                        []
+                        [ Ui.Notification.title "The file did not open" ]
                     ]
 
                 Staged text ->

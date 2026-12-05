@@ -393,13 +393,13 @@ await page.keyboard.press("Enter");
 check("the agent tile shows the goal and its agents", await settled(() => /Fix the posts API crash/.test(document.querySelector('.wb-layer [data-surface="view:agent"]')?.innerText ?? ""), null, 60000));
 const answer = page.locator('.wb-layer [data-surface="view:agent"] .wb-ruling', { hasText: "Yes, both routes" });
 check("the agent's question comes with its rulings in the agent tile", await answer.first().waitFor({ timeout: 60000 }).then(() => true, () => false));
-const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
+const decisionToast = '#notices cds-actionable-notification[data-toast^="decision:"]';
 check("while the agent tile shows the question, no toast repeats it", await page.evaluate((selector) => !document.querySelector(selector), decisionToast));
 check("the status line counts what waits", await settled(() => /^[1-9]\d* needs? you/.test(document.querySelector('[data-status="waiting"]')?.textContent ?? "") && document.querySelector("#queue-action")?.textContent.trim() !== "0", null, 10000));
 await lead("1");
 check("on another workspace, the question is an actionable toast over the tiles", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 await shoot("decision-toast-1440");
-check("the question's toast names the agent and offers its chat", /asks/.test(await page.locator(decisionToast).first().getAttribute("title")) && (await page.locator(`${decisionToast} cds-actionable-notification-button`).first().innerText()).trim() === "Open chat", await page.locator(decisionToast).first().evaluate((toast) => `${toast.getAttribute("title")} / ${toast.innerText}`));
+check("the question's toast names the agent and offers its chat", /asks/.test(await page.locator(`${decisionToast} [slot=title]`).first().innerText()) && (await page.locator(`${decisionToast} cds-actionable-notification-button`).first().innerText()).trim() === "Open chat", await page.locator(decisionToast).first().evaluate((toast) => `${toast.querySelector("[slot=title]")?.textContent.trim()} / ${toast.innerText}`));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
 check(
   "the toast's Open chat shows the agent's chat with the question and its rulings",

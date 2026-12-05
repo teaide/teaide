@@ -1,12 +1,17 @@
 (** Law 0's ratchet (docs/design/DESIGN.md §14): what the shell lays out on its own, counted per file, may only fall. *)
 
-(** What is counted: a class that is not Carbon's, a style attribute, a raw div or span in a view, a line of our CSS. *)
+(** What is counted: a class that is not Carbon's, a style attribute, a raw div or span in a view, a line of our CSS, and
+    a native [title] attribute anywhere in [src], [Ui] included (C-COMP-4: a Carbon tooltip instead), or a [title]
+    property outside [Ui], where only a Carbon component's own property may take it; and a sized Carbon component drawn
+    without its size (C-COMP-1). *)
 type metric =
   | Own_class
   | Style
   | Div
   | Span
   | Css
+  | Title
+  | Unsized
 
 (** A place in the views that may write markup of its own: a module, a folder of modules, or one top-level function. *)
 type allowance

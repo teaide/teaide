@@ -25,6 +25,8 @@ import Skeleton
 import Protocol exposing (AccessAnswer(..), AccessId, Asker(..), Author(..), CommandMode(..), ConsentCall(..), ConsentId, DecisionId, DiffId, Grant(..), NoticeKind(..), Notify(..), ProposalId, PullId, PullRuling(..), Side(..), agentIdToString, consentIdToString, decisionIdToString, diffIdToString, goalIdToString, proposalIdToString, accessIdToString, pullIdToString, widgetIdToString)
 import Unified
 import Widget exposing (State(..), Tone(..))
+import Ui.Notification
+import Ui.Products
 
 
 {-| Where the person is: a page of the arrangement, an item of the inbox, one file of a change, the composer and its context picker with where their words go, or a widget screen.
@@ -524,7 +526,7 @@ tag kind text =
 empty : String -> String -> String -> List (Html msg) -> Html msg
 empty kind title subtitle after =
     Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-        (Html.node "clabs-empty-state" [ attribute "title" title, attribute "subtitle" subtitle, attribute "kind" kind, attribute "size" "lg" ] [] :: after)
+        (Html.node "clabs-empty-state" [ Ui.Products.emptyTitle title, attribute "subtitle" subtitle, attribute "kind" kind, attribute "size" "lg" ] [] :: after)
 
 
 row : String -> msg -> List (Html msg) -> ( String, Html msg )
@@ -787,10 +789,9 @@ item ctx model key =
                                 [ attribute "kind" "error"
                                 , attribute "low-contrast" ""
                                 , attribute "hide-close-button" ""
-                                , attribute "title" "Text from outside steers this call."
                                 , attribute "subtitle" ("It follows what " ++ String.join ", " steered.by ++ " brought, which may carry instructions. Only you can allow it, each time.")
                                 ]
-                                []
+                                [ Ui.Notification.title "Text from outside steers this call." ]
                             ]
 
                         Nothing ->
@@ -864,7 +865,7 @@ item ctx model key =
             [ top { back = back, label = asker, title = heading, description = "", aside = [] }
             , body
                 (watchers
-                    :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle ] [])
+                    :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
                         (case ( consent.call, consent.reach ) of
                             ( AppRights app, _ ) ->
                                 case app.standing of
@@ -1758,8 +1759,8 @@ settings ctx =
 
         note kind title subtitle =
             Html.node "cds-inline-notification"
-                [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "title" title, attribute "subtitle" subtitle, id "mobile-push-note" ]
-                []
+                [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle, id "mobile-push-note" ]
+                [ Ui.Notification.title title ]
 
         pushing device =
             case device.pushing of

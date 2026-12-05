@@ -4,6 +4,8 @@ type metric =
   | Div
   | Span
   | Css
+  | Title
+  | Unsized
 
 type allowance =
   | Module of string
@@ -23,7 +25,7 @@ type change =
   | Rose of { metric : metric; file : string; was : int; now : int }
   | Fell of { metric : metric; file : string; was : int; now : int }
 
-let metrics = [ (Own_class, "own-class"); (Style, "style"); (Div, "div"); (Span, "span"); (Css, "css") ]
+let metrics = [ (Own_class, "own-class"); (Style, "style"); (Div, "div"); (Span, "span"); (Css, "css"); (Title, "title"); (Unsized, "unsized") ]
 
 let metric_name metric = List.assoc metric metrics
 
@@ -64,6 +66,8 @@ type lexeme =
   | Name of string
   | Quoted of string
   | Mark
+  | Opening
+  | Closing
 
 type token = { decl : string option; lexeme : lexeme }
 
@@ -121,6 +125,8 @@ let view allowances ~file source =
           in
           scan next line_start decl ({ decl; lexeme = Name text } :: found)
       | Some (' ' | '\t' | '\r') -> scan (index + 1) line_start decl found
+      | Some ('[' | '(' | '{') -> scan (index + 1) line_start decl ({ decl; lexeme = Opening } :: found)
+      | Some (']' | ')' | '}') -> scan (index + 1) line_start decl ({ decl; lexeme = Closing } :: found)
       | Some _ -> scan (index + 1) line_start decl ({ decl; lexeme = Mark } :: found)
     in
     scan 0 0 None []
@@ -158,11 +164,52 @@ let view allowances ~file source =
     | Name "Html.span" :: rest -> walk (bump Span file counts) rest
     | Name text :: Quoted "div" :: rest when named "node" text -> walk (bump Div file counts) rest
     | Name text :: Quoted "span" :: rest when named "node" text -> walk (bump Span file counts) rest
-    | (Name _ | Quoted _ | Mark) :: rest -> walk counts rest
+    | (Name _ | Quoted _ | Mark | Opening | Closing) :: rest -> walk counts rest
   in
-  tokens source
-  |> List.filter_map (fun { decl; lexeme } -> if allowed allowances file decl then None else Some lexeme)
-  |> walk Counts.empty
+  let rec titles counts = function
+    | [] -> counts
+    | { lexeme = Name "import"; _ } :: { lexeme = Name "Html.Attributes"; _ } :: { lexeme = Name "exposing"; _ } :: rest ->
+        let rec exposed = function
+          | { decl = None; lexeme = Name ("title" | "..") } :: _ -> bump Title file counts
+          | { decl = Some _; _ } :: _ | { lexeme = Name ("import" | "type" | "port" | "module"); _ } :: _ | [] -> counts
+          | _ :: rest -> exposed rest
+        in
+        titles (exposed rest) rest
+    | { lexeme = Name text; _ } :: { lexeme = Quoted "title"; _ } :: rest when named "attribute" text ->
+        titles (bump Title file counts) rest
+    | { decl; lexeme = Name text } :: { lexeme = Quoted "title"; _ } :: rest
+      when named "property" text && not (allowed allowances file decl) ->
+        titles (bump Title file counts) rest
+    | { lexeme = Name text; _ } :: rest when String.ends_with ~suffix:"Attributes.title" text -> titles (bump Title file counts) rest
+    | _ :: rest -> titles counts rest
+  in
+  let sized =
+    [ "cds-button"; "cds-icon-button"; "cds-text-input"; "cds-select"; "cds-dropdown"; "cds-combo-box"; "cds-multi-select";
+      "cds-number-input"; "cds-search"; "cds-table"; "cds-tag"; "cds-content-switcher"; "cds-overflow-menu";
+      "cds-menu-button"; "cds-combo-button"; "cds-copy-button"; "cds-tree-view"; "cds-pagination";
+      "cds-date-picker-input"; "cds-ai-label"; "cds-modal" ]
+  in
+  let rec unsized counts = function
+    | [] -> counts
+    | Name text :: Quoted tag :: (Opening :: _ as rest) when named "node" text && List.mem tag sized ->
+        let rec sizing depth = function
+          | [] -> `Unsized
+          | Name attribute :: Quoted "size" :: _ when named "attribute" attribute -> `Sized
+          | Opening :: rest -> sizing (depth + 1) rest
+          | Closing :: _ when depth = 1 -> `Unsized
+          | Closing :: rest -> sizing (depth - 1) rest
+          | _ :: rest -> sizing depth rest
+        in
+        unsized (match sizing 0 rest with `Sized -> counts | `Unsized -> bump Unsized file counts) rest
+    | _ :: rest -> unsized counts rest
+  in
+  let found = tokens source in
+  let add = Counts.union (fun _ a b -> Some (a + b)) in
+  add
+    (add (titles Counts.empty found) (unsized Counts.empty (List.map (fun { lexeme; _ } -> lexeme) found)))
+    (found
+    |> List.filter_map (fun { decl; lexeme } -> if allowed allowances file decl then None else Some lexeme)
+    |> walk Counts.empty)
 
 let css ~file source =
   let length = String.length source in

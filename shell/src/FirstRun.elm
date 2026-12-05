@@ -11,6 +11,7 @@ import Json.Encode as Encode
 import ModelSetup
 import Protocol exposing (Command(..))
 import Widget
+import Ui.Notification
 
 
 type Repository
@@ -406,11 +407,10 @@ refusal facts =
                 , attribute "kind" "error"
                 , attribute "low-contrast" ""
                 , attribute "hide-close-button" ""
-                , attribute "title" "Not a repository yet"
                 , attribute "subtitle" problem
                 , attribute "role" "alert"
                 ]
-                []
+                [ Ui.Notification.title "Not a repository yet" ]
             ]
 
         Trying ->
@@ -480,10 +480,9 @@ explanation wrap from facts =
                         , attribute "kind" "warning"
                         , attribute "low-contrast" ""
                         , attribute "hide-close-button" ""
-                        , attribute "title" "ANTHROPIC_API_KEY is not set where TeaIDE runs"
                         , attribute "subtitle" "For Claude, export it in the shell you start TeaIDE from, then start TeaIDE again."
                         ]
-                        []
+                        [ Ui.Notification.title "ANTHROPIC_API_KEY is not set where TeaIDE runs" ]
                     ]
 
                 KeyUnread ->
@@ -590,11 +589,10 @@ notice draft facts =
                 , attribute "kind" kind
                 , attribute "low-contrast" ""
                 , attribute "hide-close-button" ""
-                , attribute "title" title
                 , attribute "subtitle" subtitle
                 , attribute "role" "status"
                 ]
-                []
+                [ Ui.Notification.title title ]
             ]
     in
     case ( facts.hold, String.isEmpty (String.trim draft) ) of
@@ -617,10 +615,9 @@ onPhone draft facts =
                 , attribute "kind" "info"
                 , attribute "low-contrast" ""
                 , attribute "hide-close-button" ""
-                , attribute "title" "Goals wait for now"
                 , attribute "subtitle" ("What you write here waits until " ++ reason ++ " on your computer.")
                 ]
-                []
+                [ Ui.Notification.title "Goals wait for now" ]
             ]
 
         ( said, _ ) ->
@@ -821,7 +818,7 @@ checklist wrap facts =
                             step Done "Model" (String.join " " (List.filter (not << String.isEmpty) [ ModelSetup.name setup ++ ".", ModelSetup.detail setup ])) [] []
 
         goal =
-            step ToDo "First goal" "Say what should change; it comes back as a diff for your review." (button goalKind "Write a goal" WriteGoal [ id "fr-write-goal", attribute "title" "Write a goal (⌘I)" ]) []
+            step ToDo "First goal" "Say what should change; it comes back as a diff for your review." (button goalKind "Write a goal" WriteGoal [ id "fr-write-goal", attribute "aria-keyshortcuts" "Meta+I" ]) []
     in
     Html.div [ class "fr-setup", attribute "data-setup" "" ]
         ([ Html.h2 [ class "fr-setup-title cds--type-heading-compact-01" ]

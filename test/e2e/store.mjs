@@ -86,7 +86,7 @@ const journey = async (width) => {
         heading: document.querySelector("#mobile-place")?.innerText ?? "",
         rights: [...document.querySelectorAll("#mobile-place .consent-rights li")].map((item) => item.innerText.trim()),
         buttons: [document.querySelector("#mobile-allow")?.innerText.trim() ?? ""],
-        notice: document.querySelector("#mobile-place cds-inline-notification")?.getAttribute("title") ?? "",
+        notice: document.querySelector("#mobile-place cds-inline-notification")?.querySelector("[slot=title]")?.textContent.trim() ?? "",
       }));
     }
     await page.locator("#queue-action").click();
@@ -95,7 +95,7 @@ const journey = async (width) => {
       heading: document.querySelector("#queue cds-modal-heading")?.innerText ?? "",
       rights: [...document.querySelectorAll("#queue .consent-rights li")].map((item) => item.innerText.trim()),
       buttons: [...document.querySelectorAll("#queue cds-modal-footer-button")].map((button) => button.innerText.trim()),
-      notice: document.querySelector("#queue cds-inline-notification")?.getAttribute("title") ?? "",
+      notice: document.querySelector("#queue cds-inline-notification")?.querySelector("[slot=title]")?.textContent.trim() ?? "",
     }));
   };
   const allowed = async (label) => {

@@ -141,40 +141,40 @@ appendFileSync(logFile, JSON.stringify({ ...kept.at(-1), seq: seq + 1 }) + "\n")
 const second = core();
 const asideUrl = await second.url;
 const notices = () =>
-  [...document.querySelectorAll("#notices > *")].map((notice) => `${notice.localName}[${notice.getAttribute("kind")}] ${notice.getAttribute("title")}: ${notice.getAttribute("subtitle")}`).join(" | ");
+  [...document.querySelectorAll("#notices > *")].map((notice) => `${notice.localName}[${notice.getAttribute("kind")}] ${notice.querySelector("[slot=title]")?.textContent.trim()}: ${notice.getAttribute("subtitle")}`).join(" | ");
 for (const width of [1440, 390, 320]) {
   const narrow = await opened(asideUrl, width);
-  const shown = await settled(narrow, (seq) => document.querySelector("#notices .notice-aside")?.getAttribute("data-aside") === String(seq), seq, 60000);
+  const shown = await settled(narrow, (seq) => document.querySelector("#notices [data-toast^=\"aside:\"]")?.getAttribute("data-toast") === `aside:${seq}`, seq, 60000);
   await new Promise((later) => setTimeout(later, 500));
   const box = await narrow.evaluate(() => {
-    const notice = document.querySelector("#notices .notice-aside").getBoundingClientRect();
+    const notice = document.querySelector('#notices [data-toast^="aside:"]').getBoundingClientRect();
     return { left: notice.left, right: notice.right, inner: innerWidth, sideways: document.scrollingElement.scrollWidth > innerWidth };
   });
   check(`${width}: the set-aside notice shows`, shown, await narrow.evaluate(notices));
   check(`${width}: the notice fits the screen`, shown && box.left >= 0 && box.right <= box.inner && !box.sideways, JSON.stringify(box));
-  const found = await narrow.evaluate(probe, { pane: "#notices .notice-aside", inset: 0, top: 0 });
+  const found = await narrow.evaluate(probe, { pane: '#notices [data-toast^="aside:"]', inset: 0, top: 0 });
   const all = ["words", "clipped", "sideways"].flatMap((kind) => found[kind].map((finding) => `${kind}: ${finding}`));
   check(`${width}: the notice passes the geometry probe`, found.panes > 0 && all.length === 0, all.slice(0, 4).join("; "));
   await narrow.context().close();
 }
 const again = await opened(asideUrl);
-const notice = await settled(again, (seq) => document.querySelector("#notices .notice-aside")?.getAttribute("data-aside") === String(seq), seq, 60000);
+const notice = await settled(again, (seq) => document.querySelector("#notices [data-toast^=\"aside:\"]")?.getAttribute("data-toast") === `aside:${seq}`, seq, 60000);
 const said = await again.evaluate(() => {
-  const notice = document.querySelector("#notices .notice-aside");
-  return { kind: notice?.getAttribute("kind"), title: notice?.getAttribute("title"), subtitle: notice?.getAttribute("subtitle"), open: notice?.querySelector("cds-actionable-notification-button")?.textContent, errors: document.querySelectorAll('#notices [kind="error"]').length };
+  const notice = document.querySelector('#notices [data-toast^="aside:"]');
+  return { kind: notice?.getAttribute("kind"), title: notice?.querySelector("[slot=title]")?.textContent.trim(), subtitle: notice?.getAttribute("subtitle"), open: notice?.querySelector("cds-actionable-notification-button")?.textContent, errors: document.querySelectorAll('#notices [kind="error"]').length };
 });
 check("the shell says once, quietly, that a log line was set aside, with its seq", notice && said.kind === "info" && said.title === "A log line was set aside" && said.subtitle.startsWith(`Seq ${seq}, `) && said.errors === 0, await again.evaluate(notices));
 check("the notice offers to open the set-aside file", said.open === "Open", JSON.stringify(said));
 check("the shell loads the workspace", await settled(again, () => document.querySelector(".wb")?.dataset.layout !== undefined));
 await new Promise((later) => setTimeout(later, 2000));
 check("the connection stays up: no Core lost", !(await again.evaluate(() => document.body.innerText.includes("Core lost"))));
-await again.locator("#notices .notice-aside button.cds--actionable-notification__close-button").click();
+await again.locator('#notices [data-toast^="aside:"] button.cds--actionable-notification__close-button').click();
 const acknowledged = await until(() => events().find((event) => event.kind === "arrangement.committed" && event.payload.changes.some((change) => change.host === "set-aside")), 10000);
 check("dismissing the notice is journaled", !!acknowledged && acknowledged.payload.changes.some((change) => change.host === "set-aside" && change.item === String(seq)), JSON.stringify(acknowledged?.payload));
 await again.reload();
 await settled(again, () => document.querySelector(".wb")?.dataset.layout !== undefined);
 await new Promise((later) => setTimeout(later, 3000));
-check("after a reload the dismissed notice stays away", await again.evaluate(() => document.querySelector("#notices .notice-aside") === null), await again.evaluate(notices));
+check("after a reload the dismissed notice stays away", await again.evaluate(() => document.querySelector('#notices [data-toast^="aside:"]') === null), await again.evaluate(notices));
 const aside = events()[seq - 1];
 check("the bad line is journaled as log.set_aside at its seq", aside?.kind === "log.set_aside" && aside.payload.reason.tag === "too_large", JSON.stringify(aside));
 check("its bytes are kept outside the journal", !!aside && existsSync(aside.payload.file) && readFileSync(aside.payload.file).length === giant.length - 1);

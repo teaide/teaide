@@ -540,7 +540,7 @@ button kind label key msg =
 
 tag : String -> String -> Html msg
 tag colour label =
-    Html.span [ class ("cds--tag cds--tag--sm cds--tag--" ++ colour) ] [ Html.span [ class "cds--tag__label", attribute "title" label ] [ Html.text label ] ]
+    Html.span [ class ("cds--tag cds--tag--sm cds--tag--" ++ colour) ] [ Html.span [ class "cds--tag__label" ] [ Html.text label ] ]
 
 
 sealLine : Seal -> Html msg
@@ -824,7 +824,7 @@ page model name =
                                                 Html.li [ class "store-release" ]
                                                     [ Html.span [ class "store-mono cds--type-code-01" ] [ Html.text release.version ]
                                                     , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text (sizeText release.size) ]
-                                                    , Html.span [ class "store-hash cds--type-code-01 tone-muted", attribute "title" release.hash ] [ Html.text release.hash ]
+                                                    , Html.span [ class "store-hash cds--type-code-01 tone-muted" ] [ Html.text release.hash ]
                                                     ]
                                             )
                                             detail.releases

@@ -16,6 +16,7 @@ import ModelSetup
 import Prompt
 import Protocol exposing (Command(..))
 import Widget
+import Ui.Notification
 
 
 type Load a
@@ -1412,9 +1413,9 @@ prompt model =
                         , attribute "kind" "error"
                         , attribute "low-contrast" ""
                         , attribute "hide-close-button" ""
-                        , attribute "title" problem.text
                         ]
-                        (Maybe.withDefault []
+                        (Ui.Notification.title problem.text
+                            :: Maybe.withDefault []
                             (Maybe.map
                                 (\item ->
                                     [ Html.node "cds-button"
@@ -1634,7 +1635,7 @@ projects model =
                     [ Html.span [ class "hm-name cds--type-body-compact-01" ] [ Html.text title ]
                     , case project.waiting of
                         [] ->
-                            Html.span [ class "hm-sub cds--type-code-01", attribute "title" sub ] [ Html.text sub ]
+                            Html.span [ class "hm-sub cds--type-code-01" ] [ Html.text sub ]
 
                         ( _, first ) :: _ ->
                             Html.span [ class "hm-sub hm-sub--waiting cds--type-label-01" ]
@@ -1645,7 +1646,7 @@ projects model =
                     ]
                 , Html.span [ class "hm-facts cds--type-label-01" ]
                     [ if project.running > 0 then
-                        Html.span [ class "hm-fact hm-fact--running", attribute "title" (String.fromInt project.running ++ " agents running") ] [ Widget.icon "in-progress" [ class "hm-icon hm-icon--running" ], Html.span [] [ Html.text (String.fromInt project.running ++ " running") ] ]
+                        Html.span [ class "hm-fact hm-fact--running" ] [ Widget.icon "in-progress" [ class "hm-icon hm-icon--running" ], Html.span [] [ Html.text (String.fromInt project.running ++ " running") ] ]
 
                       else
                         Html.span [ class "hm-fact" ] []
@@ -1765,7 +1766,6 @@ setup model =
                         [ attribute "kind" kind
                         , attribute "size" "md"
                         , attribute "data-start" named
-                        , attribute "title" (label ++ " (" ++ key ++ ")")
                         , Html.Events.onClick (Asked asking)
                         ]
                         [ Html.text label, Widget.icon glyph [ attribute "slot" "icon" ] ]

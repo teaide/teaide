@@ -87,7 +87,6 @@ view switcher =
             Html.node "cds-menu-item-selectable"
                 ([ attribute "label" (named preset)
                  , attribute "data-preset-item" (named preset)
-                 , attribute "title" (about preset)
                  , Html.Events.onClick (switcher.pick preset)
                  ]
                     ++ (if preset == switcher.current then
@@ -115,6 +114,5 @@ view switcher =
                 StartBar ->
                     "start"
             )
-        , attribute "title" "Workspace preset"
         ]
         [ Html.node "cds-menu" [ attribute "label" "Workspace preset" ] (List.map item [ AgentFirst, ClassicIde, TilingWm, LiveTiles ]) ]
