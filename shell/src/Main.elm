@@ -6648,7 +6648,16 @@ nextOf model =
                         (List.head
                             (List.filterMap identity
                                 [ Maybe.andThen (\goal -> List.head (List.filter (\found -> Protocol.goalIdToString found.id == goal) model.board.goals)) picked
-                                , List.head (List.reverse model.board.goals)
+                                , Maybe.andThen
+                                    (\goal ->
+                                        case goal.course of
+                                            Board.Ended _ _ ->
+                                                Nothing
+
+                                            _ ->
+                                                Just goal
+                                    )
+                                    (List.head (List.reverse model.board.goals))
                                 ]
                             )
                         )
