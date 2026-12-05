@@ -560,25 +560,19 @@ view (Model model) =
             case head of
                 OnBranch branch (Tracking t) ->
                     Widget.line
-                        [ Widget.tag Widget.Teal branch
-                        , Widget.muted ("tracks " ++ t.name)
-                        , Widget.tag
-                            (if t.ahead > 0 then
-                                Widget.Blue
+                        (Widget.tag Widget.Teal branch
+                            :: Widget.muted
+                                (if t.ahead == 0 && t.behind == 0 then
+                                    "up to date with " ++ t.name
 
-                             else
-                                Widget.Gray
-                            )
-                            (String.fromInt t.ahead ++ " ahead")
-                        , Widget.tag
-                            (if t.behind > 0 then
-                                Widget.Magenta
-
-                             else
-                                Widget.Gray
-                            )
-                            (String.fromInt t.behind ++ " behind")
-                        ]
+                                 else
+                                    "tracks " ++ t.name
+                                )
+                            :: List.filterMap identity
+                                [ counted Widget.Blue t.ahead "ahead"
+                                , counted Widget.Magenta t.behind "behind"
+                                ]
+                        )
 
                 OnBranch branch (Gone name) ->
                     Widget.line [ Widget.tag Widget.Teal branch, Widget.tag Widget.Red (name ++ " is gone") ]
@@ -591,6 +585,13 @@ view (Model model) =
 
                 Unborn branch ->
                     Widget.line [ Widget.tag Widget.Teal branch, Widget.muted "no commits yet" ]
+
+        counted colour count word =
+            if count > 0 then
+                Just (Widget.tag colour (String.fromInt count ++ " " ++ word))
+
+            else
+                Nothing
 
         remote =
             Widget.line
@@ -616,7 +617,7 @@ view (Model model) =
         header =
             case model.status of
                 Ready (Status s) ->
-                    [ Widget.line [ sync s.head ], Widget.line [ branchPicker, remote ] ]
+                    [ sync s.head, branchPicker, remote ]
 
                 other ->
                     [ broken "Could not read the status" other ]
@@ -697,10 +698,23 @@ view (Model model) =
 
                 Nothing ->
                     []
+
+        writing =
+            case ( model.composer, model.status ) of
+                ( Composing, Ready (Status { entries }) ) ->
+                    if List.isEmpty entries then
+                        []
+
+                    else
+                        [ composer ]
+
+                _ ->
+                    [ composer ]
     in
     Widget.panel "Source control"
         (header
             ++ outcome
             ++ confirm
-            ++ (composer :: groups)
+            ++ writing
+            ++ groups
         )

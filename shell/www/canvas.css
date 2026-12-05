@@ -93,11 +93,12 @@
 .wb:not([data-canvas=""]) .wb-editors { anchor-name: none; }
 .wb:not([data-canvas=""]) .wb-canvas-slot { anchor-name: --wb-editors; }
 
-/* A ghost action on the canvas is quiet text, never link-blue (DESIGN.md §10). */
-.wb-canvas-surface cds-button[kind="ghost"] { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); }
 
 /* In the conversation a ghost action's label sits on the column's edge, its hover band hanging 16 px past it, as rows do. */
 .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="danger-ghost"], .wb-canvas-surface[data-view="agent"] cds-button.wb-ruling[kind="ghost"] { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+/* A row of them hangs as a whole, so a wrapped second line's labels sit on the same edge as the first's */
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> cds-button.wb-ruling[kind$="ghost"]:first-child):not(.w-row-picked + .cds--stack-vertical *) { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> cds-button.wb-ruling[kind$="ghost"]:first-child):not(.w-row-picked + .cds--stack-vertical *) > cds-button.wb-ruling { margin-inline-start: 0; }
 /* Inside an agent's thread its actions sit on the thread's text edge, as its steps do. */
 .wb-canvas-surface[data-view="agent"] .w-row-picked + .cds--stack-vertical cds-button.wb-ruling[kind="ghost"] { margin-inline-start: 0; }
 
@@ -134,10 +135,13 @@
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { flex: none; margin-block-start: var(--cds-spacing-02); }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal > span:empty { display: none; }
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { padding-block-start: var(--cds-spacing-03); }
-.wb-canvas-surface[data-view="agent"] .cds--progress-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--cds-spacing-05); margin-block-start: var(--cds-spacing-03); }
-.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label { grid-area: 1 / 2; margin: 0; }
-.wb-canvas-surface[data-view="agent"] .cds--progress-bar__label-text { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: 0; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
-.wb-canvas-surface[data-view="agent"] .cds--progress-bar__track { grid-area: 1 / 1; }
+/* The goal's figures (its budget, its turns and tokens) in tabular figures, so they do not jitter as they count */
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) > .tone-muted { font-variant-numeric: tabular-nums; }
+/* The budget: its label on the row's baseline, right-aligned, and its bar under the label, never beside it */
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--progress-bar { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: var(--cds-spacing-02); margin: 0; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--progress-bar__label { grid-area: 1 / 1; justify-self: end; margin: 0; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--progress-bar__label-text { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-label-01-font-size, 0.75rem); line-height: var(--cds-label-01-line-height, 1.33333); letter-spacing: 0; color: var(--cds-text-secondary); font-variant-numeric: tabular-nums; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--progress-bar__track { grid-area: 2 / 1; }
 .wb-canvas-surface[data-view="agent"] .wb-ruling-stop { flex: none; margin-inline: auto calc(-1 * var(--cds-spacing-03)); margin-block-start: calc(-1 * var(--cds-spacing-01)); }
 .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .wb-ruling-stop):not(:has(> h3)) { display: flex; align-items: center; justify-self: stretch; box-sizing: border-box; }
 
@@ -226,10 +230,10 @@
 
 /* The chat's header: the title with its quiet actions at the right edge, then one line of its state tag, its branch and
    agents, and a compact budget meter ending on the right edge; tight at every height. */
-.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar), .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .tone-muted):not(:has(> h3)) { display: flex; align-items: center; flex-wrap: nowrap; gap: var(--cds-spacing-03); }
-.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
-.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
-.wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar), .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .tone-muted):not(:has(> h3)) { display: flex; align-items: baseline; flex-wrap: nowrap; gap: var(--cds-spacing-03); }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) { justify-self: stretch; box-sizing: border-box; inline-size: 100%; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > * { flex: none; white-space: nowrap; }
+:is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar) > .cds--progress-bar { flex: 0 1 16rem; min-inline-size: 8rem; margin: 0 0 0 auto; }
 /* The goal is the title of the page, light: heading-06 where the column has room, heading-04 on a phone, heading-03 on
    the narrowest; its quiet actions sit level with its first line. On a narrow canvas the budget takes a line of its own
    under the branch instead of crowding it. */
@@ -242,8 +246,8 @@
   .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> h3) > .cds--stack-horizontal { margin-block-start: var(--cds-spacing-03); }
 }
 @container canvas (max-width: 30rem) {
-  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) { flex-wrap: wrap; row-gap: var(--cds-spacing-03); }
-  .wb-canvas-surface[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) > .cds--progress-bar { flex: 1 1 100%; margin: 0; }
+  :is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) { flex-wrap: wrap; row-gap: var(--cds-spacing-03); }
+  :is(.wb-canvas-surface, .wb-view)[data-view="agent"] .cds--stack-horizontal:has(> .cds--progress-bar):not(:has(> h3)) > .cds--progress-bar { flex: 1 1 100%; margin: 0; }
 }
 .wb-canvas-surface[data-view="agent"] .cds--stack-vertical:has(> .cds--stack-horizontal > h3) { gap: var(--cds-spacing-03); align-content: start; }
 

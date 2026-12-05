@@ -311,7 +311,16 @@ canvas goals agents diffs decisions consents conflicts order =
                                     "Step " ++ String.fromInt working.step ++ " · " ++ working.doing
 
                                 Finished summary ->
-                                    summary
+                                    case String.split "```" summary of
+                                        prose :: _ :: _ ->
+                                            if String.isEmpty (String.trim prose) then
+                                                summary
+
+                                            else
+                                                String.trim prose
+
+                                        _ ->
+                                            summary
 
                                 Board.Failed reason ->
                                     reason

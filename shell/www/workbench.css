@@ -15,6 +15,13 @@
   color: var(--cds-text-primary);
 }
 .wb .tone-caution { color: var(--cds-support-warning); }
+/* Controls are sm (32 px) in the workbench: what a widget or a view draws at Carbon's md (40 px), its fields, buttons and
+   line tabs, takes the bar height, so a pane's tabs, fields and buttons line up with its 32 px header; a modal keeps md */
+.wb :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-07); }
+.wb cds-modal :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-08); }
+/* A strip of line tabs draws one hairline under it: a tab's own 2 px rule shows only in the accent, under the picked tab */
+.wb :is(.wb-tab-strip > cds-tabs, .wb-editors .code-tabs) { --cds-border-subtle: transparent; }
+.wb :is(.wb-tab-strip > cds-tabs, .wb-editors .code-tabs) > cds-tab { --cds-border-subtle: transparent; }
 /* Toasts (errors, and decisions that cannot wait) sit at the bottom right of the editor area, as VS Code's do: never
    over the docks, the agent pane, the editor tabs or the header's menus; at most two decisions show at once */
 #notices.wb-notices { z-index: 7000; inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
@@ -133,7 +140,11 @@
 .wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
 /* A row of ghost buttons at the start of a column hangs its first button by its padding, so its label, not its
    invisible box, sits on the column's edge (its hover reaches into the inset, as a row's does) */
-.wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+.wb .cds--stack-vertical > .cds--stack-horizontal > cds-button[kind="ghost"]:first-child,
+.wb .cds--stack-vertical > cds-button[kind="ghost"] { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+/* A row of nothing but ghost actions hangs as a whole, so the labels of a wrapped second line sit on the same edge */
+.wb .cds--stack-vertical > .cds--stack-horizontal:has(> cds-button[kind$="ghost"]):not(:has(> :not(cds-button[kind$="ghost"]))) { margin-inline-start: calc(-1 * var(--cds-spacing-05)); }
+.wb .cds--stack-vertical > .cds--stack-horizontal:has(> cds-button[kind$="ghost"]):not(:has(> :not(cds-button[kind$="ghost"]))) > cds-button { margin-inline-start: 0; }
 /* A button never shrinks under its label: the row of buttons wraps instead of breaking a word */
 .cds--stack-horizontal > :is(cds-button, cds-icon-button) { min-inline-size: max-content; }
 /* A stack spaces its checkboxes and radios by its own gap; Carbon's 6 px under each would put them 14 px apart */
@@ -150,6 +161,13 @@
    instead of sitting 16 px in */
 .place :is(.cds--tile, cds-tile) :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile, .w-grid-frame:has(> .w-grid-even)) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* A document that opens on a grid of panes keeps the grid flush under its bar */
+/* A widget in a tab starts a full gutter under the tab strip, so a focused field's 2 px ring never meets the strip */
+.wb .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
+/* A widget's call waiting for the person's yes: the notice and its one action on the widget's gutters, a gutter under
+   the tab strip, the action beside the notice where there is room and under it where there is not */
+.wb-waiting-for-you { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-05) var(--cds-spacing-05) 0; }
+.wb-waiting-for-you > cds-inline-notification { flex: 1 1 20rem; min-inline-size: 0; max-inline-size: none; margin: 0; }
+.wb-waiting-for-you > cds-button { flex: none; }
 .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .w-grid-frame:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
 /* Steps in a table's place keep to the column: the first glyph on its edge */
 .w-table > cds-progress-indicator { padding-inline: var(--wb-flow, 0px); }
@@ -271,7 +289,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb .w-row-face { position: relative; display: block; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); margin-inline-end: var(--cds-spacing-02); }
 .wb .w-row-face > .w-face-mark { --w-face-size: var(--cds-spacing-07); --w-face-ring: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); }
 .wb .w-row-face .w-face-square { font-size: var(--cds-label-01-font-size, 0.75rem); }
-.wb .w-row-face > .w-row-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); inset-block-end: calc(-1 * var(--cds-spacing-02) - var(--cds-spacing-01)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); line-height: 0; }
+.wb .w-row-face > .w-row-badge { position: absolute; inset-inline-end: calc(-1 * var(--cds-spacing-02)); inset-block-end: calc(-1 * var(--cds-spacing-02)); display: grid; place-items: center; padding: var(--cds-spacing-01); border-radius: 50%; background: linear-gradient(var(--w-row-tint) 0 0), var(--cds-background); line-height: 0; }
 @media (prefers-reduced-motion: no-preference) { .wb .w-row-face > .w-row-badge > .tone-accent > svg { animation: w-row-running 2400ms linear infinite; } }
 @keyframes w-row-running { to { rotate: 1turn; } }
 
@@ -320,7 +338,8 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-face-name { max-inline-size: 100%; margin-block-start: var(--cds-spacing-02); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .w-face-detail { max-inline-size: 100%; overflow: hidden; color: var(--cds-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .w-face-lit > .w-face-detail { color: var(--cds-text-primary); }
-.w-faces-gap { flex: none; align-self: center; inline-size: 1px; block-size: var(--cds-spacing-09); background: var(--cds-border-subtle-00); }
+/* People and agents part by space, not a rule: a hairline between two faces read as a third mark */
+.w-faces-gap { flex: none; inline-size: var(--cds-spacing-03); }
 @container faces (max-width: 36rem) {
   .w-face { flex: none; min-inline-size: 0; }
   .w-face-name, .w-face-detail { display: none; }
@@ -441,9 +460,14 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 @container wb-gallery (max-width: 75rem) {
   .wb-gallery .w-grid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
-.wb-projects { padding: var(--cds-spacing-05); }
-/* A Carbon page header kept by a shell place shown as a document: a document's title (heading-03), not a page's */
-.wb-document .cds--page-header__content__title { font-size: var(--cds-heading-03-font-size); line-height: var(--cds-heading-03-line-height); font-weight: var(--cds-heading-03-font-weight); }
+/* The projects run to the document's edges like the Store: the page header's band spans it and its text keeps the 16 px
+   inset (a padding here put every line 32 px in, under a band that started 16 px in) */
+.wb-projects { padding: 0; }
+/* A Carbon page header kept by a shell place shown as a document: a document's title (heading-03), not a page's (Carbon's
+   own rule is three classes deep, so this one is four) */
+.wb .wb-document .cds--page-header__content .cds--page-header__content__title { font-size: var(--cds-heading-03-font-size); line-height: var(--cds-heading-03-line-height); font-weight: var(--cds-heading-03-font-weight); }
+/* A form's one decision in a document stands at its own width, never stretched across the column */
+.wb .wb-document .cds--stack-vertical > cds-button[kind="primary"] { align-self: flex-start; }
 .threads-pane { display: flex; flex-wrap: wrap; align-items: end; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-03) var(--cds-spacing-05) var(--cds-spacing-05); }
 .threads-pane > cds-search { flex: 1 1 14rem; }
 .threads-pane > cds-content-switcher { flex: 0 1 24rem; }
@@ -565,6 +589,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-composer-box {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   background: var(--cds-field-01);
   box-shadow: inset 0 0 0 1px var(--cds-border-subtle-01), inset 0 -1px 0 var(--cds-border-strong-01);
   transition: box-shadow 70ms cubic-bezier(0.2, 0, 0.38, 0.9), background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9);
@@ -619,6 +644,7 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 /* Waiting for the pack, or a pack that did not build */
 .wb-waiting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--cds-spacing-07); background: var(--cds-background); }
 .wb-waiting > div { max-inline-size: 40rem; inline-size: 100%; }
+.wb-waiting > div > cds-button { align-self: flex-start; }
 
 /* The palette dropped from a pack's command centre (visual.md 2.11): it opens where the command centre stands, its own
    32 px field over the header's, its left edge on the field's left edge and as wide as the field, 30 rem at least; if

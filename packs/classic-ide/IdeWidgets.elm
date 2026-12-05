@@ -37,17 +37,17 @@ view widgets =
                                 Widget.FailureIcon
                         )
                 , title = hosted.name
-                , detail = ""
-                , meta =
+                , detail =
                     case hosted.built of
                         Bus.Healthy ->
                             ""
 
                         Bus.Building ->
-                            "building"
+                            "Building"
 
                         Bus.Broken ->
-                            "did not build"
+                            "Did not build"
+                , meta = ""
                 , pick = Widget.Unpicked
                 , run = Just (Open (Hosted hosted.name))
                 }

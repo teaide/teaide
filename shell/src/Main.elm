@@ -8319,7 +8319,7 @@ workbench model =
 
         globalAction name glyph extra badges =
             Html.node "cds-header-global-action"
-                ([ attribute "aria-label" name, attribute "tooltip-text" name, attribute "tooltip-alignment" "right" ] ++ extra)
+                ([ attribute "aria-label" name, attribute "tooltip-text" name, property "tooltipPosition" (Encode.string "left") ] ++ extra)
                 (Widget.glyph glyph :: badges)
 
         badge count =
@@ -8327,7 +8327,7 @@ workbench model =
                 []
 
             else
-                [ Html.node "cds-badge-indicator" [ attribute "count" (String.fromInt count) ] [] ]
+                [ Html.node "cds-badge-indicator" [ attribute "slot" "badge-indicator", attribute "count" (String.fromInt count) ] [] ]
 
         navLink name place =
             Html.node "cds-side-nav-link"
@@ -9019,13 +9019,15 @@ workbench model =
                     case model.mobile.screen of
                         Mobile.Widgets ->
                             if List.isEmpty cards then
-                                Html.node "clabs-empty-state"
-                                    [ attribute "title" "No widgets yet"
-                                    , attribute "subtitle" "Put an .elm file into widgets/ or ask the model for one from your computer."
-                                    , attribute "kind" "noData"
-                                    , attribute "size" "lg"
+                                Html.div [ class "board-empty" ]
+                                    [ Html.node "clabs-empty-state"
+                                        [ attribute "title" "No widgets yet"
+                                        , attribute "subtitle" "Put an .elm file into widgets/ or ask the model for one from your computer."
+                                        , attribute "kind" "noData"
+                                        , attribute "size" "lg"
+                                        ]
+                                        []
                                     ]
-                                    []
 
                             else
                                 Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]

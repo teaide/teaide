@@ -945,6 +945,9 @@ frame attributes model body =
 
         installedLabel =
             case ( model.owned, updates ) of
+                ( Loaded [], 0 ) ->
+                    "Installed"
+
                 ( Loaded apps, 0 ) ->
                     "Installed · " ++ String.fromInt (List.length apps)
 

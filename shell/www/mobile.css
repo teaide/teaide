@@ -65,3 +65,4 @@
 .pairing-qr { inline-size: 12rem; block-size: 12rem; image-rendering: pixelated; }
 .pairing-code { font-family: 'IBM Plex Mono', monospace; }
 .device-row { display: flex; flex-wrap: wrap; justify-content: space-between; inline-size: 100%; }
+[data-arrangement="mobile"] .store-kind { block-size: 2.75rem; min-block-size: 2.75rem; padding-inline: var(--cds-spacing-05); }

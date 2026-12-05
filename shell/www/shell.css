@@ -323,19 +323,27 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .w-keys { outline: none; }
 .w-keys:focus-visible, .w-keys:focus-within { outline: 2px solid var(--cds-focus); outline-offset: 2px; }
 
+/* A ghost action is quiet text in the text colour on every screen, never link-blue (DESIGN.md §10: blue text is a link
+   inside prose); zero specificity, so a surface that wants its ghosts quieter still sets them. The header keeps its own */
+:where(cds-button[kind="ghost"]:not(cds-header cds-button)) { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); }
+
 /* The IDE Store (Store.elm, docs/store.md): a built-in screen; rows run edge to edge with their text on the inset */
 .store { container: store / inline-size; }
-.store cds-button[kind="ghost"] { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); }
 .store-row-meta .store-seal { font: inherit; letter-spacing: inherit; }
 .store-body { display: flex; flex-direction: column; gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); min-inline-size: 0; }
 .store-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); }
-.store-switch { flex: 0 1 auto; min-inline-size: 0; }
+.store-switch { flex: 0 1 auto; inline-size: auto; min-inline-size: 0; }
+.store-switch > cds-content-switcher-item { flex: 0 1 auto; inline-size: max-content; min-inline-size: 0; }
 .store-search { flex: 1 1 14rem; min-inline-size: 0; max-inline-size: 30rem; }
 .store-notice { margin: 0; color: var(--cds-text-secondary); display: flex; gap: var(--cds-spacing-03); align-items: center; }
 .store-notice-failed x-icon { color: var(--cds-support-error); flex: none; }
 .store-kinds { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); }
-.store-kind { margin: 0; cursor: pointer; font: inherit; }
-.store-kind:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: 1px; }
+/* A kind is a square filter chip (DESIGN.md §5: no radius) in label-01; the picked one is outlined on $layer-selected, as
+   a low-contrast switcher's item is, never an inverse block */
+.store-kind { margin: 0; cursor: pointer; border-radius: 0; block-size: var(--cds-spacing-06); min-block-size: var(--cds-spacing-06); padding-inline: var(--cds-spacing-03); background: transparent; border: 1px solid var(--cds-border-subtle-01); color: var(--cds-text-secondary); font-size: var(--cds-label-01-font-size); line-height: var(--cds-label-01-line-height); letter-spacing: var(--cds-label-01-letter-spacing); transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9), border-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.store-kind:hover { background: var(--cds-layer-hover-01); color: var(--cds-text-primary); }
+.store-kind.cds--tag--selectable-selected, .store-kind.cds--tag--selectable-selected:hover { background: var(--cds-layer-selected-01); border-color: var(--cds-border-inverse); color: var(--cds-text-primary); }
+.store-kind:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .store-browse { display: flex; flex-direction: column; gap: var(--cds-spacing-05); }
 .store-rows { list-style: none; margin: 0 calc(-1 * var(--cds-spacing-05)); padding: 0; border-block-start: 1px solid var(--cds-border-subtle-01); }
 .store-row { display: grid; grid-template-columns: 2rem minmax(0, 1fr) auto; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-04) var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); transition: background-color 70ms cubic-bezier(0.2, 0, 0.38, 0.9); }

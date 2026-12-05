@@ -648,7 +648,7 @@ view model =
             in
             Widget.column
                 [ Widget.column
-                    [ Widget.line
+                    ([ Widget.line
                         [ Widget.heading goal.text
                         , Widget.ruling (Widget.Tune goal.id)
                         , Widget.ruling (Widget.Pin goal.id)
@@ -711,30 +711,33 @@ view model =
                                 else
                                     []
                                )
-                            ++ (case goal.measured of
-                                    Just measure ->
-                                        [ Widget.muted
-                                            (String.join " · "
-                                                [ String.fromInt measure.turns
-                                                    ++ (if measure.turns == 1 then
-                                                            " turn"
-
-                                                        else
-                                                            " turns"
-                                                       )
-                                                , compact measure.input ++ " in"
-                                                , compact measure.cached ++ " cached, a tenth of it charged"
-                                                , compact measure.output ++ " out"
-                                                , String.fromInt (round measure.seconds) ++ " s"
-                                                ]
-                                            )
-                                        ]
-
-                                    Nothing ->
-                                        []
-                               )
                         )
-                    ]
+                     ]
+                        ++ Maybe.withDefault []
+                            (Maybe.map
+                                (\measure ->
+                                    [ Widget.muted
+                                        (String.join "\u{00A0}· "
+                                            (List.map (String.replace " " "\u{00A0}")
+                                            [ String.fromInt measure.turns
+                                                ++ (if measure.turns == 1 then
+                                                        " turn"
+
+                                                    else
+                                                        " turns"
+                                                   )
+                                            , compact measure.input ++ " in"
+                                            , compact measure.cached ++ " cached (1/10 charged)"
+                                            , compact measure.output ++ " out"
+                                            , String.fromInt (round measure.seconds) ++ " s"
+                                            ]
+                                            )
+                                        )
+                                    ]
+                                )
+                                goal.measured
+                            )
+                    )
                 , stage
                 , standing
                 , moment

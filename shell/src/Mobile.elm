@@ -322,7 +322,7 @@ view ctx model =
 
         globalAction name glyph extra badges =
             Html.node "cds-header-global-action"
-                ([ attribute "aria-label" name, attribute "tooltip-text" name, attribute "tooltip-alignment" "right" ] ++ extra)
+                ([ attribute "aria-label" name, attribute "tooltip-text" name, property "tooltipPosition" (Encode.string "left") ] ++ extra)
                 (Widget.glyph glyph :: badges)
 
         badge count =
@@ -330,7 +330,7 @@ view ctx model =
                 []
 
             else
-                [ Html.node "cds-badge-indicator" [ attribute "count" (String.fromInt count) ] [] ]
+                [ Html.node "cds-badge-indicator" [ attribute "slot" "badge-indicator", attribute "count" (String.fromInt count) ] [] ]
 
         current =
             case model.screen of

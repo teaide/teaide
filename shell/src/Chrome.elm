@@ -2645,7 +2645,7 @@ view handlers parts arrangement current desktop =
                                     Html.node "cds-header-global-action"
                                         [ attribute "aria-label" (summoned.text ++ keys)
                                         , attribute "tooltip-text" (summoned.text ++ keys)
-                                        , attribute "tooltip-alignment" "right"
+                                        , property "tooltipPosition" (Encode.string "left")
                                         , class "wb-header-action wb-summon"
                                         , attribute "data-summon" summoned.dock
                                         , attribute "data-aria-pressed"
@@ -2698,13 +2698,13 @@ view handlers parts arrangement current desktop =
 
                                 ReviewQueue ->
                                     Html.node "cds-header-global-action"
-                                        [ attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting), attribute "tooltip-text" ("Waiting for you: " ++ String.fromInt parts.waiting), attribute "tooltip-alignment" "right", id "queue-action", class "wb-header-action", Html.Events.onClick handlers.queue ]
+                                        [ attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting), attribute "tooltip-text" ("Waiting for you: " ++ String.fromInt parts.waiting), property "tooltipPosition" (Encode.string "left"), id "queue-action", class "wb-header-action", Html.Events.onClick handlers.queue ]
                                         (Widget.glyph "task/20"
                                             :: (if parts.waiting == 0 then
                                                     []
 
                                                 else
-                                                    [ Html.node "cds-badge-indicator" [ attribute "count" (String.fromInt parts.waiting) ] [] ]
+                                                    [ Html.node "cds-badge-indicator" [ attribute "slot" "badge-indicator", attribute "count" (String.fromInt parts.waiting) ] [] ]
                                                )
                                         )
 
@@ -2712,7 +2712,7 @@ view handlers parts arrangement current desktop =
                                     Html.node "cds-header-global-action"
                                         [ attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
                                         , attribute "tooltip-text" "Notifications"
-                                        , attribute "tooltip-alignment" "right"
+                                        , property "tooltipPosition" (Encode.string "left")
                                         , id "notifications-action"
                                         , class "wb-header-action"
                                         , Html.Events.onClick handlers.notices
