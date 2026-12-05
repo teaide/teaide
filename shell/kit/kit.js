@@ -77,6 +77,15 @@ import "@carbon/web-components/es/components/structured-list/structured-list.js"
 import "@carbon/web-components/es/components/structured-list/structured-list-body.js";
 import "@carbon/web-components/es/components/structured-list/structured-list-cell.js";
 import "@carbon/web-components/es/components/structured-list/structured-list-row.js";
+import "@carbon/web-components/es/components/structured-list/structured-list-head.js";
+import "@carbon/web-components/es/components/structured-list/structured-list-header-row.js";
+import "@carbon/web-components/es/components/structured-list/structured-list-header-cell.js";
+import "@carbon/web-components/es/components/button/button-set.js";
+import "@carbon/web-components/es/components/skeleton-text/index.js";
+import "@carbon/web-components/es/components/toggle-tip/index.js";
+import "@carbon/web-components/es/components/side-panel/index.js";
+import "@carbon/web-components/es/components/tearsheet/index.js";
+import "@carbon/web-components/es/components/page-header/index.js";
 import "@carbon/web-components/es/components/tabs/tabs.js";
 import "@carbon/web-components/es/components/tabs/tab.js";
 import "@carbon/web-components/es/components/tag/tag.js";

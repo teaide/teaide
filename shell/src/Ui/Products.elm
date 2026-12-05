@@ -1,0 +1,198 @@
+module Ui.Products exposing
+    ( EmptyKind(..)
+    , EmptySize(..)
+    , Openness(..)
+    , PanelSize(..)
+    , Placement(..)
+    , Width(..)
+    , emptyState
+    , pageHeader
+    , sidePanel
+    , tearsheet
+    )
+
+{-| Carbon for IBM Products patterns shipped in Carbon's web components: page header, side panel, tearsheet, empty state (C-X).
+-}
+
+import Html
+import Html.Attributes exposing (attribute)
+import Html.Events
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Ui
+
+
+{-| What an empty state says: nothing yet, a failure, no notifications, or no access.
+-}
+type EmptyKind
+    = NoData
+    | Failed
+    | Notifications
+    | Unauthorized
+
+
+{-| The empty state's small form (in a panel or a card) and its large form (a page).
+-}
+type EmptySize
+    = SmallEmpty
+    | LargeEmpty
+
+
+{-| Whether a side panel or a tearsheet shows.
+-}
+type Openness
+    = Open
+    | Closed
+
+
+{-| The side panel's widths, extra small to extra extra large.
+-}
+type PanelSize
+    = ExtraSmall
+    | Small
+    | Medium
+    | Large
+    | ExtraLarge
+    | ExtraExtraLarge
+
+
+{-| Which edge a side panel slides from.
+-}
+type Placement
+    = FromRight
+    | FromLeft
+
+
+{-| The tearsheet's wide and narrow forms.
+-}
+type Width
+    = Wide
+    | Narrow
+
+
+emptyState : EmptyKind -> EmptySize -> { title : String, subtitle : String, actions : List (Ui.Block msg) } -> Ui.Block msg
+emptyState kind size empty =
+    Ui.embed
+        (Html.node "clabs-empty-state"
+            [ Html.Attributes.property "title" (Encode.string empty.title)
+            , attribute "subtitle" empty.subtitle
+            , attribute "kind"
+                (case kind of
+                    NoData ->
+                        "noData"
+
+                    Failed ->
+                        "error"
+
+                    Notifications ->
+                        "notifications"
+
+                    Unauthorized ->
+                        "unauthorized"
+                )
+            , attribute "size"
+                (case size of
+                    SmallEmpty ->
+                        "sm"
+
+                    LargeEmpty ->
+                        "lg"
+                )
+            ]
+            (List.map (\action -> Html.node "span" [ attribute "slot" "action" ] [ Ui.blockHtml action ]) empty.actions)
+        )
+
+
+pageHeader : { title : String, actions : List (Ui.Block msg) } -> Ui.Block msg
+pageHeader header =
+    Ui.embed
+        (Html.node "cds-page-header"
+            []
+            [ Html.node "cds-page-header-content"
+                [ Html.Attributes.property "title" (Encode.string header.title) ]
+                (List.map (\action -> Html.node "span" [ attribute "slot" "page-actions" ] [ Ui.blockHtml action ]) header.actions)
+            ]
+        )
+
+
+sidePanel : PanelSize -> Placement -> Openness -> { title : String, label : String, body : List (Ui.Block msg), onClose : msg } -> Ui.Block msg
+sidePanel size placement openness panel =
+    Ui.embed
+        (Html.node "cds-side-panel"
+            ([ Html.Attributes.property "title" (Encode.string panel.title)
+             , attribute "label-text" panel.label
+             , attribute "size"
+                (case size of
+                    ExtraSmall ->
+                        "xs"
+
+                    Small ->
+                        "sm"
+
+                    Medium ->
+                        "md"
+
+                    Large ->
+                        "lg"
+
+                    ExtraLarge ->
+                        "xl"
+
+                    ExtraExtraLarge ->
+                        "2xl"
+                )
+             , attribute "placement"
+                (case placement of
+                    FromRight ->
+                        "right"
+
+                    FromLeft ->
+                        "left"
+                )
+             , Html.Events.on "cds-side-panel-closed" (Decode.succeed panel.onClose)
+             ]
+                ++ shown openness
+            )
+            (List.map Ui.blockHtml panel.body)
+        )
+
+
+tearsheet : Width -> Openness -> { label : String, title : String, description : String, body : List (Ui.Block msg), actions : List (Ui.Block msg), onClose : msg } -> Ui.Block msg
+tearsheet width openness sheet =
+    Ui.embed
+        (Html.node "cds-tearsheet"
+            ([ attribute "variant"
+                (case width of
+                    Wide ->
+                        "wide"
+
+                    Narrow ->
+                        "narrow"
+                )
+             , attribute "aria-label" sheet.title
+             , Html.Events.on "cds-tearsheet-closed" (Decode.succeed sheet.onClose)
+             ]
+                ++ shown openness
+            )
+            [ Html.node "cds-tearsheet-header"
+                [ attribute "slot" "header" ]
+                [ Html.node "cds-tearsheet-header-content"
+                    [ attribute "slot" "header-content", Html.Attributes.property "title" (Encode.string sheet.title) ]
+                    [ Html.node "span" [ attribute "slot" "label" ] [ Html.text sheet.label ]
+                    , Html.node "span" [ attribute "slot" "description" ] [ Html.text sheet.description ]
+                    ]
+                ]
+            , Html.node "cds-tearsheet-body" [ attribute "slot" "body" ] (List.map Ui.blockHtml sheet.body)
+            , Html.node "cds-tearsheet-footer" [ attribute "slot" "footer" ] (List.map Ui.blockHtml sheet.actions)
+            ]
+        )
+
+
+shown : Openness -> List (Html.Attribute msg)
+shown openness =
+    case openness of
+        Open ->
+            [ attribute "open" "" ]
+
+        Closed ->
+            []

@@ -1,0 +1,17 @@
+; Ui renders each Carbon primitive with Carbon's own markup (docs/design/carbon/): src/UiCheck.elm draws every one,
+; check.mjs runs it through Dartea's runtime over a small DOM and compares each section with expected
+(rule
+ (targets ui.js dartea.LICENSE.txt)
+ (deps
+  (source_tree src)
+  (source_tree ../../shell/src)
+  dartea.json
+  ../../shell/dartea.stamp)
+ (action
+  (run %{read:../../shell/dartea.path} make src/UiCheck.elm --output=ui.js)))
+
+(rule
+ (alias runtest)
+ (deps check.mjs ui.js expected)
+ (action
+  (run node check.mjs ui.js expected)))
