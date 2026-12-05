@@ -283,11 +283,11 @@ await page.locator('[data-region="right"] [data-dock-close]').first().click();
 check("with the agent pane out of sight, a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 const toastPlace = await page.evaluate((selector) => {
   const box = (element) => element?.getBoundingClientRect().toJSON();
-  return { toast: box(document.querySelector(selector)), header: box(document.querySelector(".wb-header, cds-header")), width: innerWidth, toasts: document.querySelectorAll('#notices :is([data-toast^="decision:"], [data-toast^="consent:"], [data-toast^="access:"])').length };
+  return { toast: box(document.querySelector(selector)), stack: box(document.querySelector("#notices > *")), header: box(document.querySelector(".wb-header, cds-header")), width: innerWidth, toasts: document.querySelectorAll('#notices :is([data-toast^="decision:"], [data-toast^="consent:"], [data-toast^="access:"])').length };
 }, decisionToast);
 check(
-  "the decision toast sits at the top right, 16 px in, under the header",
-  !!toastPlace.toast && Math.abs(toastPlace.width - 16 - toastPlace.toast.right) <= 1 && (!toastPlace.header || toastPlace.toast.top >= toastPlace.header.bottom + 15) && toastPlace.toast.top <= 48 + 16 + 1,
+  "the decision toast sits in the toast stack at the top right, 16 px in, the stack under the header",
+  !!toastPlace.toast && !!toastPlace.stack && Math.abs(toastPlace.width - 16 - toastPlace.toast.right) <= 1 && (!toastPlace.header || toastPlace.stack.top >= toastPlace.header.bottom + 15) && toastPlace.stack.top <= 48 + 16 + 1,
   JSON.stringify(toastPlace),
 );
 check("at most two decision toasts show", toastPlace.toasts <= 2, String(toastPlace.toasts));
@@ -425,6 +425,8 @@ await command("Toggle the maximized editor area");
 check("and restores it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "", null, 5000));
 await command("Move Output to the right dock");
 check("the palette moves a view to another dock", await settled(() => !!document.querySelector('.ui-ide-stack[data-view-drop="right"] [data-view-drag="output"]'), null, 5000));
+// the waiting decisions' toasts stand at the top right over the right dock's tab bar; a person puts them away first (Not now)
+for (const close of await page.locator("#notices cds-actionable-notification .cds--actionable-notification__close-button").all()) await close.click({ timeout: 2000 }).catch(() => null);
 await page.locator('.ui-ide-stack[data-view-drop="right"] [data-view-menu="output"]').click();
 await page.locator('.ui-ide-stack[data-view-drop="right"] [data-view-menu="output"] cds-menu-item[label="Reset location"]').click();
 check("Reset location puts the view back where the pack placed it", await settled(() => !!document.querySelector('.ui-ide-tabbar cds-tab[data-view="output"]'), null, 5000));

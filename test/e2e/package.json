@@ -6,6 +6,9 @@
     "playwright-core": "1.64.0"
   },
   "devDependencies": {
-    "fast-check": "4.10.3"
+    "accessibility-checker-engine": "4.0.35",
+    "fast-check": "4.10.3",
+    "stylelint": "17.16.0",
+    "stylelint-plugin-carbon-tokens": "5.1.0"
   }
 }

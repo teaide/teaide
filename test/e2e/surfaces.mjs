@@ -9,11 +9,15 @@
 // integration and one that fails to build, a widget in a tab; then in Live tiles the start (launcher) screen, All apps, a
 // full-screen tile and the Integrations widget full screen. The agents run on a replay script (no model).
 // A ratchet like shell/law0: surfaces.baseline holds the violation count per rule, surface and width, and the run
-// fails when a count rises or a surface does not open. `--lower` writes the counts of this run into the baseline (it
+// fails when a count rises or a surface does not open. Each surface's root is also run through IBM's Equal Access
+// accessibility checker (accessibility-checker-engine, Apache-2.0, the IBM_Accessibility ruleset), whose violations
+// per rule have their own ratchet, accessibility.baseline; its potential violations (each one a person must confirm,
+// and a panel's timing moves them) are counted in the JSON only. `--lower` writes the counts of this run into the baseline (it
 // refuses while one rose); a subset run keeps the other entries.
 // Usage: node surfaces.mjs [build dir] [contact sheet dir] [--lower]. The contact sheet dir receives a jpg of every
 // surface at each width and index.html, grouped by surface with its counts and top rule ids. SURFACES_ONLY=<name,...>
-// a subset of the surfaces ("views" for the rail), SURFACES_WIDTHS=<w,...> other widths, SURFACES_ALL=1 every finding.
+// a subset of the surfaces ("views" for the rail), SURFACES_WIDTHS=<w,...> other widths, SURFACES_ALL=1 every finding,
+// SURFACES_JSON=<file> every surface's findings as JSON.
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
@@ -31,6 +35,7 @@ const [buildArg, sheet] = process.argv.slice(2).filter((arg) => !arg.startsWith(
 const build = resolve(buildArg || join(root, "_build/default"));
 const lowering = process.argv.includes("--lower") ? "lower" : "check";
 const baselineFile = join(here, "surfaces.baseline");
+const aceSource = `${readFileSync(join(here, "node_modules/accessibility-checker-engine/ace.js"), "utf8")}\n;window.ace = ace;`;
 if (sheet) mkdirSync(sheet, { recursive: true });
 const only = (process.env.SURFACES_ONLY ?? "").split(",").filter(Boolean);
 const widths = (process.env.SURFACES_WIDTHS ?? "390,768,1024,1440").split(",").map(Number);
@@ -118,6 +123,14 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
 const settled = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const visible = (page, selector) => page.locator(selector).first().isVisible().catch(() => false);
+const hush = async (page) => {
+  for (let tries = 0; tries < 10; tries++) {
+    const closes = await page.locator("#notices cds-actionable-notification .cds--actionable-notification__close-button").all();
+    if (closes.length === 0) break;
+    for (const close of closes) await close.click({ timeout: 2000 }).catch(() => null);
+    await frames(page);
+  }
+};
 const escape = async (page) => {
   await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
   if (await visible(page, ".st-apps")) await page.locator("[data-apps-close]").click();
@@ -214,7 +227,7 @@ const classic = [
       await escape(page);
       if (await visible(page, 'cds-content-switcher-item[value="editors"]')) await front(page, "editors");
       else if (await visible(page, '.wb-view[data-view="agent"]')) await command(page, "Toggle the agent pane");
-      if (!(await settled(page, () => !!document.querySelector("#notices .wb-decision")?.checkVisibility(), null, 10000))) return "absent";
+      if (!(await settled(page, () => !!document.querySelector('#notices [data-toast^="decision:"], #notices [data-toast^="consent:"], #notices [data-toast^="access:"]')?.checkVisibility(), null, 10000))) return "absent";
     },
     root: "#notices",
     pane: null,
@@ -289,6 +302,7 @@ const tiles = [
     name: "full-screen tile",
     open: async (page) => {
       await escape(page);
+      await hush(page);
       await page.locator('.st-groups .st-tile[data-tile="view:explorer"]').click();
       await page.waitForSelector('.wb-layer > [data-surface="view:explorer"] cds-tree-node', { timeout: 20000 });
     },
@@ -298,6 +312,7 @@ const tiles = [
   {
     name: "integrations full screen",
     open: async (page) => {
+      await hush(page);
       await page.locator("[data-start-home]").click();
       await page.locator("[data-start-all]").click();
       await page.locator('.st-apps .st-entry[data-entry="view:integrations"] .st-entry-open').click();
@@ -311,9 +326,17 @@ const tiles = [
 
 const measured = [];
 const failures = [];
+const rest = async (page) => {
+  for (let tries = 0; tries < 10; tries++) {
+    const moving = await page.evaluate(() => [document, ...[...document.querySelectorAll("*")].flatMap(function roots(element) { return element.shadowRoot ? [element.shadowRoot, ...[...element.shadowRoot.querySelectorAll("*")].flatMap(roots)] : []; })].flatMap((root) => root.getAnimations()).filter((animation) => animation.playState === "running" && animation.effect?.getComputedTiming().endTime !== Infinity).map((animation) => animation.finish()).length);
+    await frames(page);
+    if (moving === 0) break;
+  }
+};
 const measure = async (page, width, name, surface) => {
   await page.mouse.move(2, 2);
   await frames(page);
+  await rest(page);
   const counts = {};
   const findings = {};
   const add = (rule, finding) => (findings[rule] ??= []).push(finding);
@@ -323,16 +346,28 @@ const measure = async (page, width, name, surface) => {
   }
   await page.keyboard.press("Shift");
   for (const [rule, list] of Object.entries(await page.evaluate(audit, surface.root))) for (const finding of list) add(rule, finding);
-  for (const [rule, list] of Object.entries(findings)) counts[rule] = new Set(list).size;
+  for (const [rule, list] of Object.entries(findings)) findings[rule] = [...new Set(list)];
+  for (const [rule, list] of Object.entries(findings)) counts[rule] = list.length;
+  await rest(page);
+  const { access, potential } = await page.evaluate(async (selector) => {
+    const root = [...document.querySelectorAll(selector)].find((element) => element.checkVisibility());
+    if (!root || !window.ace) return { access: {}, potential: {} };
+    const report = await new window.ace.Checker().check(root, ["IBM_Accessibility"]);
+    const found = { FAIL: {}, POTENTIAL: {} };
+    for (const result of report.results)
+      if (result.value[0] === "VIOLATION" && result.value[1] in found) (found[result.value[1]][result.ruleId] ??= new Set()).add(`${result.path.dom}: ${result.message}`.slice(0, 240));
+    const listed = (rules) => Object.fromEntries(Object.entries(rules).map(([rule, set]) => [rule, [...set]]));
+    return { access: listed(found.FAIL), potential: listed(found.POTENTIAL) };
+  }, surface.root);
   const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
   const shot = sheet ? `${name.replace(/[^a-z0-9]+/gi, "-").toLowerCase()}-${width}.jpg` : null;
   if (shot) await page.screenshot({ path: join(sheet, shot), type: "jpeg", quality: 62 });
-  measured.push({ name, width, counts, findings, shot });
+  measured.push({ name, width, counts, findings, access, potential, shot });
   console.log(`      ${width}, ${name}: ${total} violation${total === 1 ? "" : "s"}${total ? " (" + Object.entries(counts).sort((a, b) => b[1] - a[1]).map(([rule, count]) => `${rule} ${count}`).join(", ") + ")" : ""}`);
 };
 const sweep = async (page, width, list) => {
   for (const surface of list.filter((each) => wanted(each.name))) {
-    const opened = await surface.open(page).then((said) => (said === "absent" ? "absent" : "open"), (error) => `failed: ${String(error).split("\n")[0]}`);
+    const opened = await surface.open(page).then((said) => (said === "absent" ? "absent" : "open"), (error) => `failed: ${[String(error).split("\n")[0], ...String(error).split("\n").filter((line) => /intercepts pointer events/.test(line)).slice(-1).map((line) => line.trim().slice(0, 200))].join(" — ")}`);
     if (opened === "absent") {
       measured.push({ name: surface.name, width, absent: true });
       console.log(`      ${width}, ${surface.name}: not on this width`);
@@ -375,6 +410,7 @@ const sweep = async (page, width, list) => {
 
 for (const width of widths) {
   const page = await browser.newPage({ viewport: { width, height: 900 } });
+  await page.addInitScript({ content: aceSource });
   page.setDefaultTimeout(8000);
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -407,6 +443,9 @@ for (const width of widths) {
   }
   await sweep(page, width, classic);
   if (tiles.some((surface) => wanted(surface.name))) {
+    // Live tiles read in reduced motion, so each tile holds its first frame and the counts do not depend on which frame
+    // the clock shows; Start's motion is held by its tokens (carbon-tokens.mjs) and start.css
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto(address("tiles"));
     await sweep(page, width, tiles);
   }
@@ -416,39 +455,46 @@ for (const width of widths) {
 await browser.close();
 child.kill("SIGTERM");
 
-// The ratchet: a line per rule, width and surface, `<rule> <width> <count> <surface>`.
-const key = (rule, width, name) => `${rule} ${width} ${name}`;
-const baseline = new Map(
-  existsSync(baselineFile)
-    ? readFileSync(baselineFile, "utf8")
-        .split("\n")
-        .filter((line) => line.trim() !== "" && !line.startsWith("#"))
-        .map((line) => line.match(/^(\S+) (\d+) (\d+) (.+)$/))
-        .map(([, rule, width, count, name]) => [key(rule, width, name), Number(count)])
-    : [],
-);
-const current = new Map(measured.filter((each) => each.counts).flatMap((each) => Object.entries(each.counts).map(([rule, count]) => [key(rule, each.width, each.name), count])));
-const covered = new Set(measured.filter((each) => each.counts).map((each) => `${each.width} ${each.name}`));
-const risen = [...current].filter(([at, count]) => count > (baseline.get(at) ?? 0));
-const fallen = [...baseline].filter(([at, count]) => covered.has(at.split(" ").slice(1).join(" ")) && (current.get(at) ?? 0) < count);
-for (const [at, count] of risen) {
-  const [rule, width, ...name] = at.split(" ");
-  const findings = measured.find((each) => each.width === Number(width) && each.name === name.join(" ")).findings[rule];
-  console.log(`FAIL  ${width}, ${name.join(" ")}: ${rule} (${rules[rule]}) rose from ${baseline.get(at) ?? 0} to ${count} — ${findings.slice(0, quoted).join("; ")}`);
-}
-if (lowering === "lower") {
-  if (risen.length && baseline.size) console.log(`surfaces: refusing to write a baseline that lets ${risen.length} count${risen.length === 1 ? "" : "s"} rise`);
-  else {
-    const kept = [...baseline].filter(([at]) => !covered.has(at.split(" ").slice(1).join(" ")));
-    const lines = [...kept, ...current].filter(([, count]) => count > 0).map(([at, count]) => {
-      const [rule, width, ...name] = at.split(" ");
-      return `${rule} ${width} ${count} ${name.join(" ")}`;
-    });
-    lines.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
-    writeFileSync(baselineFile, `# The geometry gate's ratchet (test/e2e/surfaces.mjs, docs/design/DESIGN.md §14): violations per Carbon rule, width and\n# surface, as <rule> <width> <count> <surface>. Every count may only fall. Lower it with \`node surfaces.mjs --lower\`.\n${lines.join("\n")}\n`);
-    console.log(`surfaces: wrote ${lines.length} counts to surfaces.baseline`);
+if (process.env.SURFACES_JSON) writeFileSync(process.env.SURFACES_JSON, JSON.stringify(measured, null, 1));
+
+const ratchet = (file, field, describe, header) => {
+  const key = (rule, width, name) => `${rule} ${width} ${name}`;
+  const baseline = new Map(
+    existsSync(file)
+      ? readFileSync(file, "utf8")
+          .split("\n")
+          .filter((line) => line.trim() !== "" && !line.startsWith("#"))
+          .map((line) => line.match(/^(\S+) (\d+) (\d+) (.+)$/))
+          .map(([, rule, width, count, name]) => [key(rule, width, name), Number(count)])
+      : [],
+  );
+  const current = new Map(measured.filter((each) => each[field]).flatMap((each) => Object.entries(each[field]).map(([rule, list]) => [key(rule, each.width, each.name), list.length])));
+  const covered = new Set(measured.filter((each) => each[field]).map((each) => `${each.width} ${each.name}`));
+  const risen = [...current].filter(([at, count]) => count > (baseline.get(at) ?? 0));
+  const fallen = [...baseline].filter(([at, count]) => covered.has(at.split(" ").slice(1).join(" ")) && (current.get(at) ?? 0) < count);
+  const name = file.split("/").at(-1);
+  for (const [at, count] of risen) {
+    const [rule, width, ...surface] = at.split(" ");
+    const findings = measured.find((each) => each.width === Number(width) && each.name === surface.join(" "))[field][rule];
+    console.log(`FAIL  ${width}, ${surface.join(" ")}: ${rule} (${describe(rule)}) rose from ${baseline.get(at) ?? 0} to ${count} — ${findings.slice(0, quoted).join("; ")}`);
   }
-} else if (fallen.length) console.log(`surfaces: ${fallen.length} count${fallen.length === 1 ? "" : "s"} fell below the baseline; lower it with \`node surfaces.mjs --lower\``);
+  if (lowering === "lower") {
+    if (risen.length && baseline.size) console.log(`${name}: refusing to write a baseline that lets ${risen.length} count${risen.length === 1 ? "" : "s"} rise`);
+    else {
+      const kept = [...baseline].filter(([at]) => !covered.has(at.split(" ").slice(1).join(" ")));
+      const lines = [...kept, ...current].filter(([, count]) => count > 0).map(([at, count]) => {
+        const [rule, width, ...surface] = at.split(" ");
+        return `${rule} ${width} ${count} ${surface.join(" ")}`;
+      });
+      lines.sort((a, b) => a.localeCompare(b, "en", { numeric: true }));
+      writeFileSync(file, `${header}\n${lines.join("\n")}\n`);
+      console.log(`${name}: wrote ${lines.length} counts`);
+    }
+  } else if (fallen.length) console.log(`${name}: ${fallen.length} count${fallen.length === 1 ? "" : "s"} fell below the baseline; lower it with \`node surfaces.mjs --lower\``);
+  return lowering === "lower" && baseline.size === 0 ? [] : risen;
+};
+const risenRules = ratchet(baselineFile, "findings", (rule) => rules[rule], "# The geometry gate's ratchet (test/e2e/surfaces.mjs, docs/design/DESIGN.md §14): violations per Carbon rule, width and\n# surface, as <rule> <width> <count> <surface>. Every count may only fall. Lower it with `node surfaces.mjs --lower`.");
+const risenAccess = ratchet(join(here, "accessibility.baseline"), "access", () => "IBM Equal Access, a violation", "# IBM Equal Access Accessibility Checker's ratchet (test/e2e/surfaces.mjs, accessibility-checker-engine, the IBM_Accessibility\n# ruleset): violations per rule, width and surface, as <rule> <width> <count> <surface>. Every count may only fall.");
 
 if (sheet) {
   const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);
@@ -487,5 +533,6 @@ ${names.map((name) => `<section id="${encodeURIComponent(name)}"><h2>${escapeHtm
 
 for (const failure of failures) console.log(`FAIL  ${failure}`);
 const total = measured.reduce((sum, each) => sum + Object.values(each.counts ?? {}).reduce((all, count) => all + count, 0), 0);
-console.log(`${total} violations on ${measured.filter((each) => each.counts).length} screens; ${risen.length} count${risen.length === 1 ? "" : "s"} above the baseline; ${failures.length} surface${failures.length === 1 ? "" : "s"} failed`);
-process.exit(risen.length > 0 && !(lowering === "lower" && baseline.size === 0) ? 1 : failures.length > 0 ? 1 : 0);
+const accessTotal = measured.reduce((sum, each) => sum + Object.values(each.access ?? {}).reduce((all, list) => all + list.length, 0), 0);
+console.log(`${total} violations on ${measured.filter((each) => each.counts).length} screens, ${accessTotal} accessibility violations; ${risenRules.length + risenAccess.length ? `${risenRules.length + risenAccess.length} counts above a baseline` : "no count above a baseline"}; ${failures.length} surface${failures.length === 1 ? "" : "s"} failed`);
+process.exit(risenRules.length + risenAccess.length + failures.length > 0 ? 1 : 0);
