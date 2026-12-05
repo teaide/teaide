@@ -92,7 +92,7 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   await page.waitForSelector("#rail", { state: "attached", timeout: 120000 });
   await settled(page, () => document.querySelectorAll(".wb-view[data-view='explorer'] .cds--tree-node, .wb-view[data-view='explorer'] cds-tree-node").length > 0, null, 20000);
   await frames(page);
-  const narrow = width < 672;
+  const narrow = width < 770;
   check(`${width}: the frame is ${narrow ? "narrow" : "wide"}`, (await page.getAttribute(".wb", "data-span")) === (narrow ? "narrow" : "wide"));
   const past = await held(page);
   check(`${width}: nothing runs past the screen`, past.length === 0, past.join("; "));

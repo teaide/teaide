@@ -2374,7 +2374,7 @@ view handlers parts arrangement current desktop =
 
         surfaces =
             List.filterMap
-                (\( viewId, landmark ) ->
+                (\( viewId, ( landmark, layer ) ) ->
                     Maybe.map
                         (\each ->
                             ( "view:" ++ each.id
@@ -2384,7 +2384,7 @@ view handlers parts arrangement current desktop =
                                         "wb-view wb-surface wb-surface-floating"
 
                                      else
-                                        "wb-view wb-surface"
+                                        "wb-view wb-surface" ++ layer
                                     )
                                 , attribute "data-view" each.id
                                 , attribute "data-surface" ("view:" ++ each.id)
@@ -2402,16 +2402,16 @@ view handlers parts arrangement current desktop =
                             (\viewId ->
                                 ( viewId
                                 , if dockName == "bottom" then
-                                    "region"
+                                    ( "region", "" )
 
                                   else
-                                    "complementary"
+                                    ( "complementary", " cds--layer-two" )
                                 )
                             )
                             (Maybe.withDefault [] (Maybe.map chosenViews tree))
                     )
                     (docksOf current.placed)
-                    ++ List.map (\( viewId, _ ) -> ( viewId, "region" )) current.placed.floating
+                    ++ List.map (\( viewId, _ ) -> ( viewId, ( "region", "" ) )) current.placed.floating
                 )
                 ++ tileSurfaces
                 ++ Maybe.withDefault []

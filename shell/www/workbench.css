@@ -13,6 +13,7 @@ main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction:
 main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-inline-size: 0; }
 @media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
 main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
+main.ui-ide .cds--page-header .cds--css-grid { --cds-grid-margin: var(--cds-spacing-05); }
 .ui-ide-grid, .ui-ide-split { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
 .ui-ide-grid > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; }
 .ui-ide cds-resizer-grid:not([style*="transition"]) { transition: none; grid-template-columns: var(--ui-ide-start) auto var(--ui-ide-end); }
@@ -24,8 +25,9 @@ main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
 /* Below md the rail gives its 48 px back (the header's menu button opens the side nav over the page) and the header keeps
    five global actions: the review queue is on the status line, the code and panel toggles in the region switcher; under
    24 rem the product name goes too */
-@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]), #queue-action, [data-summon] { display: none; } }
+@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]), :is(#queue-action, cds-tooltip:has(> :is(#queue-action))), [data-summon] { display: none; } }
 cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { display: none; }
+.wb .cds--header__global { block-size: var(--cds-spacing-09); }
 @media (max-width: 23.98rem) { .wb cds-header-name { display: none; } }
 /* The Live tiles bar's search field and key chips, and the splits inside a region */
 .wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-secondary); cursor: text; overflow: hidden; }
@@ -240,11 +242,11 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb .w-row-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb .w-row-detail { color: var(--cds-text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb .w-row-meta { color: var(--cds-text-secondary); white-space: nowrap; }
-.wb .w-row-icon { color: var(--cds-icon-secondary); }
-.wb .w-row-icon.tone-good { color: var(--cds-support-success); }
-.wb .w-row-icon.tone-danger { color: var(--cds-support-error); }
-.wb .w-row-icon.tone-accent { color: var(--cds-support-info); }
-.wb .w-row-icon.tone-caution { color: var(--cds-support-warning); }
+.wb .w-row-icon, .wb-status-icon { color: var(--cds-icon-secondary); }
+.wb .w-row-icon.tone-good, .wb-status-icon.tone-good { color: var(--cds-support-success); }
+.wb .w-row-icon.tone-danger, .wb-status-icon.tone-danger { color: var(--cds-support-error); }
+.wb .w-row-icon.tone-accent, .wb-status-icon.tone-accent { color: var(--cds-support-info); }
+.wb .w-row-icon.tone-caution, .wb-status-icon.tone-caution { color: var(--cds-support-warning); }
 /* A participant's row leads with its face: Carbon's user avatar in the participant's colour, its status icon a badge on
    the lower right, cut out of the avatar by a ring of whatever the row sits on (its hover or picked tint included). */
 .wb .w-row { --w-row-tint: transparent; }
@@ -309,8 +311,9 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* The moment: the one thing happening now, large. Its line says whose it is; its words are light heading-04 (heading-03
    in a narrow place); what can be done follows as the callout's own decisions. */
-.w-spotlight { container: spotlight / inline-size; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-06); background: var(--cds-layer-01); }
+.w-spotlight { container: spotlight / inline-size; display: grid; gap: var(--cds-spacing-05); padding: var(--cds-spacing-06); background: var(--cds-layer); }
 .w-spotlight-label { display: flex; align-items: center; gap: var(--cds-spacing-03); margin: 0; color: var(--cds-text-secondary); }
+:is(.w-spotlight-label, .w-turn-label) > cds-ai-label { flex: none; white-space: nowrap; }
 .w-spotlight-who { color: var(--cds-text-primary); font-weight: 600; }
 .w-spotlight-words { max-inline-size: 40ch; margin: 0; font-size: var(--cds-heading-04-font-size, 1.75rem); font-weight: 300; line-height: var(--cds-heading-04-line-height, 1.28572); letter-spacing: 0; overflow-wrap: anywhere; text-wrap: pretty; }
 .w-spotlight .cds--stack-horizontal { flex-wrap: wrap; gap: var(--cds-spacing-03); }
@@ -494,8 +497,8 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-review-decision { display: flex; align-items: center; gap: 0; margin-inline-start: auto; }
 @container wb-review (max-width: 46rem) { .wb-review-position { display: none; } }
 @container wb-review (max-width: 44rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
-/* Narrower than the pair itself (an editor area squeezed between two docks): the pair takes the bar's width, each half */
-@container wb-review (max-width: 26rem) { .wb-review-decision { flex: 1 1 100%; } .wb-review-decision > .wb-ruling { flex: 1 1 0; min-inline-size: 0; max-inline-size: none; } .wb-review-decision > .wb-ruling::part(button) { inline-size: 100%; max-inline-size: none; padding-inline-end: var(--cds-spacing-05); } }
+/* Narrower than the set itself (an editor area squeezed between two docks): the set takes the bar's width, stacked */
+@container wb-review (max-width: 26rem) { .wb-review-decision { flex: 1 1 100%; flex-direction: column; align-items: stretch; } .wb-review-decision > .wb-ruling { flex: none; min-inline-size: 0; max-inline-size: none; } .wb-review-decision > .wb-ruling::part(button) { inline-size: 100%; max-inline-size: none; padding-inline-end: var(--cds-spacing-05); } }
 .wb-review-files { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-layer-01); outline: none; }
 .wb-review-files:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .wb-review-file + .wb-review-file { margin-block-start: var(--cds-spacing-05); }
@@ -589,11 +592,6 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 button.wb-status-item { cursor: pointer; }
 button.wb-status-item:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
 .wb-status-item:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.wb-status-icon { color: var(--cds-icon-secondary); }
-.wb-status-icon.tone-good { color: var(--cds-support-success); }
-.wb-status-icon.tone-danger { color: var(--cds-support-error); }
-.wb-status-icon.tone-accent { color: var(--cds-support-info); }
-.wb-status-icon.tone-caution { color: var(--cds-support-warning); }
 
 /* Waiting for the pack, or a pack that did not build */
 .wb-waiting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--cds-spacing-07); background: var(--cds-background); }
@@ -651,7 +649,7 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .wb-canvas-said > .wb-status-message { display: block; max-inline-size: min(40rem, 100%); padding: var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-02); color: var(--cds-text-primary); box-shadow: 0 2px 6px rgb(0 0 0 / 30%); pointer-events: auto; }
 .wb-canvas-said > .wb-status-message > span { display: block; overflow-wrap: anywhere; }
 /* On a narrower window the message takes the room of the widget and token counts while it shows */
-@media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"]) { display: none; } }
+@media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"], cds-tooltip:has(> :is([data-status="widgets"], [data-status="tokens"]))) { display: none; } }
 
 /* The tiled preset (Desktop.Tiles): no header and no rail; the centre is a tiling of equal tiles, each a 24 px title
    bar over its surface's slot, split by the same 1 px hairlines; the focused tile has a 1 px $border-interactive edge
@@ -717,8 +715,8 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 /* Under 90 rem the status line drops the focused tile's title (its bar names it), and while a message shows, the
    branch and the command centre make room for it */
 @media (max-width: 89.99rem) {
-  .wb-tiled [data-status="focused"] { display: none; }
-  .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"]) { display: none; }
+  .wb-tiled :is([data-status="focused"], cds-tooltip:has(> :is([data-status="focused"]))) { display: none; }
+  .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"], cds-tooltip:has(> :is([data-status="branch"], [data-status="commands"], [data-status="problems"]))) { display: none; }
 }
 
 /* A calm live line under a running agent: what it does, its turn, and how long; only the text changes. */
@@ -742,4 +740,4 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 /* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
 
 /* Below md the status line keeps the branch, the problems, what waits, the core and the bell */
-.wb[data-span="narrow"] .wb-status :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"]) { display: none; }
+.wb[data-span="narrow"] .wb-status :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"], cds-tooltip:has(> :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"]))) { display: none; }

@@ -119,12 +119,13 @@ const frames = (page) => page.evaluate(() => new Promise((done) => requestAnimat
 const settled = (page, fn, arg, timeout = 10000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const visible = (page, selector) => page.locator(selector).first().isVisible().catch(() => false);
 const escape = async (page) => {
-  if (await visible(page, "#notifications-panel")) await page.locator("#notifications-action").click();
+  await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
   if (await visible(page, ".st-apps")) await page.locator("[data-apps-close]").click();
   for (let tries = 0; tries < 3 && (await page.evaluate(() => [...document.querySelectorAll("cds-modal[open], #finder, cds-header-menu[expanded], .invite-modal[open], cds-menu-button[open], .st-apps")].some((open) => open.checkVisibility()))); tries++) {
     await page.keyboard.press("Escape");
     await frames(page);
   }
+  if (await page.evaluate(() => !!document.querySelector("#notifications-panel")?.hasAttribute("open"))) await page.locator("#notifications-action").click();
 };
 const palette = async (page) => {
   if (await visible(page, "#command-centre")) await page.locator("#command-centre").click();
@@ -150,6 +151,14 @@ const agentPane = async (page) => {
   if (!(await settled(page, () => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility(), null, 3000))) await command(page, "Toggle the agent pane");
   await page.waitForSelector('.wb-view[data-view="agent"] .w-spotlight', { timeout: 20000 });
 };
+const queue = async (page) => {
+  await escape(page);
+  if (await visible(page, "#queue-action:visible")) await page.locator("#queue-action:visible").first().click();
+  else {
+    await page.locator("#notifications-action").click();
+    await page.locator("#notifications-panel cds-notification-footer").getByRole("button", { name: "Open the review queue" }).click();
+  }
+};
 const headerMenu = (selector) => async (page) => {
   const menu = page.locator(selector).first();
   if (!(await menu.isVisible().catch(() => false))) return "absent";
@@ -162,20 +171,20 @@ const headerMenu = (selector) => async (page) => {
 const classic = [
   { name: "header", open: async () => {}, root: "cds-header, .wb-header", pane: null },
   { name: "palette", open: palette, root: "#finder", pane: "#finder cds-modal-body" },
-  { name: "project menu", open: headerMenu(".wb-header-menu cds-header-menu:has(cds-header-menu-item:has-text('Projects and hosts'))"), root: "cds-header-menu[expanded]", pane: null },
-  { name: "branch menu", open: headerMenu(".wb-header-menu cds-header-menu:has(cds-header-menu-item:has-text('Show branches'))"), root: "cds-header-menu[expanded]", pane: null },
+  { name: "project menu", open: headerMenu("cds-header-menu:has(cds-header-menu-item:has-text('Projects and hosts'))"), root: "cds-header-menu[expanded]", pane: null },
+  { name: "branch menu", open: headerMenu("cds-header-menu:has(cds-header-menu-item:has-text('Show branches'))"), root: "cds-header-menu[expanded]", pane: null },
   { name: "layout menu", open: headerMenu("#layout-menu"), root: "#layout-menu", pane: null },
   {
     name: "workspace switcher",
     open: async (page) => {
       if (!(await visible(page, "#presets"))) return "absent";
       await page.locator("#presets").click();
-      await settled(page, () => document.querySelector("#presets cds-menu")?.open || document.querySelector("#presets")?.hasAttribute("open"), null, 5000);
+      await settled(page, () => document.querySelector("#presets cds-menu")?.open || document.querySelector("#presets")?.hasAttribute("open") || document.querySelector("#presets-panel")?.hasAttribute("expanded"), null, 5000);
     },
-    root: "#presets",
+    root: "#presets-panel[expanded], #presets",
     pane: null,
   },
-  { name: "notifications", open: async (page) => (await page.locator("#notifications-action").click(), await page.waitForSelector("#notifications-panel, #notifications-panel-loading", { timeout: 5000 })), root: "#notifications-panel", pane: "#notifications-panel" },
+  { name: "notifications", open: async (page) => (await page.locator("#notifications-action").click(), await page.waitForSelector("#notifications-panel[open], #notifications-panel-loading", { state: "attached", timeout: 5000 })), root: "#notifications-panel", pane: "#notifications-panel" },
   { name: "agent pane", open: agentPane, root: '.wb-view[data-view="agent"]', pane: '.wb-view[data-view="agent"]', leave: "open" },
   { name: "question card", open: agentPane, root: '.wb-view[data-view="agent"] .w-spotlight', pane: '.wb-view[data-view="agent"] .w-spotlight', leave: "open" },
   {
@@ -190,7 +199,7 @@ const classic = [
     pane: ".wb-layer .wb-document:not([hidden]) .wb-review",
     leave: "open",
   },
-  { name: "review queue", open: async (page) => (await escape(page), await page.locator("#queue-action").click(), await page.waitForSelector("#queue[open] .cds--modal-container, #queue[open]", { timeout: 10000 })), root: "#queue", pane: "#queue cds-modal-body" },
+  { name: "review queue", open: async (page) => (await queue(page), await page.waitForSelector("#queue[open] .cds--modal-container, #queue[open]", { timeout: 10000 })), root: "#queue", pane: "#queue cds-modal-body" },
   {
     name: "decision toast",
     open: async (page) => {
@@ -206,6 +215,10 @@ const classic = [
   {
     name: "invite",
     open: async (page) => {
+      if (await visible(page, "#invite-action")) {
+        await page.locator("#invite-action").click();
+        await page.mouse.move(page.viewportSize().width / 2, page.viewportSize().height / 2);
+      }
       const invite = page.locator("x-people .invite");
       if (!(await invite.count()) || !(await invite.first().isVisible())) return "absent";
       await invite.first().click();
@@ -228,8 +241,7 @@ const classic = [
   {
     name: "install consent card",
     open: async (page) => {
-      await escape(page);
-      await page.locator("#queue-action").click();
+      await queue(page);
       await page.waitForSelector("#queue[open]", { timeout: 10000 });
       for (let tries = 0; tries < 4 && !(await visible(page, "#queue .consent-rights")); tries++) {
         await page.keyboard.press("j");
@@ -250,7 +262,7 @@ const classic = [
     open: async (page) => {
       await escape(page);
       await front(page, "left");
-      await page.locator('.wb-rail-item[data-view="widgets"]').click();
+      await page.locator('#rail cds-side-nav-link[data-view="widgets"]').evaluate((link) => link.click());
       const row = page.locator('.wb-view[data-view="widgets"] .w-row', { has: page.locator(".w-row-title", { hasText: /^Sprint$/ }) }).first();
       await row.waitFor({ timeout: 20000 });
       await row.evaluate((element) => element.click());
@@ -337,7 +349,7 @@ const sweep = async (page, width, list) => {
 {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   await page.goto(address("classic-ide"));
-  await page.waitForSelector(".wb-rail", { timeout: 120000 });
+  await page.waitForSelector("main.ui-ide", { state: "attached", timeout: 120000 });
   await page.locator(".wb-composer-field").first().click();
   await page.keyboard.type("Please tidy the report and note when it runs");
   await page.keyboard.press("Enter");
@@ -359,7 +371,7 @@ for (const width of widths) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(address("classic-ide"));
-  if (!(await page.waitForSelector(".wb-rail", { timeout: 120000 }).then(() => true, () => false))) {
+  if (!(await page.waitForSelector("main.ui-ide", { state: "attached", timeout: 120000 }).then(() => true, () => false))) {
     failures.push(`${width}: the workbench does not draw — ${(await page.evaluate(() => document.body.innerText)).replace(/\s+/g, " ").slice(0, 300)}`);
     await page.close();
     continue;
@@ -367,14 +379,14 @@ for (const width of widths) {
   await settled(page, () => document.querySelectorAll(".wb-view[data-view='explorer'] cds-tree-node, .wb-view[data-view='explorer'] .cds--tree-node").length > 0, null, 20000);
   await frames(page);
   if (wanted("views")) {
-    const views = await page.evaluate(() => [...document.querySelectorAll(".wb-rail-item[data-view]")].map((item) => item.dataset.view));
+    const views = await page.evaluate(() => [...document.querySelectorAll("#rail cds-side-nav-link[data-view]")].map((item) => item.dataset.view));
     for (const view of views) {
       await escape(page);
       await front(page, "left");
       const placed = `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`;
       const tab = await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
-      if (!(await settled(page, (placed) => !!document.querySelector(placed)?.checkVisibility(), placed, 1000))) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
-      const shows = await settled(page, ({ placed, tab }) => !!document.querySelector(placed)?.checkVisibility() || (document.querySelector("#code-tabs")?.getAttribute("value") ?? "") !== tab, { placed, tab }, 5000);
+      if (!(await settled(page, (placed) => !!document.querySelector(placed)?.checkVisibility(), placed, 1000))) await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).evaluate((link) => link.click());
+      const shows = await settled(page, ({ placed, tab, view }) => !!document.querySelector(placed)?.checkVisibility() || [tab, ""].every((before) => (document.querySelector("#code-tabs")?.getAttribute("value") ?? "") !== before) || document.querySelector("#code-tabs")?.getAttribute("value") === `doc:${view}` || !!document.querySelector(`.wb-layer > [data-surface="tab:doc:${view}"]`)?.checkVisibility(), { placed, tab, view }, 5000);
       if (!shows) {
         failures.push(`${width}, the ${view} view: does not show`);
         console.log(`FAIL  ${width}, the ${view} view: does not show`);

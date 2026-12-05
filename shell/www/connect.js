@@ -28,7 +28,7 @@ const coarse = matchMedia("(pointer: coarse)");
 const narrow = matchMedia("(max-width: 41.98rem)");
 // Under 770 px the workbench's rail, docks and editor area no longer fit at their least widths (48 + 160 + 320 + 240 and
 // two 1 px sashes): one region at a time.
-const cramped = matchMedia("(max-width: 41.98rem)");
+const cramped = matchMedia("(max-width: 48.12rem)");
 const light = matchMedia("(prefers-color-scheme: light)");
 const arrangement = () => {
   const asked = params.get("arrangement");

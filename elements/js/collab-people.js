@@ -34,7 +34,7 @@ export const people = (host, followed) => {
     return parts.join(" · ");
   };
   const openInvite = () => {
-    const name = el("cds-text-input", { "label-text": "Name or handle", placeholder: "Who is joining?", class: "invite-name", "data-modal-primary-focus": true });
+    const name = el("cds-text-input", { label: "Name or handle", size: "md", placeholder: "Who is joining?", class: "invite-name", "data-modal-primary-focus": true });
     const roles = [
       ["guest", "Guest", "Reads and comments."],
       ["member", "Member", "Reads, comments and asks the mentor."],
@@ -43,7 +43,7 @@ export const people = (host, followed) => {
     ];
     const role = el(
       "cds-select",
-      { "label-text": "Role", value: "member", class: "invite-role" },
+      { "label-text": "Role", size: "md", value: "member", class: "invite-role" },
       roles.map(([value, label]) => el("cds-select-item", { value, ...(value === "member" ? { selected: true } : {}) }, [label])),
     );
     const roleSays = el("p", { class: "invite-role-says" });
@@ -58,7 +58,7 @@ export const people = (host, followed) => {
     ];
     const lifetime = el(
       "cds-select",
-      { "label-text": "Expires after", value: "72", class: "invite-hours" },
+      { "label-text": "Expires after", size: "md", value: "72", class: "invite-hours" },
       lifetimes.map(([value, label]) => el("cds-select-item", { value, ...(value === "72" ? { selected: true } : {}) }, [label])),
     );
     const create = el("cds-button", { size: "md", class: "invite-create" }, ["Create link"]);
