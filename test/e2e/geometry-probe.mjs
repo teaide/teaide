@@ -130,7 +130,9 @@ export const probe = ({ pane: selector, inset, top }) => {
         }
         if (node.nodeType !== 1) continue;
         if (node.matches(internals)) {
-          if (node.localName === "svg" && shown(node) && !inside(node, internals.replace("svg, ", ""))) icons.push(node);
+          // Carbon's spinner turns, so its box grows and moves as it turns: an inline loading's glyph stands where its
+          // still frame does
+          if (node.localName === "svg" && shown(node) && !inside(node, internals.replace("svg, ", ""))) icons.push(node.closest(".cds--inline-loading__animation") ?? node);
           continue;
         }
         if (node.localName === "slot" && node.assignedNodes().length > 0) continue;
