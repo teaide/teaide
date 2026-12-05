@@ -254,6 +254,7 @@ type Panel
     = PanelShut
     | PanelOpen Int
     | ThreadsShown
+    | NoticesTuning
 
 
 {-| What fills the screen under the header: the agents board, the widgets, the code editor or a screen widget.
@@ -557,6 +558,11 @@ type Msg
     | Refocus
     | Composed Composer.Msg
     | Toggled
+    | NoticesRead
+    | NoticesHushed Notify
+    | NoticesClosed
+    | NoticesKept
+    | NoticesTuned
     | NoticeOpened Notices.Notice
     | Allowing
     | Preferred NoticeKind Notify
@@ -2404,6 +2410,29 @@ update msg model =
 
                 ThreadsShown ->
                     opened
+
+                NoticesTuning ->
+                    opened
+
+        NoticesRead ->
+            ( { model | panel = PanelOpen model.settings.seen }, Cmd.none )
+
+        NoticesClosed ->
+            ( { model | panel = PanelShut }, Cmd.none )
+
+        NoticesKept ->
+            ( model, Cmd.none )
+
+        NoticesTuned ->
+            ( { model | panel = NoticesTuning }, Cmd.none )
+
+        NoticesHushed choice ->
+            List.foldl
+                (\kind ( before, commands ) ->
+                    Tuple.mapSecond (\command -> Cmd.batch [ commands, command ]) (update (Preferred kind choice) before)
+                )
+                ( model, Cmd.none )
+                [ Protocol.AboutQuestion, Protocol.AboutConsent, Protocol.AboutDiff, Protocol.AboutConflict, Protocol.AboutFinish, Protocol.AboutFailure, Protocol.AboutGoalEnd, Protocol.AboutAnswer ]
 
         NoticeOpened opened ->
             reached opened.target model
@@ -6226,6 +6255,36 @@ packView model name toasting =
                                             Html.text ""
                                 , back = Maybe.map (\spot -> { label = "Back to " ++ spot.layout, run = Pressing Back }) (List.head model.trail)
                                 , presets = \place -> Presets.view { current = presetOf model, pick = PresetPicked, place = place }
+                                , preset = Presets.named (presetOf model)
+                                , switches = Presets.switches { current = presetOf model, pick = PresetPicked }
+                                , you =
+                                    Maybe.withDefault { label = "You", panel = [ Html.p [ class "cds--type-body-01" ] [ Html.text "Not signed in to a team on this project." ] ] }
+                                        (Maybe.map
+                                            (\person ->
+                                                let
+                                                    role =
+                                                        case person.role of
+                                                            Protocol.RoleGuest ->
+                                                                "guest"
+
+                                                            Protocol.RoleMember ->
+                                                                "member"
+
+                                                            Protocol.RoleBuilder ->
+                                                                "builder"
+
+                                                            Protocol.RoleApprover ->
+                                                                "approver"
+                                                in
+                                                { label = person.name ++ ", " ++ role
+                                                , panel =
+                                                    [ Html.p [ class "cds--type-heading-compact-01" ] [ Html.text person.name ]
+                                                    , Html.p [ class "cds--type-label-01" ] [ Html.text (role ++ Maybe.withDefault "" (Maybe.map (\handle -> " · " ++ handle) person.github)) ]
+                                                    ]
+                                                }
+                                            )
+                                            model.me
+                                        )
                                 , span = model.span
                                 , surfaces = Maybe.withDefault editing.surfaces (Maybe.map .surfaces tiledCode)
                                 , tiled =
@@ -6301,6 +6360,9 @@ packView model name toasting =
                                             Arrange.Hidden
 
                                         PanelShut ->
+                                            Arrange.Hidden
+
+                                        NoticesTuning ->
                                             Arrange.Hidden
                                 , people =
                                     Html.node "x-people"
@@ -6883,6 +6945,9 @@ performed action model =
                             ThreadsShown
 
                         PanelShut ->
+                            ThreadsShown
+
+                        NoticesTuning ->
                             ThreadsShown
                 , overlay = Bare
               }
@@ -9228,10 +9293,13 @@ workbench model =
                         packView model pack toasting
                             ++ (case model.panel of
                                     PanelOpen seen ->
-                                        [ Html.Split.view Notices.skeleton (\( permission, ( settings, read ), known ) -> Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } permission settings read known) ( model.permission, ( model.settings, seen ), model.notices ) ]
+                                        [ Html.Split.view Notices.skeleton (\( settings, read, known ) -> Notices.view { open = NoticeOpened, readAll = NoticesRead, hush = NoticesHushed, close = NoticesClosed, keep = NoticesKept, tune = NoticesTuned, queue = OpenQueue 0 } settings read known) ( model.settings, seen, model.notices ) ]
 
                                     ThreadsShown ->
                                         [ Html.Split.view (Threads.skeleton Threads.HeaderPanel) (Threads.view Threads.HeaderPanel FromThreads) model.threads ]
+
+                                    NoticesTuning ->
+                                        [ Notices.tuning { allow = Allowing, prefer = Preferred, close = NoticesClosed } model.permission model.settings ]
 
                                     PanelShut ->
                                         []
@@ -9349,6 +9417,9 @@ workbench model =
 
                                                 PanelShut ->
                                                     False
+
+                                                NoticesTuning ->
+                                                    False
                                             )
                                         )
                                     ]
@@ -9369,6 +9440,9 @@ workbench model =
 
                                                 ThreadsShown ->
                                                     False
+
+                                                NoticesTuning ->
+                                                    False
                                             )
                                         )
                                     ]
@@ -9377,10 +9451,13 @@ workbench model =
                                 ]
                             , case model.panel of
                                 PanelOpen seen ->
-                                    Html.Split.view Notices.skeleton (\( permission, ( settings, read ), known ) -> Notices.view { open = NoticeOpened, allow = Allowing, prefer = Preferred } permission settings read known) ( model.permission, ( model.settings, seen ), model.notices )
+                                    Html.Split.view Notices.skeleton (\( settings, read, known ) -> Notices.view { open = NoticeOpened, readAll = NoticesRead, hush = NoticesHushed, close = NoticesClosed, keep = NoticesKept, tune = NoticesTuned, queue = OpenQueue 0 } settings read known) ( model.settings, seen, model.notices )
 
                                 ThreadsShown ->
                                     Html.Split.view (Threads.skeleton Threads.HeaderPanel) (Threads.view Threads.HeaderPanel FromThreads) model.threads
+
+                                NoticesTuning ->
+                                    Notices.tuning { allow = Allowing, prefer = Preferred, close = NoticesClosed } model.permission model.settings
 
                                 PanelShut ->
                                     Html.text ""

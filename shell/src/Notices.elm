@@ -1,4 +1,4 @@
-module Notices exposing (Attention(..), Detail(..), Notice, Notices, Permission(..), Settings, Target(..), arrived, attention, body, decodeFeed, decodeSettings, decodeTarget, empty, encodeTarget, kindWord, permission, settled, skeleton, title, view)
+module Notices exposing (Attention(..), Detail(..), Notice, Notices, Permission(..), Settings, Target(..), arrived, attention, body, decodeFeed, decodeSettings, decodeTarget, empty, encodeTarget, kindWord, permission, settled, skeleton, title, tuning, view)
 
 {-| What the person hears about, from the agents.notifications tool: the header's notification panel with its unread count, the per-kind choices of this viewer, and which new notices become OS notifications.
 -}
@@ -10,7 +10,6 @@ import Html.Keyed
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (CommandMode(..), NoticeKind(..), Notify(..))
-import Skeleton
 
 
 {-| What a notice opens when the person picks it.
@@ -355,34 +354,126 @@ body notice =
             said
 
 
-panel : List (Html.Attribute msg) -> List (Html msg) -> List (Html msg) -> Html msg
-panel attributes heading rest =
-    Html.node "cds-header-panel"
-        (attribute "expanded" "" :: attribute "aria-label" "Notifications" :: class "notices-panel" :: attributes)
-        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5 notices-body" ]
-            (Html.div [ class "cds--stack-vertical cds--stack-scale-3" ] (Html.h2 [ class "cds--type-heading-compact-02" ] [ Html.text "Notifications" ] :: heading) :: rest)
+skeleton : Html msg
+skeleton =
+    Html.div [ attribute "aria-busy" "true" ]
+        [ Html.node "cds-notification-panel"
+            [ id "notifications-panel-loading", attribute "open" "", attribute "title-text" "Notifications", attribute "empty-state-label" "Loading the notifications…" ]
+            []
         ]
 
 
-skeleton : Html msg
-skeleton =
-    panel [ id "notifications-panel-loading", attribute "aria-busy" "true" ] [ Skeleton.line Skeleton.ThreeQuarters ] [ Skeleton.items 5, Skeleton.lines 8 ]
-
-
 view :
-    { open : Notice -> msg, allow : msg, prefer : NoticeKind -> Notify -> msg }
-    -> Permission
+    { open : Notice -> msg, readAll : msg, hush : Notify -> msg, close : msg, keep : msg, tune : msg, queue : msg }
     -> Settings
     -> Int
     -> Notices
     -> Html msg
-view actions allowed settings seen known =
+view actions settings seen known =
     let
-        kinds : List NoticeKind
-        kinds =
-            [ AboutQuestion, AboutConsent, AboutDiff, AboutConflict, AboutFinish, AboutFailure, AboutGoalEnd, AboutAnswer ]
+        item notice =
+            ( String.fromInt notice.seq
+            , Html.node "cds-notification"
+                [ attribute "slot"
+                    (if notice.seq > seen then
+                        "today"
 
-        preferenceText : NoticeKind -> String
+                     else
+                        "previous"
+                    )
+                , attribute "type"
+                    (case notice.kind of
+                        AboutQuestion ->
+                            "warning"
+
+                        AboutConsent ->
+                            "warning"
+
+                        AboutConflict ->
+                            "error"
+
+                        AboutFailure ->
+                            "error"
+
+                        AboutFinish ->
+                            "success"
+
+                        AboutGoalEnd ->
+                            "success"
+
+                        AboutDiff ->
+                            "informational"
+
+                        AboutAnswer ->
+                            "informational"
+                    )
+                , attribute "data-seq" (String.fromInt notice.seq)
+                , Html.Events.onClick (actions.open notice)
+                , Html.Events.on "cds-notification-dismiss" (Decode.succeed actions.readAll)
+                ]
+                [ Html.span [ attribute "slot" "title" ] [ Html.text (title notice) ]
+                , Html.span [ attribute "slot" "description" ] [ Html.text (body notice ++ " · " ++ notice.time) ]
+                ]
+            )
+    in
+    Html.Keyed.node "cds-notification-panel"
+        [ id "notifications-panel"
+         , attribute "open" ""
+         , attribute "title-text" "Notifications"
+         , attribute "today-text" "New"
+         , attribute "previous-text" "Earlier"
+         , attribute "dismiss-all-label" "Mark all read"
+         , attribute "donot-disturb-label" "Do not disturb"
+         , attribute "empty-state-label" "Nothing happened yet. Questions, consents, diffs, conflicts, finished agents and answers show up here."
+         , Html.Events.on "cds-notification-dismiss-all" (Decode.succeed actions.readAll)
+         , Html.Events.on "cds-notification-donot-disturb-change"
+            (Decode.map
+                (\quiet ->
+                    actions.hush
+                        (if quiet then
+                            NotifyOff
+
+                         else
+                            NotifyOn
+                        )
+                )
+                (Decode.at [ "detail", "triggeredBy", "toggled" ] Decode.bool)
+            )
+         , Html.Events.preventDefaultOn "cds-notification-panel-beingclosed"
+            (Decode.map2
+                (\by above ->
+                    if by == "notifications-action" || above == "notifications-action" then
+                        ( actions.keep, True )
+
+                    else
+                        ( actions.close, True )
+                )
+                (Decode.oneOf [ Decode.at [ "detail", "triggeredBy", "id" ] Decode.string, Decode.succeed "" ])
+                (Decode.oneOf [ Decode.at [ "detail", "triggeredBy", "parentElement", "id" ] Decode.string, Decode.succeed "" ])
+            )
+         , Html.Events.on "cds-notification-click-outside" (Decode.succeed actions.close)
+        ]
+        (List.map item (List.take 30 (settled known))
+            ++ [ ( "footer"
+                 , Html.node "cds-notification-footer"
+                    [ attribute "slot" "footer"
+                    , attribute "view-all-label" "Open the review queue"
+                    , Html.Events.on "cds-notification-view-all" (Decode.succeed actions.queue)
+                    , Html.Events.on "cds-notification-settings" (Decode.succeed actions.tune)
+                    ]
+                    []
+                 )
+               ]
+        )
+
+
+tuning :
+    { allow : msg, prefer : NoticeKind -> Notify -> msg, close : msg }
+    -> Permission
+    -> Settings
+    -> Html msg
+tuning actions allowed settings =
+    let
         preferenceText kind =
             case kind of
                 AboutQuestion ->
@@ -409,96 +500,58 @@ view actions allowed settings seen known =
                 AboutAnswer ->
                     "A question is answered"
 
-
-        notices =
-            settled known
-
-        choice kind =
-            if List.member kind settings.muted then
-                NotifyOff
-
-            else
-                NotifyOn
-
         permissionNote =
             case allowed of
                 Undecided ->
-                    [ Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", id "notifications-allow", Html.Events.onClick actions.allow ] [ Html.text "Turn on OS notifications" ] ]
+                    Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", id "notifications-allow", Html.Events.onClick actions.allow ] [ Html.text "Turn on OS notifications" ]
 
                 Granted ->
-                    [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "OS notifications are on while TeaIDE is in the background." ] ]
+                    Html.p [ class "cds--type-helper-text-01" ] [ Html.text "OS notifications are on while TeaIDE is in the background." ]
 
                 Denied ->
-                    [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "The browser blocks notifications for this page; allow them in its site settings." ] ]
+                    Html.p [ class "cds--type-helper-text-01" ] [ Html.text "The browser blocks notifications for this page; allow them in its site settings." ]
 
                 Unsupported ->
-                    [ Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text "This browser has no OS notifications." ] ]
-
-        row notice =
-            ( String.fromInt notice.seq
-            , Html.node "cds-contained-list-item"
-                [ attribute "clickable" ""
-                , attribute "data-seq" (String.fromInt notice.seq)
-                , class "notice-item"
-                , Html.Events.onClick (actions.open notice)
-                ]
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-1" ]
-                    [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                        (Html.span [ class "cds--type-heading-compact-01" ] [ Html.text (title notice) ]
-                            :: (if notice.seq > seen then
-                                    [ Html.span [ class "cds--tag cds--tag--sm cds--tag--blue" ] [ Html.span [ class "cds--tag__label" ] [ Html.text "New" ] ] ]
-
-                                else
-                                    []
-                               )
-                        )
-                    , Html.span [ class "cds--type-body-compact-01" ] [ Html.text (body notice) ]
-                    , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text notice.time ]
-                    ]
-                ]
-            )
+                    Html.p [ class "cds--type-helper-text-01" ] [ Html.text "This browser has no OS notifications." ]
 
         preference kind =
             Html.node "cds-checkbox"
                 ([ attribute "data-kind" (kindWord kind)
                  , Html.Events.on "cds-checkbox-changed"
-                    (Decode.at [ "detail", "checked" ] Decode.bool
-                        |> Decode.map
-                            (\checked ->
-                                actions.prefer kind
-                                    (if checked then
-                                        NotifyOn
+                    (Decode.map
+                        (\checked ->
+                            actions.prefer kind
+                                (if checked then
+                                    NotifyOn
 
-                                     else
-                                        NotifyOff
-                                    )
-                            )
+                                 else
+                                    NotifyOff
+                                )
+                        )
+                        (Decode.at [ "detail", "checked" ] Decode.bool)
                     )
                  ]
-                    ++ (case choice kind of
-                            NotifyOn ->
-                                [ attribute "checked" "" ]
+                    ++ (if List.member kind settings.muted then
+                            []
 
-                            NotifyOff ->
-                                []
+                        else
+                            [ attribute "checked" "" ]
                        )
                 )
                 [ Html.text (preferenceText kind) ]
     in
-    panel [ id "notifications-panel" ]
-        permissionNote
-        [ if List.isEmpty notices then
-            Html.node "clabs-empty-state"
-                [ attribute "title" "Nothing happened yet"
-                , attribute "subtitle" "Questions, consents, diffs, conflicts, finished agents and answers show up here."
-                , attribute "kind" "noData"
-                , attribute "size" "sm"
+    Html.node "cds-modal"
+        [ attribute "open" "", attribute "size" "sm", id "notifications-settings", Html.Events.on "cds-modal-closed" (Decode.succeed actions.close) ]
+        [ Html.node "cds-modal-header" []
+            [ Html.node "cds-modal-close-button" [] []
+            , Html.node "cds-modal-heading" [] [ Html.text "Notification settings" ]
+            ]
+        , Html.node "cds-modal-body" []
+            [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                [ permissionNote
+                , Html.node "cds-checkbox-group"
+                    [ attribute "legend-text" "Notify me when" ]
+                    (List.map preference [ AboutQuestion, AboutConsent, AboutDiff, AboutConflict, AboutFinish, AboutFailure, AboutGoalEnd, AboutAnswer ])
                 ]
-                []
-
-          else
-            Html.Keyed.node "cds-contained-list" [ attribute "label" "Recent", attribute "kind" "on-page", attribute "size" "sm" ] (List.map row (List.take 30 notices))
-        , Html.node "cds-checkbox-group"
-            [ attribute "legend-text" "Notify me when", class "notices-kinds" ]
-            (List.map preference kinds)
+            ]
         ]

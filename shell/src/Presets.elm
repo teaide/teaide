@@ -1,11 +1,12 @@
-module Presets exposing (Place(..), Preset(..), named, view)
+module Presets exposing (Place(..), Preset(..), named, switches, view)
 
-{-| The workspace presets a person moves between, and the one small switcher every preset shows in the same words: in the header of the Classic IDE (its Agents and Diff canvases included), at the start of the Tiling WM's status line, and on the bar of Live tiles. It names the preset on screen and lists all four; moving is the person's explicit pick in it (or the palette's Switch workspace), never a key.
+{-| The workspace presets a person moves between, and the one small switcher every preset shows in the same words: at the start of the Tiling WM's status line, and on the bar of Live tiles. In the header of the Classic IDE (its Agents and Diff canvases included) it is the UI shell's switcher (`switches`). It names the preset on screen and lists all four; moving is the person's explicit pick in it (or the palette's Switch workspace), never a key.
 -}
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id)
 import Html.Events
+import Ui.Shell
 
 
 type Preset
@@ -18,8 +19,7 @@ type Preset
 {-| Where the switcher stands, which sets its size and which way its menu opens.
 -}
 type Place
-    = Header
-    | StatusLine
+    = StatusLine
     | StartBar
 
 
@@ -39,14 +39,30 @@ named preset =
             "Live tiles"
 
 
+switches : { current : Preset, pick : Preset -> msg } -> List (Ui.Shell.Switch msg)
+switches switcher =
+    List.map
+        (\preset ->
+            Ui.Shell.switch
+                { label = named preset
+                , place =
+                    if preset == switcher.current then
+                        Ui.Shell.Current
+
+                    else
+                        Ui.Shell.Elsewhere
+                , hook = Ui.Shell.Hook "preset-item" (named preset)
+                }
+                (switcher.pick preset)
+        )
+        [ AgentFirst, ClassicIde, TilingWm, LiveTiles ]
+
+
 view : { current : Preset, pick : Preset -> msg, place : Place } -> Html msg
 view switcher =
     let
         ( size, alignment ) =
             case switcher.place of
-                Header ->
-                    ( "lg", "bottom-start" )
-
                 StatusLine ->
                     ( "xs", "top-start" )
 
@@ -93,9 +109,6 @@ view switcher =
         , attribute "data-preset" (named switcher.current)
         , attribute "data-place"
             (case switcher.place of
-                Header ->
-                    "header"
-
                 StatusLine ->
                     "status"
 

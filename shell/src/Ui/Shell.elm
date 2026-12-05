@@ -1,107 +1,215 @@
 module Ui.Shell exposing
     ( Action
-    , Collapse(..)
-    , Expansion(..)
+    , Badge(..)
+    , Entry
+    , Hook(..)
     , Link
+    , Nav
     , Navigation(..)
     , Place(..)
+    , Switch
+    , entry
+    , header
+    , item
     , link
+    , menu
+    , note
     , opens
     , press
-    , view
+    , switch
+    , switcher
     )
 
-{-| Carbon's UI shell: the header, its global actions and panels, the side nav, and the content region (C-SHELL).
+{-| Carbon's UI shell (C-SHELL): the 48 px header with its menu button, name, header menus and 48 px global actions, each owning one header panel; the side nav, as a rail of views or only as the small-screen home of the header menus; the switcher.
 -}
 
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class)
+import Html.Attributes exposing (attribute, id, property)
 import Html.Events
 import Json.Decode
 import Json.Encode
-import Ui
 
 
-{-| A header global action: one that does something, or one that opens its header panel.
+{-| A data attribute other code finds an element by, or none.
 -}
-type Action msg
-    = Press { label : String, glyph : String, onPress : msg }
-    | Opens { key : String, label : String, glyph : String, expansion : Expansion, body : List (Ui.Block msg) }
+type Hook
+    = Hook String String
+    | Unhooked
 
 
-{-| Whether a header panel or an expandable side nav is open.
--}
-type Expansion
-    = Expanded
-    | Collapsed
-
-
-{-| The side nav's collapse modes in `cds-side-nav`.
--}
-type Collapse
-    = Fixed
-    | Rail
-    | Responsive
-
-
-{-| A surface with a side nav, or one with only the header.
--}
-type Navigation msg
-    = HeaderOnly
-    | SideNav Collapse String (List (Link msg))
-
-
-{-| Whether a side nav link is the current place.
+{-| Whether a link or a menu entry is the current place.
 -}
 type Place
     = Current
     | Elsewhere
 
 
-{-| A side nav link.
+{-| A count on a global action, through Carbon's badge indicator, or none.
+-}
+type Badge
+    = Counted Int
+    | Unbadged
+
+
+{-| A header menu entry: one that goes somewhere, or a line that only says something (a section's name, a refusal).
+-}
+type Entry msg
+    = Goes { label : String, place : Place, hook : Hook, onGo : msg }
+    | Says String
+
+
+{-| What the header's navigation holds, in the header from `lg` and in the side nav below it: a header menu, or a header nav item that goes somewhere at once.
+-}
+type Nav msg
+    = Menu { key : String, label : String, trigger : String, glyph : String, entries : List (Entry msg) }
+    | Item { label : String, place : Place, hooks : List Hook, onGo : msg }
+
+
+{-| A header global action: one that does something, or one that opens its header panel.
+-}
+type Action msg
+    = Press { key : String, label : String, glyph : String, badge : Badge, active : Place, hooks : List Hook, onPress : msg }
+    | Opens { key : String, label : String, glyph : String, badge : Badge, hooks : List Hook, panel : List (Html msg) }
+
+
+{-| A side nav link of the rail.
 -}
 type Link msg
-    = Link { label : String, href : String, place : Place, onGo : msg }
+    = Link { label : String, glyph : String, place : Place, hook : Hook, onGo : msg }
 
 
-press : String -> String -> msg -> Action msg
-press label glyph onPress =
-    Press { label = label, glyph = glyph, onPress = onPress }
+{-| The side nav: a rail of views over a foot, or only the header menus below `lg`.
+-}
+type Navigation msg
+    = Rail (List (Link msg)) (List (Link msg))
+    | MenusOnly
 
 
-opens : { key : String, label : String, glyph : String, expansion : Expansion } -> List (Ui.Block msg) -> Action msg
-opens panel body =
-    Opens { key = panel.key, label = panel.label, glyph = panel.glyph, expansion = panel.expansion, body = body }
+{-| A switcher item of the switcher panel.
+-}
+type Switch msg
+    = Switch { label : String, place : Place, hook : Hook, onGo : msg }
 
 
-link : String -> String -> Place -> msg -> Link msg
-link label href place onGo =
-    Link { label = label, href = href, place = place, onGo = onGo }
+entry : String -> Place -> Hook -> msg -> Entry msg
+entry label place hook onGo =
+    Goes { label = label, place = place, hook = hook, onGo = onGo }
 
 
-view : { label : String, prefix : String, product : String, home : String } -> List (Action msg) -> Navigation msg -> Ui.Grid msg -> List (Html msg)
-view brand actions navigation content =
+note : String -> Entry msg
+note words =
+    Says words
+
+
+menu : { key : String, label : String, trigger : String, glyph : String } -> List (Entry msg) -> Nav msg
+menu named entries =
+    Menu { key = named.key, label = named.label, trigger = named.trigger, glyph = named.glyph, entries = entries }
+
+
+item : { label : String, place : Place, hooks : List Hook } -> msg -> Nav msg
+item named onGo =
+    Item { label = named.label, place = named.place, hooks = named.hooks, onGo = onGo }
+
+
+press : { key : String, label : String, glyph : String, badge : Badge, active : Place, hooks : List Hook } -> msg -> Action msg
+press named onPress =
+    Press { key = named.key, label = named.label, glyph = named.glyph, badge = named.badge, active = named.active, hooks = named.hooks, onPress = onPress }
+
+
+opens : { key : String, label : String, glyph : String, badge : Badge, hooks : List Hook } -> List (Html msg) -> Action msg
+opens named panel =
+    Opens { key = named.key, label = named.label, glyph = named.glyph, badge = named.badge, hooks = named.hooks, panel = panel }
+
+
+link : { label : String, glyph : String, place : Place, hook : Hook } -> msg -> Link msg
+link named onGo =
+    Link { label = named.label, glyph = named.glyph, place = named.place, hook = named.hook, onGo = onGo }
+
+
+switch : { label : String, place : Place, hook : Hook } -> msg -> Switch msg
+switch named onGo =
+    Switch { label = named.label, place = named.place, hook = named.hook, onGo = onGo }
+
+
+switcher : String -> List (Switch msg) -> Html msg
+switcher label items =
+    Html.node "cds-switcher"
+        [ attribute "aria-label" label ]
+        (List.map
+            (\(Switch each) ->
+                Html.node "cds-switcher-item"
+                    (attribute "href" "#"
+                        :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( each.onGo, True ))
+                        :: hooked each.hook
+                        ++ chosen "selected" each.place
+                    )
+                    [ Html.text each.label ]
+            )
+            items
+        )
+
+
+header : { label : String, product : String, home : String } -> List (Nav msg) -> List (Action msg) -> Navigation msg -> Html msg
+header brand menus actions navigation =
     let
-        glyph name =
-            Html.node "x-icon" [ Html.Attributes.property "glyph" (Json.Encode.string name), attribute "slot" "icon" ] []
+        glyph slot name =
+            Html.node "x-icon" [ property "glyph" (Json.Encode.string name), attribute "slot" slot ] []
 
-        action each =
+        badged badge =
+            case badge of
+                Counted count ->
+                    if count > 0 then
+                        [ Html.node "cds-badge-indicator" [ attribute "slot" "badge-indicator", attribute "count" (String.fromInt count) ] [] ]
+
+                    else
+                        []
+
+                Unbadged ->
+                    []
+
+        last =
+            List.length actions - 1
+
+        aligned at =
+            if at == last then
+                [ attribute "tooltip-alignment" "right" ]
+
+            else
+                []
+
+        action at each =
             case each of
                 Press pressed ->
                     Html.node "cds-header-global-action"
-                        [ attribute "aria-label" pressed.label
-                        , attribute "tooltip-text" pressed.label
-                        , Html.Events.onClick pressed.onPress
-                        ]
-                        [ glyph pressed.glyph ]
+                        (id pressed.key
+                            :: attribute "aria-label" pressed.label
+                            :: attribute "tooltip-text" pressed.label
+                            :: property "active"
+                                (Json.Encode.bool
+                                    (case pressed.active of
+                                        Current ->
+                                            True
+
+                                        Elsewhere ->
+                                            False
+                                    )
+                                )
+                            :: Html.Events.onClick pressed.onPress
+                            :: aligned at
+                            ++ List.concatMap hooked pressed.hooks
+                        )
+                        (glyph "icon" (pressed.glyph ++ "/20") :: badged pressed.badge)
 
                 Opens panel ->
                     Html.node "cds-header-global-action"
-                        [ attribute "aria-label" panel.label
-                        , attribute "tooltip-text" panel.label
-                        , attribute "panel-id" panel.key
-                        ]
-                        [ glyph panel.glyph ]
+                        (id panel.key
+                            :: attribute "aria-label" panel.label
+                            :: attribute "tooltip-text" panel.label
+                            :: attribute "panel-id" (panel.key ++ "-panel")
+                            :: aligned at
+                            ++ List.concatMap hooked panel.hooks
+                        )
+                        (glyph "icon" (panel.glyph ++ "/20") :: badged panel.badge)
 
         panels =
             List.filterMap
@@ -111,74 +219,147 @@ view brand actions navigation content =
                             Nothing
 
                         Opens panel ->
-                            Just
-                                (Html.node "cds-header-panel"
-                                    (attribute "id" panel.key
-                                        :: attribute "aria-label" panel.label
-                                        :: expanded panel.expansion
-                                    )
-                                    (List.map Ui.blockHtml panel.body)
-                                )
+                            Just (Html.node "cds-header-panel" [ id (panel.key ++ "-panel"), attribute "aria-label" panel.label ] panel.panel)
                 )
                 actions
 
-        expanded expansion =
-            case expansion of
-                Expanded ->
-                    [ attribute "expanded" "" ]
+        headerMenu nav =
+            case nav of
+                Menu named ->
+                    dropdown named
 
-                Collapsed ->
-                    []
+                Item going ->
+                    Html.node "cds-header-nav-item"
+                        (attribute "href" "#"
+                            :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( going.onGo, True ))
+                            :: List.concatMap hooked going.hooks
+                            ++ chosen "is-active" going.place
+                        )
+                        [ Html.text going.label ]
 
-        name =
-            Html.node "cds-header-name" [ attribute "href" brand.home, attribute "prefix" brand.prefix ] [ Html.text brand.product ]
+        dropdown named =
+            Html.node "cds-header-menu"
+                [ id named.key, attribute "menu-label" named.label, attribute "trigger-content" named.trigger, attribute "data-menu" named.key ]
+                (List.map
+                    (\each ->
+                        case each of
+                            Goes going ->
+                                Html.node "cds-header-menu-item"
+                                    (attribute "href" "#"
+                                        :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( going.onGo, True ))
+                                        :: hooked going.hook
+                                        ++ chosen "is-active" going.place
+                                    )
+                                    [ Html.text going.label ]
 
-        global =
-            Html.div [ class "cds--header__global" ] (List.map action actions)
+                            Says words ->
+                                Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "aria-disabled" "true", attribute "data-heading" words ] [ Html.text words ]
+                    )
+                    named.entries
+                )
 
-        header =
-            case navigation of
-                HeaderOnly ->
-                    [ name, global ] ++ panels
+        sideMenu nav =
+            case nav of
+                Menu named ->
+                    sideDropdown named
 
-                SideNav collapse label links ->
-                    [ Html.node "cds-header-menu-button"
-                        [ attribute "button-label-active" "Close menu", attribute "button-label-inactive" "Open menu" ]
-                        []
-                    , name
-                    , global
-                    , Html.node "cds-side-nav"
-                        [ attribute "aria-label" label
-                        , attribute "collapse-mode"
-                            (case collapse of
-                                Fixed ->
-                                    "fixed"
+                Item going ->
+                    Html.node "cds-side-nav-link"
+                        (attribute "href" "#"
+                            :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( going.onGo, True ))
+                            :: chosen "active" going.place
+                        )
+                        [ Html.text going.label ]
 
-                                Rail ->
-                                    "rail"
+        sideDropdown named =
+            Html.node "cds-side-nav-menu"
+                [ attribute "title" named.trigger ]
+                (glyph "title-icon" named.glyph
+                    :: List.filterMap
+                        (\each ->
+                            case each of
+                                Goes going ->
+                                    Just
+                                        (Html.node "cds-side-nav-menu-item"
+                                            (attribute "href" "#"
+                                                :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( going.onGo, True ))
+                                                :: chosen "active" going.place
+                                            )
+                                            [ Html.text going.label ]
+                                        )
 
-                                Responsive ->
-                                    "responsive"
-                            )
-                        ]
-                        [ Html.node "cds-side-nav-items" [] (List.map sideLink links) ]
-                    ]
-                        ++ panels
+                                Says _ ->
+                                    Nothing
+                        )
+                        named.entries
+                )
 
         sideLink (Link each) =
             Html.node "cds-side-nav-link"
-                (attribute "href" each.href
+                (attribute "href" "#"
                     :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( each.onGo, True ))
-                    :: (case each.place of
-                            Current ->
-                                [ attribute "active" "" ]
-
-                            Elsewhere ->
-                                []
-                       )
+                    :: hooked each.hook
+                    ++ chosen "active" each.place
                 )
-                [ Html.text each.label ]
+                [ glyph "title-icon" each.glyph, Html.text each.label ]
+
+        menuItems =
+            if List.isEmpty menus then
+                []
+
+            else
+                [ Html.node "cds-header-side-nav-items" [ attribute "has-divider" "" ] (List.map sideMenu menus) ]
+
+        side =
+            case navigation of
+                Rail top foot ->
+                    Html.node "cds-side-nav"
+                        [ attribute "aria-label" "Views", attribute "collapse-mode" "rail", id "rail" ]
+                        [ Html.node "cds-side-nav-items"
+                            []
+                            (menuItems
+                                ++ List.map sideLink top
+                                ++ (if List.isEmpty foot then
+                                        []
+
+                                    else
+                                        Html.node "cds-side-nav-divider" [] [] :: List.map sideLink foot
+                                   )
+                            )
+                        ]
+
+                MenusOnly ->
+                    Html.node "cds-side-nav"
+                        [ attribute "aria-label" "Menus", attribute "collapse-mode" "responsive", attribute "is-not-persistent" "" ]
+                        [ Html.node "cds-side-nav-items" [] menuItems ]
     in
-    [ Html.node "cds-header" [ attribute "aria-label" brand.label ] header
-    , Html.main_ [ class "cds--content" ] [ Ui.gridHtml content ]
-    ]
+    Html.node "cds-header"
+        [ attribute "aria-label" brand.label ]
+        ([ Html.node "cds-header-menu-button" [ attribute "button-label-active" "Close navigation", attribute "button-label-inactive" "Open navigation" ] []
+         , Html.node "cds-header-name" [ attribute "href" brand.home, attribute "prefix" "" ] [ Html.text brand.product ]
+         , Html.node "cds-header-nav" [ attribute "menu-bar-label" brand.label ] (List.map headerMenu menus)
+         , Html.div [ Html.Attributes.class "cds--header__global" ] (List.indexedMap action actions)
+         ]
+            ++ panels
+            ++ [ side ]
+        )
+
+
+hooked : Hook -> List (Html.Attribute msg)
+hooked hook =
+    case hook of
+        Hook name value ->
+            [ attribute ("data-" ++ name) value ]
+
+        Unhooked ->
+            []
+
+
+chosen : String -> Place -> List (Html.Attribute msg)
+chosen name place =
+    case place of
+        Current ->
+            [ attribute name "" ]
+
+        Elsewhere ->
+            []

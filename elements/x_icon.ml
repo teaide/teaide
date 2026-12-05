@@ -84,6 +84,12 @@ end = struct
       "information--filled/20";
       "recently-viewed";
       "recently-viewed/20";
+      "user--follow/20";
+      "user--avatar/20";
+      "switcher/20";
+      "split-screen";
+      "template";
+      "folder--details";
       "pin--filled";
       "pin";
       "apps";

@@ -3,25 +3,38 @@
    Every length is a Carbon spacing or layout-size token; raw numbers are only 1 px hairlines and Carbon's 2 px and
    3 px indicators. Everything here is scoped under .wb, so the built-in screens are untouched. */
 
-.wb {
-  --wb-row: var(--cds-spacing-06);
-  --wb-bar: var(--cds-spacing-07);
-  --wb-line: var(--cds-border-subtle-00);
-  position: fixed;
-  inset: 0;
-  display: grid;
-  grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr) var(--cds-spacing-06);
-  background: var(--cds-background);
-  color: var(--cds-text-primary);
-}
+/* The IDE window (Ui.Ide, C-IDE-1): the UI shell's content region fills the viewport under its 48 px header, beside the
+   48 px rail from md, over the 24 px status line. The regions run edge to edge (grid margin 0, condensed 1 px seams)
+   and each scrolls on its own; Carbon's grid has no viewport-filling mode, hence these rules. */
+.wb { --x-editor-ground: var(--cds-background); --wb-row: var(--cds-spacing-06); --wb-bar: var(--cds-spacing-07); --wb-line: var(--cds-border-subtle-00); position: fixed; inset: 0; display: flex; flex-direction: column; padding-block-start: var(--cds-spacing-09); background: var(--cds-background); color: var(--cds-text-primary); }
+.wb-headless { padding-block-start: 0; }
+main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; margin: 0; padding: 0; overflow: hidden; }
+@media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
+main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
+.ui-ide-grid { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
+.ui-ide-grid > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; }
+.ui-ide-pane, .ui-ide-stack { display: flex; flex-direction: column; flex: 1 1 0; block-size: 100%; min-block-size: 0; overflow: hidden; }
+.ui-ide-tabbar { flex: none; display: flex; align-items: center; }
+.ui-ide-tabbar > cds-tabs { flex: 1 1 auto; min-inline-size: 0; }
+.ui-ide-tabbar > .cds--stack-horizontal { flex: none; }
+/* Below md the rail gives its 48 px back; the header's menu button opens the side nav over the page */
+@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]) { display: none; } }
+/* The Live tiles bar's search field and key chips, and the splits inside a region */
+.wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-secondary); cursor: text; overflow: hidden; }
+.wb-command-centre-field:hover { background: var(--cds-field-hover); }
+.wb-command-centre-field:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
+.wb-command-centre-field > span:not(.wb-keys) { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.wb-command-centre-icon { color: var(--cds-icon-secondary); }
+.wb-keys { display: inline-flex; gap: var(--cds-spacing-01); flex: none; }
+.wb-key { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); color: var(--cds-text-secondary); background: var(--cds-layer-02); border: 1px solid var(--cds-border-subtle-01); font-family: inherit; }
+.wb-people { display: flex; align-items: center; flex: none; padding-inline-end: var(--cds-spacing-03); }
+.wb-split { flex: 1 1 0; min-inline-size: 0; min-block-size: 0; }
+.wb-pane { display: flex; flex-direction: column; flex: 1 1 0; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
 .wb .tone-caution { color: var(--cds-support-warning); }
 /* Controls are sm (32 px) in the workbench: what a widget or a view draws at Carbon's md (40 px), its fields, buttons and
    line tabs, takes the bar height, so a pane's tabs, fields and buttons line up with its 32 px header; a modal keeps md */
 .wb :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-07); }
 .wb cds-modal :is(cds-button, cds-dropdown, cds-text-input, cds-textarea, cds-select, cds-search, cds-combo-box, cds-multi-select, cds-number-input, cds-date-picker-input, cds-tabs, cds-tab, cds-menu-button) { --cds-layout-size-height-md: var(--cds-spacing-08); }
-/* A strip of line tabs draws one hairline under it: a tab's own 2 px rule shows only in the accent, under the picked tab */
-.wb :is(.wb-tab-strip > cds-tabs, .wb-editors .code-tabs) { --cds-border-subtle: transparent; }
-.wb :is(.wb-tab-strip > cds-tabs, .wb-editors .code-tabs) > cds-tab { --cds-border-subtle: transparent; }
 /* Toasts (errors, and decisions that cannot wait) sit at the bottom right of the editor area, as VS Code's do: never
    over the docks, the agent pane, the editor tabs or the header's menus; at most two decisions show at once */
 #notices.wb-notices { z-index: 7000; inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); inset-block-start: calc(var(--cds-spacing-09) + var(--cds-spacing-03)); }
@@ -31,49 +44,9 @@
 }
 #notices.wb-notices cds-actionable-notification { max-inline-size: 100%; }
 
-/* Header: Carbon's UI shell header in the grid instead of fixed; project and branch menus, the command centre, then
-   the review queue, notifications and people; above a widget's open modal, so the review queue it may wait on opens */
-.wb > cds-header.wb-header { position: relative; inset: auto; z-index: 9500; border-block-end: 1px solid var(--wb-line); }
-.wb-header-menu { flex: none; }
-.wb-command-centre { flex: 0 1 30rem; margin-inline: auto; padding-inline: var(--cds-spacing-05); min-inline-size: 0; }
-.wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-secondary); cursor: text; overflow: hidden; }
-.wb-command-centre-field:hover { background: var(--cds-field-hover); }
-.wb-command-centre-field:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.wb-command-centre-field > span:not(.wb-keys) { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-command-centre-icon { color: var(--cds-icon-secondary); }
-.wb-keys { display: inline-flex; gap: var(--cds-spacing-01); flex: none; }
-.wb-key { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); color: var(--cds-text-secondary); background: var(--cds-layer-02); border: 1px solid var(--cds-border-subtle-01); font-family: inherit; }
-.wb-header-action { flex: none; }
-.wb-people { display: flex; align-items: center; flex: none; padding-inline-end: var(--cds-spacing-03); }
-/* The header's text actions (Invite, Stop following) are chrome, not links: neutral, brighter on hover (visual.md 2.20) */
-.wb-people, .wb-header-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }
-
-/* Body: the rail, then the frame split into the docks and the centre */
-.wb-body { position: relative; display: flex; min-block-size: 0; min-inline-size: 0; }
-.wb-rail { flex: none; display: flex; flex-direction: column; justify-content: space-between; inline-size: var(--cds-spacing-09); border-inline-end: 1px solid var(--wb-line); background: var(--cds-background); }
-.wb-rail-top, .wb-rail-foot { display: flex; flex-direction: column; }
-.wb-rail-slot { position: relative; }
-.wb-rail-item { display: block; }
-.wb-rail-current::before { content: ""; position: absolute; inset-block: 0; inset-inline-start: 0; inline-size: 3px; background: var(--cds-border-interactive); z-index: 1; }
-.wb-rail-dot { position: absolute; inset-block-start: var(--cds-spacing-04); inset-inline-end: var(--cds-spacing-04); inline-size: var(--cds-spacing-03); block-size: var(--cds-spacing-03); border-radius: 50%; background: var(--cds-support-warning); box-shadow: 0 0 0 2px var(--cds-background); pointer-events: none; }
-.wb-rail-count { position: absolute; inset-block-start: var(--cds-spacing-02); inset-inline-end: var(--cds-spacing-02); padding-inline: var(--cds-spacing-02); background: var(--cds-layer-accent-01); color: var(--cds-text-primary); pointer-events: none; }
-.wb-split { flex: 1 1 0; min-inline-size: 0; min-block-size: 0; }
-.wb-pane { display: flex; flex-direction: column; flex: 1 1 0; min-inline-size: 0; min-block-size: 0; overflow: hidden; background: var(--cds-background); }
-.wb-pane[data-pane="editors"], .wb-pane[data-pane="center"] { background: var(--cds-layer-01); }
-
-/* Docks: a stack is a 32 px header (title and icon actions) or a tab strip, then its views; each view one scroller */
-.wb-stack { display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
-.wb-pane-header { flex: none; display: flex; align-items: center; gap: var(--cds-spacing-02); block-size: var(--wb-bar); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); }
-.wb-pane-title { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; margin: 0; }
-.wb-pane-actions { flex: none; display: flex; align-items: center; gap: var(--cds-spacing-01); }
-.wb-pane-actions > cds-button { flex: none; }
-.wb-views { flex: 1 1 0; min-block-size: 0; display: flex; flex-direction: column; }
 .wb-view { flex: 1 1 0; min-block-size: 0; overflow: hidden auto; overscroll-behavior: contain; }
 .wb-view[hidden] { display: none; }
 .wb-view > .w-page, .wb-view > div > .w-page { min-block-size: 100%; }
-.wb-stack-tabbed .wb-tab-strip { flex: none; display: flex; align-items: center; block-size: var(--wb-bar); border-block-end: 1px solid var(--wb-line); padding-inline-end: var(--cds-spacing-02); }
-.wb-tab-strip > cds-tabs { flex: 1 1 auto; min-inline-size: 0; }
-.wb-tab-count { margin-inline-start: var(--cds-spacing-03); }
 .wb-view:has(> x-terminal), .wb-view:has(> .w-terminal) { overflow: hidden; display: flex; flex-direction: column; }
 .wb-view > x-terminal, .wb-view > .w-terminal { flex: 1 1 0; min-block-size: 0; block-size: auto; }
 /* A terminal in a dock is the dock's surface: no box of its own, its sessions and tools as a 32 px strip on the chrome */
@@ -174,8 +147,7 @@
 .wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
 .wb-view cds-link { overflow-wrap: anywhere; }
 :is(h1, h2, h3, h4, h5, h6, [class*="cds--type-heading"], cds-table-header-cell, cds-table-cell, .cds--structured-list-th, th, cds-tab, cds-content-switcher-item, cds-button, .cds--btn, cds-tag) { overflow-wrap: break-word; word-break: normal; }
-/* A tree in a dock sits on $background: its nodes take the background's hover and selected tokens (visual.md 2.8) */
-.wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
+.wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; }
 @container wb-view (max-width: 30rem) {
   .wb-view .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > cds-date-picker) { flex-wrap: wrap; }
   .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input) { flex: 1 1 100%; }
@@ -407,15 +379,12 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-callout cds-button { max-inline-size: 100%; }
 
 /* The centre: the editor groups flush with the area, 32 px line tabs, a 24 px breadcrumb, no insets */
-.wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-layer-01); }
+.wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); }
 .wb-code-body { gap: 0; }
 .wb-editors .code-groups { gap: 0; }
 .wb-editors .code-group { gap: 0; border-block-start: 0; }
 .wb-editors .code-group + .code-group { border-inline-start: 1px solid var(--wb-line); }
 .wb-editors .code-groups-below .code-group + .code-group { border-inline-start: 0; border-block-start: 1px solid var(--wb-line); }
-.wb-editors .code-tabs { border-block-end: 1px solid var(--wb-line); }
-.wb-editors .code-crumbs { block-size: var(--cds-spacing-06); display: flex; align-items: center; padding-inline: var(--cds-spacing-05); }
-.wb-editors .code-crumb-folder { --cds-link-primary: var(--cds-text-secondary); }
 .wb-layer .code-editor { gap: 0; }
 .wb-editors .code-side { border-inline-start: 1px solid var(--wb-line); padding: var(--cds-spacing-03); }
 /* The editor's outline and the open files' problems as dock views: flush xs rows, a problem on one line, text insets */
@@ -471,9 +440,9 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-slot { display: block; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
 .wb-slot[hidden] { display: none; }
 .wb-float { position: absolute; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-01); box-shadow: 0 var(--cds-spacing-01) var(--cds-spacing-03) rgb(0 0 0 / 30%); }
-.wb-float-handle { cursor: move; background: var(--cds-layer-02); border-block-end: 1px solid var(--wb-line); }
+.wb-float > [data-float-handle] { cursor: move; }
 .wb-float-grip { position: absolute; inset-block-end: 0; inset-inline-end: 0; inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); cursor: nwse-resize; z-index: 4; }
-.wb-pane-header[draggable="true"] { cursor: grab; }
+.ui-ide-stack > [draggable="true"] { cursor: grab; }
 /* Dropping a view: a dock's edge zones show while a view is dragged; the stack or zone it would land in is marked */
 .wb-drop-zones { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
 :root[data-dragging="view"] .wb-drop-zones { display: block; }
@@ -767,24 +736,5 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 
 /* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
 
-/* Under 770 px the frame shows one region at a time (Chrome.Span): the rail, then a low-contrast switcher of the
-   regions shown (the left dock's view, the editor area, the bottom panel's view, the right dock's view) above the one
-   in front, which takes the whole frame. */
-.wb[data-span="narrow"] .wb-body { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.wb[data-span="narrow"] .wb-rail { grid-column: 1; grid-row: 1 / -1; }
-.wb[data-span="narrow"] .wb-fronts { grid-column: -2 / -1; grid-row: 1; min-inline-size: 0; border-block-end: 1px solid var(--wb-line); }
-.wb[data-span="narrow"] .wb-fronts > cds-content-switcher-item { flex: 1 1 auto; min-inline-size: 0; }
-.wb-front-icon { display: none; }
-.wb-front-label { display: block; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* Under 30 rem each region is its view's 16 px glyph, its name a tooltip */
-@media (max-width: 29.98rem) {
-  .wb[data-span="narrow"] .wb-front-icon { display: block; margin-inline: auto; }
-  .wb[data-span="narrow"] .wb-front-label { display: none; }
-}
-.wb[data-span="narrow"] .wb-split-frame { grid-column: -2 / -1; grid-row: 2; }
-/* What the switcher and the palette carry leaves the header and the status bar: the dock toggles, the people (the
-   palette's Invite), and the status facts past the branch, the problems, what waits, the core and the bell; under 24 rem
-   the Agents and Diff switch too (the Layout menu and ⌘1, ⌘2 keep it). */
-.wb[data-span="narrow"] :is(.wb-summon, .wb-people) { display: none; }
+/* Below md the status line keeps the branch, the problems, what waits, the core and the bell */
 .wb[data-span="narrow"] .wb-status :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"]) { display: none; }
-@media (max-width: 23.98rem) { .wb[data-span="narrow"] .wb-modes { display: none; } .wb[data-span="narrow"] .wb-presets { margin-inline-end: auto; } }

@@ -14,6 +14,9 @@ import Rules
 import Protocol exposing (FramePane(..))
 import Tiles
 import Tiling
+import Ui
+import Ui.Ide
+import Ui.Shell
 import Dict
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -236,6 +239,9 @@ type alias Parts msg =
     , diff : Html msg
     , back : Maybe { label : String, run : msg }
     , presets : Presets.Place -> Html msg
+    , preset : String
+    , switches : List (Ui.Shell.Switch msg)
+    , you : { label : String, panel : List (Html msg) }
     , span : Span
     }
 
@@ -1606,7 +1612,7 @@ view handlers parts arrangement current desktop =
 
         regions =
             docked [ ( LeftPane, "left", ( frame.left, current.placed.left ) ) ]
-                ++ Maybe.withDefault { pane = EditorsPane, title = "Editor", glyph = "code" } (Maybe.map (\each -> { pane = EditorsPane, title = each.title, glyph = Widget.iconName each.icon }) canvasView)
+                ++ Maybe.withDefault { pane = EditorsPane, title = "Code", glyph = "code" } (Maybe.map (\each -> { pane = EditorsPane, title = each.title, glyph = Widget.iconName each.icon }) canvasView)
                 :: docked [ ( BottomPane, "bottom", ( frame.bottom, current.placed.bottom ) ), ( RightPane, "right", ( frame.right, current.placed.right ) ) ]
 
         zoomed =
@@ -1638,41 +1644,32 @@ view handlers parts arrangement current desktop =
         fronts =
             case ( parts.span, zoomed ) of
                 ( Narrow _, Just front ) ->
-                    Html.node "cds-content-switcher"
-                        [ class "wb-fronts"
-                        , attribute "aria-label" "Region in front"
-                        , attribute "low-contrast" ""
-                        , attribute "size" "sm"
-                        , attribute "value" (paneKey front)
-                        , Html.Events.on "cds-content-switcher-selected"
-                            (Decode.at [ "detail", "item", "value" ] Decode.string
-                                |> Decode.andThen
-                                    (\value ->
-                                        Maybe.withDefault (Decode.fail value)
-                                            (Maybe.map (\region -> Decode.succeed (handlers.front region.pane)) (List.head (List.filter (\region -> paneKey region.pane == value) regions)))
-                                    )
-                            )
-                        ]
-                        (List.map
-                            (\region ->
-                                Html.node "cds-content-switcher-item"
-                                    (attribute "value" (paneKey region.pane)
-                                        :: attribute "title" region.title
-                                        :: attribute "data-front" (paneKey region.pane)
-                                        :: (if region.pane == front then
-                                                [ attribute "selected" "" ]
+                    Just
+                        (Ui.Ide.front
+                            { picked = paneKey front
+                            , regions = List.map (\region -> { key = paneKey region.pane, label = region.title }) regions
+                            , onPick =
+                                \value ->
+                                    handlers.front
+                                        (Maybe.withDefault EditorsPane
+                                            (List.head
+                                                (List.filterMap
+                                                    (\region ->
+                                                        if paneKey region.pane == value then
+                                                            Just region.pane
 
-                                            else
-                                                []
-                                           )
-                                    )
-                                    [ Widget.icon region.glyph [ class "wb-front-icon" ], Html.span [ class "wb-front-label" ] [ Html.text region.title ] ]
-                            )
-                            regions
+                                                        else
+                                                            Nothing
+                                                    )
+                                                    regions
+                                                )
+                                            )
+                                        )
+                            }
                         )
 
                 _ ->
-                    Html.text ""
+                    Nothing
 
         arrange =
             handlers.arrange
@@ -2210,7 +2207,7 @@ view handlers parts arrangement current desktop =
 
         closer dockName label =
             Html.node "cds-icon-button"
-                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-dock-close", Html.Events.onClick (arrange [ Toggled dockName Hidden ]) ]
+                [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", attribute "data-dock-close" dockName, Html.Events.onClick (arrange [ Toggled dockName Hidden ]) ]
                 [ Widget.icon "close" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text label ] ]
 
         paneOf dockName =
@@ -2237,8 +2234,8 @@ view handlers parts arrangement current desktop =
 
         menu dockName viewId entries =
             Html.node "cds-overflow-menu"
-                [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "View actions", attribute "size" "sm", attribute "align" "bottom-right", class "wb-view-menu", attribute "data-view-menu" viewId ]
-                [ Widget.icon "overflow-menu--vertical" [ attribute "slot" "icon" ]
+                [ attribute "enable-v12-overflowmenu" "", attribute "kind" "ghost", attribute "label" "View actions", attribute "size" "sm", attribute "align" "bottom-right", attribute "data-view-menu" viewId ]
+                [ Widget.icon "overflow-menu--horizontal" [ attribute "slot" "icon" ]
                 , Html.node "cds-menu"
                     []
                     ((if List.isEmpty entries then
@@ -2278,9 +2275,6 @@ view handlers parts arrangement current desktop =
                     )
                 ]
 
-        slot viewId =
-            Html.div [ class "wb-views" ] [ Html.node "x-slot" [ attribute "surface" ("view:" ++ viewId), class "wb-slot" ] [] ]
-
         body each =
             case each.shows of
                 Named name ->
@@ -2302,56 +2296,45 @@ view handlers parts arrangement current desktop =
                         ( [], [] )
                         (Maybe.withDefault [] (Maybe.map (\each -> Tuple.first (content each)) (viewOf chosen)))
 
-                zoom =
-                    Html.Events.on "dblclick" (Decode.succeed (arrange (zooming (paneOf dockName) current arrangement)))
+                placed =
+                    { drop = stackKey, surface = "view:" ++ chosen, onZoom = arrange (zooming (paneOf dockName) current arrangement) }
             in
             case tabbed of
                 Tabbed ->
-                    Html.div [ class "wb-stack wb-stack-tabbed", attribute "data-view-drop" stackKey ]
-                        [ Html.div [ class "wb-tab-strip", zoom ]
-                            [ Html.node "cds-tabs"
-                                [ attribute "value" chosen
-                                , class "wb-tabs"
-                                , Html.Events.on "cds-tabs-selected" (Decode.map (\item -> arrange (picking stackKey item)) (Decode.at [ "detail", "item", "value" ] Decode.string))
-                                ]
-                                (List.map
+                    Ui.Ide.stack placed
+                        (Ui.Ide.tabbed
+                            { picked = chosen
+                            , tabs =
+                                List.map
                                     (\each ->
-                                        Html.node "cds-tab"
-                                            [ attribute "value" each.id, attribute "data-view" each.id, attribute "draggable" "true", attribute "data-view-drag" each.id ]
-                                            (Html.text each.title
-                                                :: (case each.mark of
-                                                        Counted count ->
-                                                            [ Html.span [ class "cds--tag cds--tag--sm cds--tag--gray wb-tab-count" ] [ Html.span [ class "cds--tag__label" ] [ Html.text (String.fromInt count) ] ] ]
+                                        { value = each.id
+                                        , label =
+                                            case each.mark of
+                                                Counted count ->
+                                                    each.title ++ " · " ++ String.fromInt count
 
-                                                        _ ->
-                                                            []
-                                                   )
-                                            )
+                                                _ ->
+                                                    each.title
+                                        }
                                     )
                                     found
-                                )
-                            , Html.div [ class "wb-pane-actions" ] (List.map Widget.view actions ++ [ menu dockName chosen entries, closer dockName "Close the panel" ])
-                            ]
-                        , slot chosen
-                        ]
+                            , onPick = \item -> arrange (picking stackKey item)
+                            }
+                        )
+                        (List.map Widget.view actions ++ [ menu dockName chosen entries, closer dockName "Close the panel" ])
 
                 Titled ->
-                    Html.div [ class "wb-stack", attribute "data-view-drop" stackKey ]
-                        [ Html.div [ class "wb-pane-header", attribute "draggable" "true", attribute "data-view-drag" chosen, zoom ]
-                            [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text (Maybe.withDefault "" (Maybe.map .title (viewOf chosen))) ]
-                            , Html.div [ class "wb-pane-actions" ]
-                                (List.map Widget.view actions
-                                    ++ menu dockName chosen entries
-                                    :: (if dockName == "right" then
-                                            [ closer dockName "Hide the pane" ]
+                    Ui.Ide.stack placed
+                        (Ui.Ide.titled { title = Maybe.withDefault "" (Maybe.map .title (viewOf chosen)), drag = chosen })
+                        (List.map Widget.view actions
+                            ++ menu dockName chosen entries
+                            :: (if dockName == "right" then
+                                    [ closer dockName "Hide the pane" ]
 
-                                        else
-                                            []
-                                       )
-                                )
-                            ]
-                        , slot chosen
-                        ]
+                                else
+                                    []
+                               )
+                        )
 
         gridView dockName tabbed tree =
             case tree of
@@ -2462,17 +2445,17 @@ view handlers parts arrangement current desktop =
                                             (Decode.at [ "detail", "height" ] Decode.int)
                                         )
                                     ]
-                                    [ Html.div [ class "wb-pane-header wb-float-handle", attribute "data-float-handle" "" ]
-                                        [ Html.h2 [ class "cds--type-heading-compact-01 wb-pane-title" ] [ Html.text each.title ]
-                                        , Html.div [ class "wb-pane-actions" ]
+                                    [ Html.node "cds-contained-list"
+                                        [ attribute "label" each.title, attribute "kind" "on-page", attribute "size" "sm", attribute "data-float-handle" "" ]
+                                        [ Html.div [ attribute "slot" "action", class "cds--stack-horizontal" ]
                                             (List.map Widget.view (Tuple.first (content each))
                                                 ++ [ Html.node "cds-icon-button"
-                                                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", class "wb-float-dock", Html.Events.onClick (arrange [ Unplaced each.id ]) ]
+                                                        [ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", attribute "data-float-dock" "", Html.Events.onClick (arrange [ Unplaced each.id ]) ]
                                                         [ Widget.icon "open-panel--left" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Dock it again" ] ]
                                                    ]
                                             )
                                         ]
-                                    , Html.div [ class "wb-views" ] [ Html.node "x-slot" [ attribute "surface" ("view:" ++ each.id), class "wb-slot" ] [] ]
+                                    , Html.node "x-slot" [ attribute "surface" ("view:" ++ each.id), class "wb-slot" ] []
                                     , Html.div [ class "wb-float-grip", attribute "data-float-grip" "", attribute "aria-hidden" "true" ] []
                                     ]
                                 )
@@ -2486,254 +2469,204 @@ view handlers parts arrangement current desktop =
             Html.div [ class "wb-drop-zones", attribute "aria-hidden" "true" ]
                 (List.map (\dockName -> Html.div [ class ("wb-drop-zone wb-drop-zone-" ++ dockName), attribute "data-view-drop" dockName ] []) [ "left", "right", "bottom" ])
 
-        mark each =
-            case each.mark of
-                Unmarked ->
-                    []
+        railLink viewId =
+            Maybe.map
+                (\each ->
+                    let
+                        pick =
+                            if leftShown == Just viewId then
+                                Widget.Picked
 
-                Dotted ->
-                    [ Html.span [ class "wb-rail-dot", attribute "aria-hidden" "true" ] [] ]
+                            else
+                                Widget.Unpicked
+                    in
+                    Ui.Shell.link
+                        { label =
+                            each.title
+                                ++ (case each.mark of
+                                        Unmarked ->
+                                            ""
 
-                Counted count ->
-                    [ Html.span [ class "wb-rail-count cds--type-label-01" ] [ Html.text (String.fromInt count) ] ]
+                                        Dotted ->
+                                            " · needs you"
 
-        railItem viewId =
-            let
-                pick =
-                    if leftShown == Just viewId then
-                        Widget.Picked
+                                        Counted count ->
+                                            " · " ++ String.fromInt count
+                                   )
+                        , glyph = Widget.iconName each.icon
+                        , place =
+                            case pick of
+                                Widget.Picked ->
+                                    Ui.Shell.Current
 
-                    else
-                        Widget.Unpicked
-            in
-            Maybe.withDefault (Html.text "")
-                (Maybe.map
-                    (\each ->
-                        Html.div
-                            [ class
-                                (case pick of
-                                    Widget.Picked ->
-                                        "wb-rail-slot wb-rail-current"
+                                Widget.Unpicked ->
+                                    Ui.Shell.Elsewhere
+                        , hook = Ui.Shell.Hook "view" each.id
+                        }
+                        (case ( pick, each.shows, ( parts.span, zoomed ) ) of
+                            ( _, Opening ref, _ ) ->
+                                handlers.act (OpenRef ref)
 
-                                    Widget.Unpicked ->
-                                        "wb-rail-slot"
-                                )
-                            ]
-                            (Html.node "cds-icon-button"
-                                ([ attribute "kind" "ghost"
-                                 , attribute "size" "lg"
-                                 , attribute "align" "right"
-                                 , class "wb-rail-item"
-                                 , attribute "data-view" each.id
-                                 , Html.Events.onClick
-                                    (case ( pick, each.shows, ( parts.span, zoomed ) ) of
-                                        ( _, Opening ref, _ ) ->
-                                            handlers.act (OpenRef ref)
+                            ( Widget.Picked, _, ( Narrow _, Just LeftPane ) ) ->
+                                handlers.arrange [ Toggled "left" Hidden ]
 
-                                        ( Widget.Picked, _, ( Narrow _, Just LeftPane ) ) ->
-                                            handlers.arrange [ Toggled "left" Hidden ]
+                            ( Widget.Picked, _, ( Narrow _, _ ) ) ->
+                                handlers.front LeftPane
 
-                                        ( Widget.Picked, _, ( Narrow _, _ ) ) ->
-                                            handlers.front LeftPane
+                            ( Widget.Picked, _, ( Wide, _ ) ) ->
+                                handlers.arrange [ Toggled "left" Hidden ]
 
-                                        ( Widget.Picked, _, ( Wide, _ ) ) ->
-                                            handlers.arrange [ Toggled "left" Hidden ]
-
-                                        ( Widget.Unpicked, _, _ ) ->
-                                            handlers.act (ShowView each.id)
-                                    )
-                                 ]
-                                    ++ (case pick of
-                                            Widget.Picked ->
-                                                [ attribute "is-selected" "" ]
-
-                                            Widget.Unpicked ->
-                                                []
-                                       )
-                                )
-                                [ Widget.icon (Widget.iconName each.icon) [ attribute "slot" "icon" ]
-                                , Html.span [ attribute "slot" "tooltip-content" ] [ Html.text each.title ]
-                                ]
-                                :: mark each
-                            )
-                    )
-                    (viewOf viewId)
+                            ( Widget.Unpicked, _, _ ) ->
+                                handlers.act (ShowView each.id)
+                        )
                 )
+                (viewOf viewId)
+
+        navigation =
+            if List.isEmpty frame.rail && List.isEmpty frame.foot then
+                Ui.Shell.MenusOnly
+
+            else
+                Ui.Shell.Rail (List.filterMap railLink frame.rail) (List.filterMap railLink frame.foot)
 
         header =
-            Html.node "cds-header"
-                [ attribute "aria-label" "TeaIDE", class "wb-header" ]
-                (Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ]
-                    :: parts.presets Presets.Header
-                    :: List.map
-                        (\head ->
-                            case head of
-                                Menu menu ->
-                                    Html.node "cds-header-nav"
-                                        [ attribute "menu-bar-label" menu.text, attribute "aria-label" menu.text, class "wb-header-menu" ]
-                                        [ Html.node "cds-header-menu"
-                                            [ attribute "menu-label" menu.text, attribute "trigger-content" menu.text, attribute "data-menu" menu.id ]
-                                            (List.concatMap
-                                                (\section ->
-                                                    (if String.isEmpty section.heading then
+            let
+                placeOf chosen =
+                    if chosen then
+                        Ui.Shell.Current
+
+                    else
+                        Ui.Shell.Elsewhere
+
+                navOf head =
+                    case head of
+                        Menu named ->
+                            [ Ui.Shell.menu { key = named.id ++ "-menu", label = named.text, trigger = named.text, glyph = Widget.iconName named.icon }
+                                (List.concatMap
+                                    (\section ->
+                                        (if String.isEmpty section.heading then
+                                            []
+
+                                         else
+                                            [ Ui.Shell.note section.heading ]
+                                        )
+                                            ++ List.map (\( label, run ) -> Maybe.withDefault (Ui.Shell.note label) (Maybe.map (Ui.Shell.entry label Ui.Shell.Elsewhere Ui.Shell.Unhooked) run)) section.items
+                                    )
+                                    named.sections
+                                )
+                            ]
+
+                        ModeSwitch modes ->
+                            List.map
+                                (\name ->
+                                    Ui.Shell.item
+                                        { label =
+                                            if reviewMode desktop == Just name && parts.reviewing > 0 then
+                                                name ++ " · " ++ String.fromInt parts.reviewing
+
+                                            else
+                                                name
+                                        , place = placeOf (name == layout.name)
+                                        , hooks =
+                                            Ui.Shell.Hook "mode" name
+                                                :: (if reviewMode desktop == Just name then
+                                                        [ Ui.Shell.Hook "count" (String.fromInt parts.reviewing) ]
+
+                                                    else
                                                         []
+                                                   )
+                                        }
+                                        (handlers.act (SwitchLayout name))
+                                )
+                                modes
 
-                                                     else
-                                                        [ Html.li [ class "wb-menu-heading cds--type-label-01", attribute "role" "presentation", attribute "data-heading" section.heading ] [ Html.text section.heading ] ]
-                                                    )
-                                                        ++ List.map
-                                                            (\( label, run ) ->
-                                                                Html.node "cds-header-menu-item"
-                                                                    (attribute "href" "#" :: Maybe.withDefault [] (Maybe.map (\message -> [ Html.Events.preventDefaultOn "click" (Decode.succeed ( message, True )) ]) run))
-                                                                    [ Html.text label ]
-                                                            )
-                                                            section.items
-                                                )
-                                                menu.sections
-                                            )
-                                        ]
+                        LayoutMenu ->
+                            [ Ui.Shell.menu { key = "layout-menu", label = "Layout", trigger = "Layout: " ++ layout.name, glyph = "template" }
+                                (List.map (\each -> Ui.Shell.entry each.name (placeOf (each.name == layout.name)) (Ui.Shell.Hook "layout" each.name) (handlers.act (SwitchLayout each.name))) desktop.layouts
+                                    ++ [ Ui.Shell.entry ("Reset " ++ layout.name) Ui.Shell.Elsewhere (Ui.Shell.Hook "layout-action" "reset") (arrange [ Reset ])
+                                       , Ui.Shell.entry ("Save " ++ layout.name ++ " as code") Ui.Shell.Elsewhere (Ui.Shell.Hook "layout-action" "save") handlers.save
+                                       ]
+                                )
+                            ]
 
-                                ModeSwitch modes ->
-                                    Html.node "cds-content-switcher"
-                                        [ attribute "size" "sm"
-                                        , attribute "low-contrast" ""
-                                        , class "wb-modes"
-                                        , id "modes"
-                                        , attribute "aria-label" "Mode"
-                                        , attribute "value" layout.name
-                                        , Html.Events.on "cds-content-switcher-selected"
-                                            (Decode.at [ "detail", "item", "value" ] Decode.string
-                                                |> Decode.andThen
-                                                    (\name ->
-                                                        if name == layout.name then
-                                                            Decode.fail "the current mode"
+                        _ ->
+                            []
 
-                                                        else
-                                                            Decode.succeed (handlers.act (SwitchLayout name))
-                                                    )
-                                            )
-                                        ]
-                                        (List.map
-                                            (\name ->
-                                                Html.node "cds-content-switcher-item"
-                                                    ([ attribute "value" name, attribute "data-mode" name ]
-                                                        ++ (if name == layout.name then
-                                                                [ attribute "selected" "" ]
+                summoned head =
+                    case ( head, canvasView ) of
+                        ( Summoner summoner, Just _ ) ->
+                            [ Ui.Shell.press
+                                { key = "summon-" ++ summoner.dock
+                                , label = summoner.text ++ Maybe.withDefault "" (Maybe.map (\found -> " (" ++ found ++ ")") (chordFor ("Toggle " ++ summoner.dock)))
+                                , glyph = Widget.iconName summoner.icon
+                                , badge = Ui.Shell.Unbadged
+                                , active =
+                                    case dockVisibility current arrangement summoner.dock of
+                                        Shown ->
+                                            Ui.Shell.Current
 
-                                                            else
-                                                                []
-                                                           )
-                                                    )
-                                                    (Html.span [ class "wb-mode-name" ] [ Html.text name ]
-                                                        :: (if reviewMode desktop == Just name && parts.reviewing > 0 then
-                                                                [ Html.span [ class "wb-mode-count cds--type-label-01", attribute "role" "img", attribute "aria-label" (String.fromInt parts.reviewing ++ " waiting for your review") ] [ Html.text (String.fromInt parts.reviewing) ] ]
+                                        Hidden ->
+                                            Ui.Shell.Elsewhere
+                                , hooks = [ Ui.Shell.Hook "summon" summoner.dock ]
+                                }
+                                (handlers.act (ToggleView summoner.dock))
+                            ]
 
-                                                            else
-                                                                []
-                                                           )
-                                                        ++ Maybe.withDefault [] (Maybe.map (\keys -> [ chips keys ]) (chordFor ("Switch " ++ name)))
-                                                    )
-                                            )
-                                            modes
-                                        )
+                        _ ->
+                            []
 
-                                Summoner summoned ->
-                                    let
-                                        keys =
-                                            Maybe.withDefault "" (Maybe.map (\found -> " (" ++ found ++ ")") (chordFor ("Toggle " ++ summoned.dock)))
-                                    in
-                                    Html.node "cds-header-global-action"
-                                        [ attribute "aria-label" (summoned.text ++ keys)
-                                        , attribute "tooltip-text" (summoned.text ++ keys)
-                                        , property "tooltipPosition" (Encode.string "left")
-                                        , class "wb-header-action wb-summon"
-                                        , attribute "data-summon" summoned.dock
-                                        , attribute "data-aria-pressed"
-                                            (case dockVisibility current arrangement summoned.dock of
-                                                Shown ->
-                                                    "true"
+                has wanted =
+                    List.any (\head -> shapeOf head == wanted) desktop.header
 
-                                                Hidden ->
-                                                    "false"
-                                            )
-                                        , Html.Events.onClick (handlers.act (ToggleView summoned.dock))
-                                        ]
-                                        [ Widget.glyph (Widget.iconName summoned.icon ++ "/20") ]
+                actions =
+                    List.concat
+                        [ if has Searching then
+                            [ Ui.Shell.press { key = "command-centre", label = "Search files, symbols and commands (⌘P)", glyph = "search", badge = Ui.Shell.Unbadged, active = Ui.Shell.Elsewhere, hooks = [] } handlers.palette ]
 
-                                CommandCentre ->
-                                    Html.div [ class "wb-command-centre" ]
-                                        [ Html.button [ class "wb-command-centre-field", id "command-centre", attribute "type" "button", Html.Events.onClick handlers.palette ]
-                                            [ Widget.icon "search" [ class "wb-command-centre-icon" ]
-                                            , Html.span [ class "cds--type-body-compact-01", attribute "title" "Search files, symbols and commands" ] [ Html.text "Search files, symbols and commands" ]
-                                            , Html.span [ class "wb-keys" ] [ Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "⌘" ], Html.kbd [ class "wb-key cds--type-label-01" ] [ Html.text "P" ] ]
-                                            ]
-                                        ]
+                          else
+                            []
+                        , List.concatMap summoned desktop.header
+                        , if has Queueing then
+                            [ Ui.Shell.press { key = "queue-action", label = "Waiting for you: " ++ String.fromInt parts.waiting, glyph = "task", badge = Ui.Shell.Counted parts.waiting, active = Ui.Shell.Elsewhere, hooks = [] } handlers.queue ]
 
-                                LayoutMenu ->
-                                    Html.node "cds-header-nav"
-                                        [ attribute "menu-bar-label" "Layouts", attribute "aria-label" "Layouts", class "wb-header-menu" ]
-                                        [ Html.node "cds-header-menu"
-                                            [ attribute "menu-label" ("Layout: " ++ layout.name)
-                                            , attribute "trigger-content"
-                                                (if List.member layout.name modeNames then
-                                                    "Layouts"
+                          else
+                            []
+                        , if has Meeting then
+                            [ Ui.Shell.opens { key = "invite-action", label = "Invite a person", glyph = "user--follow", badge = Ui.Shell.Unbadged, hooks = [] } [ parts.people ] ]
 
-                                                 else
-                                                    "Layout: " ++ layout.name
-                                                )
-                                            , id "layout-menu"
-                                            ]
-                                            (List.map
-                                                (\each ->
-                                                    Html.node "cds-header-menu-item"
-                                                        [ attribute "href" "#", attribute "data-layout" each.name, Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.act (SwitchLayout each.name), True )) ]
-                                                        [ Html.text each.name ]
-                                                )
-                                                desktop.layouts
-                                                ++ [ Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "reset", Html.Events.preventDefaultOn "click" (Decode.succeed ( arrange [ Reset ], True )) ] [ Html.text ("Reset " ++ layout.name) ]
-                                                   , Html.node "cds-header-menu-item" [ attribute "href" "#", attribute "data-layout-action" "save", Html.Events.preventDefaultOn "click" (Decode.succeed ( handlers.save, True )) ] [ Html.text ("Save " ++ layout.name ++ " as code") ]
-                                                   ]
-                                            )
-                                        ]
+                          else
+                            []
+                        , if has Hearing then
+                            [ Ui.Shell.press
+                                { key = "notifications-action"
+                                , label = "Notifications: " ++ String.fromInt parts.unread ++ " unread"
+                                , glyph = "notification"
+                                , badge = Ui.Shell.Counted parts.unread
+                                , active =
+                                    case parts.notices of
+                                        Shown ->
+                                            Ui.Shell.Current
 
-                                ReviewQueue ->
-                                    Html.node "cds-header-global-action"
-                                        [ attribute "aria-label" ("Waiting for you: " ++ String.fromInt parts.waiting), attribute "tooltip-text" ("Waiting for you: " ++ String.fromInt parts.waiting), property "tooltipPosition" (Encode.string "left"), id "queue-action", class "wb-header-action", Html.Events.onClick handlers.queue ]
-                                        (Widget.glyph "task/20"
-                                            :: (if parts.waiting == 0 then
-                                                    []
+                                        Hidden ->
+                                            Ui.Shell.Elsewhere
+                                , hooks = []
+                                }
+                                handlers.notices
+                            ]
 
-                                                else
-                                                    [ Html.node "cds-badge-indicator" [ attribute "slot" "badge-indicator", attribute "count" (String.fromInt parts.waiting) ] [] ]
-                                               )
-                                        )
+                          else
+                            []
+                        , if has Meeting then
+                            [ Ui.Shell.opens { key = "user-action", label = parts.you.label, glyph = "user--avatar", badge = Ui.Shell.Unbadged, hooks = [] } parts.you.panel ]
 
-                                NoticePanel ->
-                                    Html.node "cds-header-global-action"
-                                        [ attribute "aria-label" ("Notifications: " ++ String.fromInt parts.unread ++ " unread")
-                                        , attribute "tooltip-text" "Notifications"
-                                        , property "tooltipPosition" (Encode.string "left")
-                                        , id "notifications-action"
-                                        , class "wb-header-action"
-                                        , Html.Events.onClick handlers.notices
-                                        , property "active"
-                                            (Encode.bool
-                                                (case parts.notices of
-                                                    Shown ->
-                                                        True
-
-                                                    Hidden ->
-                                                        False
-                                                )
-                                            )
-                                        ]
-                                        [ Widget.glyph "notification/20" ]
-
-                                People ->
-                                    Html.div [ class "wb-people" ] [ parts.people ]
-                        )
-                        desktop.header
-                )
+                          else
+                            []
+                        , [ Ui.Shell.opens { key = "presets", label = "Workspace preset: " ++ parts.preset, glyph = "switcher", badge = Ui.Shell.Unbadged, hooks = [ Ui.Shell.Hook "preset" parts.preset, Ui.Shell.Hook "place" "header" ] }
+                                [ Ui.Shell.switcher "Workspace preset" parts.switches ]
+                          ]
+                        ]
+            in
+            Ui.Shell.header { label = "TeaIDE", product = "TeaIDE", home = "#" } (List.concatMap navOf desktop.header) actions navigation
 
         statusItem item =
             case item.shows of
@@ -3446,100 +3379,189 @@ view handlers parts arrangement current desktop =
 
                   else
                     header
-                , Html.main_ [ class "wb-body", attribute "aria-label" layout.name ]
-                    [ if List.isEmpty frame.rail && List.isEmpty frame.foot then
-                        Html.text ""
+                , Ui.Ide.window
+                    (case ( desktop.header, navigation ) of
+                        ( _ :: _, Ui.Shell.Rail _ _ ) ->
+                            Ui.Ide.WithRail
 
-                      else
-                        Html.nav [ class "wb-rail", attribute "aria-label" "Views" ]
-                            [ Html.div [ class "wb-rail-top" ] (List.map railItem frame.rail)
-                            , Html.div [ class "wb-rail-foot" ] (List.map railItem frame.foot)
-                            ]
-                    , fronts
-                    , splitter "frame"
-                        Widget.Across
-                        (List.filterMap identity
-                            [ Maybe.map
-                                (\pane ->
-                                    case ( canvasView, ( canvasShown, pane.shown, parts.tabs ) ) of
-                                        ( Nothing, _ ) ->
-                                            pane
+                        _ ->
+                            Ui.Ide.WithoutRail
+                    )
+                    { label = layout.name, front = fronts }
+                    (let
+                        candidates =
+                            List.filterMap identity
+                                [ Maybe.map
+                                    (\pane ->
+                                        case ( canvasView, ( canvasShown, pane.shown, parts.tabs ) ) of
+                                            ( Nothing, _ ) ->
+                                                pane
 
-                                        ( Just _, ( Shown, Shown, _ ) ) ->
-                                            pane
+                                            ( Just _, ( Shown, Shown, _ ) ) ->
+                                                pane
 
-                                        ( Just _, ( Shown, Hidden, 0 ) ) ->
-                                            { pane | shown = Shown }
+                                            ( Just _, ( Shown, Hidden, 0 ) ) ->
+                                                { pane | shown = Shown }
 
-                                        ( Just _, _ ) ->
-                                            { pane | shown = Hidden }
-                                )
-                                (dockPane "left" frame.left current.placed.left 160 (Just 640) Titled)
-                            , Maybe.map
-                                (\_ ->
-                                    { key = "code"
+                                            ( Just _, _ ) ->
+                                                { pane | shown = Hidden }
+                                    )
+                                    (dockPane "left" frame.left current.placed.left 160 (Just 640) Titled)
+                                , Maybe.map
+                                    (\_ ->
+                                        { key = "code"
+                                        , least = 320
+                                        , most = Nothing
+                                        , extent = ( "share", Encode.int 5 )
+                                        , shown = codeShown
+                                        , body =
+                                            Html.div [ class "wb-code-panel", attribute "data-code-panel" "" ]
+                                                [ Maybe.withDefault (Html.text "")
+                                                    (Maybe.map
+                                                        (\back ->
+                                                            Html.div [ class "wb-code-back" ]
+                                                                [ Html.button [ class "wb-code-back-button cds--type-label-01", attribute "type" "button", id "code-back", Html.Events.onClick back.run ]
+                                                                    [ Widget.icon "arrow--left" [ class "wb-code-back-icon" ], Html.span [] [ Html.text back.label ], chips "Esc" ]
+                                                                ]
+                                                        )
+                                                        parts.back
+                                                    )
+                                                , parts.editors
+                                                ]
+                                        }
+                                    )
+                                    canvasView
+                                , Just
+                                    { key = "center"
                                     , least = 320
                                     , most = Nothing
-                                    , extent = ( "share", Encode.int 5 )
-                                    , shown = codeShown
+                                    , extent = ( "share", Encode.int 1 )
+                                    , shown =
+                                        case ( zoomed, ( parts.span, canvasView, codeShown ) ) of
+                                            ( Just LeftPane, _ ) ->
+                                                Hidden
+
+                                            ( Just RightPane, _ ) ->
+                                                Hidden
+
+                                            ( Just EditorsPane, ( Narrow _, Just _, Shown ) ) ->
+                                                Hidden
+
+                                            _ ->
+                                                Shown
                                     , body =
-                                        Html.div [ class "wb-code-panel", attribute "data-code-panel" "" ]
-                                            [ Maybe.withDefault (Html.text "")
-                                                (Maybe.map
-                                                    (\back ->
-                                                        Html.div [ class "wb-code-back" ]
-                                                            [ Html.button [ class "wb-code-back-button cds--type-label-01", attribute "type" "button", id "code-back", Html.Events.onClick back.run ]
-                                                                [ Widget.icon "arrow--left" [ class "wb-code-back-icon" ], Html.span [] [ Html.text back.label ], chips "Esc" ]
-                                                            ]
-                                                    )
-                                                    parts.back
-                                                )
-                                            , parts.editors
-                                            ]
+                                        splitter "center"
+                                            Widget.Down
+                                            (List.filterMap identity
+                                                [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
+                                                , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
+                                                ]
+                                            )
                                     }
+                                , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
+                                ]
+
+                        shownKeys =
+                            List.filterMap
+                                (\pane ->
+                                    case pane.shown of
+                                        Shown ->
+                                            Just pane.key
+
+                                        Hidden ->
+                                            Nothing
                                 )
-                                canvasView
-                            , Just
-                                { key = "center"
-                                , least = 320
-                                , most = Nothing
-                                , extent =
-                                    ( "share"
-                                    , Encode.int
-                                        (case canvasView of
-                                            Just _ ->
-                                                4
+                                candidates
 
-                                            Nothing ->
-                                                1
-                                        )
+                        side key =
+                            case key of
+                                "left" ->
+                                    3
+
+                                "code" ->
+                                    5
+
+                                _ ->
+                                    if frame.right.size >= 360 then
+                                        4
+
+                                    else
+                                        3
+
+                        lg key =
+                            if key == "center" then
+                                16 - List.sum (List.map side (List.filter (\other -> other /= "center") shownKeys))
+
+                            else
+                                side key
+
+                        second =
+                            List.head (List.filter (\key -> List.member key shownKeys) [ "right", "code", "left" ])
+
+                        md key =
+                            case ( key, second ) of
+                                ( "center", Nothing ) ->
+                                    Ui.Md8
+
+                                ( "center", Just "left" ) ->
+                                    Ui.Md5
+
+                                ( "center", Just _ ) ->
+                                    Ui.Md4
+
+                                ( "left", Just "left" ) ->
+                                    Ui.Md3
+
+                                _ ->
+                                    if second == Just key then
+                                        Ui.Md4
+
+                                    else
+                                        Ui.MdHidden
+
+                        large count =
+                            Maybe.withDefault Ui.Lg16
+                                (List.head
+                                    (List.drop (clamp 1 16 count - 1)
+                                        [ Ui.Lg1, Ui.Lg2, Ui.Lg3, Ui.Lg4, Ui.Lg5, Ui.Lg6, Ui.Lg7, Ui.Lg8, Ui.Lg9, Ui.Lg10, Ui.Lg11, Ui.Lg12, Ui.Lg13, Ui.Lg14, Ui.Lg15, Ui.Lg16 ]
                                     )
-                                , shown =
-                                    case ( zoomed, ( parts.span, canvasView, codeShown ) ) of
-                                        ( Just LeftPane, _ ) ->
-                                            Hidden
+                                )
 
-                                        ( Just RightPane, _ ) ->
-                                            Hidden
+                        spans key =
+                            case ( parts.span, shownKeys ) of
+                                ( Narrow _, _ ) ->
+                                    Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg16
 
-                                        ( Just EditorsPane, ( Narrow _, Just _, Shown ) ) ->
-                                            Hidden
+                                ( Wide, [ _ ] ) ->
+                                    Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg16
 
-                                        _ ->
-                                            Shown
-                                , body =
-                                    splitter "center"
-                                        Widget.Down
-                                        (List.filterMap identity
-                                            [ Just { key = "editors", least = 120, most = Nothing, extent = ( "share", Encode.int 1 ), shown = zoomedTo EditorsPane Shown, body = centre }
-                                            , dockPane "bottom" frame.bottom current.placed.bottom 80 Nothing Tabbed
-                                            ]
+                                ( Wide, _ ) ->
+                                    Ui.Spans Ui.Sm4 (md key) (large (lg key))
+                     in
+                     List.filterMap
+                        (\pane ->
+                            case pane.shown of
+                                Shown ->
+                                    Just
+                                        (Ui.Ide.region
+                                            { key = pane.key
+                                            , spans = spans pane.key
+                                            , ground =
+                                                if pane.key == "left" || pane.key == "right" then
+                                                    Ui.WithBackground
+
+                                                else
+                                                    Ui.Transparent
+                                            }
+                                            [ pane.body ]
                                         )
-                                }
-                            , dockPane "right" frame.right current.placed.right 240 (Just 720) Titled
-                            ]
+
+                                Hidden ->
+                                    Nothing
                         )
-                    , floats
+                        candidates
+                    )
+                    [ floats
                     , zones
                     , Html.Keyed.node "x-layer"
                         (class "wb-layer"
@@ -3555,6 +3577,7 @@ view handlers parts arrangement current desktop =
                     , leaderElement
                     , Html.div [ class "wb-which-key-host" ] [ whichKey ]
                     ]
+
                 , case canvasView of
                     Just _ ->
                         Html.Keyed.node "div"
@@ -3597,6 +3620,45 @@ view handlers parts arrangement current desktop =
                             ]
                 , parts.toasts
                 ]
+
+
+{-| What a header item is, without what it carries: the global actions are drawn in Carbon's order, not the program's.
+-}
+type Shape
+    = Navigating
+    | Summoning
+    | Searching
+    | Queueing
+    | Hearing
+    | Meeting
+
+
+shapeOf : Head msg -> Shape
+shapeOf head =
+    case head of
+        Menu _ ->
+            Navigating
+
+        ModeSwitch _ ->
+            Navigating
+
+        LayoutMenu ->
+            Navigating
+
+        Summoner _ ->
+            Summoning
+
+        CommandCentre ->
+            Searching
+
+        ReviewQueue ->
+            Queueing
+
+        NoticePanel ->
+            Hearing
+
+        People ->
+            Meeting
 
 
 {-| A tile as a program declares it: a view by its id, or a document.

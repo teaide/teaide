@@ -20,6 +20,7 @@ module Ui exposing
     , gridHtml
     , layer
     , nestedGrid
+    , spanClasses
     , stack
     , subgrid
     )

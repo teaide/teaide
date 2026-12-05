@@ -147,17 +147,13 @@
 
 /* A desktop with no status items (the start surface with no project open) draws no status bar; the header's global
    actions are neutral like its menus, never link-blue. */
-.wb:has(.wb-status > .wb-status-side:first-child:empty + .wb-status-side:empty) { grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr) 0; }
 .wb-status:has(> .wb-status-side:first-child:empty + .wb-status-side:empty) { display: none; }
-.wb-header-action, cds-header-global-action { --cds-link-primary: var(--cds-icon-secondary); --cds-link-primary-hover: var(--cds-icon-primary); }
-.wb-header:not(:has(> .wb-command-centre)) > cds-header-name { margin-inline-end: auto; }
 .app:has(.mobile-start) .header-actions { margin-inline-start: auto; }
 @media (pointer: coarse) {
   .sp-keys { display: none; }
   .sp-bar cds-icon-button::part(button) { min-block-size: var(--cds-spacing-09); min-inline-size: var(--cds-spacing-09); }
   .sp-link { display: inline-flex; align-items: center; min-block-size: var(--cds-spacing-09); }
 }
-@media (max-width: 42rem) { .wb:has(.wb-welcome) .wb-command-centre { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .sp, .fr-explain, .fr-setup, .hm-projects, .hm-setup { animation-name: sp-fade; }
   .sp-option, .sp-box, .sp-link, .hm-row, .fr-suggestion { transition: none; }

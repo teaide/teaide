@@ -2047,12 +2047,20 @@ groups wrap documents model editing laid =
                                 []
                                 [ Html.node "cds-breadcrumb-link" (attribute "href" "#" :: Html.Events.preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes) [ Html.text text ] ]
                     in
-                    Html.node "cds-breadcrumb"
-                        [ class "code-crumbs", attribute "size" "sm", attribute "no-trailing-slash" "" ]
-                        (List.indexedMap (\index folder -> link folder (Browsed (String.join "/" (List.take (index + 1) folders) ++ "/")) [ class "code-crumb-folder" ]) folders
-                            ++ Html.node "cds-breadcrumb-item" [] [ Html.span [ class "code-crumb-file" ] [ Html.text (lastPart now.path) ] ]
-                            :: List.map (\symbol -> link symbol.name (Went now.path (Just { line = symbol.line, column = symbol.column })) [ class "code-crumb-symbol", attribute "data-line" (String.fromInt symbol.line) ]) enclosing
-                        )
+                    Html.div [ class "cds--layer-two" ]
+                        [ Html.node "cds-contained-list"
+                            [ attribute "kind" "on-page", attribute "size" "sm" ]
+                            [ Html.node "cds-breadcrumb"
+                                [ class "code-crumbs", attribute "slot" "label", attribute "size" "sm", attribute "no-trailing-slash" "" ]
+                                (List.indexedMap (\index folder -> link folder (Browsed (String.join "/" (List.take (index + 1) folders) ++ "/")) [ class "code-crumb-folder" ]) folders
+                                    ++ Html.node "cds-breadcrumb-item" [] [ Html.node "cds-breadcrumb-link" [ attribute "is-currentpage" "", class "code-crumb-file" ] [ Html.text (lastPart now.path) ] ]
+                                    :: List.map (\symbol -> link symbol.name (Went now.path (Just { line = symbol.line, column = symbol.column })) [ class "code-crumb-symbol", attribute "data-line" (String.fromInt symbol.line) ]) enclosing
+                                )
+                            , Html.node "cds-icon-button"
+                                [ attribute "slot" "action", attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom-right", Html.Events.onClick (Arranging SplitRight) ]
+                                [ Widget.icon "split-screen" [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text "Split the editor right" ] ]
+                            ]
+                        ]
             in
             Html.section
                 [ class
@@ -2070,6 +2078,8 @@ groups wrap documents model editing laid =
                 [ Html.map wrap
                     (Html.Keyed.node "cds-tabs"
                         ([ class "code-tabs"
+                         , attribute "type" "contained"
+                         , attribute "size" "sm"
                          , attribute "value" (tabKey now)
                          , attribute "dismissable" ""
                          , attribute "data-tab-strip" (String.fromInt group.id)
@@ -2090,7 +2100,6 @@ groups wrap documents model editing laid =
                                 ( tabKey tab
                                 , Html.node "cds-tab"
                                     [ attribute "value" (tabKey tab)
-                                    , attribute "title" tab.path
                                     , attribute "data-path" tab.path
                                     , attribute "data-tab-key" (tabKey tab)
                                     , attribute "draggable" "true"

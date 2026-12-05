@@ -8,6 +8,7 @@ import Ui.Content
 import Ui.DataTable
 import Ui.Disclosure
 import Ui.Field
+import Ui.Ide
 import Ui.IconButton
 import Ui.Lists
 import Ui.Modal
@@ -44,13 +45,27 @@ main =
             )
         , block "layer" (Ui.layer One Ui.Transparent [ Ui.layer Two Ui.WithBackground [ Ui.layer Three Ui.Transparent [] ] ])
         , section "shell"
-            (Ui.Shell.view { label = "TeaIDE", prefix = "", product = "TeaIDE", home = "#/" }
-                [ Ui.Shell.press "Notifications" "notification/20" ()
-                , Ui.Shell.opens { key = "switcher", label = "All apps", glyph = "switcher/20", expansion = Ui.Shell.Collapsed } [ words "apps" ]
+            [ Ui.Shell.header { label = "TeaIDE", product = "TeaIDE", home = "#/" }
+                [ Ui.Shell.menu { key = "project-menu", label = "Project", trigger = "sqlgg", glyph = "folder--details" }
+                    [ Ui.Shell.entry "sqlgg" Ui.Shell.Current (Ui.Shell.Hook "project" "sqlgg") (), Ui.Shell.note "Recent" ]
+                , Ui.Shell.item { label = "Diff", place = Ui.Shell.Elsewhere, hooks = [ Ui.Shell.Hook "mode" "Diff" ] } ()
                 ]
-                (Ui.Shell.SideNav Ui.Shell.Rail "Places" [ Ui.Shell.link "Home" "#/" Ui.Shell.Current (), Ui.Shell.link "Store" "#/store" Ui.Shell.Elsewhere () ])
-                (Ui.grid Wide Ui.Contained [ Ui.column (Spans Sm4 Md8 Lg16) [] ])
-            )
+                [ Ui.Shell.press { key = "notifications-action", label = "Notifications", glyph = "notification", badge = Ui.Shell.Counted 3, active = Ui.Shell.Elsewhere, hooks = [] } ()
+                , Ui.Shell.opens { key = "switcher", label = "All apps", glyph = "switcher", badge = Ui.Shell.Unbadged, hooks = [] }
+                    [ Ui.Shell.switcher "All apps" [ Ui.Shell.switch { label = "Classic IDE", place = Ui.Shell.Current, hook = Ui.Shell.Unhooked } () ] ]
+                ]
+                (Ui.Shell.Rail [ Ui.Shell.link { label = "Explorer", glyph = "folder", place = Ui.Shell.Current, hook = Ui.Shell.Hook "view" "explorer" } () ] [ Ui.Shell.link { label = "Settings", glyph = "settings", place = Ui.Shell.Elsewhere, hook = Ui.Shell.Unhooked } () ])
+            ]
+        , section "ide"
+            [ Ui.Ide.window Ui.Ide.WithRail
+                { label = "Code", front = Just (Ui.Ide.front { picked = "editors", regions = [ { key = "editors", label = "Code" } ], onPick = \_ -> () }) }
+                [ Ui.Ide.region { key = "left", spans = Spans SmHidden MdHidden Lg3, ground = Ui.WithBackground }
+                    [ Ui.Ide.stack { drop = "left", surface = "view:explorer", onZoom = () } (Ui.Ide.titled { title = "Explorer", drag = "explorer" }) [] ]
+                , Ui.Ide.region { key = "bottom", spans = Spans Sm4 Md8 Lg13, ground = Ui.Transparent }
+                    [ Ui.Ide.stack { drop = "bottom", surface = "view:terminal", onZoom = () } (Ui.Ide.tabbed { picked = "terminal", tabs = [ { value = "terminal", label = "Terminal" } ], onPick = \_ -> () }) [ Html.text "act" ] ]
+                ]
+                []
+            ]
         , block "text"
             (Ui.stack Vertical
                 Spacing03

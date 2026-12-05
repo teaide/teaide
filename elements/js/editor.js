@@ -41,11 +41,11 @@ import { sticky } from "./sticky.js";
 
 const look = EditorView.theme(
   {
-    "&": { height: "100%", backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-primary)", fontSize: "14px" },
+    "&": { height: "100%", backgroundColor: "var(--x-editor-ground, var(--cds-layer-01))", color: "var(--cds-text-primary)", fontSize: "14px" },
     ".cm-content": { fontFamily: "\"IBM Plex Mono\", monospace", lineHeight: "20px", caretColor: "var(--cds-focus)" },
     ".cm-cursor, .cm-dropCursor": { borderLeftColor: "var(--cds-focus)" },
     "&.cm-focused": { outline: "none" },
-    ".cm-gutters": { backgroundColor: "var(--cds-layer-01)", color: "var(--cds-text-secondary)", border: "none" },
+    ".cm-gutters": { backgroundColor: "var(--x-editor-ground, var(--cds-layer-01))", color: "var(--cds-text-secondary)", border: "none" },
     ".cm-activeLine": { backgroundColor: "var(--cds-layer-hover-01)" },
     ".cm-activeLineGutter": { backgroundColor: "var(--cds-layer-hover-01)", color: "var(--cds-text-primary)" },
     ".cm-scroller": { overflow: "auto" },

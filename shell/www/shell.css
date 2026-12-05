@@ -11,10 +11,6 @@ html, body { block-size: 100%; overflow: hidden; background: var(--cds-backgroun
 .command-mentions.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }
 .command-mentions .cds--list-box__menu { position: static; box-shadow: none; max-block-size: 18rem; }
 .command-mention { display: flex; align-items: center; gap: var(--cds-spacing-03); }
-/* The notification panel: a Carbon header panel that scrolls itself */
-cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; overflow: hidden auto; overscroll-behavior: contain; }
-.notices-body { padding: var(--cds-spacing-05); }
-.notice-item { cursor: pointer; }
 .ask-answer { overflow-wrap: break-word; }
 .header-actions { display: flex; flex: none; }
 .place { position: fixed; inset: var(--cds-spacing-09) 0 0 0; display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-background); }
@@ -197,8 +193,6 @@ x-terminal .xterm .xterm-viewport { background-color: transparent; }
 .code-groups-below { flex-direction: column; }
 .code-group { flex: 1; min-inline-size: 0; min-block-size: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-02); border-block-start: 2px solid transparent; }
 .code-groups:has(> .code-group + .code-group) > .code-group-focused { border-block-start-color: var(--cds-border-interactive); }
-.code-crumbs { flex: none; padding-inline: var(--cds-spacing-03); }
-.code-crumb-file { color: var(--cds-text-primary); }
 .code-diff-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding-inline: var(--cds-spacing-03); }
 .code-diff-bar > span { flex: 1 1 16rem; }
 .code-diff-layout { inline-size: 16rem; }

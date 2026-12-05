@@ -2,19 +2,7 @@
    for review, with the code panel and the bottom panel summoned beside it. Carbon tokens only; docs/design/DESIGN.md,
    "Agent-first shell". */
 
-/* A canvas layout has no status bar: its facts are in the header and the panels it summons. */
-.wb:not([data-canvas=""]) { grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr); }
 
-/* The header's modes: a low-contrast Carbon content switcher between the two layouts, its keys as quiet text, the
-   count of changes waiting on Diff. It sits in the header's middle; the command centre gives way first. */
-.wb-modes { flex: none; inline-size: max-content; margin-inline: auto; }
-.wb-modes cds-content-switcher-item { flex: none; inline-size: max-content; }
-.wb-modes .wb-mode-name { padding-inline-end: var(--cds-spacing-03); }
-.wb-modes .wb-keys { gap: 0; }
-.wb-modes .wb-key { min-inline-size: 0; block-size: auto; padding: 0; background: transparent; color: var(--cds-text-helper); }
-.wb-mode-count { display: inline-grid; place-items: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); margin-inline-end: var(--cds-spacing-03); padding-inline: var(--cds-spacing-02); background: var(--cds-support-warning); color: var(--cds-text-on-color-disabled, #161616); color: #161616; font-variant-numeric: tabular-nums; }
-.wb-header:has(.wb-modes) .wb-command-centre { flex: 0 1 16rem; margin-inline: 0; min-inline-size: 10rem; }
-.wb-summon[aria-pressed="true"] { background: var(--cds-background-selected); box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
 
 /* The canvas fills the centre; its view is a surface of the layer over the slot, so it can move over the code panel
    as the panel comes in. Under it, one quiet line names the keys of what it can summon. */
@@ -79,12 +67,6 @@
 
 /* A phone-width window: the header keeps the modes and the actions; the canvas column takes the page's 16 px gutter. */
 @media (max-width: 42rem) {
-  .wb-header:has(.wb-modes) .wb-command-centre, .wb-header:has(.wb-modes) .wb-header-menu { display: none; }
-  .wb-modes { margin-inline: auto 0; }
-  .wb-modes .wb-keys { display: none; }
-  .wb-modes cds-content-switcher-item { --cds-layout-density-padding-inline-local: var(--cds-spacing-04); }
-  .wb-modes .wb-mode-name { padding-inline-end: 0; }
-  .wb-modes .wb-mode-name:has(+ .wb-mode-count) { padding-inline-end: var(--cds-spacing-02); }
   .wb-canvas-keys { display: none; }
   .wb-canvas-surface[data-view="agent"] > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
 }
@@ -148,7 +130,6 @@
 /* The code panel reads as a page of its own: the gutter stands 8 px off the panel's edge, the path above the code has
    the height of a row. */
 .wb:not([data-canvas=""]) .wb-layer .cm-gutters { padding-inline-start: var(--cds-spacing-03); }
-.wb:not([data-canvas=""]) .wb-editors .code-crumbs { block-size: var(--cds-spacing-07); }
 
 /* The agents: one list under a hairline, a hairline under each agent; the picked agent's thread hangs under its row,
    indented to the titles behind a guide that drops from the row's icon. */
@@ -222,8 +203,6 @@
 
 /* Words that ask for something new in a chat: one quiet question over the composer, its two answers at its right. */
 .wb-composer-offer:empty, .wb-composer-examples:empty { display: none; }
-@media (prefers-reduced-motion: no-preference) { .wb-pane[data-fold="open"] { animation: wb-pane-in 150ms cubic-bezier(0, 0, 0.38, 0.9); } }
-@keyframes wb-pane-in { from { opacity: 0; } }
 .wb-composer-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03); margin-block-end: var(--cds-spacing-03); padding: var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-02) var(--cds-spacing-05); background: var(--cds-layer-01); box-shadow: inset 3px 0 0 var(--cds-support-info), inset 0 0 0 1px var(--cds-border-subtle-01); }
 .wb-composer-offer > p { flex: 1 1 24ch; min-inline-size: min(100%, 24ch); margin: 0; }
 .wb-composer-offer > cds-button { flex: 0 0 auto; max-inline-size: 100%; }
@@ -329,25 +308,16 @@
 .wb-incoming-how + .wb-changes-said { flex: none; padding: var(--cds-spacing-03) var(--cds-spacing-05); }
 .wb-conflict-rulings { display: flex; flex-wrap: wrap; gap: var(--cds-spacing-03); margin-block-start: var(--cds-spacing-05); }
 
-/* A header menu in sections (Desktop.Sections, the branch picker): each heading a label-01 line on the menu's own layer,
-   on the items' text edge, the menu wide enough for a goal's words. */
-cds-header-menu:has(> .wb-menu-heading) { --wb-menu-inline: 18rem; }
-cds-header-menu > .wb-menu-heading { display: block; box-sizing: border-box; min-inline-size: var(--wb-menu-inline); max-inline-size: 22rem; padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-02); background: var(--cds-layer-01); color: var(--cds-text-secondary); list-style: none; overflow-wrap: anywhere; }
-cds-header-menu:has(> .wb-menu-heading) > cds-header-menu-item { min-inline-size: var(--wb-menu-inline); }
 
 /* The workspace preset switcher (Presets.elm), the same small menu button in every preset: beside TeaIDE's name in a
    header, at the start of a status line, on the Live tiles bar. The key map's search, and a which-key panel that scrolls. */
-.wb-header > .wb-presets { flex: none; align-self: stretch; }
-.wb-header > .wb-presets::part(button) { block-size: 100%; }
 .wb-status .wb-presets { flex: none; margin-inline-end: var(--cds-spacing-03); }
 .st-top .wb-presets { flex: none; }
 .wb-keymap-search { flex: 1 1 auto; min-inline-size: 0; }
 .wb-which-key { max-block-size: calc(100% - 2 * var(--cds-spacing-05)); overflow-y: auto; overscroll-behavior: contain; }
 .wb-presets { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); --cds-icon-primary: var(--cds-icon-secondary); }
 .wb-view > .wb-hints, .wb-tiles-empty { justify-content: safe center; }
-@media (max-width: 89.99rem) { .wb-header:has(> .wb-presets) > cds-header-name { display: none; } .wb-header:has(.wb-modes) .wb-command-centre { min-inline-size: 8rem; } }
 @container wb-review (max-width: 48rem) { .wb-review-bar { flex-wrap: wrap; padding-block: var(--cds-spacing-02); } }
-.wb > cds-header.wb-header { min-inline-size: 0; }
 
 /* The review room (docs/design/DESIGN.md §13, The session): one column, 72 rem at most, its composer pinned to the
    canvas's foot as the conversation's is. From 64 rem the change takes the left and who steers and the evidence card the

@@ -66,6 +66,12 @@ import grid16 from "@carbon/icons/es/grid/16.js";
 import help16 from "@carbon/icons/es/help/16.js";
 import chartNetwork16 from "@carbon/icons/es/chart--network/16.js";
 import recentlyViewed20 from "@carbon/icons/es/recently-viewed/20.js";
+import userFollow20 from "@carbon/icons/es/user--follow/20.js";
+import userAvatar20 from "@carbon/icons/es/user--avatar/20.js";
+import switcher20 from "@carbon/icons/es/switcher/20.js";
+import splitScreen16 from "@carbon/icons/es/split-screen/16.js";
+import template16 from "@carbon/icons/es/template/16.js";
+import folderDetails16 from "@carbon/icons/es/folder--details/16.js";
 
 import wBot16 from "@carbon/icons/es/bot/16.js";
 import wDebug16 from "@carbon/icons/es/debug/16.js";
@@ -192,6 +198,12 @@ const icons = {
   "help": help16,
   "chart--network": chartNetwork16,
   "recently-viewed/20": recentlyViewed20,
+  "user--follow/20": userFollow20,
+  "user--avatar/20": userAvatar20,
+  "switcher/20": switcher20,
+  "split-screen": splitScreen16,
+  "template": template16,
+  "folder--details": folderDetails16,
   "bot": wBot16,
   "debug": wDebug16,
   "chemistry": wChemistry16,
