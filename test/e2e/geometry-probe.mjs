@@ -143,7 +143,9 @@ export const probe = ({ pane: selector, inset, top }) => {
     visit(pane);
     found.texts += texts.length;
     for (const text of texts) {
-      const lines = new Set(text.rects.map((rect) => Math.round(rect.top / 3))).size;
+      // a line clamp shows its lines and hides the rest behind an ellipsis: a clamped line is not a wrapped one
+      const clamp = Number.parseInt(getComputedStyle(text.owner).webkitLineClamp, 10);
+      const lines = Math.min(new Set(text.rects.map((rect) => Math.round(rect.top / 3))).size, Number.isNaN(clamp) ? Infinity : clamp);
       const characters = text.node.textContent.replace(/\s+/g, " ").trim().length;
       if (lines > 1 && characters / lines < 8 && !text.owner.closest("code, kbd, samp, pre, .w-break")) {
         mark("words", text.owner.getBoundingClientRect());
