@@ -13,7 +13,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 
 | Constructor | Carbon component or pattern | Rules |
 | --- | --- | --- |
-| `Stack` | Stack (`Ui.stack`, a Carbon spacing step); a run of fields in a column is one field group in one grid column (`Ui.nestedGrid`, 8 of 16 columns on lg, all 8 on md, all 4 on sm), a row holding a field is grid columns that stack below 30 rem, a row of anything else wraps | C-SPACE, C-GRID, C-GRID-21 |
+| `Stack` | Stack (`Ui.stack`, a Carbon spacing step); a run of two or more fields in a column is one field group in one grid column (`Ui.nestedGrid`, 8 of 16 columns on lg, all 8 on md, all 4 on sm), a row holding a field is grid columns that stack below 30 rem, a row of anything else wraps | C-SPACE, C-GRID, C-GRID-21 |
 | `Grid` | 2x Grid, columns (`Ui.grid`, `Ui.column`) | C-GRID |
 | `Keyed` | Stack whose items keep their keys | C-SPACE |
 | `Text` | Type token `body-compact-01` with a text token per tone | C-TYPE, C-COLOR |
