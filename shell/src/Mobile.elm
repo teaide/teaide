@@ -587,6 +587,9 @@ inbox ctx =
 
                                 ByPerson ->
                                     "Your own edit"
+
+                                ByWidget widget ->
+                                    "From the widget " ++ widgetIdToString widget
                             )
                             [ tag "green" ("+" ++ String.fromInt tally.added), tag "red" ("−" ++ String.fromInt tally.removed), tag "gray" (counted (List.length diff.hunks) "file") ]
 
@@ -866,7 +869,7 @@ item ctx model key =
             , body
                 (watchers
                     :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
-                        (case ( consent.call, consent.reach ) of
+                        (Maybe.withDefault (case ( consent.call, consent.reach ) of
                             ( AppRights app, _ ) ->
                                 case app.standing of
                                     Protocol.UnknownAuthor ->
@@ -886,7 +889,7 @@ item ctx model key =
 
                             _ ->
                                 ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
-                        )
+                        ) (Board.containedNotice consent.asker consent.call consent.reach))
                     :: steering
                     ++ details
                 )
@@ -1080,6 +1083,9 @@ item ctx model key =
 
                         ByPerson ->
                             "Your own edit"
+
+                        ByWidget widget ->
+                            "Diff from the widget " ++ widgetIdToString widget
                 , title = diff.claim
                 , description = ""
                 , aside = []

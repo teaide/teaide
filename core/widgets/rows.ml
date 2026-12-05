@@ -288,7 +288,7 @@ let fold events =
     | Agent_responding { agent = id } -> agent id (fun a -> { a with silence = Heard })
     | Agent_retried { agent = id; _ } -> agent id (fun a -> { a with silence = Heard; since = event.ts })
     | Diff_staged { diff = Diff_id key; author; claim; hunks; _ } ->
-        let agent = match author with By_agent (Agent_id id) -> id | By_person -> "" in
+        let agent = match author with By_agent (Agent_id id) -> id | By_person | By_widget _ -> "" in
         {
           folded with
           waiting = folded.waiting @ [ { key; agent; title = claim; kind = `Review } ];

@@ -533,6 +533,7 @@ pullSnapshotDecoder =
 type Author
     = ByAgent AgentId
     | ByPerson
+    | ByWidget WidgetId
 
 authorDecoder : Decode.Decoder Author
 authorDecoder =
@@ -545,6 +546,9 @@ authorDecoder =
 
                     "person" ->
                         Decode.succeed ByPerson
+
+                    "widget" ->
+                        Decode.map ByWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown author " ++ tag)

@@ -36,6 +36,7 @@ module Board exposing
     , installTitle
     , installNotice
     , shellCommand
+    , containedNotice
     , unshownText
     , titleOf
     , displayed
@@ -100,6 +101,29 @@ shellCommand call =
 
     else
         Nothing
+
+
+{-| What a consent card says of a widget's one-shot terminal command, which runs in a sealed copy of the project (D111).
+-}
+containedNotice : Protocol.Asker -> ConsentCall -> Maybe CallReach -> Maybe ( String, String, String )
+containedNotice asker call reach =
+    case ( asker, call ) of
+        ( Protocol.ForWidget _, Protocol.IntegrationCall called ) ->
+            if called.integration == "terminal" && List.member called.tool [ "run_command", "run_task", "pty_run" ] then
+                Just
+                    (case reach of
+                        Just Protocol.CallReads ->
+                            ( "info", "It runs sealed and only reads.", "In a copy of the project with no network: whatever it writes stays in the copy. Nothing runs until you allow it." )
+
+                        _ ->
+                            ( "info", "It runs sealed; you review what it changes.", "In a copy of the project with no network: what it changes waits for your review as a diff. Nothing runs until you allow it." )
+                    )
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
 
 
 type Phase
@@ -550,6 +574,9 @@ settle ts body board =
 
                                 ByPerson ->
                                     d
+
+                                ByWidget id ->
+                                    asked (ForWidget id) d
                         )
                         closed.diffs
                 , conflicts =
@@ -644,6 +671,9 @@ settle ts body board =
                         ByPerson ->
                             record
 
+                        ByWidget _ ->
+                            record
+
                 byAsker asker record =
                     case asker of
                         ForAgent id ->
@@ -715,6 +745,9 @@ settle ts body board =
                                         Just author
 
                                     ByPerson ->
+                                        Nothing
+
+                                    ByWidget _ ->
                                         Nothing
                             )
                             (Dict.get (diffIdToString conflicted.diff) board.diffs)
@@ -1533,6 +1566,9 @@ pendingFor id board =
                             agentIdToString agent == agentIdToString id
 
                         ByPerson ->
+                            False
+
+                        ByWidget _ ->
                             False
 
                 Permission consent ->

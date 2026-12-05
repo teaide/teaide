@@ -57,7 +57,7 @@ let make ~folder ~generated scope filters journal =
     List.filter
       (fun (record : Record.t) ->
         match (filters.authors, record.origin, filters.standing, record.outcome) with
-        | Agents_only, Person_written, _, _ -> false
+        | Agents_only, (Person_written | Widget_written _), _, _ -> false
         | _, _, Merged_only, (Waiting | Accepted | Returned _) -> false
         | (Any_author | Agents_only), _, (Any_standing | Merged_only), _ -> true)
       (match scope with

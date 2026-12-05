@@ -26,7 +26,7 @@ let of_record (record : Record.t) =
   in
   let tests =
     match (record.origin, List.rev (List.filter (fun (check : Record.check) -> check.kind = Test) record.checks)) with
-    | Person_written, _ -> []
+    | (Person_written | Widget_written _), _ -> []
     | Agent_written _, [] -> [ Tests_not_run ]
     | Agent_written _, { code = 0; _ } :: _ -> []
     | Agent_written _, { command; code; _ } :: _ -> [ Tests_failed { command; code } ]
@@ -40,6 +40,7 @@ let explained = function
       match absence with
       | Asker_unknown -> "the journal does not say who asked for it"
       | Written_by_a_person -> "a person the journal does not name wrote it"
+      | Written_by_a_widget -> "a widget's command wrote it"
       | No_approval -> "nobody approved it"
       | Only_insiders insiders -> "only " ^ String.concat ", " (List.map (fun (person : Person.t) -> person.name) insiders) ^ ", who asked for it or steered its agents, approved it")
   | Granted_always { what; _ } -> "Answered \"Always\": " ^ what

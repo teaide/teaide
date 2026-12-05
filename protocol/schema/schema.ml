@@ -173,6 +173,7 @@ let protocol =
             [
               { tag = "agent"; constructor = "by_agent"; carries = Value (Id "agent") };
               { tag = "person"; constructor = "by_person"; carries = Bare };
+              { tag = "widget"; constructor = "by_widget"; carries = Value (Id "widget") };
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };

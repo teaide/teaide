@@ -36,7 +36,8 @@
   self
   apps
   store
-  staging))
+  staging
+  contained))
 
 (rule
  (targets library.ml)
