@@ -183,8 +183,8 @@ check(
   await settled(gallery, () => /it has waited for your OK for \d+ s/.test(document.querySelector("#w-Flip cds-inline-loading[data-pending] x-overdue[data-overdue]")?.textContent ?? ""), 20000),
   await gallery.evaluate(() => document.querySelector("#w-Flip cds-inline-loading[data-pending]")?.textContent.trim() ?? ""),
 );
-const toast = await until(() => ide.evaluate((consent) => document.querySelector(`[data-pending="consent:${consent}"]`)?.getAttribute("title") ?? null, asked?.payload.consent), 10000);
-if (toast !== null) check("the toast points at it with the same words", toast === "Flip wants to create the branch flip", toast);
+const toast = await until(() => ide.evaluate((consent) => document.querySelector(`#notices [data-toast="consent:${consent}"] [slot="title"]`)?.textContent.trim() || null, asked?.payload.consent), 15000);
+check("the toast points at it with the same words", toast === "Flip wants to create the branch flip", String(toast));
 if (shots) await gallery.screenshot({ path: join(shots, "consent-callout.png") });
 await gallery.locator(`${callout} cds-button`, { hasText: "Allow" }).first().click();
 check("after Allow the call runs", !!(await until(() => git("branch", "--list", "flip") !== "", 15000)), git("branch", "--list"));
