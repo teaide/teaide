@@ -138,6 +138,8 @@ module Widget exposing
     , choice
     , canvas
     , drawing
+    , every
+    , onFrame
     , card
     , chart
     , chartWith
@@ -646,6 +648,23 @@ the arrow key in its direction, so a game bound to the arrows plays on a phone t
 -}
 keys : List ( String, msg ) -> Widget msg -> Widget msg
 
+{-| What the body draws, with a clock: `msg` comes every `ms` milliseconds while the widget is on screen, never faster
+than every 33 ms, and not at all while it is hidden, off screen or closed. Widgets have no `Time`, `Browser.Events` or
+`Process`: this is their clock. Count the ticks in the model for the time that passed.
+
+    Widget.every 1000 Second (clock model)
+
+-}
+every : Int -> msg -> Widget msg -> Widget msg
+
+{-| What the body draws, with `msg` on every frame the screen draws while the widget is on screen, at most every 33 ms:
+an animation steps its model on each one, such as particles that move and fade.
+
+    Widget.onFrame Frame (Widget.drawing (Canvas.draw { width = 320, height = 200 } (particles model)))
+
+-}
+onFrame : msg -> Widget msg -> Widget msg
+
 clickableTile : msg -> List (Widget msg) -> Widget msg
 
 grid : List ( Int, Widget msg ) -> Widget msg
@@ -1013,7 +1032,7 @@ listen : String -> (Json.Decode.Value -> msg) -> Sub msg
 
 ### Canvas
 
-A drawing in a view, through `Widget.drawing`: `Canvas.gl` for WebGL with GLSL shaders as strings, `Canvas.draw` for 2D paths, text and images (data: URLs only). `Time` is the shell's clock, set on every frame; `Canvas.onPointer` gets presses, releases and moves in the canvas's coordinates.
+A drawing in a view, through `Widget.drawing`: `Canvas.gl` for WebGL with GLSL shaders as strings, `Canvas.draw` for 2D paths, text and images (data: URLs only). `Time` is the shell's clock, set on every frame; `Canvas.onPointer` gets presses, releases and moves in the canvas's coordinates. A canvas that moves steps its model with `Widget.onFrame msg` (each frame) or `Widget.every ms msg`, the clock a widget has, at most every 33 ms and only while it is on screen.
 
 ```elm
 module Canvas exposing
