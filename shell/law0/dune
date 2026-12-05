@@ -1,0 +1,25 @@
+; Law 0's ratchet (docs/design/DESIGN.md §14): own classes, style attributes, raw divs and spans in the shell's views,
+; and lines of our CSS, counted per file against baseline; @runtest fails when one rises or the baseline is stale
+(library
+ (name law0)
+ (modules law0))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries law0))
+
+(test
+ (name test_law0)
+ (modules test_law0)
+ (libraries law0 pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../src)
+  (glob_files ../www/*.css)
+  baseline
+  allowed)
+ (action
+  (run %{exe:main.exe} check .. baseline allowed)))

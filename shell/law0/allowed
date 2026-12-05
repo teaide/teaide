@@ -1,0 +1,5 @@
+# Law 0 (docs/design/DESIGN.md §14): the only places in shell/src that may write classes, styles and raw divs or spans.
+# `module <file>`, `folder <folder>` or `function <file> <top-level function>`. A widget renderer function is listed
+# here only once it draws exactly one pattern of docs/design/carbon/widgets.md through Ui.
+module Ui.elm
+folder Ui
