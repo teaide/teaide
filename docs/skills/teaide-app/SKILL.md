@@ -43,6 +43,9 @@ sources the core loads, so its modules, rules and examples are the ones that bui
 - Do not call anything that is not a module the core gives; there is no file access and no process outside
   them, and HTTP only through `Fetch` to the hosts app.json lists.
 - Do not choose fonts or colours outside a canvas: the shell draws widgets in Carbon's styles.
+- Do not compose a layout of your own: each part of the app is one Carbon component or pattern (a table, a form, an
+  empty state, a notification, a page header over a grid), as `skills/carbon-design` ("Carbon's rules for widgets")
+  and `docs/design/carbon/widgets.md` say.
 - Do not use a module name that is taken (`Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Schemes`, `Fetch`, `Feed`,
   `Auto`, `Action`, `Desktop`, `Layer`, or an integration's).
 - Do not answer a request with commands: a server's commands are refused for now.

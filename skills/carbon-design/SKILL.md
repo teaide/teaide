@@ -73,6 +73,31 @@ UI), not like a dashboard of cards.
    ("Rename…") and on loading ("Running…"), no exclamation marks, numbers with units, times relative and short
    ("4 min ago"). Real data only: never invented figures, names or placeholder rows.
 
+## Carbon's rules for widgets
+
+TeaIDE's law 0: only Carbon's components, patterns, grid and tokens, nothing free. Each constructor is one Carbon
+component or pattern (`docs/design/carbon/widgets.md`); the rule ids are in `docs/design/carbon/`.
+
+1. **Compose a known pattern, not parts** (C-COMP-5): a list of things with facts is a table or a structured list; a
+   page is a page header over a grid; a settings task is a form; nothing yet is an empty state; a failure is an inline
+   notification with the reason and one action (C-P-EMPTY-1, C-P-NOTIF-3).
+2. **One column of fields** (C-P-FORM-1, -2): labels above, short, no colon; the submit button at the form's foot.
+3. **Buttons** (C-BUTTON): at most one primary per widget; secondary only beside it; ghost for the rest; danger
+   actions confirm in a danger dialog (C-X-REMOVE).
+4. **Icon-only actions** carry a tooltip naming the action (C-ICONBTN-1); never a native `title`, never text as a
+   button (C-COMP-4).
+5. **Status is icon and word** (C-P-STATUS-1): `Widget.status` or `Widget.tag`; colour only repeats them, and a zero
+   is not coloured.
+6. **Tables** (C-TABLE): the identifying column first, numbers right with units, row actions as icon buttons (three or
+   more go in an overflow menu).
+7. **Loading is shaped and bounded** (C-P-LOADING-1, -5): a skeleton of what will come for a first load, inline loading
+   that says what it waits for during an action; nothing spins forever.
+8. **Truncated text shows its whole** through a Carbon tooltip, never a fade or a native tooltip (C-P-OVERFLOW-3).
+9. **Agent-made content is marked** (C-AI-GEN-1): what an agent wrote or decided carries the AI label; editing it drops
+   the mark (C-AI-REVERT-1).
+10. **No layout of your own**: no pixel sizes, gaps or widths; the host owns the inset, the gaps and the width cap, and
+    `Widget.grid` spans follow the 2x Grid's 4, 8 and 16 columns (C-GRID-3, C-GRID-6).
+
 ## Before you call it done
 
 Shoot it (`Design.screenshot { options | widget = Just "Name" }` with `options = Design.screenshotOptions`, or the
