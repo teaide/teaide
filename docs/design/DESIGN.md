@@ -647,3 +647,34 @@ sent. Each device's move is the pick
 `agent-first/<device>` (`moved:`, `seen:`), and Back to, or any other layout the person switches to themselves, is the
 person's `agent-first` pick `kept:`, which stops the move on every device; all are journaled as `arrangement.committed` like every pick. A device is marked `seen:` at its first load
 whatever it shows, so a layout picked on it later is never moved, and the person's own layouts never are.
+
+## 14. Laws
+
+Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (every surface and state at 390, 768, 1024 and 1440). A violation blocks a merge, and in the widget maker it is a must-fix finding.
+
+1. **Grid.** Every inset and gap is a §4 token. Every row is 24, 32 or 40 px high.
+2. **One owner of space.** A container sets the gaps between its children and the host sets a surface's inset. A child never sets its own outer margin.
+3. **Alignment.**
+   - Controls in one row share their top and bottom, and text in one row shares a baseline.
+   - A table's header and rows share every column's x.
+4. **Containment.** Nothing reaches past its container or the viewport. Nothing overlaps except declared overlays (menu, popover, tooltip, toast). An overlay never covers the control that opened it.
+5. **Inset.**
+   - Every surface's content keeps the host inset: 16 px, or 12 px under 672 px.
+   - Only bars and dividers touch a window edge.
+6. **Readable measure.**
+   - A text column is at least 20 characters wide, or the row stacks.
+   - Running text is at most 80 characters wide, and a form at most 640 px wide. Wider space goes to columns or stays empty, never to a stretched control.
+7. **No truncation without the whole.** Text cut inside a control shows its whole value on hover and focus. A select never truncates its value: a description goes on a helper line.
+8. **Hierarchy.** A panel uses one title size and at most two body sizes. A surface has at most one primary button.
+9. **Every width.** A surface holds from 320 px to 2560 px with no sideways scroll. Below a row's minimum width the row stacks rather than shrinks.
+10. **States.** Every surface that shows data has these states, and none of them lasts forever:
+    - empty;
+    - loading, bounded in time;
+    - waiting, with what it waits for;
+    - failed, with the reason and an action.
+11. **Targets and focus.**
+    - A hit target is at least 24 px, or 44 px on touch.
+    - A focus ring is visible, 2 px, and inside the container.
+12. **Contrast and motion.**
+    - Contrast meets WCAG AA.
+    - Motion lasts at most 200 ms and never runs on keyboard actions. Reduced motion is honoured.
