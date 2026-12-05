@@ -218,13 +218,13 @@ cds-checkbox-group > cds-checkbox:not(:last-child) { margin-block-end: var(--cds
   :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table:not([radio]) cds-table-cell:nth-child(2) { display: none; }
   :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table[radio] cds-icon-indicator { inline-size: 1rem; overflow: hidden; font-size: 0; }
 }
-}
-}
 
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
    more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
 cds-table-toolbar { block-size: auto; }
 cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
+/* A widget's tab or switcher panel holds its content 16 px in, as Carbon's tab content does */
+section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
 .wb-view > .cds--stack-vertical > .wb-composer:last-child { flex: none; margin-block-end: calc(-1 * var(--cds-spacing-05)); background: var(--cds-background); }
@@ -372,7 +372,6 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
   .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
   .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }
 }
-.wb .w-pane-bar { display: flex; align-items: center; gap: var(--cds-spacing-01); }
 
 /* A block that asks for attention: a 3 px edge on $layer-01 */
 .w-callout { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-04); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); border-inline-start: 3px solid var(--cds-support-info); }
