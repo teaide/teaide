@@ -939,6 +939,8 @@ let run (t : t) =
            (List.concat_map
               (fun packs -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack pack)) (listed packs))
               t.packs))
+      |> List.partition (fun (_, _, origin) -> match origin with Pack _ -> true | Project -> false)
+      |> fun (packs, project) -> packs @ project
     in
     t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found);
     let integrations =
