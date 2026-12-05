@@ -12,8 +12,6 @@
   --st-ease: cubic-bezier(0.2, 0, 0.38, 0.9);
   --st-mix: 22%;
   --st-mix-hover: 32%;
-  display: grid;
-  padding-block-start: 0;
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
 }
 /* g10's tag backgrounds are pale pastels: at g100's 22 % a tile melts into the page, so the light theme mixes more */

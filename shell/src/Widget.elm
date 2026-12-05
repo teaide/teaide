@@ -2176,9 +2176,17 @@ view widget =
             Html.node "section"
                 [ class "w-spotlight", attribute "aria-label" (spot.face.name ++ " " ++ spot.label) ]
                 (Html.p [ class "w-spotlight-label cds--type-label-01" ]
-                    [ faceMark "sm" spot.face
-                    , Html.span [] [ Html.strong [ class "w-spotlight-who" ] [ Html.text spot.face.name ], Html.text (" " ++ spot.label) ]
-                    ]
+                    ([ faceMark "sm" spot.face
+                     , Html.span [] [ Html.strong [ class "w-spotlight-who" ] [ Html.text spot.face.name ], Html.text (" " ++ spot.label) ]
+                     ]
+                        ++ (case spot.face.being of
+                                Agent _ ->
+                                    [ Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" ("Written by " ++ spot.face.name ++ ", an agent") ] [] ]
+
+                                Person _ ->
+                                    []
+                           )
+                    )
                     :: Html.p [ class "w-spotlight-words" ] [ Html.text spot.words ]
                     :: List.map view spot.body
                 )
@@ -2262,7 +2270,7 @@ view widget =
             Html.p [ class "w-note cds--type-label-01" ] [ Html.text note.text, Html.text " · ", Html.node "x-since" [ attribute "start" (String.fromFloat note.at), attribute "kind" "ago" ] [] ]
 
         Turn turn ->
-            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] [ Html.text turn.label ] :: List.map view turn.body)
+            Html.node "section" [ class "w-turn", attribute "aria-label" turn.label ] (Html.p [ class "w-turn-label cds--type-label-01" ] [ Html.text turn.label, Html.node "cds-ai-label" [ attribute "size" "mini", attribute "kind" "inline", attribute "aria-label" "Written by an agent" ] [] ] :: List.map view turn.body)
 
         Chat chat ->
             Html.div

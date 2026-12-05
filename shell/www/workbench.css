@@ -8,6 +8,7 @@
    and each scrolls on its own; Carbon's grid has no viewport-filling mode, hence these rules. */
 .wb { --x-editor-ground: var(--cds-background); --wb-row: var(--cds-spacing-06); --wb-bar: var(--cds-spacing-07); --wb-line: var(--cds-border-subtle-00); position: fixed; inset: 0; display: flex; flex-direction: column; padding-block-start: var(--cds-spacing-09); background: var(--cds-background); color: var(--cds-text-primary); }
 .wb-headless { padding-block-start: 0; }
+.wb.st { display: grid; padding-block-start: 0; }
 main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; margin: 0; padding: 0; overflow: clip; }
 main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-inline-size: 0; }
 @media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
