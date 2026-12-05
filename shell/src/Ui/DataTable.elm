@@ -1,10 +1,14 @@
-module Ui.DataTable exposing (Size(..), Zebra(..), view)
+module Ui.DataTable exposing (Paging(..), Row, Selection(..), Size(..), Zebra(..), search, view)
 
-{-| Carbon's data table (C-TABLE): one grid for the header and every row, so each column shares its x.
+{-| Carbon's data table (C-TABLE): one grid for the header and every row, so each column shares its x; its title,
+description and toolbar above, radio selection, and Carbon pagination under it once the rows pass a page.
 -}
 
 import Html
 import Html.Attributes exposing (attribute)
+import Html.Events
+import Html.Keyed
+import Json.Decode
 import Ui
 
 
@@ -25,48 +29,187 @@ type Zebra
     | Striped
 
 
-view : Size -> Zebra -> { label : String, columns : List String, rows : List (List (Ui.Block msg)) } -> Ui.Block msg
-view size zebra table =
-    Ui.embed
-        (Html.node "cds-table"
-            ([ attribute "size"
-                (case size of
-                    ExtraSmall ->
-                        "xs"
+{-| Rows the person only reads, or rows they pick one of with a radio button.
+-}
+type Selection msg
+    = Unselectable
+    | RadioRows { name : String, picked : String, onPick : String -> msg }
 
-                    Small ->
-                        "sm"
 
-                    Medium ->
-                        "md"
+{-| Every row at once, or pages of this many rows under a Carbon pagination.
+-}
+type Paging
+    = AllRows
+    | PagesOf Int
 
-                    Large ->
-                        "lg"
 
-                    ExtraLarge ->
-                        "xl"
+{-| A row and the key that keeps its place when rows move.
+-}
+type alias Row msg =
+    { key : String, cells : List (Ui.Block msg) }
+
+
+view :
+    Size
+    -> Zebra
+    -> Selection msg
+    -> Paging
+    -> { label : String, title : String, description : String, toolbar : List (Ui.Block msg), columns : List String, rows : List (Row msg) }
+    -> Ui.Block msg
+view size zebra selection paging table =
+    let
+        count =
+            List.length table.rows
+
+        perPage =
+            case paging of
+                AllRows ->
+                    count
+
+                PagesOf rows ->
+                    max 1 rows
+
+        selectionName =
+            case selection of
+                Unselectable ->
+                    []
+
+                RadioRows radio ->
+                    [ attribute "selection-name" radio.name ]
+
+        rowFacts index row =
+            attribute "data-key" row.key
+                :: attribute "selection-label" row.key
+                :: selectionName
+                ++ (case selection of
+                        RadioRows radio ->
+                            if radio.picked == row.key then
+                                [ attribute "selected" "" ]
+
+                            else
+                                []
+
+                        Unselectable ->
+                            []
+                   )
+                ++ (if count <= perPage then
+                        []
+
+                    else if index < perPage then
+                        [ attribute "data-paged" "" ]
+
+                    else
+                        [ attribute "data-paged" "", attribute "hidden" "" ]
+                   )
+
+        header name =
+            Html.node "cds-table-header-cell"
+                []
+                [ if String.isEmpty name then
+                    Html.node "span" [ Html.Attributes.class "cds--visually-hidden" ] [ Html.text "Actions" ]
+
+                  else
+                    Html.text name
+                ]
+
+        slotted slot tag words =
+            if String.isEmpty words then
+                []
+
+            else
+                [ Html.node tag [ attribute "slot" slot ] [ Html.text words ] ]
+
+        drawn =
+            Html.node "cds-table"
+                ([ attribute "size"
+                    (case size of
+                        ExtraSmall ->
+                            "xs"
+
+                        Small ->
+                            "sm"
+
+                        Medium ->
+                            "md"
+
+                        Large ->
+                            "lg"
+
+                        ExtraLarge ->
+                            "xl"
+                    )
+                 , attribute "aria-label" table.label
+                 ]
+                    ++ (case zebra of
+                            Plain ->
+                                []
+
+                            Striped ->
+                                [ attribute "use-zebra-styles" "" ]
+                       )
+                    ++ (case selection of
+                            Unselectable ->
+                                []
+
+                            RadioRows radio ->
+                                [ attribute "is-selectable" ""
+                                , attribute "radio" ""
+                                , Html.Events.on "cds-table-row-change-selection"
+                                    (Json.Decode.map2 Tuple.pair
+                                        (Json.Decode.at [ "detail", "selected" ] Json.Decode.bool)
+                                        (Json.Decode.at [ "target", "dataset", "key" ] Json.Decode.string)
+                                        |> Json.Decode.andThen
+                                            (\( selected, key ) ->
+                                                if selected then
+                                                    Json.Decode.succeed (radio.onPick key)
+
+                                                else
+                                                    Json.Decode.fail key
+                                            )
+                                    )
+                                ]
+                       )
                 )
-             , attribute "aria-label" table.label
-             ]
-                ++ (case zebra of
-                        Plain ->
+                (slotted "title" "cds-table-header-title" table.title
+                    ++ slotted "description" "cds-table-header-description" table.description
+                    ++ (if List.isEmpty table.toolbar then
                             []
 
-                        Striped ->
-                            [ attribute "use-zebra-styles" "" ]
-                   )
-            )
-            [ Html.node "cds-table-head"
-                []
-                [ Html.node "cds-table-header-row"
-                    []
-                    (List.map (\name -> Html.node "cds-table-header-cell" [] [ Html.text name ]) table.columns)
-                ]
-            , Html.node "cds-table-body"
-                []
-                (List.map
-                    (\cells -> Html.node "cds-table-row" [] (List.map (\cell -> Html.node "cds-table-cell" [] [ Ui.blockHtml cell ]) cells))
-                    table.rows
+                        else
+                            [ Html.node "cds-table-toolbar"
+                                [ attribute "slot" "toolbar", attribute "size" "sm" ]
+                                [ Html.node "cds-table-toolbar-content" [ attribute "size" "sm" ] (List.map Ui.blockHtml table.toolbar) ]
+                            ]
+                       )
+                    ++ [ Html.node "cds-table-head" [] [ Html.node "cds-table-header-row" selectionName (List.map header table.columns) ]
+                       , Html.Keyed.node "cds-table-body"
+                            []
+                            (List.indexedMap
+                                (\index row -> ( row.key, Html.node "cds-table-row" (rowFacts index row) (List.map (\cell -> Html.node "cds-table-cell" [] [ Ui.blockHtml cell ]) row.cells) ))
+                                table.rows
+                            )
+                       ]
                 )
-            ]
+    in
+    Ui.embed
+        (if count <= perPage then
+            drawn
+
+         else
+            Html.node "x-paged"
+                []
+                [ drawn
+                , Html.node "cds-pagination"
+                    [ attribute "page-size" (String.fromInt perPage), attribute "total-items" (String.fromInt count), attribute "size" "sm" ]
+                    (List.map (\rows -> Html.node "cds-select-item" [ attribute "value" (String.fromInt rows) ] [ Html.text (String.fromInt rows) ]) [ perPage, 2 * perPage, 5 * perPage ])
+                ]
+        )
+
+
+search : String -> Ui.Block msg
+search placeholder =
+    Ui.embed
+        (Html.node "cds-table-toolbar-search"
+            [ attribute "persistent" "", attribute "size" "sm", attribute "placeholder" placeholder, attribute "label-text" placeholder ]
+            []
         )

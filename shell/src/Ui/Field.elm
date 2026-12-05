@@ -1,4 +1,4 @@
-module Ui.Field exposing (Size(..), Validity(..), search, textInput)
+module Ui.Field exposing (Size(..), Validity(..), search, select, textInput)
 
 {-| Carbon's text input and search (C-INPUT, C-SEARCH, C-P-FORM): a visible label, helper text, one validity at a time.
 -}
@@ -66,6 +66,20 @@ search size field =
             , Html.Events.on "cds-search-input" (Json.Decode.map field.onSearch (Json.Decode.at [ "detail", "value" ] Json.Decode.string))
             ]
             []
+        )
+
+
+select : Size -> { label : String, helper : String, picked : String, options : List { value : String, label : String }, onPick : String -> msg } -> Ui.Block msg
+select size field =
+    Ui.embed
+        (Html.node "cds-select"
+            [ attribute "size" (sizeName size)
+            , attribute "label-text" field.label
+            , attribute "helper-text" field.helper
+            , attribute "value" field.picked
+            , Html.Events.on "cds-select-selected" (Json.Decode.map field.onPick (Json.Decode.at [ "detail", "value" ] Json.Decode.string))
+            ]
+            (List.map (\option -> Html.node "cds-select-item" [ attribute "value" option.value, attribute "label" option.label ] [ Html.text option.label ]) field.options)
         )
 
 

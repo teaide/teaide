@@ -1,4 +1,4 @@
-module Ui.Notification exposing (Contrast(..), Dismissal(..), Kind(..), actionable, inline)
+module Ui.Notification exposing (Contrast(..), Dismissal(..), Kind(..), actionable, actionableBlock, inline)
 
 {-| Carbon's inline and actionable notifications (C-NOTIF, C-P-NOTIF): status in place, with what to do next.
 -}
@@ -41,9 +41,19 @@ inline kind contrast dismissal words =
 
 actionable : Kind -> Contrast -> Dismissal msg -> { title : String, subtitle : String, action : String, onAction : msg } -> Ui.Block msg
 actionable kind contrast dismissal words =
+    acting [ attribute "inline" "" ] kind contrast dismissal words
+
+
+actionableBlock : Kind -> Contrast -> Dismissal msg -> { title : String, subtitle : String, action : String, onAction : msg } -> Ui.Block msg
+actionableBlock kind contrast dismissal words =
+    acting [ Html.Attributes.property "hasFocus" (Json.Encode.bool False) ] kind contrast dismissal words
+
+
+acting : List (Html.Attribute msg) -> Kind -> Contrast -> Dismissal msg -> { title : String, subtitle : String, action : String, onAction : msg } -> Ui.Block msg
+acting placement kind contrast dismissal words =
     Ui.embed
         (Html.node "cds-actionable-notification"
-            (attribute "inline" "" :: facts kind contrast dismissal { title = words.title, subtitle = words.subtitle })
+            (placement ++ facts kind contrast dismissal { title = words.title, subtitle = words.subtitle })
             [ Html.node "cds-actionable-notification-button"
                 [ attribute "slot" "action", Html.Events.onClick words.onAction ]
                 [ Html.text words.action ]

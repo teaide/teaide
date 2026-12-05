@@ -16,8 +16,10 @@ module Ui exposing
     , column
     , embed
     , grid
+    , keyedStack
     , gridHtml
     , layer
+    , nestedGrid
     , stack
     , subgrid
     )
@@ -27,6 +29,7 @@ module Ui exposing
 
 import Html exposing (Html)
 import Html.Attributes exposing (class)
+import Html.Keyed
 
 
 {-| A Carbon 2x Grid (`cds--css-grid`), the frame of a region.
@@ -201,8 +204,35 @@ subgrid spans gutter columns =
     Column (Html.div [ class (spanClasses spans) ] [ Html.div [ class mode ] (List.map columnHtml columns) ])
 
 
+nestedGrid : Gutter -> List (Column msg) -> Block msg
+nestedGrid gutter columns =
+    let
+        mode =
+            case gutter of
+                Wide ->
+                    "cds--subgrid cds--subgrid--wide cds--subgrid--with-row-gap"
+
+                Narrow ->
+                    "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap"
+
+                Condensed ->
+                    "cds--subgrid cds--subgrid--condensed cds--subgrid--with-row-gap"
+    in
+    Block (Html.div [ class "ui-grid" ] [ Html.div [ class mode ] (List.map columnHtml columns) ])
+
+
 stack : Orientation -> Step -> List (Block msg) -> Block msg
 stack orientation step blocks =
+    Block (Html.div [ class (stackClasses orientation step) ] (List.map blockHtml blocks))
+
+
+keyedStack : Orientation -> Step -> List ( String, Block msg ) -> Block msg
+keyedStack orientation step blocks =
+    Block (Html.Keyed.node "div" [ class (stackClasses orientation step) ] (List.map (\( key, block ) -> ( key, blockHtml block )) blocks))
+
+
+stackClasses : Orientation -> Step -> String
+stackClasses orientation step =
     let
         direction =
             case orientation of
@@ -253,7 +283,7 @@ stack orientation step blocks =
                 Spacing13 ->
                     13
     in
-    Block (Html.div [ class (direction ++ " cds--stack-scale-" ++ String.fromInt scale) ] (List.map blockHtml blocks))
+    direction ++ " cds--stack-scale-" ++ String.fromInt scale
 
 
 layer : Level -> Ground -> List (Block msg) -> Block msg

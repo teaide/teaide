@@ -3,6 +3,7 @@ module Ui.Products exposing
     , EmptySize(..)
     , Openness(..)
     , PanelSize(..)
+    , Picture(..)
     , Placement(..)
     , Width(..)
     , emptyState
@@ -22,13 +23,22 @@ import Json.Encode
 import Ui
 
 
-{-| What an empty state says: nothing yet, a failure, no notifications, or no access.
+{-| What an empty state says: nothing yet, nothing found, a failure, no notifications, no tags, or no access.
 -}
 type EmptyKind
     = NoData
+    | NotFound
     | Failed
     | Notifications
+    | NoTags
     | Unauthorized
+
+
+{-| Whether an empty state draws its kind's illustration, or only its words and actions (a dense pane).
+-}
+type Picture
+    = Illustrated
+    | WordsOnly
 
 
 {-| The empty state's small form (in a panel or a card) and its large form (a page).
@@ -70,8 +80,8 @@ type Width
     | Narrow
 
 
-emptyState : EmptyKind -> EmptySize -> { title : String, subtitle : String, actions : List (Ui.Block msg) } -> Ui.Block msg
-emptyState kind size empty =
+emptyState : EmptyKind -> EmptySize -> Picture -> { title : String, subtitle : String, actions : List (Ui.Block msg), links : List (Ui.Block msg) } -> Ui.Block msg
+emptyState kind size picture empty =
     Ui.embed
         (Html.node "clabs-empty-state"
             [ Html.Attributes.property "title" (Json.Encode.string empty.title)
@@ -81,11 +91,17 @@ emptyState kind size empty =
                     NoData ->
                         "noData"
 
+                    NotFound ->
+                        "notFound"
+
                     Failed ->
                         "error"
 
                     Notifications ->
                         "notifications"
+
+                    NoTags ->
+                        "noTags"
 
                     Unauthorized ->
                         "unauthorized"
@@ -99,18 +115,40 @@ emptyState kind size empty =
                         "lg"
                 )
             ]
-            (List.map (\action -> Html.node "span" [ attribute "slot" "action" ] [ Ui.blockHtml action ]) empty.actions)
+            ((case picture of
+                Illustrated ->
+                    []
+
+                WordsOnly ->
+                    [ Html.node "span" [ attribute "slot" "illustration" ] [] ]
+             )
+                ++ List.map (\action -> Html.node "span" [ attribute "slot" "action" ] [ Ui.blockHtml action ]) empty.actions
+                ++ List.map (\link -> Html.node "span" [ attribute "slot" "link" ] [ Ui.blockHtml link ]) empty.links
+            )
         )
 
 
-pageHeader : { title : String, actions : List (Ui.Block msg) } -> Ui.Block msg
+pageHeader : { title : String, description : String, tags : List (Ui.Block msg), actions : List (Ui.Block msg) } -> Ui.Block msg
 pageHeader header =
     Ui.embed
         (Html.node "cds-page-header"
-            []
+            [ attribute "full-width-grid" "" ]
             [ Html.node "cds-page-header-content"
-                [ Html.Attributes.property "title" (Json.Encode.string header.title) ]
-                (List.map (\action -> Html.node "span" [ attribute "slot" "page-actions" ] [ Ui.blockHtml action ]) header.actions)
+                [ Html.Attributes.property "title" (Json.Encode.string header.title), attribute "title-level" "h1" ]
+                (List.map (\action -> Html.node "span" [ attribute "slot" "page-actions" ] [ Ui.blockHtml action ]) header.actions
+                    ++ (if String.isEmpty header.description then
+                            []
+
+                        else
+                            [ Html.node "cds-page-header-content-text" [] [ Html.text header.description ] ]
+                       )
+                    ++ (if List.isEmpty header.tags then
+                            []
+
+                        else
+                            [ Ui.blockHtml (Ui.stack Ui.Horizontal Ui.Spacing03 header.tags) ]
+                       )
+                )
             ]
         )
 

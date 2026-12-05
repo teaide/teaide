@@ -302,7 +302,7 @@ check("answering in the agent pane answers the agent", await settled(() => true,
 }));
 
 // the review as a tab, accepted from its bar
-const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
+const review = page.locator('.wb-view[data-view="agent"] cds-button[kind="ghost"][size="sm"]', { hasText: "Review the change" });
 check("a staged change offers its review", await review.first().waitFor({ timeout: 90000 }).then(() => true, () => false));
 await review.first().click();
 check("the review opens as a tab of the editor area", await settled(() => !!document.querySelector(".wb-layer .wb-document:not([hidden]) .wb-review") && /^doc:review:/.test(document.querySelector("#code-tabs")?.getAttribute("value") ?? ""), null, 10000));

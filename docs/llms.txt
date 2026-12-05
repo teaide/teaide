@@ -191,6 +191,10 @@ module Widget exposing
     , keyValueWith
     , keyed
     , keyedTable
+    , dataTable
+    , choiceTable
+    , tableSearch
+    , helpedSelect
     , label
     , labelled
     , line
@@ -731,6 +735,12 @@ keyed : List ( String, Widget msg ) -> Widget msg
 
 {-| A table whose rows carry keys, so a row that moves keeps its place on screen.
 -}
+dataTable : { title : String, description : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
+
+choiceTable : { title : String, host : String, fallback : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
+
+tableSearch : String -> Widget msg
+
 keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
 
 structuredList : List String -> List (List (Widget msg)) -> Widget msg
@@ -808,6 +818,8 @@ checkbox : String -> Switch -> (Switch -> msg) -> Widget msg
 radio : String -> List String -> String -> (String -> msg) -> Widget msg
 
 select : String -> List String -> String -> (String -> msg) -> Widget msg
+
+helpedSelect : { label : String, helper : String, options : List String, selected : String } -> (String -> msg) -> Widget msg
 
 dropdown : String -> List String -> String -> (String -> msg) -> Widget msg
 

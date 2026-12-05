@@ -75,7 +75,7 @@ main =
         , block "content-switcher"
             (Ui.Switching.contentSwitcher Ui.Switching.SmallSwitcher Ui.Switching.LowContrast { label = "Mode", picked = "a", items = [ { value = "a", label = "Agents" } ], onPick = \_ -> () })
         , block "tabs" (Ui.Switching.tabs (Ui.Switching.ContainedTabs Ui.Switching.LargeContained) { label = "Sections", picked = "a", items = [ { value = "a", label = "Tools" } ], onPick = \_ -> () })
-        , block "data-table" (Ui.DataTable.view Ui.DataTable.Small Ui.DataTable.Plain { label = "Tools", columns = [ "Name" ], rows = [ [ words "git" ] ] })
+        , block "data-table" (Ui.DataTable.view Ui.DataTable.Small Ui.DataTable.Plain Ui.DataTable.Unselectable Ui.DataTable.AllRows { label = "Tools", title = "Tools", description = "", toolbar = [ Ui.DataTable.search "Search tools" ], columns = [ "Name" ], rows = [ { key = "git", cells = [ words "git" ] } ] })
         , block "structured-list" (Ui.Lists.structured Ui.Lists.Condensed Ui.Lists.Flush { columns = [ "Tool" ], rows = [ [ words "git" ] ] })
         , block "contained-list" (Ui.Lists.contained Ui.Lists.Disclosed Ui.Lists.Small { label = "People", items = [ words "Ada" ] })
         , block "modal"
@@ -98,12 +98,12 @@ main =
             )
         , block "tile" (Ui.Content.tile [ words "t" ])
         , block "clickable-tile" (Ui.Content.clickableTile () [ words "t" ])
-        , block "snippet" (Ui.Content.codeSnippet Ui.Content.Single "opam install")
+        , block "snippet" (Ui.Content.codeSnippet Ui.Content.Single Ui.Content.WithCopy "opam install")
         , block "definition" (Ui.Content.definition "Gate" "A check that blocks a merge")
         , block "toggletip" (Ui.Content.toggletip Ui.Content.Below { label = "About", body = "Why" })
         , block "overflow" (Ui.OverflowMenu.view Ui.OverflowMenu.Small "Options" [ Ui.OverflowMenu.Item "Rename" (), Ui.OverflowMenu.DangerItem "Delete" () ])
-        , block "empty-state" (Ui.Products.emptyState Ui.Products.NoData Ui.Products.SmallEmpty { title = "No tools yet", subtitle = "Connect one.", actions = [] })
-        , block "page-header" (Ui.Products.pageHeader { title = "Integrations", actions = [] })
+        , block "empty-state" (Ui.Products.emptyState Ui.Products.NoData Ui.Products.SmallEmpty Ui.Products.Illustrated { title = "No tools yet", subtitle = "Connect one.", actions = [], links = [] })
+        , block "page-header" (Ui.Products.pageHeader { title = "Integrations", description = "", tags = [], actions = [] })
         , block "side-panel" (Ui.Products.sidePanel Ui.Products.Medium Ui.Products.FromRight Ui.Products.Open { title = "Settings", label = "TeaIDE", body = [ words "b" ], onClose = () })
         , block "tearsheet" (Ui.Products.tearsheet Ui.Products.Narrow Ui.Products.Closed { label = "Store", title = "Install", description = "d", body = [], actions = [], onClose = () })
         ]

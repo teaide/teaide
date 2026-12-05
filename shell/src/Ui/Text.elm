@@ -1,4 +1,4 @@
-module Ui.Text exposing (Rank(..), Token(..), heading, paragraph)
+module Ui.Text exposing (Color(..), Rank(..), Token(..), heading, paragraph, run)
 
 {-| Carbon's type tokens, productive and expressive, as text blocks (C-TYPE).
 -}
@@ -36,6 +36,17 @@ type Token
     | FluidHeading06
 
 
+{-| Carbon's text colour tokens: primary, secondary, the link colour and the support colours.
+-}
+type Color
+    = Primary
+    | Secondary
+    | LinkColor
+    | SuccessColor
+    | WarningColor
+    | ErrorColor
+
+
 {-| A heading's rank in the document outline.
 -}
 type Rank
@@ -48,6 +59,37 @@ type Rank
 paragraph : Token -> String -> Ui.Block msg
 paragraph token words =
     Ui.embed (Html.p [ class (tokenClass token) ] [ Html.text words ])
+
+
+run : Token -> Color -> String -> Ui.Block msg
+run token color words =
+    Ui.embed
+        (Html.span
+            [ class
+                (tokenClass token
+                    ++ (case color of
+                            Primary ->
+                                ""
+
+                            Secondary ->
+                                " tone-muted"
+
+                            LinkColor ->
+                                " tone-accent"
+
+                            SuccessColor ->
+                                " tone-good"
+
+                            WarningColor ->
+                                " tone-attention"
+
+                            ErrorColor ->
+                                " tone-danger"
+                       )
+                )
+            ]
+            [ Html.text words ]
+        )
 
 
 heading : Rank -> Token -> String -> Ui.Block msg

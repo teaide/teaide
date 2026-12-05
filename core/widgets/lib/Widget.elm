@@ -98,6 +98,10 @@ module Widget exposing
     , keyValueWith
     , keyed
     , keyedTable
+    , dataTable
+    , choiceTable
+    , tableSearch
+    , helpedSelect
     , label
     , labelled
     , line
@@ -628,7 +632,7 @@ type Widget msg
     | Toggle { label : String, state : Switch, onToggle : String -> msg }
     | Checkbox { label : String, state : Switch, onCheck : String -> msg }
     | Radio { label : String, options : List String, selected : String, onPick : String -> msg }
-    | Select { label : String, options : List String, selected : String, onPick : String -> msg }
+    | Select { label : String, helper : String, options : List String, selected : String, onPick : String -> msg }
     | Dropdown { label : String, options : List String, selected : String, onPick : String -> msg }
     | ComboBox { label : String, options : List String, selected : String, onPick : String -> msg }
     | MultiSelect { label : String, options : List String, selected : List String, onPick : String -> msg }
@@ -732,6 +736,10 @@ type Widget msg
     | Keyed (List { key : String, body : Widget msg })
       -- A table whose rows carry keys, as Keyed does for a column.
     | KeyedTable { columns : List String, rows : List { key : String, cells : List (Widget msg) } }
+      -- Carbon's data table with its title, description and toolbar; its rows carry keys, and a chosen table picks one row under a host key (Action.Choose).
+    | DataTable { title : String, description : String, toolbar : List (Widget msg), columns : List String, rows : List { key : String, cells : List (Widget msg) }, selection : Selection }
+      -- The search of a data table's toolbar: it filters the table's rows as the person types.
+    | TableSearch String
       -- A row of participants' faces: people first, then agents, each with its name and what it does under it.
     | Faces (List Face)
       -- The one thing happening now, drawn large: whose it is, what it is, its words, then what can be done about it.
@@ -744,6 +752,13 @@ type Widget msg
     | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
+
+
+{-| Whether a data table's rows are picked: not at all, or one at a time under a host key, the fallback until the person picks.
+-}
+type Selection
+    = NoSelection
+    | ChosenUnder { host : String, fallback : String }
 
 
 {-| The size of a live tile on a start screen, in cells of its grid: small (1×1), medium (2×2), wide (4×2), large (4×4).
@@ -1014,6 +1029,21 @@ keyed items =
 
 {-| A table whose rows carry keys, so a row that moves keeps its place on screen.
 -}
+dataTable : { title : String, description : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
+dataTable header rows =
+    DataTable { title = header.title, description = header.description, toolbar = header.toolbar, columns = header.columns, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows, selection = NoSelection }
+
+
+choiceTable : { title : String, host : String, fallback : String, toolbar : List (Widget msg), columns : List String } -> List ( String, List (Widget msg) ) -> Widget msg
+choiceTable header rows =
+    DataTable { title = header.title, description = "", toolbar = header.toolbar, columns = header.columns, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows, selection = ChosenUnder { host = header.host, fallback = header.fallback } }
+
+
+tableSearch : String -> Widget msg
+tableSearch placeholder =
+    TableSearch placeholder
+
+
 keyedTable : List String -> List ( String, List (Widget msg) ) -> Widget msg
 keyedTable names rows =
     KeyedTable { columns = names, rows = List.map (\( key, cells ) -> { key = key, cells = cells }) rows }
@@ -1225,7 +1255,12 @@ radio name options selected toMsg =
 
 select : String -> List String -> String -> (String -> msg) -> Widget msg
 select name options selected toMsg =
-    Select { label = name, options = options, selected = selected, onPick = toMsg }
+    Select { label = name, helper = "", options = options, selected = selected, onPick = toMsg }
+
+
+helpedSelect : { label : String, helper : String, options : List String, selected : String } -> (String -> msg) -> Widget msg
+helpedSelect field toMsg =
+    Select { label = field.label, helper = field.helper, options = field.options, selected = field.selected, onPick = toMsg }
 
 
 dropdown : String -> List String -> String -> (String -> msg) -> Widget msg

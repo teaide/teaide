@@ -1,4 +1,4 @@
-module Ui.Button exposing (Kind(..), Size(..), pair, view)
+module Ui.Button exposing (Kind(..), Size(..), inert, pair, view)
 
 {-| Carbon's button and button pair (C-BUTTON); one primary per surface.
 -}
@@ -34,7 +34,12 @@ type Size
 
 view : Kind -> Size -> String -> msg -> Ui.Block msg
 view kind size label onPress =
-    Ui.embed (button kind size label onPress)
+    Ui.embed (button kind size label [ Html.Events.onClick onPress ])
+
+
+inert : Kind -> Size -> String -> Ui.Block msg
+inert kind size label =
+    Ui.embed (button kind size label [ attribute "disabled" "" ])
 
 
 pair : Size -> ( String, msg ) -> ( String, msg ) -> Ui.Block msg
@@ -42,16 +47,16 @@ pair size ( secondary, onSecondary ) ( primary, onPrimary ) =
     Ui.embed
         (Html.node "cds-button-set"
             []
-            [ button Secondary size secondary onSecondary
-            , button Primary size primary onPrimary
+            [ button Secondary size secondary [ Html.Events.onClick onSecondary ]
+            , button Primary size primary [ Html.Events.onClick onPrimary ]
             ]
         )
 
 
-button : Kind -> Size -> String -> msg -> Html.Html msg
-button kind size label onPress =
+button : Kind -> Size -> String -> List (Html.Attribute msg) -> Html.Html msg
+button kind size label pressing =
     Html.node "cds-button"
-        [ attribute "kind"
+        ([ attribute "kind"
             (case kind of
                 Primary ->
                     "primary"
@@ -94,6 +99,7 @@ button kind size label onPress =
                 ExtraExtraLarge ->
                     "2xl"
             )
-        , Html.Events.onClick onPress
-        ]
+         ]
+            ++ pressing
+        )
         [ Html.text label ]

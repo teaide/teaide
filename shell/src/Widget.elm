@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -15,6 +15,19 @@ import Protocol
 import Patch
 import Tiling
 import Typing
+import Ui
+import Ui.Button
+import Ui.Content
+import Ui.DataTable
+import Ui.Disclosure
+import Ui.Field
+import Ui.IconButton
+import Ui.Lists
+import Ui.Notification
+import Ui.Products
+import Ui.Status
+import Ui.Tag
+import Ui.Text
 
 
 type Direction
@@ -214,6 +227,13 @@ type alias Panel msg =
 
 {-| A pick of one value among strings.
 -}
+{-| Whether a data table's rows are picked: not at all, or one row whose pick goes to the compositor.
+-}
+type RowPick msg
+    = NoRowPick
+    | RowPicked { picked : String, onPick : String -> msg }
+
+
 type alias Choice msg =
     { label : String, options : List String, selected : String, onPick : String -> msg }
 
@@ -470,7 +490,7 @@ type Widget msg
     | Toggle { label : String, state : Switch, onToggle : String -> msg }
     | Checkbox { label : String, state : Switch, onCheck : String -> msg }
     | Radio (Choice msg)
-    | Select (Choice msg)
+    | Select { choice : Choice msg, helper : String }
     | Dropdown (Choice msg)
     | ComboBox (Choice msg)
     | MultiSelect { label : String, options : List String, selected : List String, onPick : String -> msg }
@@ -536,6 +556,10 @@ type Widget msg
     | PaneBar (List (Widget msg))
     | Keyed (List ( String, Widget msg ))
     | KeyedTable { columns : List String, rows : List ( String, List (Widget msg) ), density : Density }
+      -- Carbon's data table with its title, description and toolbar; a chosen one picks one row (the shell keeps the pick).
+    | DataTable { title : String, description : String, toolbar : List (Widget msg), columns : List String, rows : List ( String, List (Widget msg) ), pick : RowPick msg, density : Density }
+      -- The search of a data table's toolbar: the table filters its own rows.
+    | TableSearch String
     | Wired (Wiring msg) (List Encode.Value) Decode.Value
 
 
@@ -556,31 +580,24 @@ view widget =
                     kept
             of
                 _ :: _ ->
-                    "cds--stack-scale-6"
+                    Ui.Spacing06
 
                 [] ->
-                    "cds--stack-scale-3"
+                    Ui.Spacing03
 
         stack direction children =
             let
                 kept =
                     present children
             in
-            Html.div
-                [ class
-                    ("cds--stack-"
-                        ++ directionName direction
-                        ++ " "
-                        ++ (case direction of
-                                Column ->
-                                    columnScale kept
+            Ui.blockHtml
+                (case direction of
+                    Column ->
+                        Ui.stack Ui.Vertical (columnScale kept) (List.map (Ui.embed << view) kept)
 
-                                Row ->
-                                    "cds--stack-scale-3"
-                           )
-                    )
-                ]
-                (List.map view kept)
+                    Row ->
+                        Ui.stack Ui.Horizontal Ui.Spacing03 (List.map (Ui.embed << view) kept)
+                )
 
         panelId key index =
             key ++ "-" ++ String.fromInt index
@@ -589,22 +606,27 @@ view widget =
             Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked eventName (Decode.at [ "detail", "item", "dataset", "label" ] Decode.string) toMsg ]) onSelect)
 
         switching tag itemTag title key panels selection =
-            Html.div [ class ("w-" ++ tag) ]
-                (Html.node tag
-                    (attribute "value" "0" :: selection)
-                    (List.indexedMap
-                        (\index panel ->
-                            Html.node itemTag
-                                [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label, attribute "title" panel.label ]
-                                (title panel)
+            Ui.blockHtml
+                (Ui.stack Ui.Vertical
+                    Ui.Spacing05
+                    (Ui.embed
+                        (Html.node tag
+                            (attribute "value" "0" :: selection)
+                            (List.indexedMap
+                                (\index panel ->
+                                    Html.node itemTag
+                                        [ attribute "value" (String.fromInt index), attribute "target" (panelId key index), attribute "data-label" panel.label ]
+                                        (title panel)
+                                )
+                                panels
+                            )
                         )
-                        panels
+                        :: List.indexedMap
+                            (\index panel ->
+                                Ui.embed (Html.node "section" [ id (panelId key index), attribute "role" "tabpanel", attribute "aria-label" panel.label ] [ view panel.body ])
+                            )
+                            panels
                     )
-                    :: List.indexedMap
-                        (\index panel ->
-                            Html.div [ id (panelId key index), attribute "role" "tabpanel", class "w-panel" ] [ view panel.body ]
-                        )
-                        panels
                 )
 
         pressing message =
@@ -618,8 +640,21 @@ view widget =
                 Roomy ->
                     "sm"
 
-        tableCells classes columns row =
-            List.map3 (\fit name item -> Html.node "cds-table-cell" [ class fit, attribute "data-column" name ] [ cell item ]) classes (columns ++ List.repeat (List.length row) "") row
+        buttonSize density =
+            case density of
+                Dense ->
+                    Ui.Button.ExtraSmall
+
+                Roomy ->
+                    Ui.Button.Small
+
+        tableSize density =
+            case density of
+                Dense ->
+                    Ui.DataTable.ExtraSmall
+
+                Roomy ->
+                    Ui.DataTable.Small
 
         valueText =
             Decode.oneOf [ Decode.string, Decode.map String.fromFloat Decode.float ]
@@ -630,194 +665,76 @@ view widget =
         typedValue typed =
             Maybe.withDefault [] (Maybe.map (\text -> [ property "value" (Encode.string text) ]) typed)
 
-        spaced value =
-            List.any (\gap -> String.contains gap (String.trim value)) [ " ", "\n", "\t" ]
-
-        long word =
-            String.length word > 20
-
-        clipped value =
-            let
-                words =
-                    String.split " " value
-            in
-            if long value && not (spaced value) then
-                Html.span [ class "cds--text-truncate--front w-clip", attribute "title" value ] [ Html.text ("\u{200E}" ++ value ++ "\u{200E}") ]
-
-            else if List.any long words then
-                Html.span []
-                    (List.intersperse (Html.text " ")
-                        (List.map
-                            (\word ->
-                                if long word then
-                                    Html.span [ class "w-break" ] [ Html.text word ]
-
-                                else
-                                    Html.text word
-                            )
-                            words
-                        )
-                    )
-
-            else
-                Html.text value
-
-        worded value =
-            if spaced value then
-                Wraps
-
-            else
-                Fits
-
-        fitting content =
+        cell size content =
             case peek content of
-                Text _ value ->
-                    worded value
+                Button button ->
+                    Ui.Button.view
+                        (case button.tone of
+                            Danger ->
+                                Ui.Button.DangerGhost
 
-                Link link ->
-                    worded link.label
+                            Accent ->
+                                Ui.Button.Tertiary
 
-                Status _ value ->
-                    worded value
-
-                Stack Row items ->
-                    List.foldl
-                        (\item fit ->
-                            case fit of
-                                Wraps ->
-                                    Wraps
-
-                                Fits ->
-                                    fitting item
+                            _ ->
+                                Ui.Button.Ghost
                         )
-                        Fits
-                        items
-
-                Code value ->
-                    worded value
-
-                Tag tag ->
-                    worded tag.label
-
-                Indicator _ ->
-                    Fits
-
-                Button _ ->
-                    Fits
-
-                Glyph _ ->
-                    Fits
-
-                InlineLoading _ ->
-                    Fits
-
-                Copy _ ->
-                    Fits
-
-                Since _ ->
-                    Fits
-
-                ExternalLink _ ->
-                    Fits
-
-                Avatar _ ->
-                    Fits
-
-                Stat _ ->
-                    Fits
-
-                _ ->
-                    Wraps
-
-        fits columns body =
-            List.map
-                (\index ->
-                    case
-                        List.foldl
-                            (\row fit ->
-                                case fit of
-                                    Wraps ->
-                                        Wraps
-
-                                    Fits ->
-                                        Maybe.withDefault Fits (Maybe.map fitting (List.head (List.drop index row)))
-                            )
-                            Fits
-                            body
-                    of
-                        Fits ->
-                            "w-fit"
-
-                        Wraps ->
-                            "w-wrap"
-                )
-                (List.range 0 (List.foldl (\row widest -> max widest (List.length row)) (List.length columns) body - 1))
-
-        cell content =
-            case peek content of
-                Button _ ->
-                    quiet "sm" "danger-ghost" "ghost" content
+                        size
+                        button.label
+                        button.onPress
 
                 Stack direction items ->
-                    Html.div [ class ("cds--stack-" ++ directionName direction ++ " cds--stack-scale-2") ] (List.map cell (present items))
+                    Ui.stack
+                        (case direction of
+                            Row ->
+                                Ui.Horizontal
+
+                            Column ->
+                                Ui.Vertical
+                        )
+                        Ui.Spacing02
+                        (List.map (cell size) (present items))
 
                 Code code ->
-                    Html.node "cds-code-snippet" [ attribute "type" "inline", attribute "hide-copy-button" "" ] [ clipped code ]
-
-                Link link ->
-                    Html.node "cds-link" [ attribute "href" "#", pressing link.onPress ] [ clipped link.label ]
+                    Ui.Content.code code
 
                 Text tone value ->
-                    Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ clipped value ]
+                    Ui.Text.run Ui.Text.BodyCompact01 (toneColor tone) value
 
                 _ ->
-                    view content
+                    Ui.embed (view content)
 
-        pageSize =
-            10
+        table density columns rows =
+            Ui.blockHtml
+                (Ui.DataTable.view (tableSize density)
+                    Ui.DataTable.Plain
+                    Ui.DataTable.Unselectable
+                    (Ui.DataTable.PagesOf 10)
+                    { label = String.join ", " (List.filter (not << String.isEmpty) columns)
+                    , title = ""
+                    , description = ""
+                    , toolbar = []
+                    , columns = columns
+                    , rows = List.map (\( key, cells ) -> { key = key, cells = List.map (cell (buttonSize density)) cells }) rows
+                    }
+                )
 
-        pagedItem base count index =
-            if count <= pageSize then
-                List.map class base
+        toolbarItem item =
+            case peek item of
+                Dropdown choice ->
+                    Html.node "cds-dropdown"
+                        [ attribute "type" "inline"
+                        , attribute "title-text" choice.label
+                        , attribute "label" choice.label
+                        , attribute "value" choice.selected
+                        , attribute "size" "sm"
+                        , attribute "autoalign" ""
+                        , picked "cds-dropdown-selected" (Decode.at [ "detail", "item", "value" ] Decode.string) choice.onPick
+                        ]
+                        (List.map (\option -> Html.node "cds-dropdown-item" [ attribute "value" option ] [ Html.text option ]) choice.options)
 
-            else if index < pageSize then
-                [ class (String.join " " (base ++ [ "w-paged-item" ])) ]
-
-            else
-                [ class (String.join " " (base ++ [ "w-paged-item" ])), attribute "hidden" "" ]
-
-        paged count content =
-            if count <= pageSize then
-                content
-
-            else
-                Html.node "x-paged"
-                    []
-                    [ content
-                    , Html.node "cds-pagination"
-                        [ attribute "page-size" (String.fromInt pageSize), attribute "total-items" (String.fromInt count), attribute "size" "sm" ]
-                        (List.map (\size -> Html.node "cds-select-item" [ attribute "value" (String.fromInt size) ] [ Html.text (String.fromInt size) ]) [ pageSize, 20, 50 ])
-                    ]
-
-        rows columns body =
-            let
-                classes =
-                    fits columns body
-            in
-            (if List.isEmpty columns then
-                []
-
-             else
-                [ Html.div [ class "cds--structured-list-thead" ]
-                    [ Html.div [ class "cds--structured-list-row cds--structured-list-row--header-row" ] (List.map2 (\fit name -> Html.div [ class ("cds--structured-list-th " ++ fit) ] [ Html.text name ]) classes columns) ]
-                ]
-            )
-                ++ [ Html.div [ class "cds--structured-list-tbody" ]
-                        (List.indexedMap
-                            (\index row -> Html.div (pagedItem [ "cds--structured-list-row" ] (List.length body) index) (List.map2 (\fit item -> Html.div [ class ("cds--structured-list-td " ++ fit) ] [ cell item ]) classes row))
-                            body
-                        )
-                   ]
+                _ ->
+                    view item
 
         branchViews tree branches =
             Tuple.second
@@ -907,45 +824,25 @@ view widget =
                 Invalid ->
                     "failed"
 
-        emptyName empty =
+        emptyKind empty =
             case empty of
                 NoData ->
-                    "noData"
+                    Ui.Products.NoData
 
                 NotFound ->
-                    "notFound"
+                    Ui.Products.NotFound
 
                 Unexpected ->
-                    "error"
+                    Ui.Products.Failed
 
                 Unauthorized ->
-                    "unauthorized"
+                    Ui.Products.Unauthorized
 
                 NoNotifications ->
-                    "notifications"
+                    Ui.Products.Notifications
 
                 NoTags ->
-                    "noTags"
-
-        indicatorKind state =
-            case state of
-                Running ->
-                    "in-progress"
-
-                Queued ->
-                    "pending"
-
-                Done ->
-                    "succeeded"
-
-                NeedsYou ->
-                    "caution-major"
-
-                Failed ->
-                    "failed"
-
-                Stopped ->
-                    "incomplete"
+                    Ui.Products.NoTags
 
         colorName color =
             case color of
@@ -1062,12 +959,14 @@ view widget =
                     String.lines text
             in
             if String.length text <= 480 && List.length lines <= 6 then
-                Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ] [ Html.text text ]
+                Ui.blockHtml (Ui.Text.run Ui.Text.BodyCompact01 (toneColor tone) text)
 
             else
-                Html.div [ class "w-bounded" ]
-                    [ Html.span [ class ("cds--type-body-compact-01 " ++ toneName tone) ]
-                        [ Html.text
+                Ui.blockHtml
+                    (Ui.stack Ui.Vertical
+                        Ui.Spacing03
+                        [ Ui.Text.run Ui.Text.BodyCompact01
+                            (toneColor tone)
                             (let
                                 first =
                                     Maybe.withDefault "" (List.head (List.filter (not << String.isEmpty << String.trim) lines))
@@ -1078,86 +977,76 @@ view widget =
                              else
                                 first
                             )
+                        , Ui.Disclosure.accordion Ui.Disclosure.Small
+                            Ui.Disclosure.ChevronStart
+                            [ { title = "Show details (" ++ String.fromInt (List.length lines) ++ " lines)"
+                              , openness = Ui.Disclosure.Shut
+                              , body = [ Ui.Content.codeSnippet Ui.Content.Multi Ui.Content.WithCopy (String.left 20000 text) ]
+                              }
+                            ]
                         ]
-                    , Html.node "details"
-                        [ class "w-bounded-details" ]
-                        [ Html.node "summary" [ class "cds--type-label-01" ] [ Html.text ("Show details (" ++ String.fromInt (List.length lines) ++ " lines)") ]
-                        , Html.pre [ class "w-bounded-text cds--type-code-01" ] [ Html.text (String.left 20000 text) ]
-                        ]
-                    ]
+                    )
 
         Label text ->
-            Html.span [ class "cds--type-heading-compact-01" ] [ Html.text text ]
+            Ui.blockHtml (Ui.Text.run Ui.Text.HeadingCompact01 Ui.Text.Primary text)
 
         Heading text ->
-            Html.h3 [ class "cds--type-heading-03" ] [ Html.text text ]
+            Ui.blockHtml (Ui.Text.heading Ui.Text.H3 Ui.Text.Heading03 text)
 
         Stat stat ->
-            Html.div [ class "cds--stack-horizontal cds--stack-scale-2" ]
-                [ Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text stat.label ]
-                , Html.span [ class ("cds--type-code-01 " ++ toneName stat.tone) ] [ Html.text stat.value ]
-                ]
+            Ui.blockHtml
+                (Ui.stack Ui.Horizontal
+                    Ui.Spacing02
+                    [ Ui.Text.run Ui.Text.Label01 Ui.Text.Secondary stat.label
+                    , Ui.Text.run Ui.Text.Code01 (toneColor stat.tone) stat.value
+                    ]
+                )
 
         Gauge gauge ->
-            Html.div [ class "cds--progress-bar cds--progress-bar--small cds--progress-bar--determinate" ]
-                [ Html.div
-                    [ class
-                        (if String.isEmpty gauge.label then
-                            "cds--progress-bar__label cds--visually-hidden"
-
-                         else
-                            "cds--progress-bar__label"
-                        )
-                    ]
-                    [ Html.span [ class "cds--progress-bar__label-text" ] [ Html.text gauge.label ] ]
-                , Html.div
-                    [ class "cds--progress-bar__track"
-                    , attribute "role" "progressbar"
-                    , attribute "aria-label"
-                        (if String.isEmpty gauge.label then
-                            "Progress"
-
-                         else
-                            gauge.label
-                        )
-                    , attribute "aria-valuemin" "0"
-                    , attribute "aria-valuemax" (String.fromFloat (max 1 gauge.max))
-                    , attribute "aria-valuenow" (String.fromFloat (clamp 0 (max 1 gauge.max) gauge.value))
-                    ]
-                    [ Html.div [ class "cds--progress-bar__bar", Html.Attributes.style "transform" ("scaleX(" ++ String.fromFloat (clamp 0 1 (gauge.value / max 1 gauge.max)) ++ ")") ] [] ]
-                ]
+            Ui.blockHtml
+                (Ui.Status.progress Ui.Status.SmallBar
+                    { label = gauge.label
+                    , helper = ""
+                    , value = round (clamp 0 (max 1 gauge.max) gauge.value)
+                    , max = round (max 1 gauge.max)
+                    }
+                )
 
         Status state text ->
-            Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                [ statusTag state (stateWord state)
-                , Html.span [ class "cds--type-label-01 tone-muted" ] [ Html.text text ]
-                ]
+            Ui.blockHtml
+                (Ui.Status.indicator (indicatorOf state)
+                    (if String.isEmpty text then
+                        stateWord state
+
+                     else
+                        text
+                    )
+                )
 
         Button button ->
-            Html.node "cds-button"
-                [ attribute "kind"
+            Ui.blockHtml
+                (Ui.Button.view
                     (case button.tone of
                         Normal ->
-                            "tertiary"
+                            Ui.Button.Tertiary
 
                         Muted ->
-                            "ghost"
+                            Ui.Button.Ghost
 
                         Danger ->
-                            "danger"
+                            Ui.Button.Danger
 
                         _ ->
-                            "primary"
+                            Ui.Button.Primary
                     )
-                , attribute "size" "md"
-                , Html.Events.onClick button.onPress
-                ]
-                [ Html.text button.label ]
+                    Ui.Button.Medium
+                    button.label
+                    button.onPress
+                )
 
         Input input ->
             Html.node "cds-text-input"
-                [ class "w-input"
-                , Html.Attributes.id input.name
+                [ Html.Attributes.id input.name
                 , attribute "label" input.placeholder
                 , attribute "hide-label" ""
                 , attribute "placeholder" input.placeholder
@@ -1229,85 +1118,38 @@ view widget =
                     []
                 ]
 
-        Table table ->
-            let
-                classes =
-                    fits table.columns table.rows
+        Table data ->
+            table data.density data.columns (List.indexedMap (\index cells -> ( String.fromInt index, cells )) data.rows)
 
-                count =
-                    List.length table.rows
-            in
-            paged count
-                (Html.div [ class "w-table" ]
-                    [ Html.node "cds-table"
-                        [ attribute "size" (rowSize table.density) ]
-                        [ Html.node "cds-table-head"
-                            []
-                            [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
-                        , Html.node "cds-table-body"
-                            []
-                            (List.indexedMap
-                                (\index row -> Html.node "cds-table-row" (pagedItem [] count index) (tableCells classes table.columns row))
-                                table.rows
-                            )
-                        ]
-                    ]
-                )
-
-        KeyedTable table ->
-            let
-                classes =
-                    fits table.columns (List.map Tuple.second table.rows)
-
-                count =
-                    List.length table.rows
-            in
-            paged count
-                (Html.div [ class "w-table" ]
-                    [ Html.node "cds-table"
-                        [ attribute "size" (rowSize table.density) ]
-                        [ Html.node "cds-table-head"
-                            []
-                            [ Html.node "cds-table-header-row" [] (List.map2 (\fit name -> Html.node "cds-table-header-cell" [ class fit ] [ Html.text name ]) classes table.columns) ]
-                        , Html.Keyed.node "cds-table-body"
-                            []
-                            (List.indexedMap
-                                (\index ( rowKey, row ) -> ( rowKey, Html.node "cds-table-row" (pagedItem [] count index) (tableCells classes table.columns row) ))
-                                table.rows
-                            )
-                        ]
-                    ]
-                )
+        KeyedTable data ->
+            table data.density data.columns data.rows
 
         Keyed items ->
             let
                 kept =
                     List.concatMap (\( itemKey, body ) -> List.map (\shown -> ( itemKey, shown )) (present [ body ])) items
             in
-            Html.Keyed.node "div"
-                [ class ("cds--stack-vertical " ++ columnScale (List.map Tuple.second kept) ++ " w-keyed") ]
-                (List.map (\( itemKey, body ) -> ( itemKey, view body )) kept)
+            Ui.blockHtml (Ui.keyedStack Ui.Vertical (columnScale (List.map Tuple.second kept)) (List.map (\( itemKey, body ) -> ( itemKey, Ui.embed (view body) )) kept))
 
         Code code ->
-            Html.node "cds-code-snippet"
-                [ attribute "type"
+            Ui.blockHtml
+                (Ui.Content.codeSnippet
                     (if String.contains "\n" code then
-                        "multi"
+                        Ui.Content.Multi
 
                      else if String.length code > 32 then
-                        "single"
+                        Ui.Content.Single
 
                      else
-                        "inline"
+                        Ui.Content.Inline
                     )
-                , attribute "hide-copy-button" ""
-                ]
-                [ Html.text code ]
+                    Ui.Content.WithoutCopy
+                    code
+                )
 
         Field field ->
             Html.node "cds-text-input"
-                [ class "w-input"
-                , attribute "label" field.placeholder
+                [ attribute "label" field.placeholder
                 , attribute "hide-label" ""
                 , attribute "placeholder" field.placeholder
                 , attribute "size" "md"
@@ -1326,33 +1168,31 @@ view widget =
                 []
 
         Secret asked ->
-            Html.label [ class "cds--form-item w-secret" ]
-                [ Html.span [ class "cds--label" ] [ Html.text asked.variable ]
-                , Html.input
-                    [ class "cds--text-input cds--text-input--md"
-                    , attribute "type" "password"
-                    , attribute "autocomplete" "off"
-                    , attribute "spellcheck" "false"
-                    , attribute "data-secret" asked.variable
-                    , attribute "placeholder" "Paste it and press Enter"
-                    , Html.Events.on "keydown"
-                        (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "value" ] Decode.string)
-                            |> Decode.andThen
-                                (\( key, value ) ->
-                                    if key == "Enter" && String.trim value /= "" then
-                                        Decode.succeed (asked.onKeep value)
+            Html.node "cds-password-input"
+                [ attribute "label" asked.variable
+                , attribute "helper-text" asked.about
+                , attribute "size" "md"
+                , attribute "autocomplete" "off"
+                , attribute "data-secret" asked.variable
+                , attribute "placeholder" "Paste it and press Enter"
+                , attribute "show-password-label" "Show the secret"
+                , attribute "hide-password-label" "Hide the secret"
+                , Html.Events.on "keydown"
+                    (Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.at [ "target", "value" ] Decode.string)
+                        |> Decode.andThen
+                            (\( key, value ) ->
+                                if key == "Enter" && String.trim value /= "" then
+                                    Decode.succeed (asked.onKeep value)
 
-                                    else
-                                        Decode.fail key
-                                )
-                        )
-                    ]
-                    []
-                , Html.span [ class "cds--form__helper-text" ] [ Html.text asked.about ]
+                                else
+                                    Decode.fail key
+                            )
+                    )
                 ]
+                []
 
         Tile children ->
-            Html.div [ class "cds--tile w-tile" ] [ Html.div [ class "cds--layer-two" ] [ stack Column children ] ]
+            Ui.blockHtml (Ui.Content.tile [ Ui.embed (stack Column children) ])
 
         ClickableTile tile ->
             Html.node "cds-clickable-tile" [ attribute "href" "#", pressing tile.onPress ] [ stack Column tile.body ]
@@ -1388,55 +1228,40 @@ view widget =
                 [ view bound.body ]
 
         Grid cells ->
-            Html.div [ class "w-grid-frame" ]
-                [ Html.div
-                    [ class
-                        (List.foldl
-                            (\item row ->
-                                case peek item.body of
-                                    Tile _ ->
-                                        row
-
-                                    _ ->
-                                        "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid"
-                            )
-                            "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid w-grid-even"
-                            cells
-                        )
-                    ]
+            Ui.blockHtml
+                (Ui.nestedGrid Ui.Narrow
                     (List.map
                         (\item ->
-                            Html.div
-                                [ class
-                                    ("cds--css-grid-column cds--sm:col-span-4 "
-                                        ++ (if item.span >= 6 then
-                                                "cds--md:col-span-8 w-wide"
+                            Ui.column
+                                (Ui.Spans Ui.Sm4
+                                    (if item.span >= 6 then
+                                        Ui.Md8
 
-                                            else
-                                                "cds--md:col-span-4 w-narrow"
-                                           )
-                                        ++ " cds--lg:col-span-"
-                                        ++ String.fromInt (clamp 1 16 item.span)
+                                     else
+                                        Ui.Md4
                                     )
-                                ]
-                                [ case peek item.body of
-                                    Embedded embedded ->
-                                        view
-                                            (case peek embedded.body of
-                                                Stack Column ((Label title) :: rest) ->
-                                                    Card { title = title, body = Embedded { embedded | body = Stack Column rest }, footer = [] }
+                                    (largeSpan item.span)
+                                )
+                                [ Ui.embed
+                                    (case peek item.body of
+                                        Embedded embedded ->
+                                            view
+                                                (case peek embedded.body of
+                                                    Stack Column ((Label title) :: rest) ->
+                                                        Card { title = title, body = Embedded { embedded | body = Stack Column rest }, footer = [] }
 
-                                                _ ->
-                                                    Card { title = embedded.name, body = item.body, footer = [] }
-                                            )
+                                                    _ ->
+                                                        Card { title = embedded.name, body = item.body, footer = [] }
+                                                )
 
-                                    _ ->
-                                        view item.body
+                                        _ ->
+                                            view item.body
+                                    )
                                 ]
                         )
                         cells
                     )
-                ]
+                )
 
         Tabs tabs ->
             switching "cds-tabs" "cds-tab" (\panel -> Html.text panel.label :: List.map view panel.aside) tabs.key tabs.panels (selecting "cds-tabs-selected" tabs.onSelect)
@@ -1445,86 +1270,89 @@ view widget =
             switching "cds-content-switcher" "cds-content-switcher-item" (\panel -> [ Html.text panel.label ]) switcher.key switcher.panels (attribute "low-contrast" "" :: selecting "cds-content-switcher-selected" switcher.onSelect)
 
         Accordion accordion ->
-            paged (List.length accordion.panels)
-                (Html.node "cds-accordion"
-                    (Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked "cds-accordion-item-toggled" (Decode.at [ "target", "dataset", "label" ] Decode.string) toMsg ]) accordion.onSelect))
-                    (List.indexedMap
-                        (\index panel ->
-                            Html.node "cds-accordion-item"
-                                ([ attribute "title" panel.label, attribute "data-label" panel.label ] ++ pagedItem [] (List.length accordion.panels) index)
-                                (Html.div [ attribute "slot" "title", class "cds--stack-horizontal cds--stack-scale-3" ] (Html.text panel.label :: List.map view panel.aside)
-                                    :: [ view panel.body ]
-                                )
-                        )
-                        accordion.panels
+            Html.node "cds-accordion"
+                (attribute "size" "md"
+                    :: Maybe.withDefault [] (Maybe.map (\toMsg -> [ picked "cds-accordion-item-toggled" (Decode.at [ "target", "dataset", "label" ] Decode.string) toMsg ]) accordion.onSelect)
+                )
+                (List.map
+                    (\panel ->
+                        Html.node "cds-accordion-item"
+                            [ property "title" (Encode.string panel.label), attribute "data-label" panel.label ]
+                            (case panel.aside of
+                                [] ->
+                                    [ view panel.body ]
+
+                                aside ->
+                                    [ Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing05 [ Ui.stack Ui.Horizontal Ui.Spacing03 (List.map (Ui.embed << view) aside), Ui.embed (view panel.body) ]) ]
+                            )
                     )
+                    accordion.panels
                 )
 
         Link link ->
             Html.node "cds-link" [ attribute "href" "#", pressing link.onPress ] [ Html.text link.label ]
 
         Tag tag ->
-            Html.div [ class ("cds--tag cds--tag--sm cds--tag--" ++ colorName tag.color) ] [ Html.span [ class "cds--tag__label", attribute "title" tag.label ] [ Html.text tag.label ] ]
+            Ui.blockHtml (Ui.Tag.view Ui.Tag.Small (tagColor tag.color) tag.label)
 
         Notification notification ->
-            Html.div
-                [ class ("cds--inline-notification cds--inline-notification--low-contrast cds--inline-notification--hide-close-button cds--inline-notification--" ++ supportName notification.kind)
-                , attribute "role" "status"
-                ]
-                [ Html.div [ class "cds--inline-notification__details" ]
-                    [ icon
-                        (case notification.kind of
-                            Info ->
-                                "information--filled/20"
-
-                            Success ->
-                                "checkmark--filled/20"
-
-                            Warning ->
-                                "warning--filled/20"
-
-                            Error ->
-                                "error--filled/20"
-                        )
-                        [ class "cds--inline-notification__icon" ]
-                    , Html.div [ class "cds--inline-notification__text-wrapper" ]
-                        [ Html.div [ class "cds--inline-notification__title" ] [ Html.text notification.title ]
-                        , Html.div [ class "cds--inline-notification__subtitle" ] [ Html.text notification.subtitle ]
-                        ]
-                    ]
-                ]
+            Ui.blockHtml (Ui.Notification.inline (supportKind notification.kind) Ui.Notification.LowContrast Ui.Notification.Persistent { title = notification.title, subtitle = notification.subtitle })
 
         Tooltip tooltip ->
-            Html.node "cds-definition-tooltip"
-                [ attribute "align" "bottom-left" ]
-                [ Html.text tooltip.term, Html.span [ attribute "slot" "definition" ] [ Html.text tooltip.definition ] ]
+            Ui.blockHtml (Ui.Content.definition tooltip.term tooltip.definition)
 
         Avatar name ->
             Html.node "cds-user-avatar" [ attribute "name" name, attribute "size" "md" ] []
 
         Steps steps ->
-            Html.div [ class "w-table" ]
-                [ Html.node "cds-progress-indicator"
-                    [ attribute "space-equally" "" ]
-                    (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
-                ]
+            Html.node "cds-progress-indicator"
+                [ attribute "space-equally" "" ]
+                (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
 
         InlineLoading loading ->
-            Html.node "cds-inline-loading" [ attribute "status" (loadingName loading.state) ] [ Html.text loading.label ]
+            Ui.blockHtml
+                (Ui.Status.inlineLoading
+                    (case loading.state of
+                        Active ->
+                            Ui.Status.Active
 
-        Skeleton lines ->
-            Html.div [] (List.repeat (max 1 lines) (Html.p [ class "cds--skeleton__text" ] []))
+                        Finished ->
+                            Ui.Status.Finished
 
-        StructuredList list ->
-            paged (List.length list.rows) (Html.div [ class "w-table" ] [ Html.div [ class "cds--structured-list cds--structured-list--condensed", attribute "role" "table" ] (rows list.columns list.rows) ])
+                        Errored ->
+                            Ui.Status.Failed
 
-        ContainedList list ->
-            paged (List.length list.items)
-                (Html.node "cds-contained-list"
-                    [ attribute "label" list.label, attribute "size" "sm" ]
-                    (List.indexedMap (\index item -> Html.node "cds-contained-list-item" (pagedItem [] (List.length list.items) index) [ view item ]) list.items)
+                        Inactive ->
+                            Ui.Status.Inactive
+                    )
+                    loading.label
                 )
 
+        Skeleton lines ->
+            Ui.blockHtml
+                (Ui.stack Ui.Vertical
+                    Ui.Spacing05
+                    (Ui.Status.skeleton Ui.Status.Heading
+                        :: (if lines > 1 then
+                                [ Ui.Status.skeleton (Ui.Status.Paragraph (lines - 1)) ]
+
+                            else
+                                []
+                           )
+                    )
+                )
+
+        StructuredList list ->
+            Ui.blockHtml
+                (Ui.Lists.structured Ui.Lists.Condensed
+                    Ui.Lists.Flush
+                    { columns = list.columns
+                    , rows = List.map (List.map (cell Ui.Button.Small)) list.rows
+                    }
+                )
+
+        ContainedList list ->
+            Ui.blockHtml (Ui.Lists.contained Ui.Lists.OnPage Ui.Lists.Small { label = list.label, items = List.map (Ui.embed << view) list.items })
         Bullets items ->
             Html.ul [ class "cds--list--unordered" ] (List.map (\item -> Html.li [ class "cds--list__item" ] [ view item ]) items)
 
@@ -1625,8 +1453,7 @@ view widget =
 
         TextArea area ->
             Html.node "cds-textarea"
-                [ class "w-input"
-                , attribute "label" area.placeholder
+                [ attribute "label" area.placeholder
                 , attribute "hide-label" ""
                 , attribute "placeholder" area.placeholder
                 , attribute "rows" "4"
@@ -1649,8 +1476,7 @@ view widget =
 
         Search search ->
             Html.node "cds-search"
-                [ class "w-input"
-                , attribute "label-text" search.placeholder
+                [ attribute "label-text" search.placeholder
                 , attribute "placeholder" search.placeholder
                 , attribute "size" "md"
                 , picked "cds-search-input" (Decode.at [ "detail", "value" ] Decode.string) search.onSearch
@@ -1684,14 +1510,40 @@ view widget =
                 ]
                 (List.map (\option -> Html.node "cds-radio-button" [ attribute "value" option, attribute "label-text" option ] []) choice.options)
 
-        Select choice ->
-            Html.node "cds-select"
-                [ attribute "label-text" choice.label
-                , attribute "value" choice.selected
-                , attribute "size" "md"
-                , picked "cds-select-selected" (Decode.at [ "detail", "value" ] Decode.string) choice.onPick
-                ]
-                (List.map (\option -> Html.node "cds-select-item" [ attribute "value" option, attribute "label" option ] []) choice.options)
+        Select select ->
+            Ui.blockHtml
+                (Ui.Field.select Ui.Field.Medium
+                    { label = select.choice.label
+                    , helper = select.helper
+                    , picked = select.choice.selected
+                    , options = List.map (\option -> { value = option, label = option }) select.choice.options
+                    , onPick = select.choice.onPick
+                    }
+                )
+
+        TableSearch placeholder ->
+            Ui.blockHtml (Ui.DataTable.search placeholder)
+
+        DataTable data ->
+            Ui.blockHtml
+                (Ui.DataTable.view (tableSize data.density)
+                    Ui.DataTable.Plain
+                    (case data.pick of
+                        NoRowPick ->
+                            Ui.DataTable.Unselectable
+
+                        RowPicked pick ->
+                            Ui.DataTable.RadioRows { name = String.join "-" ("pick" :: data.columns), picked = pick.picked, onPick = pick.onPick }
+                    )
+                    (Ui.DataTable.PagesOf 10)
+                    { label = Maybe.withDefault (String.join ", " data.columns) (List.head (List.filter (not << String.isEmpty) [ data.title ]))
+                    , title = data.title
+                    , description = data.description
+                    , toolbar = List.map (Ui.embed << toolbarItem) data.toolbar
+                    , columns = data.columns
+                    , rows = List.map (\( rowKey, cells ) -> { key = rowKey, cells = List.map (cell (buttonSize data.density)) cells }) data.rows
+                    }
+                )
 
         Dropdown choice ->
             Html.node "cds-dropdown"
@@ -1765,11 +1617,9 @@ view widget =
                 []
 
         DatePicker picker ->
-            Html.div [ class "w-date", picked "cds-date-picker-changed" (Decode.at [ "target", "value" ] Decode.string) picker.onDate ]
-                [ Html.node "cds-date-picker"
-                    [ attribute "date-format" "Y-m-d", attribute "value" picker.value ]
-                    [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "yyyy-mm-dd" ] [] ]
-                ]
+            Html.node "cds-date-picker"
+                [ attribute "date-format" "Y-m-d", attribute "value" picker.value, picked "cds-date-picker-changed" (Decode.at [ "target", "value" ] Decode.string) picker.onDate ]
+                [ Html.node "cds-date-picker-input" [ attribute "kind" "single", attribute "label-text" picker.label, attribute "placeholder" "yyyy-mm-dd" ] [] ]
 
         OverflowMenu items ->
             Html.node "cds-overflow-menu"
@@ -1797,7 +1647,7 @@ view widget =
             Html.node "cds-menu-button" [ attribute "label" button.label, attribute "kind" "tertiary", attribute "size" "md" ] [ Html.node "cds-menu" [] (List.map (\item -> Html.node "cds-menu-item" [ attribute "label" item.label, Html.Events.onClick item.onPress ] []) button.items) ]
 
         Plot plot ->
-            Html.node "x-chart" [ class "w-chart", property "plot" plot ] []
+            Html.node "x-chart" [ property "plot" plot ] []
 
         Drawing drawing ->
             Drawing.view drawing.drawing drawing.onPointer
@@ -1807,7 +1657,7 @@ view widget =
                 [ Html.div [ class "w-labelled-rows", attribute "role" "list", Html.Attributes.style "grid-auto-rows" (String.fromInt labelled.pitch ++ "px") ]
                     (List.map
                         (\row ->
-                            Html.div [ class "w-labelled-row", attribute "role" "listitem", attribute "title" (row.label ++ ", " ++ row.note) ]
+                            Html.div [ class "w-labelled-row", attribute "role" "listitem" ]
                                 [ Html.span [ class "w-labelled-label" ] [ Html.text row.label ]
                                 , Html.span [ class "w-labelled-note" ] [ Html.text row.note ]
                                 ]
@@ -1859,7 +1709,7 @@ view widget =
                 Html.node "cds-link" [ attribute "href" (String.trim link.url), attribute "target" "_blank", attribute "rel" "noopener noreferrer" ] [ Html.text link.label ]
 
             else
-                Html.span [ class "w-md-link" ] [ Html.text link.label ]
+                Ui.blockHtml (Ui.Text.run Ui.Text.BodyCompact01 Ui.Text.LinkColor link.label)
 
         Editable editable ->
             Html.node "cds-tile"
@@ -2074,7 +1924,7 @@ view widget =
 
         TextInput input ->
             Html.node "cds-text-input"
-                ([ class "w-input w-typed"
+                ([ attribute "data-typed" input.slot
                  , attribute "label" input.label
                  , attribute "placeholder" input.placeholder
                  , attribute "size" "sm"
@@ -2087,7 +1937,6 @@ view widget =
         FindInFiles find ->
             Html.node "cds-search"
                 ([ id "find-in-files"
-                 , class "w-input"
                  , attribute "label-text" find.placeholder
                  , attribute "placeholder" find.placeholder
                  , attribute "size" "md"
@@ -2100,7 +1949,6 @@ view widget =
         ReplaceInFiles replace ->
             Html.node "cds-text-input"
                 ([ id "replace-in-files"
-                 , class "w-input"
                  , attribute "label" replace.placeholder
                  , attribute "hide-label" ""
                  , attribute "placeholder" replace.placeholder
@@ -2163,7 +2011,7 @@ view widget =
                     ]
 
         Ago ago ->
-            Html.p [ class "w-ago cds--type-helper-text-01" ] [ Html.text (ago.text ++ " "), Html.node "x-since" [ attribute "start" (String.fromFloat ago.at), attribute "kind" "ago" ] [] ]
+            Html.p [ class "cds--form__helper-text" ] [ Html.text (ago.text ++ " "), Html.node "x-since" [ attribute "start" (String.fromFloat ago.at), attribute "kind" "ago" ] [] ]
 
         Markdown markdown ->
             Markdown.view
@@ -2274,7 +2122,6 @@ view widget =
                                     "w-face"
                             )
                         , attribute "role" "listitem"
-                        , attribute "title" (String.join " · " (List.filter (not << String.isEmpty) [ face.name, face.detail ]))
                         ]
                         [ faceMark "lg" face
                         , Html.span [ class "w-face-name cds--type-heading-compact-01" ] [ Html.text face.name ]
@@ -2418,7 +2265,7 @@ view widget =
                 )
                 (Maybe.withDefault [] (Maybe.map (\shape -> [ icon (iconName shape) (class "w-row-icon" :: iconTone shape) ]) chat.icon)
                     ++ [ Html.div [ class "w-row-text" ]
-                            [ Html.span [ class "w-row-title cds--type-body-compact-01", attribute "title" chat.title ] [ Html.text chat.title ]
+                            [ Html.span [ class "w-row-title cds--type-body-compact-01" ] [ Html.text chat.title ]
                             , Html.span [ class "w-row-detail cds--type-label-01" ] [ Html.text chat.detail ]
                             ]
                        , Html.node "x-since" [ class "w-row-meta cds--type-label-01", attribute "start" (String.fromFloat chat.at), attribute "kind" "ago" ] []
@@ -2429,19 +2276,16 @@ view widget =
             html
 
         IconButton button ->
-            Html.node "cds-icon-button"
-                ([ attribute "kind" "ghost", attribute "size" "sm", attribute "align" "bottom", class "w-icon-button" ]
-                    ++ Maybe.withDefault [ attribute "disabled" "" ] (Maybe.map (\message -> [ Html.Events.onClick message ]) button.run)
+            Ui.blockHtml
+                (Maybe.withDefault (Ui.IconButton.inert Ui.IconButton.Ghost Ui.IconButton.Small Ui.IconButton.Bottom { glyph = iconName button.icon, label = button.label })
+                    (Maybe.map (\message -> Ui.IconButton.view Ui.IconButton.Ghost Ui.IconButton.Small Ui.IconButton.Bottom { glyph = iconName button.icon, label = button.label, onPress = message }) button.run)
                 )
-                [ icon (iconName button.icon) [ attribute "slot" "icon" ], Html.span [ attribute "slot" "tooltip-content" ] [ Html.text button.label ] ]
 
         ActButton button ->
-            Html.node "cds-button"
-                ([ attribute "kind" "ghost", attribute "size" "sm", class "w-act" ]
-                    ++ Maybe.withDefault [ attribute "disabled" "" ] (Maybe.map (\message -> [ Html.Events.onClick message ]) button.run)
+            Ui.blockHtml
+                (Maybe.withDefault (Ui.Button.inert Ui.Button.Ghost Ui.Button.Small button.label)
+                    (Maybe.map (Ui.Button.view Ui.Button.Ghost Ui.Button.Small button.label) button.run)
                 )
-                [ Html.text button.label ]
-
         PaneBar actions ->
             Html.div [ class "w-pane-bar" ] (List.map view actions)
 
@@ -2463,57 +2307,70 @@ view widget =
             pageHeader { title = header.title, description = header.subtitle, aside = [], actions = List.map (quiet "md" "danger-tertiary" "primary") header.actions }
 
         Card card ->
-            Html.div [ class "cds--tile w-tile w-card" ]
-                [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5 w-card-content" ]
-                    (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text card.title ]
-                        :: Html.div [ class "w-card-body w-card-scroll" ]
-                            [ view
-                                (case peek card.body of
-                                    Stack Column ((Label label) :: rest) ->
-                                        if label == card.title then
-                                            Stack Column rest
+            Ui.blockHtml
+                (Ui.Content.tile
+                    [ Ui.stack Ui.Vertical
+                        Ui.Spacing05
+                        (Ui.Text.heading Ui.Text.H3 Ui.Text.HeadingCompact02 card.title
+                            :: Ui.embed
+                                (view
+                                    (case peek card.body of
+                                        Stack Column ((Label label) :: rest) ->
+                                            if label == card.title then
+                                                Stack Column rest
 
-                                        else
-                                            card.body
-
-                                    Embedded embedded ->
-                                        case peek embedded.body of
-                                            Stack Column ((Label label) :: rest) ->
-                                                if label == card.title then
-                                                    Embedded { embedded | body = Stack Column rest }
-
-                                                else
-                                                    card.body
-
-                                            _ ->
+                                            else
                                                 card.body
 
-                                    _ ->
-                                        card.body
-                                )
-                            ]
-                        :: (if List.isEmpty card.footer then
-                                []
+                                        Embedded embedded ->
+                                            case peek embedded.body of
+                                                Stack Column ((Label label) :: rest) ->
+                                                    if label == card.title then
+                                                        Embedded { embedded | body = Stack Column rest }
 
-                            else
-                                [ Html.div [ class "w-card-footer cds--stack-horizontal cds--stack-scale-3" ] (List.map view card.footer) ]
-                           )
-                    )
-                ]
+                                                    else
+                                                        card.body
+
+                                                _ ->
+                                                    card.body
+
+                                        _ ->
+                                            card.body
+                                    )
+                                )
+                            :: (if List.isEmpty card.footer then
+                                    []
+
+                                else
+                                    [ Ui.stack Ui.Horizontal Ui.Spacing03 (List.map (Ui.embed << view) card.footer) ]
+                               )
+                        )
+                    ]
+                )
 
         EmptyState empty ->
-            case empty.density of
-                Dense ->
-                    Html.div [ class "w-empty" ]
-                        (Html.p [ class "cds--type-body-compact-01" ] [ Html.text empty.title ]
-                            :: Html.p [ class "cds--type-helper-text-01" ] [ Html.text empty.text ]
-                            :: List.map view empty.actions
-                        )
+            Ui.blockHtml
+                (Ui.Products.emptyState (emptyKind empty.kind)
+                    Ui.Products.SmallEmpty
+                    (case empty.density of
+                        Dense ->
+                            Ui.Products.WordsOnly
 
-                Roomy ->
-                    Html.node "clabs-empty-state"
-                        [ attribute "title" empty.title, attribute "subtitle" empty.text, attribute "kind" (emptyName empty.kind), attribute "size" "sm" ]
-                        (List.map (\action -> Html.div [ attribute "slot" "action" ] [ view action ]) empty.actions)
+                        Roomy ->
+                            Ui.Products.Illustrated
+                    )
+                    { title = empty.title
+                    , subtitle = empty.text
+                    , actions = List.filterMap (\action -> case peek action of
+                                                            Link _ -> Nothing
+
+                                                            _ -> Just (Ui.embed (view action))) empty.actions
+                    , links = List.filterMap (\action -> case peek action of
+                                                          Link _ -> Just (Ui.embed (view action))
+
+                                                          _ -> Nothing) empty.actions
+                    }
+                )
 
         BigNumber number ->
             Html.node "cds-big-number"
@@ -2537,7 +2394,7 @@ view widget =
                 []
 
         Indicator indicator ->
-            Html.node "cds-icon-indicator" [ attribute "kind" (indicatorKind indicator.state), attribute "label" indicator.label ] []
+            Ui.blockHtml (Ui.Status.indicator (indicatorOf indicator.state) indicator.label)
 
         Form form ->
             Html.node "cds-form"
@@ -2545,17 +2402,18 @@ view widget =
                     (Maybe.map
                         (\submit ->
                             [ Html.Events.preventDefaultOn "keydown"
-                                (Decode.map3 (\pressed classes composing -> ( pressed, classes, composing ))
+                                (Decode.map3 (\pressed typed composing -> ( pressed, typed, composing ))
                                     (Decode.field "key" Decode.string)
-                                    (Decode.oneOf [ Decode.at [ "target", "className" ] Decode.string, Decode.succeed "" ])
+                                    (Decode.maybe (Decode.at [ "target", "dataset", "typed" ] Decode.string))
                                     (Decode.oneOf [ Decode.field "isComposing" Decode.bool, Decode.succeed False ])
                                     |> Decode.andThen
-                                        (\( pressed, classes, composing ) ->
-                                            if pressed == "Enter" && List.member "w-typed" (String.words classes) && not composing then
-                                                Decode.succeed ( submit, True )
+                                        (\( pressed, typed, composing ) ->
+                                            case ( pressed, typed, composing ) of
+                                                ( "Enter", Just _, False ) ->
+                                                    Decode.succeed ( submit, True )
 
-                                            else
-                                                Decode.fail pressed
+                                                _ ->
+                                                    Decode.fail pressed
                                         )
                                 )
                             ]
@@ -2563,7 +2421,7 @@ view widget =
                         form.submit
                     )
                 )
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-6" ] (List.map (\field -> Html.node "cds-form-item" [] [ view field ]) form.fields) ]
+                [ Ui.blockHtml (Ui.stack Ui.Vertical Ui.Spacing06 (List.map (\field -> Ui.embed (Html.node "cds-form-item" [] [ view field ])) form.fields)) ]
 
         Toolbar items ->
             Html.node "cds-table-toolbar"
@@ -2672,7 +2530,7 @@ pageHeader header =
                     (Html.div [ class "cds--page-header__content__title-wrapper" ]
                         [ Html.div [ class "cds--page-header__content__start" ]
                             [ Html.div [ class "cds--page-header__content__title-container" ]
-                                [ Html.h1 [ class "cds--page-header__content__title", attribute "title" header.title ] [ Html.text header.title ] ]
+                                [ Html.h1 [ class "cds--page-header__content__title" ] [ Html.text header.title ] ]
                             ]
                         , Html.div [ class "cds--page-header__content__page-actions" ] header.actions
                         ]
@@ -2747,8 +2605,8 @@ page density widget =
 
                     _ ->
                         Html.div [ class "w-page-bar" ]
-                            (List.map (\own -> Html.h2 [ class "cds--type-heading-compact-01 w-page-bar-title", attribute "title" own ] [ Html.text own ]) named
-                                ++ [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said", attribute "title" header.subtitle ] [ Html.text header.subtitle ]
+                            (List.map (\own -> Html.h2 [ class "cds--type-heading-compact-01 w-page-bar-title" ] [ Html.text own ]) named
+                                ++ [ Html.p [ class "cds--type-label-01 tone-muted w-page-bar-said" ] [ Html.text header.subtitle ]
                                    , Html.div [ class "w-page-bar-actions" ] (List.map (quiet "sm" "danger-tertiary" "primary") header.actions)
                                    ]
                             )
@@ -3263,7 +3121,46 @@ decoded depth wiring path =
                         Decode.map Radio (at 1 choice)
 
                     "Select" ->
-                        Decode.map Select (at 1 choice)
+                        Decode.map2 (\found helper -> Select { choice = found, helper = helper }) (at 1 choice) (at 1 (Decode.oneOf [ text "helper", Decode.succeed "" ]))
+
+                    "TableSearch" ->
+                        Decode.map TableSearch (at 1 Decode.string)
+
+                    "DataTable" ->
+                        at 1
+                            (Decode.map6
+                                (\title description toolbar names rows pick ->
+                                    DataTable { title = title, description = description, toolbar = toolbar, columns = names, rows = rows, pick = pick, density = hooks.density }
+                                )
+                                (text "title")
+                                (text "description")
+                                (Decode.field "toolbar" (children [ int 1, key "toolbar" ]))
+                                (strings "columns")
+                                (Decode.field "rows" (indexed (\row -> Decode.map2 Tuple.pair (text "key") (Decode.field "cells" (indexed (\at_ -> child [ int 1, key "rows", int row, key "cells", int at_ ]))))))
+                                (Decode.field "selection"
+                                    (Decode.oneOf
+                                        [ at 1
+                                            (Decode.map2
+                                                (\host fallback ->
+                                                    Maybe.withDefault NoRowPick
+                                                        (Maybe.map
+                                                            (\compositor ->
+                                                                RowPicked
+                                                                    { picked = Maybe.withDefault fallback (Maybe.andThen (\found -> if String.isEmpty found then Nothing else Just found) (compositor.chosen host))
+                                                                    , onPick = \row -> compositor.act (Choose host row)
+                                                                    }
+                                                            )
+                                                            wiring.compositor
+                                                        )
+                                                )
+                                                (text "host")
+                                                (text "fallback")
+                                            )
+                                        , Decode.succeed NoRowPick
+                                        ]
+                                    )
+                                )
+                            )
 
                     "Dropdown" ->
                         Decode.map Dropdown (at 1 choice)
@@ -4671,6 +4568,110 @@ toneName tone =
             "tone-danger"
 
 
+toneColor : Tone -> Ui.Text.Color
+toneColor tone =
+    case tone of
+        Normal ->
+            Ui.Text.Primary
+
+        Muted ->
+            Ui.Text.Secondary
+
+        Accent ->
+            Ui.Text.LinkColor
+
+        Good ->
+            Ui.Text.SuccessColor
+
+        Attention ->
+            Ui.Text.WarningColor
+
+        Danger ->
+            Ui.Text.ErrorColor
+
+
+tagColor : Color -> Ui.Tag.Color
+tagColor color =
+    case color of
+        Red ->
+            Ui.Tag.Red
+
+        Magenta ->
+            Ui.Tag.Magenta
+
+        Purple ->
+            Ui.Tag.Purple
+
+        Blue ->
+            Ui.Tag.Blue
+
+        Cyan ->
+            Ui.Tag.Cyan
+
+        Teal ->
+            Ui.Tag.Teal
+
+        Green ->
+            Ui.Tag.Green
+
+        Gray ->
+            Ui.Tag.Gray
+
+        CoolGray ->
+            Ui.Tag.CoolGray
+
+        WarmGray ->
+            Ui.Tag.WarmGray
+
+
+supportKind : Support -> Ui.Notification.Kind
+supportKind support =
+    case support of
+        Info ->
+            Ui.Notification.Info
+
+        Success ->
+            Ui.Notification.Success
+
+        Warning ->
+            Ui.Notification.Warning
+
+        Error ->
+            Ui.Notification.Error
+
+
+largeSpan : Int -> Ui.Large
+largeSpan span =
+    Maybe.withDefault Ui.Lg16
+        (List.head
+            (List.drop (clamp 1 16 span - 1)
+                [ Ui.Lg1, Ui.Lg2, Ui.Lg3, Ui.Lg4, Ui.Lg5, Ui.Lg6, Ui.Lg7, Ui.Lg8, Ui.Lg9, Ui.Lg10, Ui.Lg11, Ui.Lg12, Ui.Lg13, Ui.Lg14, Ui.Lg15, Ui.Lg16 ]
+            )
+        )
+
+
+indicatorOf : State -> Ui.Status.Indicator
+indicatorOf state =
+    case state of
+        Running ->
+            Ui.Status.InProgress
+
+        Queued ->
+            Ui.Status.Pending
+
+        Done ->
+            Ui.Status.Succeeded
+
+        NeedsYou ->
+            Ui.Status.CautionMajor
+
+        Failed ->
+            Ui.Status.FailedIndicator
+
+        Stopped ->
+            Ui.Status.Incomplete
+
+
 supportName : Support -> String
 supportName support =
     case support of
@@ -4762,6 +4763,6 @@ statusTag state label =
                 )
                 []
             ]
-        , Html.span [ class "cds--tag__label", attribute "title" label ] [ Html.text label ]
+        , Html.span [ class "cds--tag__label" ] [ Html.text label ]
         ]
 

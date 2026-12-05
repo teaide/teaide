@@ -182,7 +182,7 @@ const classic = [
     name: "review screen",
     open: async (page) => {
       await agentPane(page);
-      await page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" }).first().evaluate((button) => button.click());
+      await page.locator('.wb-view[data-view="agent"] cds-button[kind="ghost"][size="sm"]', { hasText: "Review the change" }).first().evaluate((button) => button.click());
       await front(page, "editors");
       await page.waitForSelector(".wb-layer .wb-document:not([hidden]) .wb-review .wb-review-file", { timeout: 10000 });
     },
@@ -281,7 +281,7 @@ const tiles = [
       await page.locator("[data-start-home]").click();
       await page.locator("[data-start-all]").click();
       await page.locator('.st-apps .st-entry[data-entry="view:integrations"] .st-entry-open').click();
-      await page.waitForSelector('.wb-layer > [data-surface="view:integrations"] cds-tabs', { timeout: 20000 });
+      await page.waitForSelector('.wb-layer > [data-surface="view:integrations"] cds-table', { timeout: 20000 });
       await settled(page, () => !document.querySelector('.wb-layer > [data-surface="view:integrations"] .cds--skeleton'), null, 5000);
     },
     root: ".wb.st",
@@ -342,7 +342,7 @@ const sweep = async (page, width, list) => {
   await page.keyboard.type("Please tidy the report and note when it runs");
   await page.keyboard.press("Enter");
   const asked = await page.locator('.wb-view[data-view="agent"] .w-spotlight').first().waitFor({ timeout: 60000 }).then(() => true, () => false);
-  const staged = await page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" }).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
+  const staged = await page.locator('.wb-view[data-view="agent"] cds-button[kind="ghost"][size="sm"]', { hasText: "Review the change" }).first().waitFor({ timeout: 60000 }).then(() => true, () => false);
   if (!asked || !staged) failures.push(`the replayed goal ${asked ? "" : "asks no question"}${!asked && !staged ? " and " : ""}${staged ? "" : "stages no change"}`);
   const install = await command(page, "Open the IDE Store")
     .then(() => page.locator('#store .store-row[data-app="snake"] .store-row-main').click({ timeout: 20000 }))

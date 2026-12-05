@@ -56,6 +56,12 @@ import Typing
 import Threads
 import Tiles
 import Tiling
+import Ui
+import Ui.Content
+import Ui.Notification
+import Ui.Products
+import Ui.Tag
+import Ui.Text
 import Widget exposing (Access(..), Direction(..), Tone(..), Widget(..))
 
 
@@ -273,6 +279,13 @@ type Hosting
 type Sight
     = Unseen
     | Seen
+
+
+{-| Who wrote a widget: an agent, for a goal (it carries the AI label), or the person.
+-}
+type Maker
+    = ByAgent Protocol.GoalId
+    | ByPerson
 
 
 type Socket
@@ -3990,7 +4003,14 @@ startEvent event model =
                             ( chosen, Cmd.batch [ focus, choosing ] )
 
                         else if String.startsWith "integration:" key then
-                            shownAs key "view:integrations"
+                            let
+                                ( shown, focus ) =
+                                    shownAs key "view:integrations"
+
+                                ( chosen, choosing ) =
+                                    rearranged "" [ Arrange.Picked "IdeIntegrations/integration" (String.dropLeft 12 key) ] shown
+                            in
+                            ( chosen, Cmd.batch [ focus, choosing ] )
 
                         else if String.startsWith "view:" key then
                             case Chrome.opening (String.dropLeft 5 key) now.desktop of
@@ -9018,44 +9038,7 @@ workbench model =
                 , drawn =
                     case model.mobile.screen of
                         Mobile.Widgets ->
-                            if List.isEmpty cards then
-                                Html.div [ class "board-empty" ]
-                                    [ Html.node "clabs-empty-state"
-                                        [ attribute "title" "No widgets yet"
-                                        , attribute "subtitle" "Put an .elm file into widgets/ or ask the model for one from your computer."
-                                        , attribute "kind" "noData"
-                                        , attribute "size" "lg"
-                                        ]
-                                        []
-                                    ]
-
-                            else
-                                Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
-                                    [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
-                                        [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid mobile-widgets" ]
-                                            (List.map
-                                                (\hosted ->
-                                                    Html.Lazy.lazy5 card
-                                                        model.catalog
-                                                        model.local
-                                                        (if List.member Protocol.Embeds hosted.parts then
-                                                            model.board.hosted
-
-                                                         else
-                                                            Dict.empty
-                                                        )
-                                                        (if List.member hosted.id model.revealed then
-                                                            Seen
-
-                                                         else
-                                                            Unseen
-                                                        )
-                                                        hosted
-                                                )
-                                                cards
-                                            )
-                                        ]
-                                    ]
+                            gallery model cards
 
                         Mobile.Machines ->
                             Html.map FromHosts (Html.Split.view Hosts.skeleton Hosts.view model.hosts)
@@ -9435,55 +9418,65 @@ gallery : Model -> List Hosted -> Html Msg
 gallery model cards =
     if List.isEmpty cards then
         Html.div [ class "board-empty" ]
-            [ Html.node "clabs-empty-state"
-                [ attribute "title" "No widgets yet"
-                , attribute "subtitle"
-                    ("Put an .elm file into widgets/, or ask for one in the composer (“widget: …” or “make a … widget”) and the model writes it into your own TeaIDE. "
-                        ++ (case model.workspace of
-                                Builtin ->
-                                    "Screens appear in the side navigation."
+            [ Ui.blockHtml
+                (Ui.Products.emptyState Ui.Products.NoData
+                    Ui.Products.LargeEmpty
+                    Ui.Products.Illustrated
+                    { title = "No widgets yet"
+                    , subtitle =
+                        "Put an .elm file into widgets/, or ask for one in the composer (“widget: …” or “make a … widget”) and the model writes it into your own TeaIDE. "
+                            ++ (case model.workspace of
+                                    Builtin ->
+                                        "Screens appear in the side navigation."
 
-                                Packed _ ->
-                                    "Screens are listed in the Widgets view, and the palette's Show commands open them."
-                           )
-                    )
-                , attribute "kind" "noData"
-                , attribute "size" "lg"
-                ]
-                []
+                                    Packed _ ->
+                                        "Screens are listed in the Widgets view, and the palette's Show commands open them."
+                               )
+                    , actions = []
+                    , links = []
+                    }
+                )
             ]
 
     else
-        Html.div [ class "cds--css-grid cds--css-grid--full-width cds--css-grid--narrow w-page-body" ]
-            [ Html.div [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-16" ]
-                [ Html.div [ class "cds--subgrid cds--subgrid--narrow cds--subgrid--with-row-gap w-grid" ]
-                    (List.map
-                        (\hosted ->
-                            Html.Lazy.lazy5 card
-                                model.catalog
-                                model.local
-                                (if List.member Protocol.Embeds hosted.parts then
-                                    model.board.hosted
+        Ui.gridHtml
+            (Ui.grid Ui.Narrow
+                Ui.FullWidth
+                [ Ui.column (Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg16)
+                    [ Ui.nestedGrid Ui.Narrow
+                        (List.map
+                            (\hosted ->
+                                Ui.column (Ui.Spans Ui.Sm4 Ui.Md8 Ui.Lg8)
+                                    [ Ui.embed
+                                        (Html.Lazy.lazy6 card
+                                            model.catalog
+                                            model.local
+                                            (if List.member Protocol.Embeds hosted.parts then
+                                                model.board.hosted
 
-                                 else
-                                    Dict.empty
-                                )
-                                (if List.member hosted.id model.revealed then
-                                    Seen
+                                             else
+                                                Dict.empty
+                                            )
+                                            (if List.member hosted.id model.revealed then
+                                                Seen
 
-                                 else
-                                    Unseen
-                                )
-                                hosted
+                                             else
+                                                Unseen
+                                            )
+                                            (Maybe.withDefault ByPerson (Maybe.map ByAgent (Dict.get (Protocol.widgetIdToString hosted.id) model.board.made)))
+                                            hosted
+                                        )
+                                    ]
+                            )
+                            cards
                         )
-                        cards
-                    )
+                    ]
                 ]
-            ]
+            )
 
 
-card : Decode.Value -> Widget.Local -> Dict String Hosted -> Sight -> Hosted -> Html Msg
-card catalog local all sight hosted =
+card : Decode.Value -> Widget.Local -> Dict String Hosted -> Sight -> Maker -> Hosted -> Html Msg
+card catalog local all sight maker hosted =
     let
         key =
             property "key" (Encode.string (Protocol.widgetIdToString hosted.id))
@@ -9530,29 +9523,44 @@ card catalog local all sight hosted =
                     )
     in
     Html.div
-        [ class "cds--css-grid-column cds--sm:col-span-4 cds--md:col-span-8 cds--lg:col-span-8" ]
-        [ Html.div
-            [ class
-                (case sight of
-                    Seen ->
-                        "cds--tile w-tile hosted"
+        [ class
+            (case sight of
+                Seen ->
+                    "cds--tile hosted"
 
-                    Unseen ->
-                        "cds--tile w-tile hosted w-card-unseen"
-                )
-            , id ("w-" ++ Protocol.widgetIdToString hosted.id)
-            ]
-            [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-5" ]
-                [ Html.div [ class "cds--stack-horizontal cds--stack-scale-3" ]
-                    (Html.h3 [ class "cds--type-heading-compact-02" ] [ Html.text title ]
-                        :: List.map
-                            (\source -> Html.div [ class "cds--tag cds--tag--sm cds--tag--outline" ] [ Html.span [ class "cds--tag__label" ] [ Html.text source ] ])
-                            (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
-                        ++ comments
-                    )
-                , Html.div [ class "w-card-scroll" ] [ content ]
+                Unseen ->
+                    "cds--tile hosted w-card-unseen"
+            )
+        , id ("w-" ++ Protocol.widgetIdToString hosted.id)
+        ]
+        [ Ui.blockHtml
+            (Ui.layer Ui.Two
+                Ui.Transparent
+                [ Ui.stack Ui.Vertical
+                    Ui.Spacing05
+                    [ Ui.stack Ui.Horizontal
+                        Ui.Spacing03
+                        (Ui.Text.heading Ui.Text.H3 Ui.Text.HeadingCompact02 title
+                            :: (case maker of
+                                    ByAgent goal ->
+                                        [ Ui.Content.aiLabel Ui.Content.Below
+                                            { label = "AI"
+                                            , title = "Made by an agent"
+                                            , body = "An agent wrote this widget for the goal " ++ Protocol.goalIdToString goal ++ "; its file is yours to read and change."
+                                            }
+                                        ]
+
+                                    ByPerson ->
+                                        []
+                               )
+                            ++ List.map (Ui.Tag.view Ui.Tag.Small Ui.Tag.Outline)
+                                (List.filter (\source -> not (String.isEmpty source)) (List.map String.trim (String.split "," hosted.source)))
+                            ++ List.map Ui.embed comments
+                        )
+                    , Ui.embed (Html.div [ class "w-card-scroll" ] [ content ])
+                    ]
                 ]
-            ]
+            )
         ]
 
 
@@ -9656,13 +9664,16 @@ hooks density =
 drawn : Drawing -> String -> Hosted -> Widget Msg
 drawn drawing scope hosted =
     let
+        building =
+            Stack Column [ InlineLoading { state = Widget.Active, label = "Building " ++ hosted.title }, Skeleton 4 ]
+
         own =
             case ( hosted.shown, hosted.tree ) of
                 ( Building, Nothing ) ->
-                    Skeleton 4
+                    building
 
                 ( Board.Live, Nothing ) ->
-                    Skeleton 4
+                    building
 
                 ( Building, Just tree ) ->
                     wired drawing scope hosted tree
@@ -9671,10 +9682,16 @@ drawn drawing scope hosted =
                     wired drawing scope hosted tree
 
                 ( Kept _, Nothing ) ->
-                    Skeleton 4
+                    building
 
                 ( Board.Waiting integration, _ ) ->
-                    Status Widget.Queued ("Waiting for " ++ integration ++ " to connect")
+                    EmptyState
+                        { kind = Widget.NoNotifications
+                        , title = "Waiting for " ++ integration
+                        , text = hosted.title ++ " reads " ++ integration ++ ", which is not connected yet. It draws as soon as " ++ integration ++ " connects."
+                        , actions = [ Button { label = "Turn on", tone = Normal, onPress = Acted (Widget.InOrder [ Widget.ShowView "integrations", Widget.Choose "IdeIntegrations/integration" integration ]) } ]
+                        , density = Widget.Dense
+                        }
 
                 ( Kept failure, Just tree ) ->
                     Stack Column
@@ -9683,15 +9700,29 @@ drawn drawing scope hosted =
                         ]
 
                 ( Broken failure, _ ) ->
+                    let
+                        file =
+                            "widgets/" ++ Protocol.widgetIdToString hosted.id ++ ".elm"
+
+                        failed title subtitle =
+                            Native
+                                (Ui.blockHtml
+                                    (Ui.Notification.actionableBlock Ui.Notification.Error
+                                        Ui.Notification.LowContrast
+                                        Ui.Notification.Persistent
+                                        { title = title, subtitle = subtitle, action = "Open " ++ file, onAction = Acted (Widget.OpenRef (Widget.FileRef file)) }
+                                    )
+                                )
+                    in
                     case failure of
                         Protocol.CompileFailed compiled ->
                             Stack Column
-                                [ Notification { kind = Widget.Error, title = "The widget did not build", subtitle = "Fix the file and save it; the compiler report is below." }
+                                [ failed "The widget did not build" "Fix the file and save it; the compiler report is below."
                                 , Code compiled.report
                                 ]
 
                         _ ->
-                            Notification { kind = Widget.Error, title = "The widget stopped", subtitle = failureText failure }
+                            failed "The widget stopped" (failureText failure)
 
         mounts =
             case hosted.offline of

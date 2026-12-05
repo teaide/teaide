@@ -99,7 +99,7 @@ canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board
 canvas goals agents diffs decisions consents conflicts order =
     let
         board =
-            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty }
+            { last = 0, goals = goals, agents = agents, tokens = 0, diffs = diffs, decisions = decisions, consents = consents, conflicts = conflicts, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = order, hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty }
 
         courseOf goalId =
             List.head

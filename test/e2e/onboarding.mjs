@@ -183,20 +183,20 @@ check("the Tour layout opens on its first stop", !!(await until(async () => /One
 const stops = ["Routes and handlers", "Where the risk is", "Types that travel", "Who owns what"];
 let toured = true;
 for (const title of stops) {
-  await sam.locator(".w-act", { hasText: "Next" }).first().click();
+  await sam.locator('cds-button[kind="ghost"][size="sm"]', { hasText: "Next" }).first().click();
   toured = toured && !!(await until(async () => new RegExp(title).test(await drawnBy(sam, "Tour")), 10000));
 }
 check("Next moves through every stop", toured, (await drawnBy(sam, "Tour")).slice(0, 120));
 check("each stop opens its widget beside the note", await sam.evaluate(() => ["Modules", "Routes", "Hotspots", "TypeUsage"].every((name) => !!document.querySelector(`x-surface[surface="${name}"]`))));
 await shoot(sam, "tour");
-await sam.locator(".w-act", { hasText: "Finish the tour" }).first().click();
+await sam.locator('cds-button[kind="ghost"][size="sm"]', { hasText: "Finish the tour" }).first().click();
 check("finishing says the tour is done", !!(await until(async () => /You have seen the codebase/.test(await drawnBy(sam, "Tour")), 10000)));
 check(
   "the journal keeps the last pick of the tour",
   !!(await until(async () => logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "picked" && change.host === "Tour/step" && change.item === "done")), 10000)),
 );
 mark("tour taken");
-await sam.locator(".w-act", { hasText: "Back to Welcome" }).first().click();
+await sam.locator('cds-button[kind="ghost"][size="sm"]', { hasText: "Back to Welcome" }).first().click();
 
 // The mentor: Ask mode, answered from the team's shared thread and the code, with sources that open.
 const line = await chrome.composer(sam);

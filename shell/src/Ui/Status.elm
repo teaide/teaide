@@ -1,4 +1,4 @@
-module Ui.Status exposing (Loading(..), ProgressSize(..), SkeletonKind(..), inlineLoading, progress, skeleton)
+module Ui.Status exposing (Indicator(..), Loading(..), ProgressSize(..), SkeletonKind(..), indicator, inlineLoading, progress, skeleton)
 
 {-| Carbon's loading states (C-LOADING, C-SKELETON, C-PROGRESS, C-P-LOADING): bounded, and saying what they wait for.
 -}
@@ -17,11 +17,29 @@ type Loading
     | Inactive
 
 
-{-| A skeleton's shape: one line of text, or a heading.
+{-| A skeleton's shape: one line of text, a heading, or a paragraph of this many lines.
 -}
 type SkeletonKind
     = Line
     | Heading
+    | Paragraph Int
+
+
+{-| The icon indicator's kinds (C-P-STATUS): an icon and a colour per state, always beside its label.
+-}
+type Indicator
+    = FailedIndicator
+    | CautionMajor
+    | CautionMinor
+    | Undefined
+    | Succeeded
+    | NormalIndicator
+    | InProgress
+    | Incomplete
+    | NotStarted
+    | Pending
+    | Unknown
+    | Informative
 
 
 {-| Carbon's progress bar heights: small 4 px and big 8 px.
@@ -54,6 +72,54 @@ inlineLoading loading label =
         )
 
 
+indicator : Indicator -> String -> Ui.Block msg
+indicator kind label =
+    Ui.embed
+        (Html.node "cds-icon-indicator"
+            [ attribute "kind"
+                (case kind of
+                    FailedIndicator ->
+                        "failed"
+
+                    CautionMajor ->
+                        "caution-major"
+
+                    CautionMinor ->
+                        "caution-minor"
+
+                    Undefined ->
+                        "undefined"
+
+                    Succeeded ->
+                        "succeeded"
+
+                    NormalIndicator ->
+                        "normal"
+
+                    InProgress ->
+                        "in-progress"
+
+                    Incomplete ->
+                        "incomplete"
+
+                    NotStarted ->
+                        "not-started"
+
+                    Pending ->
+                        "pending"
+
+                    Unknown ->
+                        "unknown"
+
+                    Informative ->
+                        "informative"
+                )
+            , attribute "label" label
+            ]
+            []
+        )
+
+
 skeleton : SkeletonKind -> Ui.Block msg
 skeleton kind =
     Ui.embed
@@ -64,6 +130,9 @@ skeleton kind =
 
                 Heading ->
                     [ attribute "type" "heading" ]
+
+                Paragraph lines ->
+                    [ attribute "paragraph" "", attribute "line-count" (String.fromInt (max 1 lines)) ]
             )
             []
         )

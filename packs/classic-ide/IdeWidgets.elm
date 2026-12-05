@@ -59,9 +59,16 @@ view widgets =
             List.filter (\hosted -> hosted.shape == Bus.Card) widgets
     in
     Widget.column
-        [ Widget.paneBar [ Widget.iconButton Widget.ViewIcon "Every widget as a card" (Open Gallery), Widget.iconButton Widget.DashboardIcon "Screens layout" (Switch "Screens") ]
-        , Widget.label ("Screens · " ++ String.fromInt (List.length screens))
-        , Widget.column (List.map row screens)
-        , Widget.label ("Widgets · " ++ String.fromInt (List.length cards))
-        , Widget.column (List.map row cards)
-        ]
+        (Widget.paneBar [ Widget.iconButton Widget.ViewIcon "Every widget as a card" (Open Gallery), Widget.iconButton Widget.DashboardIcon "Screens layout" (Switch "Screens") ]
+            :: (case widgets of
+                    [] ->
+                        [ Widget.emptyState Widget.NoData "No widgets yet" "Put an .elm file into widgets/, or ask an agent for one; it shows here as it builds." [] ]
+
+                    _ ->
+                        [ Widget.label ("Screens · " ++ String.fromInt (List.length screens))
+                        , Widget.column (List.map row screens)
+                        , Widget.label ("Widgets · " ++ String.fromInt (List.length cards))
+                        , Widget.column (List.map row cards)
+                        ]
+               )
+        )

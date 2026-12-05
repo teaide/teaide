@@ -51,7 +51,7 @@ for (const width of [1440, 390, 320]) {
     }
     await link.click();
   }
-  const field = page.locator(`${screen} cds-text-input.w-typed input`);
+  const field = page.locator(`${screen} cds-text-input[data-typed] input`);
   const shown = await field.waitFor({ timeout: 30000 }).then(() => true, () => false);
   check(`${width}: the todo form shows`, shown);
   if (!shown) {

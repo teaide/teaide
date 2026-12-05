@@ -257,12 +257,13 @@ type alias Board =
     , shots : List Shot
     , pins : List GoalId
     , wheels : Dict String Wheel
+    , made : Dict String GoalId
     }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty }
 
 
 {-| A file a diff carries without its bytes, said in words: what it is, its size and digest.
@@ -760,8 +761,8 @@ settle body board =
                 Protocol.ThreadSession _ ->
                     board
 
-        WidgetMade _ ->
-            board
+        WidgetMade widget ->
+            { board | made = Dict.insert (widgetIdToString widget.widget) widget.goal board.made }
 
         GoalArranged arranged ->
             goalOf arranged.goal (\g -> { g | arranged = Standing })

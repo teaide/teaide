@@ -661,7 +661,7 @@ if (chrome.packed && !mobile) {
   if (await settled(() => !!document.querySelector('.wb-view[data-view="agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])'), null, demo.wait * 3)) await examine("pack-question");
   const ruling = page.locator('.wb-view[data-view="agent"] .w-callout .wb-ruling:not([data-ruling^="Stop"])').first();
   if (await ruling.count()) await ruling.click();
-  const review = page.locator('.wb-view[data-view="agent"] .w-act', { hasText: "Review the change" });
+  const review = page.locator('.wb-view[data-view="agent"] cds-button[kind="ghost"][size="sm"]', { hasText: "Review the change" });
   if (await review.first().waitFor({ timeout: demo.wait * 6 }).then(() => true, () => false)) {
     await review.first().click();
     await settled(() => !!document.querySelector(".wb-document:not([hidden]) .wb-review-file x-diff .cm-content"), null, 10000);

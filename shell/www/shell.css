@@ -30,7 +30,6 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .w-page { display: flex; flex-direction: column; flex: 1 0 auto; }
 .w-page > .cds--page-header { flex: none; }
 .w-page-body { padding-block: var(--cds-spacing-05) var(--cds-spacing-09); }
-.w-page-tags { margin-block-start: var(--cds-spacing-05); }
 .w-page-canvas { flex: 1 1 0; min-block-size: 24rem; display: flex; }
 .w-page-canvas > x-canvas { flex: 1; block-size: auto; }
 .w-page-fill { flex: 1 1 0; min-block-size: 24rem; display: flex; flex-direction: column; gap: var(--cds-spacing-05); padding: var(--cds-spacing-05); }
@@ -39,10 +38,9 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 /* The 2x grid: cells never grow past their track, 16 columns on lg, 8 on md, 4 on sm. A card keeps the height of its
    content instead of stretching empty to its tallest neighbour; only a row of plain tiles (KPIs) shares its height */
 .cds--css-grid-column, .cds--subgrid { min-inline-size: 0; }
-.w-grid { --cds-grid-mode-start: 0rem; --cds-grid-mode-end: 1rem; --cds-grid-columns: 4; align-items: start; }
-@media (min-width: 42rem) { .w-grid { --cds-grid-columns: 8; } }
-@media (min-width: 66rem) { .w-grid { --cds-grid-columns: 16; } }
-.w-grid-even { align-items: stretch; }
+.ui-grid > .cds--subgrid { --cds-grid-columns: 4; align-items: start; }
+@media (min-width: 42rem) { .ui-grid > .cds--subgrid { --cds-grid-columns: 8; } }
+@media (min-width: 66rem) { .ui-grid > .cds--subgrid { --cds-grid-columns: 16; } }
 
 /* Widget.labelled: a row a lane, as tall as the widget's pitch, down the left of its body (a chart); the column as wide
    as its longest row and at most half the frame, the notes in a column of their own, a long label ellipsised
@@ -53,18 +51,16 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .w-labelled-label { min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; color: var(--cds-text-primary); }
 .w-labelled-note { color: var(--cds-text-secondary); }
 .w-labelled-body { min-inline-size: 0; }
-.w-grid-even > .cds--css-grid-column > .cds--tile, .w-grid-even > .cds--css-grid-column > cds-tile { box-sizing: border-box; block-size: 100%; }
-/* A grid nested in a card or a canvas node follows the width it has, not the window's: md's mapping below 50 rem (the
-   narrowest page at lg: 66 rem less the 16 rem side nav), sm's below 24 rem */
-.w-grid-frame { container: w-grid / inline-size; }
-@container w-grid (max-width: 50rem) {
-  .w-grid { --cds-grid-columns: 8; }
-  .w-grid > .w-wide { grid-column: span 8 / span 8; }
-  .w-grid > .w-narrow { grid-column: span 4 / span 4; }
+/* A widget's grid follows the width its host gives it, not the window's: md's mapping below 50 rem (the narrowest page
+   at lg: 66 rem less the 16 rem side nav), one column below 30 rem */
+.ui-grid { container: ui-grid / inline-size; }
+@container ui-grid (max-width: 50rem) {
+  .ui-grid > .cds--subgrid { --cds-grid-columns: 8; }
+  .ui-grid > .cds--subgrid > .cds--md\:col-span-8 { grid-column: span 8 / span 8; }
+  .ui-grid > .cds--subgrid > .cds--md\:col-span-4 { grid-column: span 4 / span 4; }
 }
-@container w-grid (max-width: 24rem) {
-  .w-grid { --cds-grid-columns: 4; }
-  .w-grid > .w-wide, .w-grid > .w-narrow { grid-column: span 4 / span 4; }
+@container ui-grid (max-width: 30rem) {
+  .ui-grid > .cds--subgrid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
 
 /* Stacks: a column never grows past its container; a row wraps instead of overflowing */
@@ -72,19 +68,14 @@ cds-header-panel.notices-panel { inline-size: 24rem; max-inline-size: 100vw; ove
 .cds--stack-horizontal { display: inline-flex; flex-wrap: wrap; align-items: center; row-gap: var(--cds-stack-gap); max-inline-size: 100%; }
 .cds--stack-horizontal > * { min-inline-size: 0; }
 .cds--stack-vertical > .cds--stack-horizontal { justify-self: start; }
-.cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { display: flex; flex-wrap: nowrap; align-items: end; }
-.cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 0; }
-.cds--stack-vertical > .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { justify-self: stretch; }
+.cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input) { flex: 1 1 0; }
 .cds--stack-vertical > .cds--tag { justify-self: start; }
 
 /* Tiles and cards: a container takes the width its track gives it, never more; long words break inside it */
 .cds--tile, .cds--inline-notification { min-inline-size: 0; }
 .cds--tile { overflow-wrap: break-word; }
 .cds--progress-bar__label-text { white-space: normal; }
-.w-card-content { block-size: 100%; grid-template-rows: auto 1fr auto; }
-.w-card-footer { color: var(--cds-text-secondary); flex-wrap: wrap; }
 /* A card's footer wraps its code like a table's cell does, so a long query stays inside a narrow card */
-.w-card-footer cds-code-snippet[type="inline"] { white-space: normal; overflow-wrap: anywhere; max-inline-size: 100%; }
 /* A card's body is bounded: past 40 rem it scrolls by itself (a region of its own, as an embedded surface is), so
    one long widget never makes the page many screens tall; tables and lists page before they get there */
 .w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
@@ -111,7 +102,6 @@ x-lazy { display: block; }
 .sk-item { display: flex; flex-direction: column; gap: var(--cds-spacing-03); padding-block: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
 /* A surface's marker for the display channel; it draws nothing (display.js). */
 x-surface { display: contents; }
-.w-unseen { block-size: var(--w-lazy-size, 32rem); max-block-size: 40rem; content-visibility: auto; }
 
 /* Agents board */
 .node { box-sizing: border-box; inline-size: 20rem; }
@@ -137,19 +127,18 @@ x-surface { display: contents; }
    column with any phrase wraps and shares the rest of the room; a token over 20 characters inside a phrase (an id, a
    metric, a URL) may break anywhere, so it does not hold its column wide. More than ten rows page with Carbon's pagination
    under the table. A table that still cannot fit scrolls sideways inside its card */
-.w-table { overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
-.w-table cds-table { inline-size: 100%; }
-.w-fit { white-space: nowrap; inline-size: 1%; }
-cds-table-header-cell.w-fit, .cds--structured-list-th.w-fit { white-space: normal; }
-.w-wrap { overflow-wrap: break-word; }
+cds-table { inline-size: 100%; overflow-x: auto; max-inline-size: 100%; container-type: inline-size; }
+cds-table :is(cds-table-header-cell, cds-table-cell) { white-space: nowrap; }
+/* A button in a row keeps the row at its Carbon height: the cell gives up its padding above and below */
+cds-table-cell:has(> cds-button) { padding-block: 0; vertical-align: middle; }
+/* A structured list's label column keeps its words whole; the value beside it wraps */
+cds-structured-list-row > cds-structured-list-cell:first-child { white-space: nowrap; }
+/* Rows past a table's page wait hidden (x-paged); Carbon's row display would show them */
+[data-paged][hidden] { display: none !important; }
 /* A link that names a place (a long path) breaks inside a narrow card instead of running past its edge */
 .cds--tile cds-link { overflow-wrap: anywhere; min-inline-size: 0; }
-.w-break { overflow-wrap: anywhere; }
-.w-clip { inline-size: auto; max-inline-size: min(12rem, 20cqi); vertical-align: bottom; }
 cds-code-snippet[type="inline"] { white-space: nowrap; }
-.w-wrap cds-code-snippet[type="inline"] { white-space: normal; }
 x-paged { display: block; }
-.w-paged-item[hidden] { display: none !important; }
 
 /* Embedded surfaces have a fixed block size and scroll themselves; on a page they fill it (.w-page-fill) */
 x-diff, x-editor, x-canvas, x-chart { display: block; }
@@ -245,7 +234,7 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .w-markdown { display: flex; flex-direction: column; gap: var(--cds-spacing-05); overflow-wrap: anywhere; }
 .w-markdown > * { margin: 0; }
 /* A widget embedded in a document keeps its own wrapping: column titles break between words, not inside one */
-.w-markdown .w-table { overflow-wrap: break-word; }
+.w-markdown cds-table { overflow-wrap: break-word; }
 .w-markdown ul, .w-markdown ol { padding-inline-start: var(--cds-spacing-06); }
 .w-md-code { font-family: 'IBM Plex Mono', monospace; font-size: 0.875em; background: var(--cds-layer-02); padding: 0 var(--cds-spacing-02); }
 .w-md-pre { margin: 0; padding: var(--cds-spacing-04); background: var(--cds-layer-02); font-family: 'IBM Plex Mono', monospace; white-space: pre; overflow-x: auto; }

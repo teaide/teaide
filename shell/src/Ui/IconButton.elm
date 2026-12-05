@@ -1,4 +1,4 @@
-module Ui.IconButton exposing (Align(..), Kind(..), Size(..), view)
+module Ui.IconButton exposing (Align(..), Kind(..), Size(..), inert, view)
 
 {-| Carbon's icon button, always with its Carbon tooltip naming the action (C-ICONBTN, C-TOOLTIP).
 -}
@@ -42,9 +42,19 @@ type Align
 
 view : Kind -> Size -> Align -> { glyph : String, label : String, onPress : msg } -> Ui.Block msg
 view kind size align button =
+    drawn kind size align [ Html.Events.onClick button.onPress ] { glyph = button.glyph, label = button.label }
+
+
+inert : Kind -> Size -> Align -> { glyph : String, label : String } -> Ui.Block msg
+inert kind size align button =
+    drawn kind size align [ attribute "disabled" "" ] button
+
+
+drawn : Kind -> Size -> Align -> List (Html.Attribute msg) -> { glyph : String, label : String } -> Ui.Block msg
+drawn kind size align pressing button =
     Ui.embed
         (Html.node "cds-icon-button"
-            [ attribute "kind"
+            ([ attribute "kind"
                 (case kind of
                     Ghost ->
                         "ghost"
@@ -95,8 +105,9 @@ view kind size align button =
                     Right ->
                         "right"
                 )
-            , Html.Events.onClick button.onPress
-            ]
+             ]
+                ++ pressing
+            )
             [ Html.node "x-icon" [ Html.Attributes.property "glyph" (Json.Encode.string button.glyph), attribute "slot" "icon" ] []
             , Html.node "span" [ attribute "slot" "tooltip-content" ] [ Html.text button.label ]
             ]

@@ -24,6 +24,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `Glyph` | Icon (`@carbon/icons`, 16 px) | C-ICON |
 | `Status`, `Indicator` | Status indicator (`cds-icon-indicator`, icon + label) | C-P-STATUS |
 | `Table`, `KeyedTable` | Data table (`cds-table`) | C-TABLE |
+| `DataTable` (`dataTable`, `choiceTable`), `TableSearch` | Data table with its title, description and toolbar; `choiceTable` is the radio-selectable table whose pick goes under a host key (`Action.Choose`); `tableSearch` is the toolbar's search, which filters the rows itself | C-TABLE |
 | `StructuredList` | Structured list (`cds-structured-list`) | C-SLIST |
 | `ContainedList`, `ListRow`, `Chat` | Contained list and its items (`cds-contained-list`) | C-CLIST |
 | `Bullets`, `Numbered` | Unordered and ordered list (`cds-unordered-list`, `cds-ordered-list`) | C-TYPE |
@@ -50,7 +51,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `Toggle`, `ControlledToggle` | Toggle | C-TOGGLE |
 | `Checkbox` | Checkbox | C-CHECK |
 | `Radio` | Radio button group | C-RADIO |
-| `Select` | Select | C-SELECT |
+| `Select` (`select`, `helpedSelect` with helper text) | Select | C-SELECT |
 | `Dropdown`, `ComboBox`, `MultiSelect` | Dropdown, combo box, multiselect | C-DROPDOWN |
 | `NumberInput` | Number input | C-NUMBER |
 | `Slider` | Slider (`cds-slider`) | C-FORM |

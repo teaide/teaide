@@ -33,6 +33,9 @@ import "@carbon/web-components/es/components/data-table/table-header-row.js";
 import "@carbon/web-components/es/components/data-table/table-row.js";
 import "@carbon/web-components/es/components/data-table/table-toolbar.js";
 import "@carbon/web-components/es/components/data-table/table-toolbar-content.js";
+import "@carbon/web-components/es/components/data-table/table-toolbar-search.js";
+import "@carbon/web-components/es/components/data-table/table-header-title.js";
+import "@carbon/web-components/es/components/data-table/table-header-description.js";
 import "@carbon/web-components/es/components/date-picker/date-picker.js";
 import "@carbon/web-components/es/components/date-picker/date-picker-input.js";
 import "@carbon/web-components/es/components/dropdown/index.js";
@@ -64,6 +67,7 @@ import "@carbon/web-components/es/components/notification/toast-notification.js"
 import "@carbon/web-components/es/components/number-input/index.js";
 import "@carbon/web-components/es/components/overflow-menu/index.js";
 import "@carbon/web-components/es/components/pagination/index.js";
+import "@carbon/web-components/es/components/password-input/index.js";
 import "@carbon/web-components/es/components/progress-bar/index.js";
 import "@carbon/web-components/es/components/progress-indicator/progress-indicator.js";
 import "@carbon/web-components/es/components/progress-indicator/progress-step.js";
@@ -137,6 +141,11 @@ customElements
   .get("cds-tree-node")
   .elementStyles.push(css`.cds--tree-node__label { padding-inline-end: var(--cds-spacing-05, 1rem) !important; inline-size: auto !important; }`);
 
+// The table toolbar's search widens over Carbon's moderate-01 (150 ms), not the 175 ms its stylesheet still says
+customElements
+  .get("cds-table-toolbar-search")
+  .elementStyles.push(css`:host(cds-table-toolbar-search) { transition: flex 150ms cubic-bezier(0.5, 0, 0.1, 1); }`);
+
 // The patches below hook Lit's update and updated, which run on every render: a custom element's connectedCallback is
 // read once, when the element is defined, so a patch of it would never run.
 
@@ -188,5 +197,34 @@ notification.updated = function (changed) {
   }
 };
 
+// A radio table's row draws its radio unchecked whatever the row's selected says (2.66): the row checks it, names its
+// group and labels it by the row's selection label
+const tableRow = customElements.get("cds-table-row").prototype;
+const tableRowUpdated = tableRow.updated;
+tableRow.updated = function (changed) {
+  tableRowUpdated?.call(this, changed);
+  const radio = this.shadowRoot?.querySelector("cds-radio-button[data-table]");
+  if (radio) {
+    radio.checked = !!this.selected;
+    radio.name = this.selectionName ?? "";
+    radio.labelText = this.selectionLabel ?? "";
+    radio.hideLabel = true;
+  }
+};
+
+// An empty state's title is a property only: reflected (Carbon Labs reflects it), it would be the host's native tooltip
+// (C-COMP-4), so a title attribute sets the property instead; its illustration follows the theme the shell set
+const emptyState = customElements.get("clabs-empty-state");
+emptyState.prototype.setAttribute = function (name, value) {
+  if (name !== "title") HTMLElement.prototype.setAttribute.call(this, name, value);
+  else if (this.title !== value) this.title = value;
+};
+const emptyWillUpdate = emptyState.prototype.willUpdate;
+emptyState.prototype.willUpdate = function (changed) {
+  emptyWillUpdate?.call(this, changed);
+  this.illustrationTheme = document.documentElement.dataset.theme === "g10" ? "light" : "dark";
+};
+
 // The shell's program may draw before this module runs: the elements it already made render once more, patched
-for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification")) element.requestUpdate?.();
+for (const element of document.querySelectorAll("cds-content-switcher, cds-button, cds-icon-button, cds-header-global-action, cds-actionable-notification, cds-table-row")) element.requestUpdate?.();
+for (const element of document.querySelectorAll("clabs-empty-state")) element.requestUpdate?.();

@@ -37,7 +37,7 @@ export const probe = ({ pane: selector, inset, top }) => {
     "x-editor, x-terminal, x-diff, .cm-editor, .xterm, .w-patch, svg, x-chart, .cds--chart-holder, iframe, x-canvas, canvas, cds-modal, cds-tooltip-content, cds-popover-content, .cds--popover-content, cds-toggletip-content, cds-overflow-menu-body, cds-menu, [role=tooltip], .w-preview-frame";
   const controls =
     "input:not([type=hidden]), textarea, select, img, video, button, .cds--btn, cds-button, cds-icon-button, cds-content-switcher, cds-dropdown, cds-select, cds-search, cds-text-input, cds-textarea, cds-number-input, cds-combo-box, cds-multi-select, cds-date-picker, cds-overflow-menu, cds-code-snippet, cds-table-toolbar, cds-checkbox, cds-radio-button, cds-toggle, cds-slider, cds-progress-bar, cds-inline-notification, cds-actionable-notification, cds-file-uploader";
-  const frames = ".cds--tile, .w-split-pane, .w-cds-tabs > .w-panel, .wb-document-page .w-grid > .cds--css-grid-column, .place .w-grid:not(.w-grid-even) > .cds--css-grid-column";
+  const frames = ".cds--tile, .w-split-pane, section[role=tabpanel], .wb-document-page .ui-grid > .cds--subgrid > .cds--css-grid-column, .place .ui-grid > .cds--subgrid > .cds--css-grid-column";
   const parentOf = (element) => element.assignedSlot ?? element.parentElement ?? element.getRootNode().host ?? null;
   const describe = (element) => {
     const parts = [];
@@ -204,7 +204,7 @@ export const probe = ({ pane: selector, inset, top }) => {
         const style = at.nodeType === 1 ? getComputedStyle(at) : null;
         sideways = !!style && /auto|scroll/.test(style.overflowX) && at.scrollWidth > at.clientWidth + 1;
       }
-      const flowing = frame.matches(".place .w-grid > .cds--css-grid-column");
+      const flowing = frame.matches(".place .ui-grid > .cds--subgrid > .cds--css-grid-column");
       const inner = flowing && edges.right < paneBox.right - inset;
       for (const rect of sideways ? [] : text.rects) {
         if (rect.left < clip.left - 1 || rect.right > clip.right + 1) continue;

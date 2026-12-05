@@ -1,5 +1,6 @@
 module IdeIntegrations exposing (main)
 
+import Bus
 import Integration
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -80,7 +81,12 @@ type Acting
 
 
 type alias Model =
-    { catalog : Catalog, making : Making, acting : Acting }
+    { catalog : Catalog, making : Making, acting : Acting, category : String }
+
+
+allCategories : String
+allCategories =
+    "All"
 
 
 type Msg
@@ -90,12 +96,13 @@ type Msg
     | Switch String String
     | Connect String
     | Acted String (Result String ())
+    | Category String
 
 
 main : Live.Program Model Msg (Widget.Widget Msg)
 main =
     Live.program
-        { init = ( { catalog = Waiting, making = Idle, acting = Quiet }, Cmd.none )
+        { init = ( { catalog = Waiting, making = Idle, acting = Quiet, category = allCategories }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Live.listen "integrations" Got
@@ -150,6 +157,9 @@ update msg model =
 
         Acted done (Err error) ->
             ( { model | acting = Undone done error }, Cmd.none )
+
+        Category picked ->
+            ( { model | category = picked }, Cmd.none )
 
 
 catalog : Decode.Value -> Catalog
@@ -248,31 +258,45 @@ view model =
                 []
                 integrations
 
-        linkTag link =
+        standing link =
             case link of
                 Starting ->
-                    Widget.tag Widget.Blue "starting"
+                    ( Bus.Running, "Starting", "Starting" )
 
                 Ready ->
-                    Widget.tag Widget.Green "running"
+                    ( Bus.Done, "On", "Connected" )
 
                 NeedsSecrets _ ->
-                    Widget.tag Widget.WarmGray "needs a secret"
+                    ( Bus.NeedsYou, "Secret", "Needs a secret" )
 
                 NeedsAuth _ ->
-                    Widget.tag Widget.Magenta "needs sign-in"
+                    ( Bus.NeedsYou, "Sign in", "Needs sign-in" )
 
                 Authorizing _ ->
-                    Widget.tag Widget.Blue "signing in"
+                    ( Bus.Running, "Signing", "Signing in" )
 
                 Broken _ ->
-                    Widget.tag Widget.Red "failed"
+                    ( Bus.Failed, "Failed", "Failed" )
 
                 Restarting _ ->
-                    Widget.tag Widget.Red "restarting"
+                    ( Bus.Failed, "Retrying", "Restarting" )
 
                 Disabled ->
-                    Widget.tag Widget.Gray "off"
+                    ( Bus.Stopped, "Off", "Off" )
+
+        shortly link =
+            let
+                ( state, word, _ ) =
+                    standing link
+            in
+            Widget.status state word
+
+        fully link =
+            let
+                ( state, _, words ) =
+                    standing link
+            in
+            Widget.status state words
 
         problem error =
             let
@@ -367,84 +391,116 @@ view model =
         modeTag mode =
             case mode of
                 Demo ->
-                    Widget.tag Widget.Purple "replay"
+                    Widget.tag Widget.Purple "Replay"
 
                 Real ->
-                    Widget.tag Widget.Teal "live"
+                    Widget.tag Widget.Teal "Live"
 
                 Unused ->
-                    Widget.tag Widget.CoolGray "unused"
+                    Widget.tag Widget.CoolGray "Unused"
 
-        accessTag access =
+        accessWord access =
             case access of
                 Reads ->
-                    Widget.tag Widget.Cyan "reads"
+                    "Reads"
 
                 Changes ->
-                    Widget.tag Widget.Magenta "changes"
+                    "Changes"
+
+        modeHelp mode =
+            case mode of
+                Demo ->
+                    "A recorded double answers; nothing leaves this machine"
+
+                Real ->
+                    "Its real server runs with your secrets"
+
+                Unused ->
+                    "Agents cannot reach it"
 
         tools integration =
             case integration.tools of
                 [] ->
-                    Widget.muted "Tools appear once connected"
+                    Widget.emptyState Widget.NoData "No tools yet" "Tools appear once it is connected." []
 
                 listed ->
-                    Widget.structuredList [ "Tool", "What it does", "" ]
+                    Widget.dataTable
+                        { title = "Tools"
+                        , description = "Each tool can become a widget of its own."
+                        , toolbar = [ Widget.tableSearch ("Search " ++ String.fromInt (List.length listed) ++ " tools") ]
+                        , columns = [ "Tool", "Access", "What it does", "" ]
+                        }
                         (List.map
                             (\one ->
-                                [ Widget.line [ Widget.text (String.join "_\u{200B}" (String.split "_" one.name)), accessTag one.access ]
-                                , Widget.text one.about
-                                , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
-                                ]
+                                ( one.name
+                                , [ Widget.code one.name
+                                  , Widget.text (accessWord one.access)
+                                  , if String.length one.about <= 56 then
+                                        Widget.text one.about
+
+                                    else
+                                        Widget.tooltip (String.trimRight (String.left 53 one.about) ++ "…") one.about
+                                  , Widget.tonedButton Widget.Normal "Make widget" (Make integration.name one.name)
+                                  ]
+                                )
                             )
                             listed
                         )
 
-        card integration =
-            Widget.tile
+        detail integration =
+            Widget.column
                 (List.concat
-                    [ [ Widget.line [ Widget.heading integration.title, linkTag integration.link, modeTag integration.mode ]
-                      , Widget.line
-                            [ Widget.muted "Module"
-                            , Widget.code integration.module_
-                            , Widget.select "Use"
-                                integration.modes
-                                (case integration.mode of
-                                    Demo ->
-                                        "demo"
-
-                                    Real ->
-                                        "live"
-
-                                    Unused ->
-                                        "off"
-                                )
-                                (Switch integration.name)
-                            ]
+                    [ [ Widget.heading integration.title
+                      , Widget.line (fully integration.link :: modeTag integration.mode :: List.map (Widget.tag Widget.WarmGray) integration.needs ++ [ Widget.tag Widget.Gray (String.fromInt (List.length integration.tools) ++ " tools") ])
                       ]
                     , linkRows integration
                     , List.map (\note -> Widget.notification Widget.Warning "Needs your attention" note) integration.notes
                     , liveSetup integration
-                    , if List.isEmpty integration.needs then
-                        []
+                    , [ Widget.grid
+                            [ ( 6
+                              , Widget.helpedSelect
+                                    { label = "Mode"
+                                    , helper = modeHelp integration.mode
+                                    , options = integration.modes
+                                    , selected =
+                                        case integration.mode of
+                                            Demo ->
+                                                "demo"
 
-                      else
-                        [ Widget.line (Widget.muted "Needs" :: List.map (Widget.tag Widget.WarmGray) integration.needs) ]
-                    , if integration.reach == "" then
-                        []
+                                            Real ->
+                                                "live"
 
-                      else
-                        [ Widget.tooltip "How it connects" integration.reach ]
-                    , if integration.docs == "" then
-                        []
+                                            Unused ->
+                                                "off"
+                                    }
+                                    (Switch integration.name)
+                              )
+                            , ( 10
+                              , Widget.column
+                                    [ Widget.label "How it connects"
+                                    , Widget.structuredList []
+                                        (List.filter (\cells -> List.length cells == 2)
+                                        [ [ Widget.text "Module", Widget.code integration.module_ ]
+                                        , if integration.reach == "" then
+                                            []
 
-                      else
-                        [ Widget.muted integration.docs ]
-                    , [ tools integration ]
+                                          else
+                                            [ Widget.text "Reach", Widget.text integration.reach ]
+                                        , if integration.docs == "" then
+                                            []
+
+                                          else
+                                            [ Widget.text "Docs", Widget.text integration.docs ]
+                                        ]
+                                        )
+                                    ]
+                              )
+                            ]
+                      , tools integration
+                      ]
                     ]
                 )
-    in
-    let
+
         making =
             case model.making of
                 Idle ->
@@ -469,33 +525,54 @@ view model =
 
                 Undone done error ->
                     [ Widget.notification Widget.Error ("Not done: " ++ done) error ]
+
+        framed body =
+            Widget.page { title = "Integrations", subtitle = "What TeaIDE and its agents can reach, and the tools each integration gives them.", actions = [], body = body }
     in
     case model.catalog of
         Waiting ->
-            Widget.panel "Integrations" [ Widget.skeleton 6 ]
+            framed (Widget.skeleton 6)
 
         Listed [] ->
-            Widget.panel "Integrations" [ Widget.muted "No integrations" ]
+            framed (Widget.emptyState Widget.NoData "No integrations" "Integrations appear here once the catalog lists one." [])
 
         Listed integrations ->
-            Widget.panel "Integrations"
-                (making
-                    ++ acting
-                    ++ [ Widget.line
-                            [ Widget.stat "Total" (String.fromInt (List.length integrations))
-                            , Widget.stat "Running" (String.fromInt (List.length (List.filter (\one -> one.link == Ready) integrations)))
-                            ]
-                       , Widget.tabs
-                            (List.map
-                                (\category ->
-                                    ( category
-                                    , Widget.column (List.map card (List.filter (\one -> one.category == category) integrations))
-                                    )
-                                )
-                                (categories integrations)
-                            )
-                       ]
+            let
+                shown =
+                    List.filter (\one -> model.category == allCategories || one.category == model.category) integrations
+
+                fallback =
+                    Maybe.withDefault "" (Maybe.map .name (List.head shown))
+
+                found =
+                    categories integrations
+            in
+            framed
+                (Widget.column
+                    (making
+                        ++ acting
+                        ++ [ Widget.grid
+                                [ ( 5
+                                  , Widget.column
+                                        [ Widget.dropdown "Category"
+                                            (allCategories :: found)
+                                            model.category
+                                            Category
+                                        , Widget.choiceTable
+                                            { title = "Integrations"
+                                            , host = "IdeIntegrations/integration"
+                                            , fallback = fallback
+                                            , toolbar = []
+                                            , columns = [ "Name", "State" ]
+                                            }
+                                            (List.map (\one -> ( one.name, [ Widget.text one.title, shortly one.link ] )) shown)
+                                        ]
+                                  )
+                                , ( 11, Widget.choice "IdeIntegrations/integration" fallback (List.map (\one -> ( one.name, detail one )) integrations) )
+                                ]
+                           ]
+                    )
                 )
 
         Unlisted reason ->
-            Widget.panel "Integrations" [ Widget.notification Widget.Error "Could not read the catalog" reason ]
+            framed (Widget.notification Widget.Error "Could not read the catalog" reason)

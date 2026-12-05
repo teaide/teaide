@@ -93,17 +93,16 @@
    an embedded widget, keeps the flow's gutter; anything else (a card, a row, a cell, a form) starts its own subtree
    with none, so its own columns are left alone. */
 .wb :is(.wb-view, .wb-document-page, .w-split-pane) { --wb-gutter: var(--cds-spacing-05); }
-.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, .w-empty, clabs-empty-state),
+.wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > :is(.cds--stack-vertical, clabs-empty-state),
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
 /* A pane of a widget's grid (a card's cell, a KPI, a pane of a document): whatever it holds starts 16 px in, and a
    card or a table in it runs to its edges */
-.wb .w-grid > .cds--css-grid-column { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); padding-inline: var(--cds-spacing-05); }
-.wb-view .w-grid, .wb-view .w-grid > .cds--css-grid-column { margin-inline: 0; }
+.wb .ui-grid > .cds--subgrid > .cds--css-grid-column { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); padding-inline: var(--cds-spacing-05); }
+.wb-view .ui-grid > .cds--subgrid, .wb-view .ui-grid > .cds--subgrid > .cds--css-grid-column { margin-inline: 0; }
 /* The root column of a dock's view, a split's pane and a document starts 8 px under the pane's top and ends 16 px
    above its foot; a widget's tab panel starts 8 px under its strip */
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .cds--stack-vertical,
 .wb :is(.wb-view, .w-split-pane, .wb-document-page .w-page-body > .cds--css-grid-column) > .w-embed > .cds--stack-vertical { padding-block: var(--cds-spacing-03) var(--cds-spacing-05); }
-.w-cds-tabs > .w-panel { padding-block-start: var(--cds-spacing-03); }
 .cds--stack-vertical { --wb-flow: var(--wb-gutter, 0px); }
 .cds--stack-vertical > :not(.cds--stack-vertical, .w-embed) { --wb-gutter: 0px; }
 /* A transcript's turn passes the flow on, so its rows hang like the column's; a picked row's thread keeps to its guide */
@@ -111,18 +110,14 @@
 /* A card is a pane too, in every host (the built-in screens and the phone as well): its body spans the card, so its
    tables, lists, accordions and tabs run to the card's edges and their text lines up with the card's title */
 .cds--tile > .cds--stack-vertical, .cds--tile > .cds--layer-two > .cds--stack-vertical { --wb-gutter: var(--cds-spacing-05); }
-:is(.w-card-content > .w-card-body, .hosted > .cds--layer-two > .w-card-scroll) { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); padding-inline: var(--cds-spacing-05); }
-:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+.hosted > .cds--layer-two > .cds--stack-vertical > .w-card-scroll { --wb-gutter: var(--cds-spacing-05); --wb-flow: var(--cds-spacing-05); margin-inline: calc(-1 * var(--cds-spacing-05)); padding-inline: var(--cds-spacing-05); }
+:is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > :is(cds-accordion, .w-tree, x-files, .w-tab-nav, cds-contained-list, .w-results) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* In the workbench, rows, cards, grids of panes, splits and the composer run to the edges as well (they inset their own
    text there) */
-.wb :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy, .w-grid > .cds--css-grid-column) > :is(.w-row, .w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .w-grid-frame, .w-split, cds-structured-list, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+.wb :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy, .ui-grid > .cds--subgrid > .cds--css-grid-column) > :is(.w-row, cds-accordion, .w-tree, x-files, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .ui-grid, .w-split, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* What a key area holds stays inside it, where its focus ring is: a game's board does not run past the area it plays in */
-.w-keys :is(.cds--stack-vertical, .w-card-body) > :is(.w-row, .w-table, x-paged, cds-structured-list, .cds--tile, cds-tile, .w-grid-frame, .w-results) { margin-inline: 0; }
+.w-keys :is(.cds--stack-vertical) > :is(.w-row, .cds--tile, cds-tile, .ui-grid, .w-results) { margin-inline: 0; }
 /* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
-:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel { --wb-gutter: var(--wb-flow); }
-:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > :is(.cds--stack-vertical, .w-empty, clabs-empty-state, .w-grid-frame),
-:is(.w-cds-tabs, .w-cds-content-switcher) > .w-panel > .w-embed > .cds--stack-vertical { padding-inline: var(--wb-gutter); }
-:is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-cds-content-switcher > cds-content-switcher { margin-inline: var(--wb-flow); inline-size: auto; }
 /* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
    the left and its column gives up the 16 px gutter at the right, so the column's blocks sit 16 px from both edges of
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
@@ -132,9 +127,9 @@
    with a 16 px gap between columns instead of Carbon's gutter margins, so its title, text, lists and tables share the
    place's edge and lists in neighbouring columns stay apart. The grid, not its frame, runs out, so the frame's width
    still picks the grid's breakpoint */
-.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) { margin-inline: calc(-1 * var(--wb-flow)); column-gap: var(--cds-spacing-05); }
-.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column { --wb-gutter: var(--wb-flow); margin-inline: 0; padding-inline: var(--wb-flow); }
-.place :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > .w-grid-frame > .w-grid:not(.w-grid-even) > .cds--css-grid-column > :is(.w-table, x-paged, cds-pagination, cds-accordion, .w-tree, x-files, .w-cds-tabs, .w-cds-content-switcher, .w-tab-nav, cds-contained-list, cds-structured-list, .w-results, .cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+.place :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > .ui-grid > .cds--subgrid { margin-inline: calc(-1 * var(--wb-flow)); column-gap: var(--cds-spacing-05); }
+.place :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > .ui-grid > .cds--subgrid > .cds--css-grid-column { --wb-gutter: var(--wb-flow); margin-inline: 0; padding-inline: var(--wb-flow); }
+.place :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > .ui-grid > .cds--subgrid > .cds--css-grid-column > :is(cds-accordion, .w-tree, x-files, .w-tab-nav, cds-contained-list, .w-results, .cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* In any view, labels shrink before a content switcher runs out of the pane: each cuts with an ellipsis, its whole
    text a title */
 .wb-view cds-content-switcher > cds-content-switcher-item { min-inline-size: 0; }
@@ -159,7 +154,7 @@
 .place .hosted :is(.w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); }
 /* and so do a card's own cards and grids of cards there: they run to its edges, so their text keeps the card's edge
    instead of sitting 16 px in */
-.place :is(.cds--tile, cds-tile) :is(.cds--stack-vertical, .w-card-body, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile, .w-grid-frame:has(> .w-grid-even)) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
+.place :is(.cds--tile, cds-tile) :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* A document that opens on a grid of panes keeps the grid flush under its bar */
 /* A widget in a tab starts a full gutter under the tab strip, so a focused field's 2 px ring never meets the strip */
 .wb .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
@@ -168,92 +163,68 @@
 .wb-waiting-for-you { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding: var(--cds-spacing-05) var(--cds-spacing-05) 0; }
 .wb-waiting-for-you > cds-inline-notification { flex: 1 1 20rem; min-inline-size: 0; max-inline-size: none; margin: 0; }
 .wb-waiting-for-you > cds-button { flex: none; }
-.wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .w-grid-frame:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
+.wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .ui-grid:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
 /* Steps in a table's place keep to the column: the first glyph on its edge */
-.w-table > cds-progress-indicator { padding-inline: var(--wb-flow, 0px); }
 /* A tree's label keeps the inset its nodes have */
 .w-tree { display: grid; grid-template-columns: minmax(0, 1fr); }
 .w-tree-label { padding-inline: var(--wb-flow, 0px); }
 /* Lists keep the table's inset: their first and last cells 16 px from the list's edges */
-.w-table .cds--structured-list :is(.cds--structured-list-th, .cds--structured-list-td):first-child { padding-inline-start: var(--cds-spacing-05); }
-.w-table .cds--structured-list :is(.cds--structured-list-th, .cds--structured-list-td):last-child { padding-inline-end: var(--cds-spacing-05); }
 /* A widget made for a page, drawn in a dock: its grid is one column (the grid's own container query), and a horizontal
    stack of controls wraps (os.md 4.2); long words in text break, never in a label (DESIGN.md §4) */
 .wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
 .wb-view cds-link { overflow-wrap: anywhere; }
-:is(h1, h2, h3, h4, h5, h6, [class*="cds--type-heading"], cds-table-header-cell, .cds--structured-list-th, th, cds-tab, cds-content-switcher-item, cds-button, .cds--btn, cds-tag) { overflow-wrap: break-word; word-break: normal; }
+:is(h1, h2, h3, h4, h5, h6, [class*="cds--type-heading"], cds-table-header-cell, cds-table-cell, .cds--structured-list-th, th, cds-tab, cds-content-switcher-item, cds-button, .cds--btn, cds-tag) { overflow-wrap: break-word; word-break: normal; }
 /* A tree in a dock sits on $background: its nodes take the background's hover and selected tokens (visual.md 2.8) */
 .wb-view cds-tree-view { overflow-wrap: normal; white-space: nowrap; --cds-layer-01: var(--cds-background); --cds-layer-hover-01: var(--cds-background-hover); --cds-layer-selected-01: var(--cds-background-selected); --cds-layer-selected-hover-01: var(--cds-background-selected-hover); }
 @container wb-view (max-width: 30rem) {
-  .wb-view .cds--stack-horizontal:has(> cds-dropdown, > cds-select, > cds-combo-box, > cds-multi-select, > cds-text-input, > cds-search, > cds-number-input, > .w-date) { flex-wrap: wrap; }
-  .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input, .w-date) { flex: 1 1 100%; }
+  .wb-view .cds--stack-horizontal > :is(cds-dropdown, cds-select, cds-combo-box, cds-multi-select, cds-text-input, cds-search, cds-number-input) { flex: 1 1 100%; }
 }
 
-/* A table in a narrow dock (os.md 4.2), or in a gallery card or a document of a narrow editor area, keeps its columns but gives up their width: tighter
-   cells whose words may break, the first column taking what is left, a row's controls kept on one line until the
-   container is under 20 rem, where cells tighten again and controls may wrap */
+/* A table in a narrow dock (os.md 4.2), or in a gallery card or a document of a narrow editor area, keeps its columns and
+   Carbon's row heights: tighter cells that never wrap, the first column on the inset, and the table scrolls sideways
+   inside its own box when its columns still do not fit; under 20 rem the cells tighten again */
 @container (max-width: 30rem) {
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: normal; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell { overflow-wrap: anywhere; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); inline-size: auto; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):last-child { padding-inline-end: var(--cds-spacing-05); }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell, .cds--structured-list-td, .cds--structured-list-th):not(:first-child) { min-inline-size: 20cqi; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table .w-clip { max-inline-size: 25cqi; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-code-snippet[type="inline"] { white-space: normal; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: nowrap; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(.cds--structured-list-td, .cds--structured-list-th) { padding-inline: var(--cds-spacing-03); }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table .cds--structured-list-td { overflow-wrap: anywhere; }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(.cds--structured-list-td, .cds--structured-list-th):first-child { padding-inline-start: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-03); white-space: nowrap; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell):last-child { padding-inline-end: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table cds-table-cell .cds--stack-horizontal { flex-wrap: nowrap; }
 }
 @container (max-width: 20rem) {
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table :is(cds-table-header-cell, cds-table-cell):last-child { padding-inline-end: var(--cds-spacing-05); }
-  :is(.wb-view, .wb-gallery, .wb-document-page) .w-table cds-table-cell:not(:first-child) .cds--stack-horizontal { flex-wrap: wrap; }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell) { padding-inline: var(--cds-spacing-02); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell):first-child { padding-inline-start: var(--cds-spacing-05); }
+  :is(.wb-view, .wb-gallery, .wb-document-page) cds-table :is(cds-table-header-cell, cds-table-cell):last-child { padding-inline-end: var(--cds-spacing-05); }
 }
 
 /* Source control's files (D73): one line per file at any width of its own, the badge, the file's name, its folder cut
    at its start with an ellipsis (the folder gives way before the name, then the name), the actions always at the end;
    under 20rem of its own the folder goes and the name has the line */
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table { container: scm-files / inline-size; overflow-x: visible; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table :is(cds-table, cds-table-body) { display: block; inline-size: 100%; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table::part(inner-container),
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table::part(content) { display: block; inline-size: 100%; min-inline-size: 0; overflow: visible; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-head { display: none; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-row { box-sizing: border-box; inline-size: 100%; display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: 2rem; padding-inline: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-row:hover { background: var(--cds-layer-hover-01); }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell { display: block; inline-size: auto; min-inline-size: 0 !important; padding: 0 !important; border: 0; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child { flex: 1 1 auto; overflow: hidden; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:last-child { flex: none; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell .cds--stack-horizontal { flex-wrap: nowrap !important; align-items: center; min-inline-size: 0; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .cds--stack-horizontal > :not(cds-link, .tone-muted) { flex: none; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link { flex: 0 1 auto; min-inline-size: 2rem; overflow: hidden; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link::part(link) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted { flex: 0 1000 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: start; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted::before { content: "\200E"; }
-:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child cds-link .w-clip { display: block; max-inline-size: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table { container: scm-files / inline-size; overflow-x: visible; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) :is(cds-table, cds-table-body) { display: block; inline-size: 100%; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table::part(inner-container),
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table::part(content) { display: block; inline-size: 100%; min-inline-size: 0; overflow: visible; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-head { display: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-row { box-sizing: border-box; inline-size: 100%; display: flex; align-items: center; gap: var(--cds-spacing-03); min-block-size: 2rem; padding-inline: var(--cds-spacing-05); border-block-end: 1px solid var(--cds-border-subtle-01); }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-row:hover { background: var(--cds-layer-hover-01); }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell { display: block; inline-size: auto; min-inline-size: 0 !important; padding: 0 !important; border: 0; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child { flex: 1 1 auto; overflow: hidden; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:last-child { flex: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell .cds--stack-horizontal { flex-wrap: nowrap !important; align-items: center; min-inline-size: 0; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child .cds--stack-horizontal > :not(cds-link, .tone-muted) { flex: none; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child cds-link { flex: 0 1 auto; min-inline-size: 2rem; overflow: hidden; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child cds-link::part(link) { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child .tone-muted { flex: 0 1000 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: start; }
+:is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child .tone-muted::before { content: "\200E"; }
 @container scm-files (max-width: 20rem) {
-  :is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) .w-table cds-table-cell:first-child .tone-muted { display: none; }
+  :is([data-view="scm"], [id^="w-IdeSourceControl"], [id^="w-SourceControl"]) cds-table cds-table-cell:first-child .tone-muted { display: none; }
 }
 
 /* The Integrations panel's tool table under 30rem of its own width (D61): a stacked list, each tool's name and chips on
    a line, what it does under them, then Make widget; words wrap only between words, a long name is clipped at its start */
-:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table { container-type: inline-size; }
-:is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td:first-child .cds--type-body-compact-01 { font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); font-size: var(--cds-code-01-font-size, 0.75rem); }
+:is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table { container-type: inline-size; }
 @container (max-width: 30rem) {
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list { display: block; inline-size: 100%; min-inline-size: 0; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-thead { display: none; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-tbody { display: block; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-row { display: flex; flex-direction: column; align-items: stretch; gap: var(--cds-spacing-02); padding-block: var(--cds-spacing-03); }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td { display: block; inline-size: auto; min-inline-size: 0; padding-block: 0; padding-inline: var(--cds-spacing-05); border: 0; overflow-wrap: normal; word-break: normal; hyphens: none; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td .cds--stack-horizontal { flex-wrap: wrap; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .cds--structured-list-td .cds--stack-horizontal > * { min-inline-size: 0; max-inline-size: 100%; }
-  :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .w-table .w-clip { display: inline-block; max-inline-size: calc(100cqi - 2 * var(--cds-spacing-05) - 1rem); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 }
 :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification { min-inline-size: 0; max-inline-size: 100%; }
 :is([data-view="integrations"], [id^="w-IdeIntegrations"]) .cds--inline-notification :is(.cds--inline-notification__details, .cds--inline-notification__text-wrapper) { min-inline-size: 0; }
-.w-secret { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-inline-size: 0; }
-.w-secret .cds--text-input { inline-size: 100%; min-inline-size: 0; }
 
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
    more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
@@ -261,9 +232,6 @@ cds-table-toolbar { block-size: auto; }
 cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
-.w-empty { display: grid; gap: var(--cds-spacing-02); justify-items: start; padding-block: var(--cds-spacing-03); color: var(--cds-text-secondary); }
-.w-empty > p { margin: 0; }
-.w-empty > .cds--type-body-compact-01 { color: var(--cds-text-primary); }
 .wb-view > .cds--stack-vertical > .wb-composer:last-child { margin-block-end: calc(-1 * var(--cds-spacing-05)); }
 
 /* Rows: xs (24 px), the icon in a 16 px column, a second line in label-01, a fact at the right in code-01 */
@@ -367,7 +335,6 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 
 /* A face and a few words on one line. */
 .w-byline { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; }
-.w-ago { margin: 0; color: var(--cds-text-secondary); }
 /* The shared wheel (Widget.wheel): a head, who has it with what can be done, then the words waiting for its holder. */
 .w-wheel { container: wheel / inline-size; display: grid; background: var(--cds-layer-01); }
 .w-wheel-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-02) var(--cds-spacing-03); min-block-size: var(--cds-spacing-09); padding: var(--cds-spacing-03) var(--cds-spacing-05); box-sizing: border-box; border-block-end: 1px solid var(--cds-border-subtle-01); }
@@ -404,9 +371,7 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .w-evidence-actions:empty { display: none; }
 .w-evidence-actions > * { min-inline-size: 0; }
 .w-evidence-actions > [data-ruling="Export evidence"] { grid-column: 1 / -1; order: -1; background: var(--cds-layer-01); }
-.w-evidence-actions > .w-act::part(button) { background: var(--cds-button-secondary); color: var(--cds-text-on-color); }
-.w-evidence-actions > .w-act:hover::part(button) { background: var(--cds-button-secondary-hover); }
-.w-evidence-actions > :is(.w-act, [data-ruling="Approve and sign"])::part(button) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: none; block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; padding-inline-end: var(--cds-spacing-05); align-items: center; }
+.w-evidence-actions > :is( [data-ruling="Approve and sign"])::part(button) { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; max-inline-size: none; block-size: var(--cds-spacing-09); min-block-size: var(--cds-spacing-09); padding-block: 0; padding-inline-end: var(--cds-spacing-05); align-items: center; }
 @container evidence (max-width: 20rem) {
   .w-evidence-row { grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-02); }
   .w-evidence-actions { position: sticky; inset-block-end: 0; z-index: 1; }
@@ -453,12 +418,12 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
    projects scroll in it */
 .wb-board { display: flex; flex-direction: column; block-size: 100%; }
 .wb-board > x-canvas, .wb-board > .board-empty { flex: 1 1 0; min-block-size: 0; }
-.wb-gallery > .w-page-body { padding-block: var(--cds-spacing-05); }
+.wb-gallery > .cds--css-grid { padding-block: var(--cds-spacing-05); }
 .wb-gallery .cds--tile { background: var(--cds-layer-02); }
 /* The gallery's cards follow the editor area's width, not the window's: one column under 75 rem */
 .wb-gallery { container: wb-gallery / inline-size; }
 @container wb-gallery (max-width: 75rem) {
-  .wb-gallery .w-grid > .cds--css-grid-column { grid-column: 1 / -1; }
+  .wb-gallery .ui-grid > .cds--subgrid > .cds--css-grid-column { grid-column: 1 / -1; }
 }
 /* The projects run to the document's edges like the Store: the page header's band spans it and its text keeps the 16 px
    inset (a padding here put every line 32 px in, under a band that started 16 px in) */
@@ -515,13 +480,13 @@ cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
 .wb-document-page .w-page-body { padding: 0; }
 .wb-document-page .cds--css-grid--narrow { padding-inline: 0; margin-inline: 0; max-inline-size: none; }
 .wb-document-page .w-page-body > .cds--css-grid-column { margin-inline: 0; }
-.wb-document-page .w-grid { gap: 0; row-gap: 0; column-gap: 0; align-items: stretch; margin-inline: 0; }
+.wb-document-page .ui-grid > .cds--subgrid { gap: 0; row-gap: 0; column-gap: 0; align-items: stretch; margin-inline: 0; }
 /* The panes of a row share its height and draw the hairlines between them, so a short row or an odd pane never shows
    the hairline colour as a block; a pane that is not a card takes a card's inset, a list of rows or a table stays
    flush with the pane's top */
-.wb-document-page .w-grid > .cds--css-grid-column { padding-block: var(--cds-spacing-05); }
-.wb-document-page .w-grid > .cds--css-grid-column:has(> .cds--tile, > .w-row:first-child, > .cds--stack-vertical > .w-row:first-child, > .w-table:first-child, > .cds--stack-vertical > :is(.w-table, x-paged):first-child) { padding-block: 0; }
-.wb-document-page .w-grid > .cds--css-grid-column { margin-inline: 0; background: var(--cds-layer-01); box-shadow: inset 1px 0 0 var(--wb-line), inset 0 1px 0 var(--wb-line); }
+.wb-document-page .ui-grid > .cds--subgrid > .cds--css-grid-column { padding-block: var(--cds-spacing-05); }
+.wb-document-page .ui-grid > .cds--subgrid > .cds--css-grid-column:has(> .cds--tile, > .w-row:first-child, > .cds--stack-vertical > .w-row:first-child, > cds-table:first-child, > .cds--stack-vertical > :is(cds-table, x-paged):first-child) { padding-block: 0; }
+.wb-document-page .ui-grid > .cds--subgrid > .cds--css-grid-column { margin-inline: 0; background: var(--cds-layer-01); box-shadow: inset 1px 0 0 var(--wb-line), inset 0 1px 0 var(--wb-line); }
 .wb-document-page .cds--tile { background: transparent; padding: var(--cds-spacing-03) var(--cds-spacing-05); min-block-size: 0; }
 .wb-document-page .cds--tile > .cds--layer-two > .cds--stack-horizontal > h3 { font-size: var(--cds-heading-compact-01-font-size); line-height: var(--cds-heading-compact-01-line-height); }
 .wb-document-page .cds--stack-scale-5 { gap: var(--cds-spacing-03); }
@@ -786,9 +751,6 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .w-thought-said { color: var(--cds-text-primary); font-family: var(--cds-code-01-font-family, monospace); }
 
 /* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
-.w-bounded { display: flex; flex-direction: column; gap: var(--cds-spacing-02); min-width: 0; }
-.w-bounded-details > summary { cursor: pointer; color: var(--cds-link-primary); }
-.w-bounded-text { max-height: 16rem; overflow: auto; margin: var(--cds-spacing-02) 0 0; padding: var(--cds-spacing-03); background: var(--cds-layer-01); white-space: pre-wrap; word-break: break-word; }
 
 /* Under 770 px the frame shows one region at a time (Chrome.Span): the rail, then a low-contrast switcher of the
    regions shown (the left dock's view, the editor area, the bottom panel's view, the right dock's view) above the one

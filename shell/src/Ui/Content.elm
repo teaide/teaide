@@ -1,4 +1,4 @@
-module Ui.Content exposing (Snippet(..), Tip(..), clickableTile, codeSnippet, definition, tile, toggletip)
+module Ui.Content exposing (Copying(..), Snippet(..), Tip(..), aiLabel, clickableTile, code, codeSnippet, definition, tile, toggletip)
 
 {-| Carbon's tile, code snippet, definition tooltip and toggletip (C-TILE, C-SNIPPET, C-TOOLTIP); never a native `title`.
 -}
@@ -15,6 +15,13 @@ type Snippet
     = Inline
     | Single
     | Multi
+
+
+{-| Whether a code snippet offers its copy button.
+-}
+type Copying
+    = WithCopy
+    | WithoutCopy
 
 
 {-| Where a toggletip's bubble opens.
@@ -36,11 +43,11 @@ clickableTile onPress blocks =
     Ui.embed (Html.node "cds-clickable-tile" [ Html.Events.onClick onPress ] (List.map Ui.blockHtml blocks))
 
 
-codeSnippet : Snippet -> String -> Ui.Block msg
-codeSnippet kind code =
+codeSnippet : Snippet -> Copying -> String -> Ui.Block msg
+codeSnippet kind copying code =
     Ui.embed
         (Html.node "cds-code-snippet"
-            [ attribute "type"
+            (attribute "type"
                 (case kind of
                     Inline ->
                         "inline"
@@ -51,9 +58,51 @@ codeSnippet kind code =
                     Multi ->
                         "multi"
                 )
-            ]
+                :: (case copying of
+                        WithCopy ->
+                            []
+
+                        WithoutCopy ->
+                            [ attribute "hide-copy-button" "" ]
+                   )
+            )
             [ Html.text code ]
         )
+
+
+aiLabel : Tip -> { label : String, title : String, body : String } -> Ui.Block msg
+aiLabel tip words =
+    Ui.embed
+        (Html.node "cds-ai-label"
+            [ attribute "size" "xs"
+            , attribute "aria-label" words.label
+            , attribute "alignment"
+                (case tip of
+                    Above ->
+                        "top"
+
+                    Below ->
+                        "bottom-right"
+
+                    Before ->
+                        "left"
+
+                    After ->
+                        "right"
+                )
+            ]
+            [ Html.div [ attribute "slot" "body-text" ]
+                [ Html.p [ Html.Attributes.class "cds--type-label-01" ] [ Html.text words.label ]
+                , Html.p [ Html.Attributes.class "cds--type-heading-compact-02" ] [ Html.text words.title ]
+                , Html.p [ Html.Attributes.class "cds--type-body-01" ] [ Html.text words.body ]
+                ]
+            ]
+        )
+
+
+code : String -> Ui.Block msg
+code words =
+    Ui.embed (Html.code [ Html.Attributes.class "cds--type-code-01" ] [ Html.text words ])
 
 
 definition : String -> String -> Ui.Block msg

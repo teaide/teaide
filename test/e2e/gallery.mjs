@@ -38,10 +38,10 @@ console.log(`workspace: ${chrome.mode}`);
 
 const settled = (fn, arg, timeout = 8000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const screenText = () => page.evaluate(() => document.querySelector("#screen")?.innerText ?? "");
-const topTabs = () => page.locator("#screen .w-cds-tabs").first().locator(":scope > cds-tabs > cds-tab");
+const topTabs = () => page.locator("#screen .cds--stack-vertical:has(> cds-tabs)").first().locator(":scope > cds-tabs > cds-tab");
 const panelShown = (index) =>
   page.evaluate((i) => {
-    const tab = document.querySelector("#screen .w-cds-tabs > cds-tabs").children[i];
+    const tab = document.querySelector("#screen .cds--stack-vertical > cds-tabs").children[i];
     const panel = document.getElementById(tab.getAttribute("target"));
     return !!panel && !panel.hidden && panel.offsetHeight > 0;
   }, index);
@@ -63,17 +63,17 @@ const kit = [
   "cds-form", "x-controlled", "cds-table", "cds-contained-list", "cds-tree-view", "cds-pagination", "x-editor", "x-diff", "x-chart",
   "x-canvas", "cds-table-toolbar", "cds-big-number", "cds-icon-indicator", "clabs-empty-state", "cds-modal", "x-icon", "x-files", "cds-copy-button",
 ];
-const dense = chrome.packed ? { "clabs-empty-state": ".w-empty" } : {};
+const dense = {};
 const missing = await page.evaluate(([tags, dense]) => tags.filter((tag) => (dense[tag] ? !document.querySelector(`#screen ${dense[tag]}`) : !customElements.get(tag) || !document.querySelector(`#screen ${tag}`))), [kit, dense]);
 check("every kit component of the gallery is defined and drawn", missing.length === 0, JSON.stringify(missing));
-const classes = [chrome.packed ? ".w-page-bar" : ".cds--page-header", ".cds--tag", ".cds--tag__custom-icon", ".cds--tile", ".w-card", ".cds--subgrid", ".cds--structured-list", ".cds--list--unordered", ".cds--list--ordered", ".cds--skeleton__text", ".cds--inline-notification", ".cds--progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
+const classes = [chrome.packed ? ".w-page-bar" : ".cds--page-header", "cds-tag", ".cds--tag__custom-icon", ".cds--tile", "cds-tile", ".cds--subgrid", "cds-structured-list", ".cds--list--unordered", ".cds--list--ordered", "cds-skeleton-text", "cds-inline-notification", "cds-progress-bar", ".w-sticky", ".w-excerpt .w-found", ".w-excerpt .w-removed", ".w-excerpt .w-inserted", "x-files cds-tree-node[data-change=modified] .w-change", "cds-modal[danger]", ".w-markdown h3", ".w-markdown .w-md-suggestion", ".w-markdown table", ".w-patch .w-patch-added", ".w-patch .w-patch-thread .cds--tile", ".w-tab-nav cds-tab"];
 const absent = await page.evaluate((list) => list.filter((selector) => !document.querySelector(`#screen ${selector}`)), classes);
 check("presentational components are Carbon CSS markup", absent.length === 0, JSON.stringify(absent));
 
 check("the first tab shows its panel and hides the others", (await panelShown(0)) && !(await panelShown(1)));
 await topTabs().nth(1).click();
 check("a click on a tab switches the panel", await settled(() => {
-  const tabs = document.querySelector("#screen .w-cds-tabs > cds-tabs").children;
+  const tabs = document.querySelector("#screen .cds--stack-vertical > cds-tabs").children;
   const shown = (i) => !document.getElementById(tabs[i].getAttribute("target")).hidden;
   return shown(1) && !shown(0);
 }));
