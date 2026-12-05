@@ -69,16 +69,16 @@ status : State -> Widget msg
 status state =
     case state of
         Running ->
-            Status Running "работает"
+            Status Running "running"
 
         Queued ->
-            Status Queued "в очереди"
+            Status Queued "queued"
 
         Done ->
-            Status Done "готово"
+            Status Done "done"
 
         NeedsYou ->
-            Status NeedsYou "ждёт тебя"
+            Status NeedsYou "needs you"
 
         Failed ->
-            Status Failed "упал"
+            Status Failed "failed"

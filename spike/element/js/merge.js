@@ -6,7 +6,7 @@ const readOnly = [lineNumbers(), EditorState.readOnly.of(true), EditorView.edita
 
 const acceptButton = () => {
   const button = document.createElement("button");
-  button.textContent = "принять";
+  button.textContent = "accept";
   button.className = "x-diff-accept";
   return button;
 };

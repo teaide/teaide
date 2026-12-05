@@ -253,19 +253,19 @@ viewNode node =
         ( name, word, sign ) =
             case node.status of
                 Running ->
-                    ( "running", "работает", "●" )
+                    ( "running", "Running", "●" )
 
                 Queued ->
-                    ( "queued", "в очереди", "○" )
+                    ( "queued", "Queued", "○" )
 
                 Done ->
-                    ( "done", "готово", "✓" )
+                    ( "done", "Done", "✓" )
 
                 NeedsYou ->
-                    ( "needs-you", "ждёт тебя", "!" )
+                    ( "needs-you", "Needs you", "!" )
 
                 Failed ->
-                    ( "failed", "упал", "×" )
+                    ( "failed", "Failed", "×" )
     in
     Html.div
         [ class ("node " ++ name)

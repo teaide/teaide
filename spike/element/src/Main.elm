@@ -80,22 +80,22 @@ doc version =
 view : Model -> Html Msg
 view model =
     Html.div [ class "page" ]
-        [ Html.p [ id "tick" ] [ Html.text ("тик " ++ String.fromInt model.tick) ]
+        [ Html.p [ id "tick" ] [ Html.text ("tick " ++ String.fromInt model.tick) ]
         , Html.p [ id "accepted" ]
-            [ Html.text ("принято: " ++ String.join "," (List.map String.fromInt (List.reverse model.accepted))) ]
+            [ Html.text ("accepted: " ++ String.join "," (List.map String.fromInt (List.reverse model.accepted))) ]
         , Html.node "x-diff"
             [ property "doc" (doc model.version)
             , Html.Events.on "hunk-accept" (Decode.map Accepted (Decode.field "detail" Decode.int))
             ]
             []
-        , Html.button [ id "next", Html.Events.onClick NextVersion ] [ Html.text "следующая версия" ]
+        , Html.button [ id "next", Html.Events.onClick NextVersion ] [ Html.text "next version" ]
         , Html.node "wa-button"
             [ id "open", attribute "variant" "brand", Html.Events.onClick Pressed ]
-            [ Html.text ("открыть диалог · " ++ String.fromInt model.presses) ]
+            [ Html.text ("open dialog · " ++ String.fromInt model.presses) ]
         , Html.node "wa-dialog"
-            [ attribute "label" "Вопрос агента"
+            [ attribute "label" "Agent question"
             , property "open" (Encode.bool (model.dialog == Shown))
             , Html.Events.on "wa-after-hide" (Decode.succeed DialogClosed)
             ]
-            [ Html.p [] [ Html.text ("Тик внутри диалога: " ++ String.fromInt model.tick) ] ]
+            [ Html.p [] [ Html.text ("Tick inside the dialog: " ++ String.fromInt model.tick) ] ]
         ]

@@ -26,11 +26,11 @@ view worktrees =
         dirty =
             worktrees |> List.filter .dirty |> List.length
     in
-    panel ("Прогресс по ворктри (" ++ String.fromInt (List.length worktrees) ++ ")")
+    panel ("Worktree progress (" ++ String.fromInt (List.length worktrees) ++ ")")
         (line
-            [ stat "ждут" (String.fromInt waiting) (tone waiting)
-            , stat "без агента" (String.fromInt idle) Muted
-            , stat "грязные" (String.fromInt dirty) Normal
+            [ stat "waiting" (String.fromInt waiting) (tone waiting)
+            , stat "no agent" (String.fromInt idle) Muted
+            , stat "dirty" (String.fromInt dirty) Normal
             ]
             :: (worktrees |> List.sortBy .branch |> List.map row)
         )
@@ -60,18 +60,18 @@ row w =
             line [ text name, gauge a.step a.stepsTotal, status a.state, muted (describe a) ]
 
         Nothing ->
-            line [ text name, muted "нет агента" ]
+            line [ text name, muted "no agent" ]
 
 
 describe : AgentInfo -> String
 describe a =
     a.name
-        ++ " · шаг "
+        ++ " · step "
         ++ String.fromInt a.step
         ++ "/"
         ++ String.fromInt a.stepsTotal
         ++ (if a.idleSeconds > 60 then
-                " · простаивает " ++ String.fromInt (a.idleSeconds // 60) ++ " мин"
+                " · idle " ++ String.fromInt (a.idleSeconds // 60) ++ " min"
 
             else
                 ""

@@ -34,21 +34,21 @@ Each widget also has a **live tile face** for the Live tiles preset:
 
 ## How to ask for them in TeaIDE (⌘N, then type)
 
-1. `виджет: Query Lab — слева SQL, справа результат cli.exe с выбором -gen (caml, cxx, java, xml) и -dialect (mysql, postgresql, sqlite, tidb): сигнатура, параметры, тип строки; ошибки с номером строки`
-2. `виджет: матрица диалектов — все запросы проекта × mysql/postgresql/sqlite/tidb, ✓ или ✗ с причиной и подсказкой -no-check`
-3. `виджет: доска регрессий — test/*.sql через cli.exe -gen xml против test/out/*.xml, прошло/упало/новое, дифф у упавших`
-4. `виджет: влияние изменения — для текущего диффа какие запросы меняют сгенерированный код и как`
-5. `виджет: nullability — колонки результата запроса, nullable или NOT NULL и почему, сравнение с main`
-6. `виджет: каталог запросов — все -- [sqlgg] name= и @name, параметры, категория, переход к коду`
-7. `виджет: схема — таблицы из CREATE TABLE, колонки, ключи и какие запросы их трогают`
-8. `виджет: студия миграций — base и target схемы, -diff, up и down рядом, id следующей миграции`
-9. `виджет: issue в тест — вставляю SQL из issue, прогон по всем диалектам, скелет test/issue_NNN.sql`
-10. `виджет: здоровье LSP — диагностика sqlgg-lsp по .sql файлам`
+1. `widget: Query Lab — SQL on the left, cli.exe output on the right, with a choice of -gen (caml, cxx, java, xml) and -dialect (mysql, postgresql, sqlite, tidb): signature, parameters, row type; errors with the line number`
+2. `widget: dialect matrix — every query in the project × mysql/postgresql/sqlite/tidb, ✓ or ✗ with the reason and a -no-check hint`
+3. `widget: regression board — test/*.sql through cli.exe -gen xml against test/out/*.xml, passed/failed/new, a diff for the failures`
+4. `widget: change impact — for the current diff, which queries change their generated code and how`
+5. `widget: nullability — a query's result columns, nullable or NOT NULL and why, compared with main`
+6. `widget: query catalog — every -- [sqlgg] name= and @name, parameters, category, jump to code`
+7. `widget: schema — tables from CREATE TABLE, columns, keys, and which queries touch them`
+8. `widget: migration studio — base and target schemas, -diff, up and down side by side, the next migration's id`
+9. `widget: issue to test — paste SQL from an issue, run it on every dialect, a test/issue_NNN.sql skeleton`
+10. `widget: LSP health — sqlgg-lsp diagnostics across .sql files`
 
 ## The demo script (about 6 minutes)
 
 1. **Open sqlgg.** The trust prompt names what will run; choose Trust and run. The calm Agents canvas shows only the composer.
-2. **"покажи Query Lab".** It appears at once and is summoned without the model. Type a query, switch to sqlite, see the error at its line, switch the language to C++.
+2. **"show Query Lab".** It appears at once and is summoned without the model. Type a query, switch to sqlite, see the error at its line, switch the language to C++.
 3. **Issue → Test.** Paste a bug's SQL and get a failing test. Then "Ask the agents to fix it": one agent works in its own worktree, with a live line ("Reading src/sql.ml…").
 4. **Review: ⌘2 Diff.** The generator change is shown with its evidence:
    - Change Impact: 7 queries change, and here is how;
@@ -56,7 +56,7 @@ Each widget also has a **live tile face** for the Live tiles preset:
    - Nullability Lens: one column became NOT NULL, and why.
 
    Choose Accept, then "Bring into ir2" with its preview.
-5. **"сделай раскладку для релиза: регрессии слева, матрица диалектов справа, миграции внизу".** A named layout appears in Layouts. Then "switch to Live tiles": the same widgets as tiles with live faces.
+5. **"make a release layout: regressions on the left, the dialect matrix on the right, migrations at the bottom".** A named layout appears in Layouts. Then "switch to Live tiles": the same widgets as tiles with live faces.
 6. **Close.** Everything on screen is an Elm widget the person asked for in words. Every change the agents made went through review, with evidence, inside a budget, and is in the journal.
 
 ## Notes
