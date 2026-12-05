@@ -34,18 +34,23 @@ export const people = (host, followed) => {
     return parts.join(" · ");
   };
   const openInvite = () => {
-    const name = el("cds-text-input", { "label-text": "Name", placeholder: "Who is joining?", class: "invite-name" });
+    const name = el("cds-text-input", { "label-text": "Name or handle", placeholder: "Who is joining?", class: "invite-name", "data-modal-primary-focus": true });
     const roles = [
-      ["guest", "Guest: reads and comments"],
-      ["member", "Member: also asks the mentor"],
-      ["builder", "Builder: also starts goals"],
-      ["approver", "Approver: also rules on the queue"],
+      ["guest", "Guest", "Reads and comments."],
+      ["member", "Member", "Reads, comments and asks the mentor."],
+      ["builder", "Builder", "Also starts goals."],
+      ["approver", "Approver", "Also rules on the review queue."],
     ];
     const role = el(
       "cds-select",
       { "label-text": "Role", value: "member", class: "invite-role" },
       roles.map(([value, label]) => el("cds-select-item", { value, ...(value === "member" ? { selected: true } : {}) }, [label])),
     );
+    const roleSays = el("p", { class: "invite-role-says" });
+    const sayRole = () => roleSays.replaceChildren((roles.find(([value]) => value === (role.value || "member")) ?? roles[1])[2]);
+    sayRole();
+    role.addEventListener("cds-select-selected", sayRole);
+    role.addEventListener("change", sayRole);
     const lifetimes = [
       ["24", "1 day"],
       ["72", "3 days"],
@@ -56,7 +61,7 @@ export const people = (host, followed) => {
       { "label-text": "Expires after", value: "72", class: "invite-hours" },
       lifetimes.map(([value, label]) => el("cds-select-item", { value, ...(value === "72" ? { selected: true } : {}) }, [label])),
     );
-    const create = el("cds-button", { size: "sm", class: "invite-create" }, ["Create link"]);
+    const create = el("cds-button", { size: "md", class: "invite-create" }, ["Create link"]);
     const result = el("div", { class: "invite-result" });
     const live = el("div", { class: "invite-list" });
     const listInvites = () => {
@@ -82,7 +87,7 @@ export const people = (host, followed) => {
       el("cds-modal-header", {}, [el("cds-modal-close-button"), el("cds-modal-label", {}, ["Collaboration"]), el("cds-modal-heading", {}, ["Invite a person"])]),
       el("cds-modal-body", {}, [
         el("div", { class: "collab-threads" }, [
-          el("div", { class: "collab-actions" }, [name, role, lifetime, create]),
+          el("div", { class: "invite-form" }, [name, role, lifetime, create, roleSays]),
           result,
           live,
           el("cds-inline-notification", {

@@ -11,6 +11,17 @@ if (!document.getElementById("collab-thread-look")) {
     .collab-quote { color: var(--cds-text-secondary); font-family: "IBM Plex Mono", monospace; font-size: 12px; }
     .collab-actions { display: flex; gap: var(--cds-spacing-03, 0.5rem); align-items: flex-end; }
     .collab-actions > cds-text-input, .collab-actions > cds-textarea { flex: 1; }
+    .collab-threads > :empty { display: none; }
+    .collab-threads > cds-inline-notification { max-inline-size: none; inline-size: 100%; margin: 0; }
+    .invite-modal cds-modal-body { container: invite / inline-size; }
+    .invite-form { display: grid; grid-template-columns: minmax(8rem, 1fr) minmax(7rem, 10rem) auto; align-items: end; gap: var(--cds-spacing-05, 1rem) var(--cds-spacing-03, 0.5rem); }
+    .invite-form > .invite-name { grid-column: 1 / -1; min-inline-size: 12rem; }
+    .invite-form > .invite-role-says { grid-column: 1 / -1; margin: calc(-1 * var(--cds-spacing-03, 0.5rem)) 0 0; color: var(--cds-text-secondary); font-size: var(--cds-helper-text-01-font-size, 0.75rem); line-height: var(--cds-helper-text-01-line-height, 1.33333); letter-spacing: var(--cds-helper-text-01-letter-spacing, 0.32px); }
+    @container invite (max-width: 30rem) {
+      .invite-form { grid-template-columns: minmax(0, 1fr); }
+      .invite-form > .invite-name { min-inline-size: 0; }
+      .invite-form > .invite-create { justify-self: start; }
+    }
   `;
   document.head.append(style);
 }
