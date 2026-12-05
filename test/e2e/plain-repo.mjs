@@ -187,11 +187,11 @@ const wordAt = (page, selector, word) =>
     },
     { selector, word },
   );
-const badge = (page) => page.evaluate(() => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0"));
+const badge = (page) => page.evaluate(() => Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0"));
 const listed = (page) => page.evaluate(() => document.querySelectorAll("#canvas .wb-awaiting .wb-awaiting-row").length);
 const section = (page) => page.evaluate(() => document.querySelector("#canvas .wb-diffing")?.dataset.section ?? "");
 const toDiff = async (page) => {
-  await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+  await page.locator('cds-header-nav-item[data-mode="Diff"]').click();
   return settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector("#canvas .wb-diffing"));
 };
 const toSection = async (page, value) => {
@@ -302,12 +302,12 @@ check("plain: the commit is made on ir2 with the message, and Your changes is cl
 await badgeMatches(page, "plain, no agent change yet");
 
 // An agent's change: badge, the list, Accept, then Bring into ir2 with a preview
-await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
 await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
 await page.locator("#canvas .sp-field").click();
 await page.keyboard.type(goal);
 await page.keyboard.press("Enter");
-check("plain: the agent's change is counted on the Diff switch", await settled(page, () => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") === 1, null, 120000));
+check("plain: the agent's change is counted on the Diff switch", await settled(page, () => Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0") === 1, null, 120000));
 await toDiff(page);
 await toSection(page, "review");
 await badgeMatches(page, "plain, one change staged");
@@ -317,7 +317,7 @@ await measured(url, "review", "plain: Waiting for your review");
 await page.locator('#canvas [data-ruling^="Accept"]').click();
 check(
   "plain: once accepted and merged into the goal's branch, the goal waits to come into ir2, still counted once",
-  await settled(page, () => !!document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:teaide/"]') && Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") === 1, null, 60000),
+  await settled(page, () => !!document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:teaide/"]') && Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0") === 1, null, 60000),
   await page.evaluate(() => document.querySelector("#canvas")?.innerText.slice(0, 300)),
 );
 await badgeMatches(page, "plain, accepted work waiting to come in");
@@ -329,7 +329,7 @@ check(
 );
 await shot(page, "plain-bring-in-1440-g100");
 await page.locator("#bring-in").click();
-check("plain: Bring into ir2 merges the goal's branch into ir2; nothing waits any more", await settled(page, () => !document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:"]') && !document.querySelector('#modes [data-mode="Diff"] .wb-mode-count'), null, 60000) && readFileSync(join(plain, "lib/prelude.ml"), "utf8").includes("let unique_names names"));
+check("plain: Bring into ir2 merges the goal's branch into ir2; nothing waits any more", await settled(page, () => !document.querySelector('#canvas .wb-awaiting-row[data-waiting^="bring:"]') && !Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0"), null, 60000) && readFileSync(join(plain, "lib/prelude.ml"), "utf8").includes("let unique_names names"));
 check("plain: ir2's history has the merge", git(plain, "log", "--format=%s", "-5").includes("Merge branch 'teaide/"));
 await badgeMatches(page, "plain, all brought in");
 
@@ -358,7 +358,7 @@ await shot(page, "plain-branches-1440-g100");
 
 // Source control, Search, Problems and Terminals from the pack alone
 const say = async (text) => {
-  await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
   await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
   const field = (await page.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
   await page.locator(field).click();
@@ -383,8 +383,8 @@ writeFileSync(join(plain, "README.md"), "# sqlgg slice\n\nA few modules of sqlgg
 const fitted = (page) => page.evaluate(() => { const shown = document.querySelector(`#code .code-editor[data-key="${CSS.escape(document.querySelector("#code-tabs")?.getAttribute("value") ?? "")}"]`); const bar = shown?.querySelector(".code-diff-layout"); const surface = shown?.querySelector("x-editor"); return { fit: bar?.dataset.fit, value: bar?.getAttribute("value"), disabled: !!bar?.querySelector('cds-content-switcher-item[value="split"][disabled]'), title: bar?.getAttribute("title") ?? "", width: Math.round(surface?.getBoundingClientRect().width ?? 0), merge: !!shown?.querySelector(".cm-mergeView") }; });
 for (const [width, height] of [[1440, 900], [2000, 1090]]) {
   const sized = await opened(url, { width, height, scale: 2 });
-  await settled(sized, () => !!document.querySelector(".wb-rail-item"), null, 60000);
-  if (!(await sized.locator('.wb-view[data-view="scm"]:not([hidden])').count())) await sized.locator('.wb-rail-item[data-view="scm"]').click();
+  await settled(sized, () => !!document.querySelector("#rail cds-side-nav-link"), null, 60000);
+  if (!(await sized.locator('.wb-view[data-view="scm"]:not([hidden])').count())) await sized.locator('#rail cds-side-nav-link[data-view="scm"]').click();
   const dock = '.wb-view[data-view="scm"]';
   await settled(sized, () => /NEW_DESCRIPTION\.md/.test(document.querySelector('.wb-view[data-view="scm"]')?.innerText ?? ""), null, 30000);
   await sized.locator(dock).getByText("NEW_DESCRIPTION.md", { exact: true }).first().click();
@@ -510,14 +510,14 @@ await settled(page, () => document.querySelector(".wb")?.dataset.bottom === "hid
 const preset = (page) => page.evaluate(() => ({ name: document.querySelector("#presets")?.dataset.preset ?? "", place: document.querySelector("#presets")?.dataset.place ?? "", shown: !!document.querySelector("#presets")?.checkVisibility() }));
 const pickPreset = async (page, name) => {
   await page.locator("#presets").click();
-  await page.locator(`#presets [data-preset-item="${name}"]`).click();
+  await page.locator(`:is(#presets, #presets-panel) [data-preset-item="${name}"]`).click();
 };
-await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
 await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
 let seen = await preset(page);
 check("D33: Agents shows the workspace switcher beside TeaIDE's name, naming Agents", seen.shown && seen.name === "Agents" && seen.place === "header", JSON.stringify(seen));
 check("D33: the Layouts menu holds layouts only, no workspace preset to land on by mistake", await page.evaluate(() => ![...document.querySelectorAll("#layout-menu cds-header-menu-item")].some((item) => /Workspace/.test(item.textContent))));
-await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+await page.locator('cds-header-nav-item[data-mode="Diff"]').click();
 await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff");
 seen = await preset(page);
 check("D33: Diff shows the same switcher", seen.shown && seen.name === "Agents" && seen.place === "header", JSON.stringify(seen));
@@ -624,12 +624,12 @@ if (existsSync(join(source, "package.json"))) {
   }
   check("taxonomy: hovering stringify in Your changes shows its type from the TypeScript server", !!typed);
   await shot(tpage, "taxonomy-your-changes-1440-g100");
-  await tpage.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await tpage.locator('cds-header-nav-item[data-mode="Agents"]').click();
   await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents");
   await tpage.locator("#canvas .sp-field").click();
   await tpage.keyboard.type("Fix the posts API crash after the Prisma migration");
   await tpage.keyboard.press("Enter");
-  check("taxonomy: the recorded goal's change is counted on the Diff switch", await settled(tpage, () => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") > 0, null, 180000));
+  check("taxonomy: the recorded goal's change is counted on the Diff switch", await settled(tpage, () => Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0") > 0, null, 180000));
   await toDiff(tpage);
   await toSection(tpage, "review");
   await badgeMatches(tpage, "taxonomy, the goal's change staged");
@@ -637,7 +637,7 @@ if (existsSync(join(source, "package.json"))) {
   await settled(tpage, () => !!document.querySelector("#canvas .wb-changes .wb-review-file"), null, 30000);
   const listedThen = await mine();
   check("taxonomy: with the agents at work Your changes still holds the person's edit and nothing of their worktrees", listedThen.includes("app/api/posts/route.ts") && !listedThen.some((path) => path.startsWith(".teaide/")), JSON.stringify(listedThen));
-  await tpage.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await tpage.locator('cds-header-nav-item[data-mode="Agents"]').click();
   await settled(tpage, () => document.querySelector(".wb")?.dataset.layout === "Agents");
   const field = (await tpage.locator("#canvas .wb-composer-field").count()) > 0 ? "#canvas .wb-composer-field" : "#canvas .sp-field";
   await tpage.locator(field).click();

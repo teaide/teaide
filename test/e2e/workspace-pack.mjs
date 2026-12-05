@@ -80,8 +80,8 @@ const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { ti
 const shoot = async (name) => shots && (await page.screenshot({ path: join(shots, `pack-${name}.png`) }));
 
 await page.goto(packed);
-check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status"), null, 120000));
-check("the rail lists the pack's views", (await page.locator(".wb-rail-item").count()) === 10, String(await page.locator(".wb-rail-item").count()));
+check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-status"), null, 120000));
+check("the rail lists the pack's views", (await page.locator("#rail cds-side-nav-link").count()) === 10, String(await page.locator("#rail cds-side-nav-link").count()));
 check("the status bar shows the branch from git", await settled(() => /main|master/.test(document.querySelector('[data-status="branch"]')?.textContent ?? ""), null, 120000));
 check("the Explorer view shows the project tree", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden]) cds-tree-node[data-branch="app"]'), null, 60000));
 
@@ -96,7 +96,7 @@ for (let quiet = 0, tries = 0; quiet < 10 && tries < 240; tries++) {
 console.log(`widgets before the reload: ${live}`);
 const loaded = Date.now();
 await page.reload();
-await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status-item"), null, 30000);
+await settled(() => document.querySelector("#rail") && document.querySelector(".wb-status-item"), null, 30000);
 const chromeDrawn = Date.now() - loaded;
 await settled(() => document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
 const explorerDrawn = Date.now() - loaded;
@@ -104,13 +104,13 @@ budget("first render: navigation to the pack's chrome drawn", chromeDrawn, 1000)
 budget("first render: navigation to the Explorer's tree drawn", explorerDrawn, 1000);
 
 // rail switching
-const leftWidth = () => page.evaluate(() => document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0);
-await page.locator('.wb-rail-item[data-view="search"]').click();
-check("a rail item shows its view in the left dock", await settled(() => !!document.querySelector('.wb-view[data-view="search"]:not([hidden])') && !!document.querySelector('.wb-rail-current [data-view="search"]'), null, 5000));
-await page.locator('.wb-rail-item[data-view="search"]').click();
-check("the current rail item again folds the dock away", await settled(() => (document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000), String(await leftWidth()));
-await page.locator('.wb-rail-item[data-view="explorer"]').click();
-check("another rail item brings the dock back with its view", await settled(() => (document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0) > 100 && !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden])'), null, 5000));
+const leftWidth = () => page.evaluate(() => document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0);
+await page.locator('#rail cds-side-nav-link[data-view="search"]').click();
+check("a rail item shows its view in the left dock", await settled(() => !!document.querySelector('.wb-view[data-view="search"]:not([hidden])') && !!document.querySelector('[active] [data-view="search"]'), null, 5000));
+await page.locator('#rail cds-side-nav-link[data-view="search"]').click();
+check("the current rail item again folds the dock away", await settled(() => (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000), String(await leftWidth()));
+await page.locator('#rail cds-side-nav-link[data-view="explorer"]').click();
+check("another rail item brings the dock back with its view", await settled(() => (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) > 100 && !!document.querySelector('.wb-view[data-view="explorer"]:not([hidden])'), null, 5000));
 
 // the Explorer opens a file in the real editor
 const pick = async (branch) => {
@@ -245,7 +245,7 @@ budget("drag frame interval p95 (120 Hz: 8.3 ms a frame)", percentile(intervals,
 const widthAfter = await leftWidth();
 check("the dragged sash widens the left dock", Math.abs(widthAfter - widthBefore - 120) <= 4, `${widthBefore} → ${widthAfter}`);
 await page.reload();
-await settled(() => document.querySelector(".wb-rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
+await settled(() => document.querySelector("#rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
 await page.waitForTimeout(1500);
 const widthReloaded = await leftWidth();
 check("the dock keeps the dragged size across a reload", Math.abs(widthReloaded - widthAfter) <= 2, `${widthAfter} → ${widthReloaded}`);
@@ -266,7 +266,7 @@ check("the token count in the status bar moves", await settled(() => !/^0 tokens
 const decisionToast = '#notices cds-actionable-notification.wb-decision[data-pending^="decision:"]';
 await page.waitForTimeout(1000);
 check("while the agent pane shows the question, no toast repeats it", await page.evaluate((selector) => !document.querySelector(selector), decisionToast));
-await page.locator('.wb-pane[data-pane="right"] .wb-dock-close').first().click();
+await page.locator('[data-region="right"] [data-dock-close]').first().click();
 check("with the agent pane out of sight, a question that blocks an agent is an actionable toast", await settled((selector) => !!document.querySelector(selector), decisionToast, 10000));
 const toastPlace = await page.evaluate((selector) => {
   const box = (element) => element?.getBoundingClientRect().toJSON();
@@ -283,7 +283,7 @@ await shoot("code-question-1440");
 check("the toast names the agent that asks, and offers its chat", await page.evaluate((selector) => / asks you$/.test(document.querySelector(selector)?.getAttribute("title") ?? "") && /^An agent/.test(document.querySelector(selector)?.getAttribute("title") ?? "") === false && document.querySelector(`${selector} cds-actionable-notification-button`)?.textContent === "Open chat", decisionToast), await page.evaluate((selector) => document.querySelector(selector)?.getAttribute("title") ?? "", decisionToast));
 await page.locator(`${decisionToast} cds-actionable-notification-button`).first().click();
 check("Open chat shows the agents' chat with the question inline, and the toast goes", await settled((selector) => !!document.querySelector('.wb-view[data-view="agent"]')?.checkVisibility() && /Yes, both routes/.test(document.querySelector('.wb-view[data-view="agent"]')?.innerText ?? "") && !document.querySelector(selector), decisionToast, 5000));
-await page.locator('.wb-pane[data-pane="right"] .wb-dock-close').first().click();
+await page.locator('[data-region="right"] [data-dock-close]').first().click();
 await settled((selector) => !!document.querySelector(selector), decisionToast, 10000);
 await page.locator(`${decisionToast} .cds--actionable-notification__close-button`).first().click();
 check(
@@ -409,10 +409,10 @@ check("the palette maximizes the editor area", await settled(() => document.quer
 await command("Toggle the maximized editor area");
 check("and restores it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "", null, 5000));
 await command("Move Output to the right dock");
-check("the palette moves a view to another dock", await settled(() => !!document.querySelector('.wb-stack[data-view-drop="right"] [data-view-drag="output"]'), null, 5000));
-await page.locator('.wb-stack[data-view-drop="right"] [data-view-menu="output"]').click();
-await page.locator('.wb-stack[data-view-drop="right"] [data-view-menu="output"] cds-menu-item[label="Reset location"]').click();
-check("Reset location puts the view back where the pack placed it", await settled(() => !!document.querySelector('.wb-stack-tabbed cds-tab[data-view="output"]'), null, 5000));
+check("the palette moves a view to another dock", await settled(() => !!document.querySelector('.ui-ide-stack[data-view-drop="right"] [data-view-drag="output"]'), null, 5000));
+await page.locator('.ui-ide-stack[data-view-drop="right"] [data-view-menu="output"]').click();
+await page.locator('.ui-ide-stack[data-view-drop="right"] [data-view-menu="output"] cds-menu-item[label="Reset location"]').click();
+check("Reset location puts the view back where the pack placed it", await settled(() => !!document.querySelector('.ui-ide-tabbar cds-tab[data-view="output"]'), null, 5000));
 
 // a view moved to another dock keeps its element; the terminal its session
 const ptyBefore = ptySockets.length;
@@ -420,29 +420,29 @@ await page.evaluate(() => {
   window.keptTerminal = document.querySelector('.wb-layer > [data-surface="view:terminal"] x-terminal');
 });
 const committedBefore = sent.filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length;
-await page.locator('.wb-stack-tabbed [data-view-menu="terminal"]').click();
-await page.locator('.wb-stack-tabbed [data-view-menu="terminal"] cds-menu-item[label="Move to the right dock"]').click();
-check("the view menu moves the terminal to the right dock", await settled(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 5000));
+await page.locator('.ui-ide-tabbar [data-view-menu="terminal"]').click();
+await page.locator('.ui-ide-tabbar [data-view-menu="terminal"] cds-menu-item[label="Move to the right dock"]').click();
+check("the view menu moves the terminal to the right dock", await settled(() => document.querySelector('.ui-ide-stack[data-view-drop="right"] > cds-contained-list')?.getAttribute("label") === "Terminal", null, 5000));
 check("the moved terminal is the same element", await page.evaluate(() => !!window.keptTerminal && document.querySelector('.wb-layer > [data-surface="view:terminal"] x-terminal') === window.keptTerminal));
 check("the moved terminal attached no new pty", ptySockets.length === ptyBefore, `${ptyBefore} → ${ptySockets.length}`);
 await page.waitForTimeout(300);
 const movedCommits = sent.filter((frame) => frame.payload.includes('"kind":"layout.commit"')).length - committedBefore;
 check("moving a view is one gesture and one commit", movedCommits === 1, String(movedCommits));
-await page.locator('.wb-stack-tabbed cds-tab[data-view="problems"]').dragTo(page.locator('.wb-stack[data-view-drop="left/0"] .wb-pane-header'));
-check("a bottom tab dragged onto the left dock's header moves the view there", await settled(() => document.querySelector('.wb-stack[data-view-drop="left/0"] .wb-pane-title')?.textContent === "Problems", null, 5000));
+await page.locator('.ui-ide-tabbar cds-tab[data-view="problems"]').dragTo(page.locator('.ui-ide-stack[data-view-drop="left/0"] > cds-contained-list'));
+check("a bottom tab dragged onto the left dock's header moves the view there", await settled(() => document.querySelector('.ui-ide-stack[data-view-drop="left/0"] > cds-contained-list')?.getAttribute("label") === "Problems", null, 5000));
 
 // maximize and restore
 const leftBefore = await leftWidth();
-await page.locator(".wb-stack-tabbed .wb-tab-strip").dblclick({ position: { x: 400, y: 10 } });
-check("a double click on the bottom panel's strip maximizes it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "bottom" && (document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000));
-await page.locator(".wb-stack-tabbed .wb-tab-strip").dblclick({ position: { x: 400, y: 10 } });
-check("a second double click restores every pane to its size", await settled((width) => document.querySelector(".wb")?.dataset.maximized === "" && Math.abs((document.querySelector('.wb-pane[data-pane="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 2, leftBefore, 5000), `${leftBefore} → ${await leftWidth()}`);
+await page.locator(".ui-ide-tabbar").dblclick({ position: { x: 400, y: 10 } });
+check("a double click on the bottom panel's strip maximizes it", await settled(() => document.querySelector(".wb")?.dataset.maximized === "bottom" && (document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 1) === 0, null, 5000));
+await page.locator(".ui-ide-tabbar").dblclick({ position: { x: 400, y: 10 } });
+check("a second double click restores every pane to its size", await settled((width) => document.querySelector(".wb")?.dataset.maximized === "" && Math.abs((document.querySelector('[data-region="left"]')?.getBoundingClientRect().width ?? 0) - width) <= 2, leftBefore, 5000), `${leftBefore} → ${await leftWidth()}`);
 
 // a view floating over the workbench, moved by its header and kept across a reload
-await page.locator('.wb-stack[data-view-drop="left/0"] [data-view-menu="problems"]').click();
-await page.locator('.wb-stack[data-view-drop="left/0"] [data-view-menu="problems"] cds-menu-item[label="Float"]').click();
+await page.locator('.ui-ide-stack[data-view-drop="left/0"] [data-view-menu="problems"]').click();
+await page.locator('.ui-ide-stack[data-view-drop="left/0"] [data-view-menu="problems"] cds-menu-item[label="Float"]').click();
 check("Float puts the view in a panel over the workbench", await settled(() => !!document.querySelector('.wb-float[data-view="problems"]'), null, 5000));
-const handle = await page.locator('.wb-float[data-view="problems"] .wb-float-handle').boundingBox();
+const handle = await page.locator('.wb-float[data-view="problems"] [data-float-handle]').boundingBox();
 await page.mouse.move(handle.x + 40, handle.y + 12);
 await page.mouse.down();
 for (let step = 1; step <= 10; step++) await page.mouse.move(handle.x + 40 + step * 12, handle.y + 12 + step * 6);
@@ -459,8 +459,8 @@ check(
 );
 await page.waitForTimeout(800);
 await page.reload();
-await settled(() => document.querySelector(".wb-rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
-check("after a reload the terminal is still in the right dock", await settled(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 15000));
+await settled(() => document.querySelector("#rail") && document.querySelector('cds-tree-node[data-branch="app"]'), null, 30000);
+check("after a reload the terminal is still in the right dock", await settled(() => document.querySelector('.ui-ide-stack[data-view-drop="right"] > cds-contained-list')?.getAttribute("label") === "Terminal", null, 15000));
 check("after a reload the floating view is where it was let go", await settled((x) => Math.abs((document.querySelector('.wb-float[data-view="problems"]')?.getBoundingClientRect().x ?? 0) - x) <= 2, floated.x, 15000));
 
 // another desktop of the same person gets the placements, not the documents; a tablet keeps its own arrangement
@@ -468,17 +468,17 @@ const other = await browser.newContext({ viewport: { width: 1440, height: 900 } 
 const desktop = await other.newPage();
 desktop.on("pageerror", (e) => errors.push(`second desktop: ${e}`));
 await desktop.goto(packed);
-check("a second desktop of the same person shows the terminal where the person moved it", await desktop.waitForFunction(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, { timeout: 60000 }).then(() => true, () => false));
+check("a second desktop of the same person shows the terminal where the person moved it", await desktop.waitForFunction(() => document.querySelector('.ui-ide-stack[data-view-drop="right"] > cds-contained-list')?.getAttribute("label") === "Terminal", null, { timeout: 60000 }).then(() => true, () => false));
 check("a second desktop has its own documents", await desktop.evaluate(() => !document.querySelector('cds-tab[value="components/ui/button.tsx"]')));
 const tablet = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
 tablet.on("pageerror", (e) => errors.push(`tablet: ${e}`));
 await tablet.goto(`${packed}&form=tablet&arrangement=workbench`);
 check(
   "a tablet keeps its own arrangement: the terminal where the pack put it",
-  await tablet.waitForFunction(() => !!document.querySelector('.wb-stack-tabbed cds-tab[data-view="terminal"]') && !document.querySelector('.wb-float[data-view="problems"]'), null, { timeout: 60000 }).then(() => true, () => false),
+  await tablet.waitForFunction(() => !!document.querySelector('.ui-ide-tabbar cds-tab[data-view="terminal"]') && !document.querySelector('.wb-float[data-view="problems"]'), null, { timeout: 60000 }).then(() => true, () => false),
 );
-await tablet.locator('.wb-stack-tabbed [data-view-menu]').first().click();
-await tablet.locator('.wb-stack-tabbed cds-menu-item[label="Maximize"]').first().click();
+await tablet.locator('.ui-ide-tabbar [data-view-menu]').first().click();
+await tablet.locator('.ui-ide-tabbar cds-menu-item[label="Maximize"]').first().click();
 await tablet.waitForFunction(() => document.querySelector(".wb")?.dataset.maximized === "bottom", null, { timeout: 5000 }).catch(() => null);
 await page.waitForTimeout(1500);
 check("the tablet's maximize does not reach the desktop", await page.evaluate(() => document.querySelector(".wb")?.dataset.maximized === ""));
@@ -505,7 +505,7 @@ check("the core builds the saved layout as a layer of the workspace program", aw
 }));
 await page.locator("#layout-menu").click();
 await page.locator('cds-header-menu-item[data-layout-action="reset"]').click();
-check("after Reset the floating view is gone and the saved code keeps the terminal in the right dock", await settled(() => !document.querySelector('.wb-float[data-view="problems"]') && document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Terminal", null, 30000));
+check("after Reset the floating view is gone and the saved code keeps the terminal in the right dock", await settled(() => !document.querySelector('.wb-float[data-view="problems"]') && document.querySelector('.ui-ide-stack[data-view-drop="right"] > cds-contained-list')?.getAttribute("label") === "Terminal", null, 30000));
 await page.setViewportSize({ width: 1920, height: 1080 });
 await page.waitForTimeout(1000);
 await shoot("code-1920");
@@ -515,7 +515,7 @@ await shoot("code-1920");
 // the Explorer's file operations
 await page.setViewportSize({ width: 1440, height: 900 });
 const showView = async (view) => {
-  if (!(await page.evaluate((view) => !!document.querySelector(`.wb-view[data-view="${view}"]`), view))) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+  if (!(await page.evaluate((view) => !!document.querySelector(`.wb-view[data-view="${view}"]`), view))) await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
   await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden])`), view, 10000);
 };
 await showView("explorer");
@@ -582,15 +582,15 @@ check(
 await shoot("search-dock-1440");
 
 // the shell's places: the agents board from the rail, the gallery of cards, the projects, the Ask threads
-await page.locator('.wb-rail-item[data-view="board"]').click();
+await page.locator('#rail cds-side-nav-link[data-view="board"]').click();
 check("the rail's agents board opens as a document with its canvas", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:board" && !!document.querySelector(".wb-document:not([hidden]) .wb-board :is(x-canvas, .board-empty)"), null, 10000), await page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value")));
 await showView("widgets");
-await page.locator('.wb-pane-actions cds-icon-button', { hasText: "Every widget as a card" }).click();
+await page.locator('.ui-ide-stack cds-icon-button', { hasText: "Every widget as a card" }).click();
 check("the Widgets panel opens the gallery of cards as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:gallery" && document.querySelectorAll(".wb-document:not([hidden]) .wb-gallery x-lazy").length > 0, null, 10000));
 await page.locator('cds-header-menu[data-menu="project"]').click();
 await page.locator("cds-header-menu-item", { hasText: "Projects and hosts" }).click();
 check("the project menu opens the projects and hosts as a document", await settled(() => document.querySelector("#code-tabs")?.getAttribute("value") === "doc:projects" && !!document.querySelector(".wb-document:not([hidden]) .wb-projects"), null, 10000));
-await page.locator('.wb-tab-strip cds-tab[value="threads"]').click();
+await page.locator('.ui-ide-tabbar cds-tab[value="threads"]').click();
 check("the Ask threads sit in the bottom panel", await settled(() => !!document.querySelector('.wb-view[data-view="threads"] .threads-pane :is(#threads-list, #threads-empty)'), null, 10000));
 await shoot("places-1440");
 
@@ -631,7 +631,7 @@ check("no info toast in the pack", (await page.locator('#notices cds-toast-notif
 await showView("explorer");
 await pick("lib");
 await settled(() => !!document.querySelector('cds-tree-node[data-branch="lib"] cds-tree-node'), null, 5000);
-await page.locator('.wb-pane-actions cds-icon-button', { hasText: "New file" }).click();
+await page.locator('.ui-ide-stack cds-icon-button', { hasText: "New file" }).click();
 check("New file types the name in place, in the selected folder", await settled(() => !!document.querySelector('.wb-view[data-view="explorer"] cds-tree-node[data-branch=":new"] x-naming'), null, 10000));
 await page.locator('.wb-view[data-view="explorer"] x-naming input').fill("pack-note.ts");
 await page.locator('.wb-view[data-view="explorer"] x-naming input').press("Enter");
@@ -639,7 +639,7 @@ check("Enter creates the file on disk and opens it", await settled(() => documen
 // A pane header's overflow menu, picked once it is open and on top: the Explorer redraws its header while a new
 // file settles, and a menu opened on the header it replaces is gone before the click (it was a flake at "Rename").
 const paneMenu = async (label) => {
-  const item = page.locator(".wb-pane-header :is(cds-overflow-menu-item, cds-menu-item)", { hasText: label }).first();
+  const item = page.locator(".ui-ide-stack :is(cds-overflow-menu-item, cds-menu-item)", { hasText: label }).first();
   const onTop = () =>
     item.evaluate((node) => {
       const box = node.getBoundingClientRect();
@@ -648,7 +648,7 @@ const paneMenu = async (label) => {
     });
   for (let tries = 0; tries < 6; tries++) {
     await page.locator('.wb-view[data-view="explorer"]').evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
-    await page.locator(".wb-pane-header cds-overflow-menu").first().click();
+    await page.locator(".ui-ide-stack cds-overflow-menu").first().click();
     const ready = (await item.waitFor({ state: "visible", timeout: 2000 }).then(() => true, () => false)) && (await onTop().catch(() => false));
     if (ready && (await item.click({ timeout: 2000 }).then(() => true, () => false))) return;
     await page.keyboard.press("Escape");

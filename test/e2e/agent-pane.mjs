@@ -95,7 +95,7 @@ const tool = (name, args) =>
   );
 
 await page.goto(`${url}&workspace=classic-ide&layout=Code`);
-check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-composer-field"), null, 120000));
+check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-composer-field"), null, 120000));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type("Profile the posts API");
 await page.keyboard.press("Enter");
@@ -119,7 +119,7 @@ check("its agent stopped because the budget is spent", logged("agent.stopped").s
 const raise = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Raise budget and continue" });
 check("the stopped goal offers to raise the budget and continue", (await raise.count()) === 1);
 check("and to open .teaide/agents.json", /Open \.teaide\/agents\.json/.test(await pane()));
-await shoot("stopped", '.wb-pane[data-pane="right"]');
+await shoot("stopped", '[data-region="right"]');
 
 const below = await tool("continue", { goal, budget: 400100 });
 check("continuing below what the goal spent is refused", below.kind === "tool.refused" || /budget_below_spent/.test(JSON.stringify(below)), JSON.stringify(below));
@@ -153,7 +153,7 @@ check(
 );
 const answer = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "In memory" });
 check("the resumed agent goes on and asks its question", await answer.first().waitFor({ timeout: 30000 }).then(() => true, () => false), await pane());
-await shoot("warning", '.wb-pane[data-pane="right"]');
+await shoot("warning", '[data-region="right"]');
 await answer.first().click();
 const done = await until(() => logged("goal.ended").filter((event) => event.payload.goal === goal).at(1), 30000);
 check("the goal then ends done", done?.payload.ending.tag === "completed", JSON.stringify(done));
@@ -189,7 +189,7 @@ const keep = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "
 check("the maker builds it and asks whether to keep it", await keep.first().waitFor({ timeout: 60000 }).then(() => true, () => false), await pane());
 const spawnedFor = (goal) => logged("agent.spawned").filter((event) => event.payload.goal === goal);
 check("no planner and no fan-out: one maker agent", spawnedFor(widgetGoal).length === 1 && spawnedFor(widgetGoal)[0].payload.title === "Widget for your TeaIDE", JSON.stringify(spawnedFor(widgetGoal).map((event) => event.payload.title)));
-await shoot("widget-keep", '.wb-pane[data-pane="right"]');
+await shoot("widget-keep", '[data-region="right"]');
 await keep.first().click();
 check("kept, the agent says where the widget lives", !!(await until(() => logged("agent.finished").find((event) => event.payload.agent === spawnedFor(widgetGoal)[0].payload.agent && /Game2048 is in your own TeaIDE/.test(event.payload.summary)), 10000)));
 check("the widget is in the person's TeaIDE folder", existsSync(join(process.env.TEAIDE_CONFIG, "widgets/Game2048.elm")));
@@ -245,7 +245,7 @@ for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768],
   await page.setViewportSize({ width, height });
   await page.waitForTimeout(400);
   const runs = await page.evaluate(() => {
-    const header = document.querySelector(".wb-header");
+    const header = document.querySelector("cds-header");
     const found = document.querySelector('.wb-view[data-view="agent"]');
     const view = found && found.checkVisibility() && found.getBoundingClientRect().width > 0 ? found : null;
     return {

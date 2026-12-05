@@ -63,7 +63,7 @@ const shot = (name) => (shots ? page.screenshot({ path: join(shots, `workspace-$
 const activeTab = () => page.evaluate(() => document.querySelector("#code-tabs")?.getAttribute("value") ?? "");
 const dockView = (id) => `.wb-view[data-view="${id}"]`;
 const showView = async (id) => {
-  if (!(await page.locator(`${dockView(id)}:not([hidden])`).count())) await page.locator(`.wb-rail-item[data-view="${id}"]`).click();
+  if (!(await page.locator(`${dockView(id)}:not([hidden])`).count())) await page.locator(`#rail cds-side-nav-link[data-view="${id}"]`).click();
   await page.waitForSelector(`${dockView(id)}:not([hidden])`, { timeout: 10000 });
 };
 const place = (name) => (chrome.packed ? (name === "Code" ? Promise.resolve() : showView({ Search: "search", Widgets: "explorer" }[name])) : page.locator("cds-side-nav-link", { hasText: name }).first().click());
@@ -89,7 +89,7 @@ const option = (label) => page.locator(`${scope} cds-checkbox`, { hasText: label
 const field = (label) => page.locator(`${scope} cds-text-input[label="${label}"] input`);
 const summarised = (pattern, timeout = 10000) => settled(({ header, source }) => new RegExp(source).test(document.querySelector(header)?.innerText ?? ""), { header, source: pattern.source }, timeout);
 
-if (chrome.packed) await settled(() => !!document.querySelector(".wb-rail-item"), null, 30000);
+if (chrome.packed) await settled(() => !!document.querySelector("#rail cds-side-nav-link"), null, 30000);
 else await settled(() => document.querySelectorAll("cds-side-nav-link").length >= 3, null, 30000);
 await page.mouse.click(1200, 700);
 
@@ -210,7 +210,7 @@ await page.locator("#replace-in-files input").fill("");
 await search("");
 
 // Explorer
-const explorerButton = (label) => (chrome.packed ? page.locator(".wb-pane-actions cds-icon-button", { hasText: label }) : page.locator("#w-Explorer cds-button", { hasText: label }));
+const explorerButton = (label) => (chrome.packed ? page.locator(".ui-ide-stack cds-icon-button", { hasText: label }) : page.locator("#w-Explorer cds-button", { hasText: label }));
 await place("Widgets");
 await settled((explorer) => !!document.querySelector(`${explorer} cds-tree-node[data-branch="lib"]`), explorer, 60000);
 await page.locator(explorer).scrollIntoViewIfNeeded();
@@ -244,7 +244,7 @@ check("New folder creates a folder", (await settled((explorer) => !!document.que
 await page.locator(node("notes/draft.md")).locator("#label").first().click();
 await place("Widgets");
 const menu = async (label) => {
-  await page.locator(chrome.packed ? '.wb-pane[data-pane="left"] .wb-pane-actions cds-overflow-menu' : "#w-Explorer cds-overflow-menu").first().click();
+  await page.locator(chrome.packed ? '[data-region="left"] .ui-ide-stack cds-overflow-menu' : "#w-Explorer cds-overflow-menu").first().click();
   await page.locator("cds-overflow-menu-item, cds-menu-item", { hasText: label }).first().click();
 };
 const collapseAll = () => (chrome.packed ? explorerButton("Collapse folders").click() : menu("Collapse all"));
@@ -307,7 +307,7 @@ check("Reveal active file opens its folders again", await settled((explorer) => 
 
 // Timeline: a card of the Widgets page, or the pack's Timeline view in the bottom panel, beside the editor it follows
 const timeline = chrome.packed ? dockView("timeline") : "#w-Timeline";
-if (chrome.packed) await page.locator('.wb-tab-strip cds-tab[value="timeline"]').click();
+if (chrome.packed) await page.locator('.ui-ide-tabbar cds-tab[value="timeline"]').click();
 await page.locator(timeline).scrollIntoViewIfNeeded();
 check(
   "the Timeline follows the active file",

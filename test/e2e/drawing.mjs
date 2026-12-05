@@ -134,8 +134,8 @@ const shoot = async (on, frame, name) => {
 const license = await page.request.get(new URL("dartea.LICENSE.txt", url).toString());
 check("the shell serves dartea.LICENSE.txt as plain text", license.status() === 200 && /^text\/plain/.test(license.headers()["content-type"] ?? ""), `${license.status()} ${license.headers()["content-type"]}`);
 await page.goto(address.toString());
-await page.waitForSelector('.wb-stack-tabbed cds-tab[data-view="work"]', { timeout: 120000 });
-await page.locator('.wb-stack-tabbed cds-tab[data-view="work"]').click();
+await page.waitForSelector('.ui-ide-tabbar cds-tab[data-view="work"]', { timeout: 120000 });
+await page.locator('.ui-ide-tabbar cds-tab[data-view="work"]').click();
 check("the Agents' work view draws a WebGL canvas", await settled((selector) => document.querySelector(selector)?.dataset.kind === "gl" && document.querySelector(selector)?.shadowRoot?.querySelector("canvas")?.width > 0, drawing, 30000));
 await frames();
 const wide = await pixels();
@@ -158,9 +158,9 @@ const running = await page.locator(drawing).evaluate((element) => new Promise((d
 check("the shell's clock runs the shimmer", running.clock === "running" && running.moved > 0.2, JSON.stringify(running));
 
 await page.evaluate((selector) => (window.kept = document.querySelector(selector)), drawing);
-await page.locator('.wb-stack-tabbed [data-view-menu="work"]').click();
-await page.locator('.wb-stack-tabbed [data-view-menu="work"] cds-menu-item[label="Move to the right dock"]').click();
-check("the view menu moves Agents' work to the right dock", await settled(() => document.querySelector('.wb-stack[data-view-drop="right"] .wb-pane-title')?.textContent === "Agents' work", null, 5000));
+await page.locator('.ui-ide-tabbar [data-view-menu="work"]').click();
+await page.locator('.ui-ide-tabbar [data-view-menu="work"] cds-menu-item[label="Move to the right dock"]').click();
+check("the view menu moves Agents' work to the right dock", await settled(() => document.querySelector('.ui-ide-stack[data-view-drop="right"] > cds-contained-list')?.getAttribute("label") === "Agents' work", null, 5000));
 check("the moved canvas is the same element", await page.evaluate((selector) => !!window.kept && document.querySelector(selector) === window.kept && window.kept.isConnected, drawing));
 await settled((selector) => {
   const element = document.querySelector(selector);

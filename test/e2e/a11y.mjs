@@ -152,7 +152,7 @@ await page.locator("#canvas .sp-field").click();
 await page.keyboard.type("Fix the posts API crash after the Prisma migration");
 await page.keyboard.press("Enter");
 check("a goal turns the canvas into the conversation", await settled(page, () => !!document.querySelector('#canvas[data-view="agent"]'), null, 60000));
-await settled(page, () => Number(document.querySelector(".wb-mode-count")?.textContent ?? "0") > 0, null, 120000);
+await settled(page, () => Number(document.querySelector("[data-mode][data-count]")?.dataset.count ?? "0") > 0, null, 120000);
 await settled(page, () => document.querySelector("#canvas .w-rail")?.checkVisibility(), null, 10000);
 await page.evaluate(() => document.activeElement?.blur());
 await audit(page, "the Agents canvas with the chats rail");

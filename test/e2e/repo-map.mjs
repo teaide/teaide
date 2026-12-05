@@ -99,7 +99,7 @@ const until = async (probe, timeout = 30000) => {
 };
 
 await page.goto(`${url}&workspace=classic-ide&layout=Code`);
-check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-composer-field"), null, 120000));
+check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-composer-field"), null, 120000));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type(goal);
 await page.keyboard.press("Enter");

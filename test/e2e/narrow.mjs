@@ -69,18 +69,18 @@ const held = (page) =>
   page.evaluate(() => {
     const past = [];
     if (document.documentElement.scrollWidth > innerWidth) past.push(`the page is ${document.documentElement.scrollWidth} px wide`);
-    for (const element of document.querySelectorAll(".wb-header > *, .wb-status-side > *, .wb-fronts, .wb-pane, .wb-layer > .wb-view[data-placed='here']")) {
+    for (const element of document.querySelectorAll("cds-header > *, .wb-status-side > *, cds-content-switcher[data-fronts], .ui-ide-grid > [data-region], .wb-pane, .wb-layer > .wb-view[data-placed='here']")) {
       if (!element.checkVisibility()) continue;
       const box = element.getBoundingClientRect();
-      if (box.width > 0 && (box.left < -0.5 || box.right > innerWidth + 0.5)) past.push(`${element.localName}.${[...element.classList].join(".")}${element.dataset.pane ? `[${element.dataset.pane}]` : ""}${element.dataset.view ? `[${element.dataset.view}]` : ""} ${Math.round(box.left)}..${Math.round(box.right)}`);
+      if (box.width > 0 && (box.left < -0.5 || box.right > innerWidth + 0.5)) past.push(`${element.localName}.${[...element.classList].join(".")}${element.dataset.pane ?? element.dataset.region ? `[${element.dataset.pane ?? element.dataset.region}]` : ""}${element.dataset.view ? `[${element.dataset.view}]` : ""} ${Math.round(box.left)}..${Math.round(box.right)}`);
     }
     return past;
   });
 const front = (page) =>
   page.evaluate(() => {
-    const visible = [...document.querySelectorAll('.wb-split-frame > .wb-pane, .wb-split-center > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
-    const frame = document.querySelector(".wb-split-frame").getBoundingClientRect();
-    return { panes: visible.map((pane) => pane.dataset.pane), whole: visible.every((pane) => Math.abs(pane.getBoundingClientRect().width - frame.width) <= 1), picked: document.querySelector(".wb-fronts cds-content-switcher-item[selected]")?.dataset.front ?? null };
+    const visible = [...document.querySelectorAll('.ui-ide-grid > [data-region], .wb-split-center > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
+    const frame = document.querySelector(".ui-ide-grid").getBoundingClientRect();
+    return { panes: visible.map((pane) => pane.dataset.region ?? pane.dataset.pane), whole: visible.every((pane) => Math.abs(pane.getBoundingClientRect().width - frame.width) <= 1), picked: document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front ?? null };
   });
 const shown = (page) => page.evaluate(() => [...document.querySelectorAll(".wb-layer > .wb-view[data-placed='here']")].filter((view) => view.checkVisibility() && view.getBoundingClientRect().width > 40).map((view) => view.dataset.view));
 
@@ -89,30 +89,30 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
   await page.goto(address.toString());
-  await page.waitForSelector(".wb-rail", { timeout: 120000 });
+  await page.waitForSelector("#rail", { state: "attached", timeout: 120000 });
   await settled(page, () => document.querySelectorAll(".wb-view[data-view='explorer'] .cds--tree-node, .wb-view[data-view='explorer'] cds-tree-node").length > 0, null, 20000);
   await frames(page);
-  const narrow = width < 770;
+  const narrow = width < 672;
   check(`${width}: the frame is ${narrow ? "narrow" : "wide"}`, (await page.getAttribute(".wb", "data-span")) === (narrow ? "narrow" : "wide"));
   const past = await held(page);
   check(`${width}: nothing runs past the screen`, past.length === 0, past.join("; "));
   if (shots) await page.screenshot({ path: join(shots, `narrow-${width}.png`) });
   if (!narrow) {
     const wide = await front(page);
-    check(`${width}: the docks stand beside the editor area, with no switcher`, wide.panes.length >= 3 && !(await page.$(".wb-fronts")), JSON.stringify(wide));
-    const widths = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-split-frame > .wb-pane")].filter((pane) => pane.getBoundingClientRect().width > 0).map((pane) => [pane.dataset.pane, Math.round(pane.getBoundingClientRect().width)])));
+    check(`${width}: the docks stand beside the editor area, with no switcher`, wide.panes.length >= 3 && !(await page.$("cds-content-switcher[data-fronts]")), JSON.stringify(wide));
+    const widths = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".ui-ide-grid > [data-region]")].filter((pane) => pane.getBoundingClientRect().width > 0).map((pane) => [pane.dataset.region, Math.round(pane.getBoundingClientRect().width)])));
     const docks = Object.entries(widths).filter(([pane]) => pane !== "center").map(([, size]) => size);
     check(`${width}: the editor area is at least as wide as the widest dock`, (widths.center ?? 0) + docks.length >= Math.max(0, ...docks), JSON.stringify(widths));
     for (const view of await shown(page)) await measure(page, `${width}, ${view}`, `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`);
   } else {
     const first = await front(page);
     check(`${width}: one region shows, the editor area, at the frame's width`, first.picked === "editors" && first.panes.join() === "center,editors" && first.whole, JSON.stringify(first));
-    const regions = await page.evaluate(() => [...document.querySelectorAll(".wb-fronts cds-content-switcher-item")].map((item) => ({ front: item.dataset.front, title: item.getAttribute("title") })));
+    const regions = await page.evaluate(() => [...document.querySelectorAll("cds-content-switcher[data-fronts] cds-content-switcher-item")].map((item) => ({ front: item.dataset.front, title: item.textContent.trim() })));
     check(`${width}: the switcher offers each region shown, by its view's name`, regions.map((region) => region.front).join() === "left,editors,bottom,right" && regions.every((region) => region.title.length > 0), JSON.stringify(regions));
     for (const { front: key, title } of regions) {
-      await page.locator(`.wb-fronts cds-content-switcher-item[data-front="${key}"]`).click();
+      await page.locator(`cds-content-switcher[data-fronts] cds-content-switcher-item[data-front="${key}"]`).click();
       const wanted = { left: "left", editors: "center", bottom: "center", right: "right" }[key];
-      const now = (await settled(page, (key) => document.querySelector(".wb-fronts cds-content-switcher-item[selected]")?.dataset.front === key, key, 5000)) && (await front(page));
+      const now = (await settled(page, (key) => document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front === key, key, 5000)) && (await front(page));
       check(`${width}: ${title} comes to front alone, at the frame's width`, !!now && now.panes[0] === wanted && now.whole && (key !== "bottom" || now.panes.join() === "center,bottom"), JSON.stringify(now));
       await frames(page);
       const after = await held(page);
@@ -120,12 +120,19 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       for (const view of await shown(page)) await measure(page, `${width}, ${title} in front, ${view}`, `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`);
       if (shots) await page.screenshot({ path: join(shots, `narrow-${width}-${key}.png`) });
     }
-    await page.locator('.wb-rail-item[data-view="search"]').click();
-    check(`${width}: a rail item brings the left dock to front with its view`, await settled(page, () => document.querySelector(".wb-fronts cds-content-switcher-item[selected]")?.dataset.front === "left" && !!document.querySelector(".wb-view[data-view='search'][data-placed='here']")?.checkVisibility()));
-    await page.locator('.wb-rail-item[data-view="explorer"]').click();
+    const rail = async (view) => {
+      await page.locator("cds-header-menu-button").click();
+      await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
+      await settled(page, () => !!document.querySelector("#rail[expanded]"), null, 2000);
+      if (await page.$("#rail[expanded]")) await page.locator("cds-header-menu-button").click();
+      await settled(page, () => !document.querySelector("#rail[expanded]"), null, 2000);
+    };
+    await rail("search");
+    check(`${width}: a rail item brings the left dock to front with its view`, await settled(page, () => document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front === "left" && !!document.querySelector(".wb-view[data-view='search'][data-placed='here']")?.checkVisibility()));
+    await rail("explorer");
     await settled(page, () => !!document.querySelector(".wb-view[data-view='explorer'][data-placed='here']")?.checkVisibility());
     await page.locator(".wb-view[data-view='explorer']").getByText("README.md").first().click();
-    check(`${width}: a file opened from the Explorer brings the editor area to front`, await settled(page, () => document.querySelector(".wb-fronts cds-content-switcher-item[selected]")?.dataset.front === "editors" && /monthly report/.test(document.querySelector(".wb-layer .cm-content")?.textContent ?? ""), null, 10000));
+    check(`${width}: a file opened from the Explorer brings the editor area to front`, await settled(page, () => document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front === "editors" && /monthly report/.test(document.querySelector(".wb-layer .cm-content")?.textContent ?? ""), null, 10000));
     const opened = await held(page);
     check(`${width}: with the file open nothing runs past the screen`, opened.length === 0, opened.join("; "));
     if (shots) await page.screenshot({ path: join(shots, `narrow-${width}-file.png`) });
@@ -142,13 +149,13 @@ for (const layout of ["Agents", "Diff"]) {
   const canvas = new URL(address);
   canvas.searchParams.set("layout", layout);
   await page.goto(canvas.toString());
-  await page.waitForSelector(".wb-fronts", { timeout: 120000 });
+  await page.waitForSelector("cds-content-switcher[data-fronts]", { timeout: 120000 });
   await frames(page);
-  const regions = await page.evaluate(() => [...document.querySelectorAll(".wb-fronts cds-content-switcher-item")].map((item) => ({ front: item.dataset.front, title: item.getAttribute("title") })));
+  const regions = await page.evaluate(() => [...document.querySelectorAll("cds-content-switcher[data-fronts] cds-content-switcher-item")].map((item) => ({ front: item.dataset.front, title: item.textContent.trim() })));
   check(`390, ${layout}: the canvas is in front, the other regions offered`, (await front(page)).picked === "editors" && regions.length >= 2, JSON.stringify(regions));
   for (const { front: key, title } of regions) {
-    await page.locator(`.wb-fronts cds-content-switcher-item[data-front="${key}"]`).click();
-    await settled(page, (key) => document.querySelector(".wb-fronts cds-content-switcher-item[selected]")?.dataset.front === key, key, 5000);
+    await page.locator(`cds-content-switcher[data-fronts] cds-content-switcher-item[data-front="${key}"]`).click();
+    await settled(page, (key) => document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front === key, key, 5000);
     await frames(page);
     const past = await held(page);
     check(`390, ${layout}, ${title} in front: nothing runs past the screen`, past.length === 0, past.join("; "));

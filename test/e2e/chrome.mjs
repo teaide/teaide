@@ -35,8 +35,8 @@ const exactly =(text) => new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, 
 // The chrome a page drew, once it drew one: the pack's rail or canvas, or the built-in side navigation. A suite that
 // asked for one and got the other stops here instead of failing every later check.
 export const drawn = async (page, timeout = 120000) => {
-  await page.waitForSelector(".wb-rail, .wb-canvas, .wb-tiles, .st-groups, cds-side-nav", { state: "attached", timeout });
-  const got = await page.evaluate(() => (document.querySelector(".wb-rail, .wb-canvas, .wb-tiles, .st-groups") ? "pack" : "builtin"));
+  await page.waitForSelector("main.ui-ide, .wb-canvas, .wb-tiles, .st-groups, cds-side-nav", { state: "attached", timeout });
+  const got = await page.evaluate(() => (document.querySelector("main.ui-ide, .wb-canvas, .wb-tiles, .st-groups") ? "pack" : "builtin"));
   if ((got === "pack") !== packed) throw new Error(`asked for the ${mode} workspace, the shell drew the ${got} chrome`);
 };
 
@@ -166,6 +166,6 @@ export const queue = "#queue-action";
 
 // Shows a pack's dock view through its rail item, unless it is drawn already (picking the current item folds the dock).
 export const showView = async (page, view, { timeout = 10000 } = {}) => {
-  if (!(await page.locator(`.wb-view[data-view="${view}"]`).count())) await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+  if (!(await page.locator(`.wb-view[data-view="${view}"]`).count())) await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
   await page.waitForSelector(`.wb-view[data-view="${view}"]`, { timeout });
 };

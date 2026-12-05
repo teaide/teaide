@@ -58,7 +58,7 @@ const measured = async (action) => {
 };
 
 // The shell's chrome drawn: the side navigation's links, or the pack's rail and status bar.
-const chromeDrawn = chrome.packed ? () => !!document.querySelector(".wb-rail-item") && !!document.querySelector(".wb-status-item") : () => document.querySelectorAll("cds-side-nav-link").length >= 2;
+const chromeDrawn = chrome.packed ? () => !!document.querySelector("#rail cds-side-nav-link") && !!document.querySelector(".wb-status-item") : () => document.querySelectorAll("cds-side-nav-link").length >= 2;
 const load = await measured(async () => {
   await page.goto(chrome.address(url));
   await page.waitForFunction(chromeDrawn, null, { timeout: 30000 });

@@ -126,7 +126,7 @@ const menuOn = async (key, item, sub) => {
 };
 
 check("the start screen shows its groups: Agents, Code and Project", await settled(() => [...document.querySelectorAll(".st-group-name")].map((name) => name.textContent).join(",") === "Agents,Code,Project", null, 120000), JSON.stringify(await groups()));
-check("there is no status bar, rail or dock: the start screen fills the window under one bar", await page.evaluate(() => !document.querySelector(".wb-rail, .wb-status, .wb-stack") && !!document.querySelector(".st-startbar")));
+check("there is no status bar, rail or dock: the start screen fills the window under one bar", await page.evaluate(() => !document.querySelector("#rail, .wb-status, .ui-ide-stack") && !!document.querySelector(".st-startbar")));
 check("the default start screen is made of rich tiles: medium and wide (large for an overview), no bare small icons", await page.evaluate(() => ["medium", "wide"].every((size) => document.querySelector(`.st-tile[data-size="${size}"]`)) && !document.querySelector('.st-tile[data-size="small"]')));
 check("every tile names itself on its face, with no native tooltip over its neighbours", await page.evaluate(() => [...document.querySelectorAll(".st-groups .st-tile")].every((tile) => (tile.querySelector(".st-name")?.textContent ?? "").length > 0 && !tile.hasAttribute("title"))));
 check("tiles never overlap and stay inside their group", await apart());
@@ -566,7 +566,7 @@ await page.setViewportSize({ width: 1440, height: 900 });
 
 // switching to the other packs and back
 await page.locator("#presets").click();
-check("the workspace switcher on the Start bar offers the Tiling WM and the Classic IDE", await settled(() => !!document.querySelector('#presets [data-preset-item="Tiling WM"]') && !!document.querySelector('#presets [data-preset-item="Classic IDE"]'), null, 5000));
+check("the workspace switcher on the Start bar offers the Tiling WM and the Classic IDE", await settled(() => !!document.querySelector(':is(#presets, #presets-panel) [data-preset-item="Tiling WM"]') && !!document.querySelector(':is(#presets, #presets-panel) [data-preset-item="Classic IDE"]'), null, 5000));
 await page.keyboard.press("Escape");
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });

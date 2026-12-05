@@ -2047,7 +2047,7 @@ groups wrap documents model editing laid =
                                 []
                                 [ Html.node "cds-breadcrumb-link" (attribute "href" "#" :: Html.Events.preventDefaultOn "click" (Decode.succeed ( msg, True )) :: attributes) [ Html.text text ] ]
                     in
-                    Html.div [ class "cds--layer-two" ]
+                    Html.node "cds-layer" []
                         [ Html.node "cds-contained-list"
                             [ attribute "kind" "on-page", attribute "size" "sm" ]
                             [ Html.node "cds-breadcrumb"

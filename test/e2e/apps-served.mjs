@@ -178,7 +178,7 @@ await settled(agents, () => document.querySelector(".wb")?.dataset.layout === "A
 await agents.locator("#canvas .sp-field").click();
 await agents.keyboard.type("Make a kitchen plan");
 await agents.keyboard.press("Enter");
-check("the agent's write waits for review", await settled(agents, () => Number(document.querySelector('#modes [data-mode="Diff"] .wb-mode-count')?.textContent ?? "0") === 1, null, 120000));
+check("the agent's write waits for review", await settled(agents, () => Number(document.querySelector('[data-mode="Diff"]')?.dataset.count ?? "0") === 1, null, 120000));
 
 const journal = () =>
   readdirSync(join(project, ".teaide/log/agents"))
@@ -191,7 +191,7 @@ check("the agent's step line says the notes mount is offline", offline.length > 
 await widgets.locator("#w-Cookbook cds-button, #w-Cookbook button", { hasText: "Look" }).first().click();
 check("while the diff waits, the server still has no plan.txt", await settled(widgets, () => /plan: missing: plan.txt/.test(document.querySelector("#w-Cookbook")?.innerText ?? ""), null, 5000), await card(widgets, "Cookbook"));
 
-await agents.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+await agents.locator('cds-header-nav-item[data-mode="Diff"]').click();
 await settled(agents, () => !!document.querySelector('#canvas [data-ruling^="Accept"]'), null, 30000);
 check("the review shows /scratch/plan.txt", /plan\.txt/.test(await agents.evaluate(() => document.querySelector("#canvas")?.innerText ?? "")));
 await agents.locator('#canvas [data-ruling^="Accept"]').click();

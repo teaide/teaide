@@ -175,7 +175,7 @@ const probe = () =>
         if (source) spacing.push(`${describe(element)} ${property} ${value}px (${source})`);
       }
     }
-    const containers = visible.filter(({ element }) => element.matches(".cds--tile, cds-tile, .cds--page-header, .node, cds-header, [slot^='node-'], .wb-pane-header, .wb-status, .wb-review-bar, .wb-review-file-header"));
+    const containers = visible.filter(({ element }) => element.matches(".cds--tile, cds-tile, .cds--page-header, .node, cds-header, [slot^='node-'], .ui-ide-stack > cds-contained-list, .ui-ide-tabbar, .wb-status, .wb-review-bar, .wb-review-file-header"));
     const clipped = [];
     for (const { element: container } of containers) {
       const box = container.getBoundingClientRect();
@@ -634,17 +634,17 @@ if (chrome.packed && !mobile) {
   await settled((file) => !!document.querySelector(`.wb-layer .code-editor[data-path="${file}"]:not([hidden]) .cm-content`), demo.file, 20000);
   await examine("pack-code-file");
   for (const view of ["search", "scm", "tests", "debug", "widgets"]) {
-    await page.locator(`.wb-rail-item[data-view="${view}"]`).click();
+    await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
     await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"]:not([hidden])`), view, 10000);
     await page.waitForTimeout(1500);
     await examine(`pack-${view}`);
   }
-  await page.locator('.wb-pane-actions cds-icon-button', { hasText: "Every widget as a card" }).click();
-  await page.locator('.wb-tab-strip cds-tab[value="threads"]').click();
+  await page.locator('.ui-ide-stack cds-icon-button', { hasText: "Every widget as a card" }).click();
+  await page.locator('.ui-ide-tabbar cds-tab[value="threads"]').click();
   await settled(() => !!document.querySelector(".wb-document:not([hidden]) .wb-gallery x-lazy") && !!document.querySelector('.wb-view[data-view="threads"] .threads-pane'), null, 10000);
   await page.waitForTimeout(1500);
   await examine("pack-gallery-threads");
-  await page.locator('.wb-rail-item[data-view="board"]').click();
+  await page.locator('#rail cds-side-nav-link[data-view="board"]').click();
   await settled(() => !!document.querySelector(".wb-document:not([hidden]) .wb-board"), null, 10000);
   await examine("pack-board");
   await page.locator("#command-centre").click();
@@ -653,8 +653,8 @@ if (chrome.packed && !mobile) {
   await settled(() => document.querySelectorAll(".wb-palette .palette-keys").length > 0, null, 5000);
   await examine("pack-palette");
   await page.keyboard.press("Escape");
-  await page.locator('.wb-tab-strip cds-tab[value="terminal"]').click();
-  await page.locator('.wb-rail-item[data-view="explorer"]').click();
+  await page.locator('.ui-ide-tabbar cds-tab[value="terminal"]').click();
+  await page.locator('#rail cds-side-nav-link[data-view="explorer"]').click();
   await page.locator(".wb-composer-field").click();
   await page.keyboard.type(demo.goal);
   await page.keyboard.press("Enter");
@@ -911,7 +911,7 @@ for (let round = 0; round < 40 && seen.size < 4; round++) {
 await closeOverlays();
 await examine("agents-progress");
 await page.click("#notifications-action");
-if (await settled(() => document.querySelectorAll("#notifications-panel .notice-item").length > 0, null, 10000)) await examine("notifications-panel");
+if (await settled(() => document.querySelectorAll("#notifications-panel cds-notification").length > 0, null, 10000)) await examine("notifications-panel");
 await page.click("#notifications-action");
 
 // Ask mode: the answer with its sources.

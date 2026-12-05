@@ -367,8 +367,8 @@ for (const [width, height] of [[320, 640], [390, 844], [768, 1024], [1024, 768],
       await page.locator("#canvas .wb-composer-field").fill(words);
       await page.locator("#canvas .wb-composer-field").press("Enter");
       const placed = await until(async () => kinds("goal.arranged").some((arranged) => arranged.ops.some((op) => op.tag === "place" && op.view === view && op.dock.tag === "right")), 20000);
-      const shown = await until(() => page.evaluate((title) => document.querySelector('.wb-pane[data-pane="right"]')?.innerText.startsWith(title), title), 20000);
-      check(`"${words}" summons the ${view === "room" ? "review room" : "Stage"} by name, with no model, into the right dock`, !!placed && !!shown, await page.evaluate(() => document.querySelector('.wb-pane[data-pane="right"]')?.innerText.slice(0, 120) ?? "no right dock"));
+      const shown = await until(() => page.evaluate((title) => [...document.querySelectorAll('[data-region="right"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ").startsWith(title), title), 20000);
+      check(`"${words}" summons the ${view === "room" ? "review room" : "Stage"} by name, with no model, into the right dock`, !!placed && !!shown, await page.evaluate(() => [...document.querySelectorAll('[data-region="right"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ").slice(0, 120) ?? "no right dock"));
     }
   await seat.close();
 }

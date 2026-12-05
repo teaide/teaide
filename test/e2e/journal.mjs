@@ -109,7 +109,7 @@ const settled = (page, fn, arg, timeout = 30000) => page.waitForFunction(fn, arg
 const first = core();
 const page = await opened(await first.url);
 await settled(page, () => document.querySelector(".wb")?.dataset.layout !== undefined);
-await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
 await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents");
 await page.locator("#canvas .sp-field").click();
 await page.keyboard.type(goal);

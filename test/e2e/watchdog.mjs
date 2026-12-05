@@ -75,7 +75,7 @@ const asked = () =>
     : [];
 
 await page.goto(`${url}&workspace=classic-ide&layout=Code`);
-check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-composer-field"), null, 120000));
+check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-composer-field"), null, 120000));
 await page.locator(".wb-composer-field").click();
 await page.keyboard.type("Plan around a lost model call");
 await page.keyboard.press("Enter");
@@ -94,7 +94,7 @@ check(
 check("its row reads Not responding", /Not responding/.test(await pane()), await pane());
 const retry = page.locator(`${card} .wb-ruling[data-ruling="Retry the turn"]`);
 check("the card offers Retry the turn and Stop", (await retry.count()) === 1 && (await page.locator(`${card} .wb-ruling[data-ruling="Stop agent"]`).count()) >= 1, await pane());
-await shoot("quiet", '.wb-pane[data-pane="right"]');
+await shoot("quiet", '[data-region="right"]');
 
 const before = asked().filter((cue) => cue.startsWith("planner:")).length;
 await retry.click();

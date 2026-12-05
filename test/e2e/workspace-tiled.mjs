@@ -111,7 +111,7 @@ const commitsSince = (from) => sent.slice(from).filter((frame) => frame.payload.
 await page.goto(tiled);
 check(
   "the tiled pack draws only its status line and its tiles: no header, no rail, no docks",
-  await settled(() => document.querySelector(".wb-tiles .wb-tile") && document.querySelector(".wb-status [data-status='spaces']") && !document.querySelector(".wb-rail") && !document.querySelector(".wb > cds-header") && !document.querySelector(".wb-stack"), null, 120000),
+  await settled(() => document.querySelector(".wb-tiles .wb-tile") && document.querySelector(".wb-status [data-status='spaces']") && !document.querySelector("#rail") && !document.querySelector(".wb > cds-header") && !document.querySelector(".wb-stack"), null, 120000),
 );
 check("workspace 1 opens with the keys, the Explorer and a terminal, laid out master and stack", await settled(() => {
   const tiles = [...document.querySelectorAll(".wb-tiles .wb-tile")].map((tile) => tile.dataset.tile).join(",");
@@ -485,13 +485,13 @@ check("after Reset the saved code's tiling shows: the same tiles of workspace 1"
 
 // switching workspaces: the layout menu offers the Classic IDE pack and back
 await page.locator("#presets").click();
-await page.locator('#presets [data-preset-item="Agents"]').click();
+await page.locator(':is(#presets, #presets-panel) [data-preset-item="Agents"]').click();
 check("the workspace switcher at the start of the status line switches to the Classic IDE pack, on Agents", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector("#canvas") && !document.querySelector(".wb-tiles"), null, 30000));
 await page.locator("#command-centre").click();
 await page.waitForSelector("#finder", { timeout: 5000 });
 await page.locator("#file-search input").fill(">Switch workspace: Tiling WM");
 await page.locator('#finder [data-command="workspace-tiled"]').click();
-check("the palette switches back to the Tiled pack, its tiling kept", await settled(() => !!document.querySelector(".wb-tiles .wb-tile") && !document.querySelector(".wb-rail"), null, 30000));
+check("the palette switches back to the Tiled pack, its tiling kept", await settled(() => !!document.querySelector(".wb-tiles .wb-tile") && !document.querySelector("#rail"), null, 30000));
 
 // a phone: one tile at a time with a switcher
 const phone = await browser.newPage({ viewport: { width: 390, height: 844 } });

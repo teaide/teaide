@@ -8,7 +8,8 @@
    and each scrolls on its own; Carbon's grid has no viewport-filling mode, hence these rules. */
 .wb { --x-editor-ground: var(--cds-background); --wb-row: var(--cds-spacing-06); --wb-bar: var(--cds-spacing-07); --wb-line: var(--cds-border-subtle-00); position: fixed; inset: 0; display: flex; flex-direction: column; padding-block-start: var(--cds-spacing-09); background: var(--cds-background); color: var(--cds-text-primary); }
 .wb-headless { padding-block-start: 0; }
-main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; margin: 0; padding: 0; overflow: hidden; }
+main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; margin: 0; padding: 0; overflow: clip; }
+main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-inline-size: 0; }
 @media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
 main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
 .ui-ide-grid { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); }
@@ -17,8 +18,11 @@ main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
 .ui-ide-tabbar { flex: none; display: flex; align-items: center; }
 .ui-ide-tabbar > cds-tabs { flex: 1 1 auto; min-inline-size: 0; }
 .ui-ide-tabbar > .cds--stack-horizontal { flex: none; }
-/* Below md the rail gives its 48 px back; the header's menu button opens the side nav over the page */
-@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]) { display: none; } }
+/* Below md the rail gives its 48 px back (the header's menu button opens the side nav over the page) and the header keeps
+   five global actions: the review queue is on the status line, the code and panel toggles in the region switcher; under
+   24 rem the product name goes too */
+@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]), #queue-action, [data-summon] { display: none; } }
+@media (max-width: 23.98rem) { .wb cds-header-name { display: none; } }
 /* The Live tiles bar's search field and key chips, and the splits inside a region */
 .wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-secondary); cursor: text; overflow: hidden; }
 .wb-command-centre-field:hover { background: var(--cds-field-hover); }

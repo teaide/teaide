@@ -109,13 +109,13 @@ let mark = last();
 let done = await say("move the explorer right");
 check("“move the explorer right” is a workspace goal of one turn, read by name with no model", logged("goal.routed").at(-1)?.payload.target.surface?.tag === "arrangement" && done?.payload.ops?.[0]?.tag === "place" && !existsSync(join(project, ".teaide/replay/received.jsonl")), JSON.stringify(done?.payload.ops));
 check("it is journaled as an arrangement change", !!(await until(() => committed(mark).some((event) => event.payload.layout === "Agents" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "explorer" && change.place.stack === "right")), 10000)));
-check("the explorer shows in the right dock at once", await settled(() => /Explorer/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000));
+check("the explorer shows in the right dock at once", await settled(() => /Explorer/.test([...document.querySelectorAll('[data-region="right"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ") ?? ""), null, 15000));
 check("the conversation says what changed", await settled(() => /(The explorer is in the right dock now|Explorer is on the right now)/.test(document.querySelector('#canvas[data-view="agent"]')?.innerText ?? ""), null, 15000));
 await shoot("moved");
 mark = last();
 await page.locator('#canvas .wb-ruling[data-ruling="Undo"]').first().click();
 check("Undo takes it back, journaled", !!(await until(() => logged("goal.unarranged").length === 1, 10000)) && committed(mark).some((event) => event.payload.changes.some((change) => change.tag === "reset")));
-check("the right dock no longer holds the explorer", await settled(() => !/Explorer/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 10000));
+check("the right dock no longer holds the explorer", await settled(() => !/Explorer/.test([...document.querySelectorAll('[data-region="right"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ") ?? ""), null, 10000));
 check("and Undo goes away", await settled(() => !document.querySelector('#canvas .wb-ruling[data-ruling="Undo"]'), null, 5000));
 
 // 1b. a panel summoned and dismissed by its name alone, with no model turn
@@ -147,7 +147,7 @@ check("“hide the bottom panel” hides it", !!done && (await settled(() => doc
 // 3. put Sentry issues next to the diff
 done = await say("put Sentry issues next to the diff");
 check("“put Sentry issues next to the diff” is resolved by one cheap turn on a slice of the self map, not by the arranger", received().some((turn) => turn.cue === "resolution: put Sentry issues next to the diff" && /teaide:widget\/SentryIssues/.test(JSON.stringify(turn))) && !received().some((turn) => turn.cue === "arrangement: put Sentry issues next to the diff"), JSON.stringify(received().map((turn) => turn.cue)));
-check("“put Sentry issues next to the diff” switches to Diff with the widget beside it",!!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Diff" && /SentryIssues|Sentry issues/.test(document.querySelector('.wb-pane[data-pane="right"]')?.innerText ?? ""), null, 15000)), await layout());
+check("“put Sentry issues next to the diff” switches to Diff with the widget beside it",!!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Diff" && /SentryIssues|Sentry issues/.test([...document.querySelectorAll('[data-region="right"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ") ?? ""), null, 15000)), await layout());
 await shoot("sentry");
 await page.keyboard.press(`${mod}+1`);
 await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
@@ -155,7 +155,7 @@ await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", 
 // 4. a layout for review, saved under a name of the person's
 done = await say("make a layout for review: diff in the middle, queue on the left, tests below");
 check("a layout for review is the person's own, made from Diff, and shown", !!done && (await settled(() => document.querySelector(".wb")?.dataset.layout === "Review desk", null, 15000)) && logged("arrangement.committed").some((event) => event.payload.changes.some((change) => change.tag === "picked" && change.host === "named:Review desk" && change.item === "Diff")), await layout());
-check("with the agents on the left and the tests below", /Agents/.test(await page.evaluate(() => document.querySelector('.wb-pane[data-pane="left"]')?.innerText ?? "")) || logged("arrangement.committed").some((event) => event.payload.layout === "Review desk" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "agent")));
+check("with the agents on the left and the tests below", /Agents/.test(await page.evaluate(() => [...document.querySelectorAll('[data-region="left"] [data-view-drag]')].map((bar) => bar.getAttribute("label") ?? bar.textContent).join(" ") ?? "")) || logged("arrangement.committed").some((event) => event.payload.layout === "Review desk" && event.payload.changes.some((change) => change.tag === "placed" && change.view === "agent")));
 await shoot("review-desk");
 await page.keyboard.press(`${mod}+1`);
 await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents", null, 5000);
@@ -209,8 +209,8 @@ await until(async () => {
   return page.evaluate(() => document.querySelector(".wb")?.dataset.layout === "Code");
 }, 30000);
 check("the person switches to the Code layout", await settled(() => document.querySelector(".wb")?.dataset.layout === "Code" && !!document.querySelector(".wb-composer-field"), null, 60000));
-const leftShows = (view) => page.evaluate((view) => [...document.querySelectorAll('.wb-pane[data-pane="left"] .wb-pane-header[data-view-drag]')].some((header) => header.dataset.viewDrag === view && header.checkVisibility()), view);
-await page.locator('.wb-rail-item[data-view="search"]').click();
+const leftShows = (view) => page.evaluate((view) => [...document.querySelectorAll('[data-region="left"] .ui-ide-stack > [data-view-drag]')].some((header) => header.dataset.viewDrag === view && header.checkVisibility()), view);
+await page.locator('#rail cds-side-nav-link[data-view="search"]').click();
 check("the person picks Search in the left dock", !!(await until(() => leftShows("search"), 10000)));
 mark = last();
 const before = arranged();

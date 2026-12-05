@@ -237,10 +237,10 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
 
   // The default: Agents, a canvas that is the prompt alone; no rail, no status bar, no code, no bottom panel
   check(`${name}: a project opens on Agents, its canvas the start prompt`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && document.querySelector('#canvas[data-view="start"] .sp-field')?.checkVisibility(), null, 120000), JSON.stringify(await state(page)));
-  const bare = { rail: await visible(page, ".wb-rail"), status: await visible(page, ".wb-status"), ...(await state(page)), bottomStack: await visible(page, '.wb-pane[data-pane="bottom"] .wb-stack'), codePanel: await visible(page, '.wb-pane[data-pane="code"] .wb-code-panel') };
+  const bare = { rail: await visible(page, "#rail"), status: await visible(page, ".wb-status"), ...(await state(page)), bottomStack: await visible(page, '.wb-pane[data-pane="bottom"] .ui-ide-stack'), codePanel: await visible(page, '[data-region="code"] .wb-code-panel') };
   check(`${name}: nothing else is on the screen: no rail, no status bar, no code panel, no bottom panel`, !bare.rail && !bare.status && bare.code === "hidden" && bare.bottom === "hidden" && !bare.bottomStack && !bare.codePanel, JSON.stringify(bare));
-  const modes = await page.evaluate(() => [...document.querySelectorAll("#modes cds-content-switcher-item")].map((item) => item.textContent.replace(/\s+/g, "")));
-  check(`${name}: the header switches between Agents and Diff and names their keys`, modes[0]?.startsWith("Agents") && modes[0]?.endsWith("⌘1") && modes[1]?.startsWith("Diff") && modes[1]?.endsWith("⌘2"), JSON.stringify(modes));
+  const modes = await page.evaluate(() => [...document.querySelectorAll("cds-header-nav-item[data-mode]")].map((item) => item.dataset.mode));
+  check(`${name}: the header switches between Agents and Diff`, modes[0] === "Agents" && modes[1] === "Diff", JSON.stringify(modes));
   check(`${name}: Code and Panel are in the header with their keys`, (await page.locator('[data-summon="code"]').getAttribute("aria-label")) === "Code (⌘E)" && (await page.locator('[data-summon="bottom"]').getAttribute("aria-label")) === "Panel (⌘J)");
   await shot(page, `${name}-start-1440-g100`);
 
@@ -257,7 +257,7 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   await page.keyboard.press("Enter");
   check(`${name}: the goal turns the canvas into the agents' conversation`, await settled(page, (goal) => document.querySelector('#canvas[data-view="agent"]')?.innerText.includes(goal), goal, 60000));
   check(`${name}: the composer stays on the canvas`, await visible(page, "#canvas .wb-composer-field"));
-  check(`${name}: a change waits on Diff, counted in the header`, await settled(page, () => Number(document.querySelector(".wb-mode-count")?.textContent ?? "0") > 0, null, 120000));
+  check(`${name}: a change waits on Diff, counted in the header`, await settled(page, () => Number(document.querySelector("[data-mode][data-count]")?.dataset.count ?? "0") > 0, null, 120000));
   await shot(page, `${name}-agents-1440-g100`);
 
   // A waiting change turns the Stage into the review Room, whose composer draws a beat after it
@@ -294,9 +294,9 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   // Diff by key, back by pointer, Diff again by pointer
   await page.keyboard.press(`${mod}+2`);
   check(`${name}: ⌘2 switches to Diff, whose canvas is the change`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector('#canvas[data-view="diff"] x-review x-diff'), null, 15000), JSON.stringify(await state(page)));
-  await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+  await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
   check(`${name}: clicking Agents comes back to the session, the review room while the change waits`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="room"] .w-evidence')));
-  await page.locator('#modes cds-content-switcher-item[data-mode="Diff"]').click();
+  await page.locator('cds-header-nav-item[data-mode="Diff"]').click();
   check(`${name}: clicking Diff goes back to the change`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Diff" && !!document.querySelector('#canvas[data-view="diff"] x-diff .cm-content')));
   await page.keyboard.press(`${mod}+1`);
   check(`${name}: ⌘1 comes back to Agents`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents"));
@@ -434,7 +434,7 @@ check("⌘E brings the code panel in: explorer and editor beside the canvas", aw
 check("the canvas glides aside on the compositor as the panel comes", await page.evaluate(() => document.querySelector("#canvas").getAnimations().some((run) => run.id === "glide") || document.querySelector("#canvas").hasAttribute("data-sliding")) || opening.frames > 0);
 check("the panel comes at frame rate: no frame over 33 ms, and the core hears of it a few times for the gesture, never once a frame", opening.longest < 34 && opening.messages <= 8 && opening.messages * 3 < opening.frames, JSON.stringify(opening));
 await page.waitForTimeout(400);
-await geometry(page, '.wb-pane[data-pane="left"] .wb-stack', "the explorer in the code panel", 7);
+await geometry(page, '[data-region="left"] .ui-ide-stack', "the explorer in the code panel", 7);
 await shot(page, "panels-code-1440-g100");
 const closing = await sent(() => page.keyboard.press(`${mod}+e`));
 check("⌘E again takes it away", await settled(page, () => document.querySelector(".wb")?.dataset.code === "hidden"));
@@ -556,7 +556,7 @@ for (const [theme, width, height] of [["g10", 1440, 900], ["g100", 1024, 768], [
   check(`${theme} at ${width}: nothing runs off the page sideways`, overflow <= 0, `${overflow} px`);
   if (!phone) {
     const header = await sized.page.evaluate(() => {
-      const boxes = [...document.querySelectorAll(".wb-header > *")].filter((node) => node.checkVisibility()).map((node) => node.getBoundingClientRect());
+      const boxes = [...document.querySelectorAll("cds-header > *")].filter((node) => node.checkVisibility()).map((node) => node.getBoundingClientRect());
       return boxes.some((box, index) => boxes.slice(index + 1).some((other) => other.left < box.right - 1 && box.left < other.right - 1));
     });
     check(`${theme} at ${width}: the header's parts never overlap`, !header);

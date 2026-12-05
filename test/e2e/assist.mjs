@@ -325,7 +325,7 @@ const shownCount = await page.evaluate(() => window.teaideNotified.length);
 await page.click("#notifications-action");
 check(
   "the panel lists recent events",
-  !!(await until(() => page.evaluate(() => document.querySelectorAll("#notifications-panel .notice-item").length > 0), 5000)),
+  !!(await until(() => page.evaluate(() => document.querySelectorAll("#notifications-panel cds-notification").length > 0), 5000)),
 );
 if (shots) await page.screenshot({ path: join(shots, "assist-panel.png") });
 check("opening the panel reads them: the unread count goes", !!(await until(async () => (await unread()) === 0, 10000)));

@@ -121,7 +121,7 @@ const palette = async (page, name) => {
   await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first().click();
   await page.waitForSelector("#finder", { state: "detached", timeout: 10000 }).catch(() => null);
 };
-const chatOnly = () => !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector(".wb-rail");
+const chatOnly = () => !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector("#rail");
 const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40;
 
 try {
@@ -219,7 +219,7 @@ try {
     await again.keyboard.type("@beta");
     await settled(again, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "beta");
     await again.keyboard.press("Enter");
-    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-rail'), null, 120000));
+    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail'), null, 120000));
     await again.context().close();
     for (const [said, typed, first, wait] of [
       ["Открой проект and a path opens that folder", `Открой проект ${work}/plain`, "plain", 120000],
@@ -234,7 +234,7 @@ try {
       if (wait === 0) check(said, offered, (await optionTitles(asked)).join());
       else {
         await asked.keyboard.press("Enter");
-        check(said, offered && (await settled(asked, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-rail'), null, wait)), `${(await optionTitles(asked)).join()} ${asked.url().replace(/token=[^&]+/, "token=…")}`);
+        check(said, offered && (await settled(asked, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail'), null, wait)), `${(await optionTitles(asked)).join()} ${asked.url().replace(/token=[^&]+/, "token=…")}`);
       }
       await asked.context().close();
     }
@@ -258,7 +258,7 @@ try {
   }
   for (const theme of ["g10", "g100"]) {
     const page = await opened(projectUrl, { theme });
-    check(`${theme}: a project opened with no layout picked starts on the prompt alone (Agents, before the first goal)`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-rail"), null, 120000));
+    check(`${theme}: a project opened with no layout picked starts on the prompt alone (Agents, before the first goal)`, await settled(page, () => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] #start-prompt') && !document.querySelector("#rail"), null, 120000));
     check(`${theme}: the prompt asks about this project and has the keyboard`, await settled(page, () => /What should change in alpha\?/.test(document.querySelector(".sp-heading")?.textContent ?? "") && document.activeElement?.id === "start-prompt", null, 30000));
     check(`${theme}: while it is focused and empty, it offers goals from the repository as quiet completions`, await settled(page, () => document.querySelectorAll(".sp-completions--on-focus .sp-option").length >= 2, null, 30000));
     const offered = await page.evaluate(() => [...document.querySelectorAll(".sp-option")].map((row) => ({ text: row.querySelector(".sp-option-title").textContent, source: row.querySelector(".sp-option-detail").textContent })));
@@ -304,7 +304,7 @@ try {
     check("Start: Projects puts this machine's projects under the prompt", await settled(page, () => document.querySelectorAll(".wb-welcome .hm-projects .hm-row").length >= 1, null, 30000));
     await page.locator("#layout-menu").click();
     await page.locator('[data-layout="Code"]').click();
-    check("the Layout menu goes to Code, whose empty editor lists the keys", await settled(page, () => !!document.querySelector(".wb-watermark") && !!document.querySelector(".wb-rail")));
+    check("the Layout menu goes to Code, whose empty editor lists the keys", await settled(page, () => !!document.querySelector(".wb-watermark") && !!document.querySelector("#rail")));
     await palette(page, "Show the agents' review");
     check("the review panel teaches what will wait there", await settled(page, () => /waits here as a diff, file by file/.test(document.querySelector('.wb-view[data-view="agents"]')?.textContent ?? "") && /nothing reaches your branch without you/.test(document.querySelector('.wb-view[data-view="agents"]')?.textContent ?? "")));
     await page.context().close();

@@ -89,7 +89,7 @@ const openThreads = async (p) => {
 };
 const closeThreads = async (p) => {
   if (!(await threadsShown(p))) return;
-  if (chrome.packed) await p.locator(".wb-stack-tabbed .wb-dock-close").click();
+  if (chrome.packed) await p.locator(".ui-ide-tabbar [data-dock-close]").click();
   else await p.locator("#threads-header-action").click();
 };
 let page = await opened(url);

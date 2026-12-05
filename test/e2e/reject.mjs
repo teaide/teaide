@@ -87,7 +87,7 @@ page.on("pageerror", (error) => errors.push(String(error)));
 const settled = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 await page.goto(url);
 await settled(() => document.querySelector(".wb")?.dataset.layout !== undefined, null, 120000);
-await page.locator('#modes cds-content-switcher-item[data-mode="Agents"]').click();
+await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
 await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents");
 await page.locator("#canvas .sp-field").click();
 await page.keyboard.type("Change line_380 and line_390");

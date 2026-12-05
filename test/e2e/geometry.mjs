@@ -215,9 +215,9 @@ const closeOverlays = async () => {
 if (mode === "classic-ide") {
   const showView = async (view) => {
     if (!(await page.evaluate((view) => !!document.querySelector(`.wb-view[data-view="${view}"][data-placed="here"]`), view))) {
-      const rail = page.locator(`.wb-rail-item[data-view="${view}"]`);
+      const rail = page.locator(`#rail cds-side-nav-link[data-view="${view}"]`);
       if (await rail.count()) await rail.first().evaluate((item) => item.click());
-      else await page.locator(`.wb-tab-strip cds-tab[data-view="${view}"]`).first().evaluate((tab) => tab.click());
+      else await page.locator(`.ui-ide-tabbar cds-tab[data-view="${view}"]`).first().evaluate((tab) => tab.click());
     }
     await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"][data-placed="here"]`), view, 10000);
     await loaded(`.wb-view[data-view="${view}"]`);
@@ -246,8 +246,8 @@ if (mode === "classic-ide") {
       await measure("left dock", view, `.wb-view[data-view="${view}"]`);
     }
     for (const view of ["problems", "project-problems", "test-runs", "output", "timeline", "work", "threads", "workspace"]) {
-      if (!(await page.locator(`.wb-tab-strip cds-tab[data-view="${view}"]`).count())) continue;
-      await page.locator(`.wb-tab-strip cds-tab[data-view="${view}"]`).first().evaluate((tab) => tab.click());
+      if (!(await page.locator(`.ui-ide-tabbar cds-tab[data-view="${view}"]`).count())) continue;
+      await page.locator(`.ui-ide-tabbar cds-tab[data-view="${view}"]`).first().evaluate((tab) => tab.click());
       await settled((view) => !!document.querySelector(`.wb-view[data-view="${view}"][data-placed="here"]`), view, 10000);
       await loaded(`.wb-view[data-view="${view}"]`);
       await page.waitForTimeout(400);
@@ -294,7 +294,7 @@ if (mode === "classic-ide") {
   }
   if (wanted("gallery")) {
     await showView("widgets");
-    await page.locator(".wb-pane-actions cds-icon-button", { hasText: "Every widget as a card" }).click();
+    await page.locator(".ui-ide-stack cds-icon-button", { hasText: "Every widget as a card" }).click();
     await settled(() => document.querySelectorAll(".wb-document:not([hidden]) .wb-gallery x-lazy, .wb-document:not([hidden]) .wb-gallery .hosted").length > 0, null, 10000);
     const cards = await page.evaluate(() => [...document.querySelectorAll(".wb-gallery .hosted")].map((card) => card.id));
     for (const card of cards.slice(0, limit)) {

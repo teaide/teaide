@@ -102,7 +102,7 @@ const timed = async (write, id, text) => {
 };
 
 await page.goto(`${url}&workspace=classic-ide&layout=Code`);
-check("the pack draws the workbench", await settled(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status"), null, 120000));
+check("the pack draws the workbench", await settled(() => document.querySelector("#rail") && document.querySelector(".wb-status"), null, 120000));
 check("the desktop is the workspace program's, the starter with its layers", await settled(() => !!document.querySelector('x-surface[surface="ClassicIdeWorkspace"]'), null, 30000));
 check("the core logs the stack it built", logged("workspace.built").length >= 1 && logged("workspace.built")[0].payload.stack[0].scope.tag === "starter");
 await page.evaluate(() => (window.unreloaded = true));
@@ -171,31 +171,31 @@ check("and the failure names the system key", logged("workspace.failed").some((e
 // desktop does not hide it again, entering Review again does
 writeFileSync(personal, status("focus", "Focus: rules").replace("            Layer.addStatus", "            Layer.addRule { on = Desktop.Entered \"Review\", run = Action.Hide \"evidence\" } <|\n            Layer.addStatus").replace("import Layer", "import Action\nimport Layer"));
 await settled(() => document.querySelector('[data-status="focus"]')?.textContent === "Focus: rules", null, 10000);
-const rightWidth = () => page.evaluate(() => document.querySelector('.wb-pane[data-pane="right"]')?.getBoundingClientRect().width ?? -1);
+const rightWidth = () => page.evaluate(() => document.querySelector('[data-region="right"]')?.getBoundingClientRect().width ?? -1);
 await command("Switch to the Review layout");
-check("entering Review runs the rule once: the evidence's dock hides", await settled(() => (document.querySelector('.wb-pane[data-pane="right"]')?.getBoundingClientRect().width ?? -1) === 0, null, 5000), String(await rightWidth()));
+check("entering Review runs the rule once: the evidence's dock hides", await settled(() => (document.querySelector('[data-region="right"]')?.getBoundingClientRect().width ?? -1) === 0, null, 5000), String(await rightWidth()));
 await command("Show the agent's evidence");
-check("the person shows it again", await settled(() => (document.querySelector('.wb-pane[data-pane="right"]')?.getBoundingClientRect().width ?? 0) > 100, null, 5000));
+check("the person shows it again", await settled(() => (document.querySelector('[data-region="right"]')?.getBoundingClientRect().width ?? 0) > 100, null, 5000));
 writeFileSync(personal, status("focus", "Focus: rules again").replace("            Layer.addStatus", "            Layer.addRule { on = Desktop.Entered \"Review\", run = Action.Hide \"evidence\" } <|\n            Layer.addStatus").replace("import Layer", "import Action\nimport Layer"));
 await settled(() => document.querySelector('[data-status="focus"]')?.textContent === "Focus: rules again", null, 10000);
 await page.waitForTimeout(500);
 check("a reload of the desktop does not run the rule again", (await rightWidth()) > 100, String(await rightWidth()));
 await command("Switch to the Code layout");
 await command("Switch to the Review layout");
-check("entering Review again runs it again", await settled(() => (document.querySelector('.wb-pane[data-pane="right"]')?.getBoundingClientRect().width ?? -1) === 0, null, 5000));
+check("entering Review again runs it again", await settled(() => (document.querySelector('[data-region="right"]')?.getBoundingClientRect().width ?? -1) === 0, null, 5000));
 await command("Show the agent's evidence");
 await command("Switch to the Code layout");
 
 // deleting a layer's file mid-session falls back without a blank screen
 let blank = 0;
-const watching = page.evaluate(() => (window.blankFrames = 0, window.watchBlank = setInterval(() => { if (!document.querySelector(".wb-rail") || !document.querySelector(".wb-status")) window.blankFrames += 1; }, 16)));
+const watching = page.evaluate(() => (window.blankFrames = 0, window.watchBlank = setInterval(() => { if (!document.querySelector("#rail") || !document.querySelector(".wb-status")) window.blankFrames += 1; }, 16)));
 await watching;
 rmSync(personal);
 check("deleting the person's layer drops what it added", await settled(() => !document.querySelector('[data-status="focus"]'), null, 10000));
 const starterFile = join(packs, "classic-ide", "ClassicIde.elm");
 renameSync(starterFile, starterFile + ".away");
 await page.waitForTimeout(1500);
-check("deleting the starter's file keeps the running desktop", (await statusText("proj")) === "Project: fixed" && !!(await page.$(".wb-rail")));
+check("deleting the starter's file keeps the running desktop", (await statusText("proj")) === "Project: fixed" && !!(await page.$("#rail")));
 renameSync(starterFile + ".away", starterFile);
 blank = await page.evaluate(() => (clearInterval(window.watchBlank), window.blankFrames));
 check("the screen was never blank while files went", blank === 0, `${blank} samples without the workbench`);
@@ -244,7 +244,7 @@ url = await boot(["--safe"]);
 const safe = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 safe.on("pageerror", (e) => errors.push(`${e}\n${e.stack ?? ""}`));
 await safe.goto(`${url}&workspace=classic-ide&layout=Code`);
-check("--safe: the workbench draws", await safe.waitForFunction(() => document.querySelector(".wb-rail") && document.querySelector(".wb-status-item"), null, { timeout: 120000 }).then(() => true, () => false));
+check("--safe: the workbench draws", await safe.waitForFunction(() => document.querySelector("#rail") && document.querySelector(".wb-status-item"), null, { timeout: 120000 }).then(() => true, () => false));
 check("--safe: the core builds the starter alone", await safe.waitForFunction(() => /Safe mode/.test(document.querySelector('[data-status="layers"]')?.textContent ?? ""), null, { timeout: 30000 }).then(() => true, () => false));
 check("--safe: no layer's item shows", !(await safe.$('[data-status="deploys"]')) && !(await safe.$('[data-status="proj"]')));
 check("--safe: the log says so", logged("workspace.built").some((event) => event.payload.mode.tag === "safe" && event.payload.stack.length === 1));

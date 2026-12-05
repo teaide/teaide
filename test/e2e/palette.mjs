@@ -153,7 +153,7 @@ check(
   await settled(
     (packed) =>
       packed
-        ? document.querySelector('.wb-stack-tabbed cds-tabs')?.getAttribute("value") === "problems" && !!document.querySelector('.wb-view[data-view="problems"] .code-docked-problems')
+        ? document.querySelector('.ui-ide-tabbar cds-tabs')?.getAttribute("value") === "problems" && !!document.querySelector('.wb-view[data-view="problems"] .code-docked-problems')
         : !document.querySelector("#code")?.hidden && document.querySelector("#code-side cds-content-switcher")?.getAttribute("value") === "problems",
     chrome.packed,
     5000,
