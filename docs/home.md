@@ -1,0 +1,118 @@
+# The home screen and apps
+
+**Priority 1 (decided 2026-12-06).** This is the first thing we work on. Every other direction in [`roadmap.md`](roadmap.md) stays; this page goes ahead of them.
+
+TeaIDE OS is a mix of the iPhone and the Mac. It has a permanent home screen. A Mac-style dock sits at the bottom, and pages of live widgets sit above it. Every icon launches an app full screen. The editor, the diff and the Store are our own built-in apps, in our style. Apps from the Store may look like anything, but the system layer is always ours and always on top. The programmer is an operator, not a typist.
+
+Mock-ups: the canvas "TeaIDE OS: minimal shell concepts". Boards A–E are the directions we explored; board F is the home screen.
+
+## 1. The home screen
+
+**It is permanent.** The home screen is the factory part of TeaIDE OS. It is an Elm program that teagent interprets like any widget, and clicks on it take the same path as clicks in QueryLab. Only we replace it, if we ever choose to. This is the starter pack of [`os.md`](os.md) §2.7, now with a concrete look.
+
+**The dock.**
+- Static icons at the bottom, as on the Mac: Chats, the editor, Review, Terminal, Store.
+- The person drags in what they use every day and drags out what they don't.
+- It sits at the bottom or on the left.
+
+**Pages, right to left, as on the iPhone.**
+- **Page 1 is empty by default:** the prompt "Tell an agent what to do…" and nothing else. When an agent needs you, its decision card rises in the middle; when you answer, the page is empty again.
+- **The next pages hold widgets** on a calm grid. One person keeps the screen empty, another loves a pile of widgets; both are fine.
+- **Each page holds a finite number of widgets.** On the desktop that is a 4 × 3 grid: a small widget takes one cell, an agent two, a decision card four. When a page is full, new widgets go to the next page.
+- Dots above the dock show the pages; a swipe or a click on a dot moves between them.
+
+**Widgets.**
+- Home widgets are the same TeaIDE widgets the maker writes. "Make a widget for sqlgg" puts QueryLab on the home screen.
+- **An agent is a live activity,** like a pizza order on the iPhone's lock screen: name, the current step, a progress bar, tokens. A click opens the agent's steps.
+- **An agent that needs you turns into its decision card in place.** You answer, and it is a live activity again.
+- **Edit home** shows ✕ on each widget and an "Add a widget" row. Nothing shakes.
+
+## 2. Apps
+
+**Every icon launches an app full screen.** The editor, the terminal, review, chats, Slack and QueryLab are all apps. No one opens Slack itself any more: Slack is an app and a widget inside TeaIDE OS.
+
+**Switching.**
+- Go home, or use the app switcher.
+- The switcher cannot be ⌘Tab: macOS keeps that key for itself, and Tauri cannot take it. Use ⌃Tab or ⌥Tab.
+- On the phone, swipe up from the bottom.
+
+**No overlapping windows**. When two things are needed at once, such as code and its diff, the screen splits in two. Nothing ever overlaps.
+
+## 3. Built-in apps and the kit
+
+The built-in apps are ours, like Phone and Clock on the iPhone:
+- the editor;
+- the git diff and review;
+- the terminal;
+- chats;
+- the Store;
+- settings.
+
+They are built in our style (Carbon g100, IBM Plex) and set the standard.
+
+**Our components are our UIKit.** An iPhone developer uses Apple's buttons. In the same way, a TeaIDE app author uses our buttons, tables, editor and diff from the `Widget` library. An app built from it looks native at once. Our editor and diff can be embedded in any app.
+
+## 4. Store apps: any style, one contract
+
+Apps from the Store may look like anything: their own style, a canvas, GLSL, games. We do not impose a look.
+
+**The system layer is always ours and always on top.** Whatever app is open:
+- home and the app switcher work the same way;
+- agents' decision cards and consent cards rise above the app;
+- notifications, Stop and the agents indicator stay visible;
+- the app cannot hide, redraw or forge any of them. It draws only inside its own area.
+
+**At install, the Store checks the contract, not the style:**
+- the app returns to home and the switcher;
+- it leaves the system layer alone;
+- it works at every width, 390 to 1440;
+- it meets basic accessibility.
+
+The strict design check of [`design.md`](design.md) applies to our built-in apps, to the home screen, and to widgets the maker writes in our style.
+
+## 5. Arrangement: customisable and design-safe
+
+Everything the person changes is **data**: dock icons, widgets on each page, their order, the dock's side. It goes into a journal with Undo ([`os.md`](os.md) §3).
+
+The IDE may propose a change itself. For example, it can pin a widget you open every morning, or suggest a split while you review. **Every arrangement passes the design check before it is shown**, whether it comes from the person, an agent or the Store. The check covers geometry at 390, 1024 and 1440, the closed Carbon set, and the page limits. An arrangement that fails is not shown; the person sees why.
+
+## 6. The phone
+
+The same model on a phone, at full parity:
+- the dock becomes a tray of four icons;
+- pages hold a 2-column grid;
+- the agents' live activity sits in a pill at the top;
+- apps open full screen;
+- the switcher is a swipe up.
+
+## 7. How it maps to today
+
+| Today | In this model |
+| --- | --- |
+| `shell/src/Main.elm` hard-codes the header, the side nav, the Code workbench | The home screen as a shipped Elm pack, interpreted in the core |
+| Places: Code, Review, Agents, Store | Built-in apps launched from the dock |
+| Slack Mode widgets | The Slack app plus a Slack widget |
+| Widgets the maker writes | Home widgets and Store apps |
+| The editor, terminal, diff as native surfaces | The same surfaces, owned by built-in apps; typing stays in the shell, at frame rate |
+| Decision and consent cards | The system layer, above every app |
+
+## 8. Steps
+
+1. **Design round 2, on the canvas:**
+   - home: the empty page and a widget page;
+   - an app open: the editor, Slack, QueryLab;
+   - the app switcher;
+   - a Store app in its own style, with our decision card on top;
+   - all of it on the phone.
+2. **The engineering plan,** after the maintainer approves round 2:
+   - the home screen as a factory pack;
+   - today's places wrapped as apps;
+   - the switcher and the system layer;
+   - the Store's contract check.
+
+## 9. Open questions
+
+- **How to reach everything that is not in the dock.** Candidates, which can combine: words or ⌘K ("open the terminal"), an "Everything" icon at the end of the dock, the IDE suggesting what you often open at this time or in this project.
+- **The switcher key:** ⌃Tab or ⌥Tab.
+- **The exact Store contract,** and how an app declares its area.
+- **How many pages, and how many widgets per page on each width.**
