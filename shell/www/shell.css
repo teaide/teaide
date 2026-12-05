@@ -3,6 +3,8 @@
 
 /* UI shell: the header and the side nav are fixed; the place under them is the one scroller of the page */
 html, body { block-size: 100%; overflow: hidden; background: var(--cds-background); }
+/* Carbon's select inherits its box sizing; content-box draws it 1 px past its size (41 px at md) */
+cds-select { box-sizing: border-box; }
 .header-command { flex: 0 1 32rem; min-inline-size: 0; margin-inline-start: auto; position: relative; }
 /* The command line's composer: Ask or Goal, the context tags and the @-mention list, under the command bar like a combo box's menu */
 .command-panel { position: absolute; inset-block-start: 100%; inset-inline: 0; z-index: 8100; padding: var(--cds-spacing-05); background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-01); border-block-start: 0; }

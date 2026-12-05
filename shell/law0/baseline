@@ -98,10 +98,10 @@ span src/Start.elm 10
 span src/Store.elm 26
 span src/Threads.elm 5
 span src/Tiles.elm 3
-span src/Widget.elm 50
-css www/canvas.css 292
-css www/first-run.css 244
+span src/Widget.elm 33
+css www/canvas.css 267
+css www/first-run.css 240
 css www/mobile.css 47
-css www/shell.css 320
+css www/shell.css 314
 css www/start.css 215
-css www/workbench.css 590
+css www/workbench.css 551

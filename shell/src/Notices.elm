@@ -440,16 +440,19 @@ view actions settings seen known =
                 (Decode.at [ "detail", "triggeredBy", "toggled" ] Decode.bool)
             )
          , Html.Events.preventDefaultOn "cds-notification-panel-beingclosed"
-            (Decode.map2
-                (\by above ->
-                    if by == "notifications-action" || above == "notifications-action" then
+            (let
+                idAt path =
+                    Decode.oneOf [ Decode.at ("detail" :: "triggeredBy" :: path ++ [ "id" ]) Decode.string, Decode.succeed "" ]
+             in
+             Decode.map
+                (\ids ->
+                    if List.member "notifications-action" ids then
                         ( actions.keep, True )
 
                     else
                         ( actions.close, True )
                 )
-                (Decode.oneOf [ Decode.at [ "detail", "triggeredBy", "id" ] Decode.string, Decode.succeed "" ])
-                (Decode.oneOf [ Decode.at [ "detail", "triggeredBy", "parentElement", "id" ] Decode.string, Decode.succeed "" ])
+                (Decode.map3 (\own parent grand -> [ own, parent, grand ]) (idAt []) (idAt [ "parentElement" ]) (idAt [ "parentElement", "parentElement" ]))
             )
          , Html.Events.on "cds-notification-click-outside" (Decode.succeed actions.close)
         ]

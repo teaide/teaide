@@ -125,7 +125,11 @@ const escape = async (page) => {
     await page.keyboard.press("Escape");
     await frames(page);
   }
-  if (await page.evaluate(() => !!document.querySelector("#notifications-panel")?.hasAttribute("open"))) await page.locator("#notifications-action").click();
+  if (await page.evaluate(() => !!document.querySelector("#notifications-panel")?.hasAttribute("open"))) {
+    await page.locator("#notifications-action").click();
+    await page.waitForSelector("#notifications-panel:not([open])", { state: "attached", timeout: 2000 }).catch(() => null);
+    await frames(page);
+  }
 };
 const palette = async (page) => {
   if (await visible(page, "#command-centre")) await page.locator("#command-centre").click();
@@ -155,8 +159,12 @@ const queue = async (page) => {
   await escape(page);
   if (await visible(page, "#queue-action:visible")) await page.locator("#queue-action:visible").first().click();
   else {
-    await page.locator("#notifications-action").click();
-    await page.locator("#notifications-panel cds-notification-footer").getByRole("button", { name: "Open the review queue" }).click();
+    const footer = page.locator("#notifications-panel cds-notification-footer").getByRole("button", { name: "Open the review queue" });
+    for (let tries = 0; tries < 3 && !(await page.evaluate(() => !!document.querySelector("#notifications-panel")?.hasAttribute("open"))); tries++) {
+      await page.locator("#notifications-action").click();
+      await page.waitForSelector("#notifications-panel[open]", { timeout: 2000 }).catch(() => null);
+    }
+    await footer.click();
   }
 };
 const headerMenu = (selector) => async (page) => {
