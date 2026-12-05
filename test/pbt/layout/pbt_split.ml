@@ -91,6 +91,20 @@ let () =
           let sizes = Split.solve ~length panes ~kept:[] in
           let again = Split.solve ~length reordered ~kept:sizes in
           (not (feasible length panes)) || List.for_all (fun (key, size) -> List.assoc key again = size) sizes);
+      Test.make ~name:"before the person sizes them, the shares are as wide as the widest dock, unless bounds forbid it"
+        ~count:(Pbt.count 2000) ~print setup (fun (length, panes) ->
+          let sizes = Split.solve ~length panes ~kept:[] in
+          let open_ = shown panes in
+          let size (pane : Split.pane) = List.assoc pane.key sizes in
+          let docks = List.filter (fun (pane : Split.pane) -> match pane.extent with Pixels _ -> true | Share _ -> false) open_ in
+          let shares = List.filter (fun (pane : Split.pane) -> match pane.extent with Share _ -> true | Pixels _ -> false) open_ in
+          let widest = List.fold_left (fun most pane -> max most (size pane)) 0 docks in
+          let shared = List.fold_left (fun sum pane -> sum + size pane) 0 shares in
+          (not (feasible length panes))
+          || shares = []
+          || shared + List.length docks >= widest
+          || List.exists (fun pane -> size pane = widest && size pane <= floor_of pane) docks
+          || List.exists (fun pane -> Option.fold ~none:false ~some:(fun top -> size pane >= top) (top_of pane)) shares);
       Test.make ~name:"a pane the program adds takes room from the shares and leaves the person's other sizes in their bounds"
         ~count:(Pbt.count 1000) ~print
         Gen.(pair (int_range 0 3000) panes)

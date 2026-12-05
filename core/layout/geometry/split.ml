@@ -50,7 +50,18 @@ let solve ~length panes ~kept =
             (Option.value (List.assoc_opt pane.key kept) ~default:(match pane.extent with Pixels pixels -> pixels | Share _ -> floor_of pane)) ))
       shown
   in
-  let shared = spread shown ~weight:(fun pane -> match pane.extent with Share weight -> max 1 weight | Pixels _ -> 0) first (length - total first) in
+  let docked pane = match pane.extent with Pixels _ -> size_of first pane | Share _ -> 0 in
+  let eased =
+    match List.find_opt (fun pane -> match pane.extent with Share _ -> true | Pixels _ -> false) shown with
+    | None -> first
+    | Some _ ->
+        let docks = List.fold_left (fun sum pane -> sum + docked pane) 0 shown in
+        let widest = List.fold_left (fun most pane -> max most (docked pane)) 0 shown in
+        let over = if docks + widest = 0 then 0 else docks - (length * docks / (docks + widest)) in
+        if over <= 0 then first
+        else spread shown ~weight:(fun pane -> Option.fold ~none:(docked pane) ~some:(fun _ -> 0) (List.assoc_opt pane.key kept)) first (-over)
+  in
+  let shared = spread shown ~weight:(fun pane -> match pane.extent with Share weight -> max 1 weight | Pixels _ -> 0) eased (length - total eased) in
   let settled = spread (List.rev shown) ~weight:(fun _ -> 1) shared (length - total shared) in
   List.map (fun pane -> (pane.key, Option.value ~default:0 (List.assoc_opt pane.key settled))) panes
 

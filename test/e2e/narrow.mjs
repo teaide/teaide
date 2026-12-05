@@ -1,7 +1,8 @@
 // The Classic IDE's workbench at any width (docs/design/DESIGN.md "Narrow workbench"): forced with
-// arrangement=workbench at 320, 390, 768 and 1440 px. Under 770 px (its least widths) the frame shows one region at a time, the one the
+// arrangement=workbench at 320, 390, 768, 1024, 1440 and 1920 px. Under 770 px (its least widths) the frame shows one region at a time, the one the
 // switcher above it puts in front, at the frame's whole width; the header and the status bar keep what fits. At every
-// width nothing runs past the screen, and each view in front passes the geometry probe. At 320 and 390 each region is
+// width nothing runs past the screen, and each view in front passes the geometry probe. Wide, the editor area is at least
+// as wide as the widest dock before the person sizes them (core/layout/geometry/split.ml). At 320 and 390 each region is
 // put in front from the switcher, a rail item brings the left dock to front, and a file opened from the Explorer brings
 // the editor area.
 // Usage: node narrow.mjs [build dir] [screenshots dir]
@@ -83,7 +84,7 @@ const front = (page) =>
   });
 const shown = (page) => page.evaluate(() => [...document.querySelectorAll(".wb-layer > .wb-view[data-placed='here']")].filter((view) => view.checkVisibility() && view.getBoundingClientRect().width > 40).map((view) => view.dataset.view));
 
-for (const width of [320, 390, 768, 1440]) {
+for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   const page = await browser.newPage({ viewport: { width, height: 844 } });
   const errors = [];
   page.on("pageerror", (error) => errors.push(String(error)));
@@ -99,6 +100,9 @@ for (const width of [320, 390, 768, 1440]) {
   if (!narrow) {
     const wide = await front(page);
     check(`${width}: the docks stand beside the editor area, with no switcher`, wide.panes.length >= 3 && !(await page.$(".wb-fronts")), JSON.stringify(wide));
+    const widths = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".wb-split-frame > .wb-pane")].filter((pane) => pane.getBoundingClientRect().width > 0).map((pane) => [pane.dataset.pane, Math.round(pane.getBoundingClientRect().width)])));
+    const docks = Object.entries(widths).filter(([pane]) => pane !== "center").map(([, size]) => size);
+    check(`${width}: the editor area is at least as wide as the widest dock`, (widths.center ?? 0) + docks.length >= Math.max(0, ...docks), JSON.stringify(widths));
     for (const view of await shown(page)) await measure(page, `${width}, ${view}`, `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`);
   } else {
     const first = await front(page);
