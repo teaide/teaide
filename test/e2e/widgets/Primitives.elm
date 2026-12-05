@@ -85,7 +85,7 @@ view model =
         throughput =
             List.map (\( hour, value ) -> { group = "Requests", key = hour, value = value }) [ ( "08:00", 120 ), ( "09:00", 180 ), ( "10:00", 240 ), ( "11:00", 210 ) ]
     in
-    Widget.column
+    Widget.screen "Primitives" <| Widget.column
         [ Widget.paneBar
             [ Widget.iconButton Widget.RefreshIcon "Refresh" (Action.Tell (Pressed "refresh"))
             , Widget.iconButton Widget.SettingsIcon "Settings" (Action.Tell (Pressed "settings"))

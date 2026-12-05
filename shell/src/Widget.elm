@@ -679,11 +679,11 @@ view widget =
         fieldRuns kept =
             List.concatMap
                 (\( own, run ) ->
-                    case own of
-                        Fielded ->
+                    case ( own, run ) of
+                        ( Fielded, _ :: _ :: _ ) ->
                             [ fieldColumn [ Ui.stack Ui.Vertical Ui.Spacing05 (List.map (Ui.embed << view) run) ] ]
 
-                        Free ->
+                        _ ->
                             List.map (Ui.embed << view) run
                 )
                 (List.foldr
@@ -1692,6 +1692,10 @@ view widget =
             Ui.blockHtml (Ui.DataTable.search placeholder)
 
         DataTable data ->
+            let
+                ( held, beside ) =
+                    seated data.toolbar
+            in
             Ui.blockHtml
                 (Ui.DataTable.view (tableSize data.density)
                     Ui.DataTable.Plain
@@ -1706,7 +1710,7 @@ view widget =
                     { label = Maybe.withDefault (String.join ", " data.columns) (List.head (List.filter (not << String.isEmpty) [ data.title ]))
                     , title = data.title
                     , description = data.description
-                    , toolbar = (\( held, beside ) -> List.map .block held ++ List.map (Ui.embed << view) beside) (seated data.toolbar)
+                    , toolbar = List.map .block held ++ List.map (Ui.embed << view) beside
                     , columns = data.columns
                     , rows =
                         List.map
