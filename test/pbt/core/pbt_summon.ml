@@ -118,7 +118,7 @@ let () =
                 match Agents.send agents ~by:"Tester" ~author:None ~context:[] ~to_ ~mixed words with
                 | Ok (Started { goal }) -> Ok (`Arranged goal)
                 | Ok (Followed { goal; _ }) -> Ok (`Followed goal)
-                | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _) as other -> Ok (`Other other)
+                | Ok (Changed _ | Asked _ | Elsewhere _ | Interjected _ | Questioned _) as other -> Ok (`Other other)
                 | Error problem -> Error problem)
           in
           match (Option.bind summoned (function Self.Summoning.Summoned { ops = [ Place_view { view; _ } ]; _ } -> Some view | Summoned _ | Asked _ | Connecting _ | Defining _ | Toolchain _ -> None), composer, reached) with

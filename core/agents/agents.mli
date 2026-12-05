@@ -108,6 +108,8 @@ type sent =
   | Started of { goal : Protocol.goal_id }  (** Its words summon a panel: a goal of its own arranges it, as from the start prompt. *)
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
+  | Questioned of { goal : Protocol.goal_id; question : string }
+      (** The words ask a question about TeaIDE or the project, and the goal is not running: they go to Ask, not to its agents. *)
   | Elsewhere of { goal : Protocol.goal_id }  (** Its words ask for another kind of work than the session's: nothing began. *)
 
 (** Whom a message goes to: a goal's session, or one of its agents. *)

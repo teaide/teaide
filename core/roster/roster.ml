@@ -172,6 +172,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
     | Changed { goal = Goal_id goal; setting } -> `Assoc [ ("changed", `Assoc [ ("goal", `String goal); ("setting", Protocol.session_setting_to_json setting) ]) ]
     | Asked { goal = Goal_id goal; decision = Decision_id decision } -> `Assoc [ ("asked", `Assoc [ ("goal", `String goal); ("decision", `String decision) ]) ]
     | Elsewhere { goal = Goal_id goal } -> `Assoc [ ("elsewhere", `Assoc [ ("goal", `String goal) ]) ]
+    | Questioned { goal = Goal_id goal; question } -> `Assoc [ ("questioned", `Assoc [ ("goal", `String goal); ("question", `String question) ]) ]
   in
   let marked arguments pin =
     match (text "goal" arguments, text "thread" arguments) with
@@ -752,11 +753,25 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                     | None, Some goal -> Some (Agents.Goal (Goal_id goal))
                     | None, None -> None
                   in
-                  Lwt.return
-                    (Option.fold
-                       ~none:(Error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
-                       ~some:(fun to_ -> Result.fold ~ok:(fun sent -> Ok (told sent)) ~error:(fun refused -> Error (problem refused)) (Agents.send agents ~by ~author:(caller arguments) ~context ~to_ ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new) words))
-                       to_))));
+                  Option.fold
+                    ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or agent") ]))
+                    ~some:(fun to_ ->
+                      match
+                        Agents.send agents ~by ~author:(caller arguments) ~context ~to_
+                          ~mixed:(match text "keep" arguments with Some "here" -> Agents.Keep_here | Some _ | None -> Offer_new)
+                          words
+                      with
+                      | Error refused -> Lwt.return_error (problem refused)
+                      | Ok (Questioned { goal = Goal_id goal; question }) ->
+                          let items = match Yojson.Safe.Util.member "context" arguments with `List items -> items | _ -> [] in
+                          Lwt.map
+                            (function
+                              | Error refused -> Error (problem refused)
+                              | Ok ({ conversation = Conversation_id thread; turn; _ } : Converse.posted) ->
+                                  Ok (`Assoc [ ("questioned", `Assoc [ ("goal", `String goal); ("question", `String question); ("thread", `String thread); ("turn", `String turn) ]) ]))
+                            (Converse.ask converse ~author:owner ~context:(`List (items @ [ `Assoc [ ("kind", `String "goal"); ("goal", `String goal) ] ])) question)
+                      | Ok sent -> Lwt.return_ok (told sent))
+                    to_)));
       tool "take_wheel" "Takes the wheel of a running goal: the caller's words then go straight to its agents, and others' wait for the caller to let them in."
         Integration.Client.Changes [ goal_id ] [ "goal" ] (fun arguments ->
           needed "goal" arguments (fun goal ->

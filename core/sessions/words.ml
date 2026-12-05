@@ -1,6 +1,6 @@
 type grant = Tests | Builds | Command of string
 type setting = Cheaper_model | Use_model of string | Budget of int | Run_freely of grant | Ask_first of grant | Land_in of Protocol.workspace_place
-type t = Setting of setting | Addressed of { name : string; rest : string } | Follow of string
+type t = Setting of setting | Addressed of { name : string; rest : string } | Question of string | Follow of string
 
 let lowered text =
   let buffer = Buffer.create (String.length text) in
@@ -101,6 +101,38 @@ let read text =
   let team = List.exists has [ " for the team"; " for my team"; " для команды"; " for everyone"; " для всех" ]
   and own = List.exists has [ " just for me"; " only for me"; " только для меня"; " только мне" ] in
   let placing = starts [ "make"; "keep"; "put"; "move"; "share"; "сделай"; "положи"; "перенеси"; "оставь" ] in
+  let plain =
+    let opens phrases = List.find_opt (fun phrase -> List.length phrase <= List.length words && List.filteri (fun index _ -> index < List.length phrase) words = phrase) phrases in
+    let request =
+      opens
+        [
+          [ "can"; "you" ]; [ "could"; "you" ]; [ "would"; "you" ]; [ "will"; "you" ]; [ "can"; "we" ]; [ "could"; "we" ]; [ "how"; "about" ]; [ "what"; "if" ];
+          [ "why"; "not" ]; [ "is"; "it"; "possible" ]; [ "можешь" ]; [ "можете" ]; [ "можно" ]; [ "сможешь" ]; [ "не"; "мог" ]; [ "как"; "насчет" ]; [ "давай" ];
+        ]
+    in
+    let asked =
+      match words with
+      | [] -> None
+      | first :: rest ->
+          Option.map
+            (fun _ -> trimmed)
+            (List.find_map Fun.id
+               [
+                 List.find_opt (( = ) first)
+                   [
+                     "what"; "what's"; "whats"; "which"; "who"; "whom"; "whose"; "where"; "when"; "why"; "how"; "что"; "какой"; "какая"; "какое"; "какие";
+                     "каких"; "каким"; "какую"; "кто"; "где"; "когда"; "почему"; "зачем"; "как"; "сколько"; "чей"; "чья"; "чье"; "чьи"; "откуда"; "куда";
+                     "разве"; "explain"; "объясни"; "расскажи";
+                   ];
+                 Option.bind
+                   (List.find_opt (( = ) first) [ "is"; "are"; "was"; "were"; "do"; "does"; "did"; "has"; "have"; "had"; "any"; "есть" ])
+                   (fun word -> match String.ends_with ~suffix:"?" trimmed with true -> Some word | false -> None);
+                 Option.bind (List.nth_opt rest 0) (function "ли" -> Some "ли" | _ -> None);
+                 Option.map (String.concat " ") (opens [ [ "tell"; "me" ] ]);
+               ])
+    in
+    Option.fold ~none:(Follow trimmed) ~some:(fun question -> Question question) (match request with Some _ -> None | None -> asked)
+  in
   match (trimmed, words) with
   | "", _ -> Follow trimmed
   | _, first_word :: _ when String.length first_word > 1 && first_word.[0] = '@' ->
@@ -120,4 +152,4 @@ let read text =
               match (placing, team, own) with
               | true, true, _ -> Setting (Land_in Shared)
               | true, false, true -> Setting (Land_in Personal)
-              | _ -> Follow trimmed)))
+              | _ -> plain)))

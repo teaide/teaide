@@ -2175,6 +2175,7 @@ type sent =
   | Started of { goal : Protocol.goal_id }
   | Changed of { goal : Protocol.goal_id; setting : Protocol.session_setting }
   | Asked of { goal : Protocol.goal_id; decision : Protocol.decision_id }
+  | Questioned of { goal : Protocol.goal_id; question : string }
   | Elsewhere of { goal : Protocol.goal_id }
 
 type addressee = Goal of Protocol.goal_id | Agent of Protocol.agent_id
@@ -2393,7 +2394,9 @@ let send t ~by ~author ~context ~to_ ~mixed text =
           with
           | Some known -> followed t ~context ~author ~comment:None goal ~target:(To_agent { agent = known.agent }) ~chosen:None rest
           | None -> Error (Agent_not_found { agent = Agent_id name }))
-      | Follow said -> (
+      | Question question when Option.is_none (summoned t events ~within:(Some goal) question) && not (Hashtbl.mem t.goals (let (Protocol.Goal_id key) = goal in key)) ->
+          Ok (Questioned { goal; question })
+      | Follow said | Question said -> (
           let routed =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in

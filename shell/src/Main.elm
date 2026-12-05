@@ -1871,6 +1871,9 @@ update msg model =
                     elsewhere =
                         Result.toMaybe (Decode.decodeValue (Decode.at [ "elsewhere", "goal" ] Decode.string) answered.result)
 
+                    questioned =
+                        Result.toMaybe (Decode.decodeValue (Decode.at [ "questioned", "thread" ] Decode.string) answered.result)
+
                     said =
                         Decode.decodeValue
                             (Decode.oneOf
@@ -1883,8 +1886,11 @@ update msg model =
                             )
                             answered.result
                 in
-                case ( elsewhere, model.following ) of
-                    ( Just goal, Just text ) ->
+                case ( ( elsewhere, questioned ), model.following ) of
+                    ( ( _, Just thread ), _ ) ->
+                        ( { model | overlay = Conversing (Conversation.Talking { id = thread, draft = "" }), thread = Nothing, following = Nothing, calls = model.calls + 1 }, Cmd.none )
+
+                    ( ( Just goal, Nothing ), Just text ) ->
                         ( { model | offer = Just { goal = goal, text = text }, following = Nothing }, Cmd.none )
 
                     _ ->
