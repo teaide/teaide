@@ -33,8 +33,10 @@ type Detail
     | Tagged String
 
 
+{-| A notice as the core sent it; `said` names the real asker of a consent and its call, as the card at the control says it.
+-}
 type alias Notice =
-    { seq : Int, time : String, kind : NoticeKind, target : Target, agent : Maybe String, goal : Maybe String, detail : Detail }
+    { seq : Int, time : String, kind : NoticeKind, target : Target, agent : Maybe String, goal : Maybe String, detail : Detail, said : Maybe String }
 
 
 {-| The viewer's choices: Ask or Goal, which kinds stay quiet, and the newest notice read.
@@ -172,7 +174,7 @@ decodeFeed =
     in
     Decode.field "notifications"
         (Decode.list
-            (Decode.map7 Notice
+            (Decode.map8 Notice
                 (Decode.field "seq" Decode.int)
                 (Decode.field "time" Decode.string)
                 (Decode.field "kind" Decode.string |> Decode.andThen kindOf)
@@ -180,6 +182,7 @@ decodeFeed =
                 (Decode.oneOf [ Decode.at [ "agent", "task" ] (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.at [ "goal", "text" ] (Decode.nullable Decode.string), Decode.succeed Nothing ])
                 (Decode.field "detail" detail)
+                (Decode.oneOf [ Decode.field "said" (Decode.nullable Decode.string), Decode.succeed Nothing ])
             )
         )
 
@@ -305,7 +308,15 @@ title notice =
             "An agent asks you"
 
         AboutConsent ->
-            "An agent wants your consent"
+            Maybe.withDefault
+                (case notice.agent of
+                    Just _ ->
+                        "An agent wants your consent"
+
+                    Nothing ->
+                        "Your consent is asked"
+                )
+                notice.said
 
         AboutDiff ->
             "A diff to review"
@@ -483,7 +494,7 @@ tuning actions allowed settings =
                     "An agent asks a question"
 
                 AboutConsent ->
-                    "An agent wants consent"
+                    "A widget or an agent wants consent"
 
                 AboutDiff ->
                     "A diff waits for review"

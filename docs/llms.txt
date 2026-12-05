@@ -158,6 +158,7 @@ module Widget exposing
     , controlledToggle
     , copy
     , since
+    , calling
     , ago
     , thinking
     , thought
@@ -800,6 +801,12 @@ copy : String -> String -> Widget msg
 {-| A calm live line: what something is doing and how long it has been at it, such as "Reading doc/sql/ddl.md · turn 2 · 14 s". The time is the core's clock in seconds, as the Bus gives it; the shell counts on from it.
 -}
 since : String -> Float -> Widget msg
+
+{-| A call of the widget's own in flight, as one line by what it does, such as "Switch to klean2"; put it beside the control
+that made the call. The shell adds what the call waits for ("Waiting for your OK" while a consent card waits at that
+control, else the integration it went to: "Waiting for git") and, after 10 s, why it still waits and for how long.
+-}
+calling : String -> Widget msg
 
 {-| A model turn as it streams: its thinking and what it wrote so far, open under "Thinking" and how long it has thought; `since` is the core's clock in seconds, as the Bus gives it.
 -}

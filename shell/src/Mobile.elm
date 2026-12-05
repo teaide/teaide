@@ -1748,7 +1748,7 @@ settings ctx =
     let
         kinds =
             [ ( AboutQuestion, "An agent asks a question" )
-            , ( AboutConsent, "An agent wants consent" )
+            , ( AboutConsent, "A widget or an agent wants consent" )
             , ( AboutDiff, "A diff waits for review" )
             , ( AboutConflict, "A merge conflicts" )
             , ( AboutGoalEnd, "A goal ends" )

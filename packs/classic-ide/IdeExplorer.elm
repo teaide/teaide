@@ -583,7 +583,7 @@ view model =
                     Widget.none
 
                 Working change ->
-                    Widget.loading Widget.Active (described change)
+                    Widget.calling (described change)
 
                 Declined change problem ->
                     Widget.notification Widget.Error

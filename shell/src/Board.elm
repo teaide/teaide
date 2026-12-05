@@ -5,6 +5,7 @@ module Board exposing
     , Conflict
     , Consent
     , Arranged(..)
+    , Asking
     , Course(..)
     , Decision
     , Diff
@@ -153,7 +154,7 @@ type Resolution
 
 
 type alias Consent =
-    { id : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, resolution : Resolution }
+    { id : ConsentId, asker : Asker, call : ConsentCall, steered : Maybe Steering, reach : Maybe CallReach, said : Maybe String, control : Maybe Decode.Value, since : Float, resolution : Resolution }
 
 
 type alias Conflict =
@@ -243,11 +244,19 @@ type Lateness
 
 
 {-| A widget as the log tells it, with the latest tree the display channel delivered, the folders its app serves that
-did not answer the last time they were asked, each with why, where it stands for this config folder, and since
-when it waits.
+did not answer the last time they were asked, each with why, where it stands for this config folder, since
+when it waits, the calls of its own that wait for the person's OK, and the integration of its call journaled since
+its last drawing, with when.
 -}
 type alias Hosted =
-    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ), standing : Standing, since : Float, late : Lateness }
+    { id : WidgetId, title : String, source : String, shown : Shown, tree : Maybe Decode.Value, shape : WidgetShape, parts : List WidgetPart, offline : List ( String, String ), standing : Standing, since : Float, late : Lateness, asking : List Asking, calling : Maybe { integration : String, since : Float } }
+
+
+{-| A widget's call that waits for the person's OK: its consent, what the card says, the path of the control whose
+event made it (none when no input did), where the shell draws the callout, and when it was asked (the core's clock).
+-}
+type alias Asking =
+    { consent : ConsentId, said : String, control : Maybe Decode.Value, since : Float }
 
 
 {-| A surface's tree as the display channel delivered it.
@@ -352,7 +361,7 @@ apply event board =
                         Nothing
 
             settled =
-                settle event.body { board | last = event.seq }
+                settle event.ts event.body { board | last = event.seq }
         in
         Maybe.withDefault settled
             (Maybe.map (\id -> { settled | hosted = Dict.update (widgetIdToString id) (Maybe.map (\hosted -> { hosted | since = event.ts, late = OnTime })) settled.hosted }) touched)
@@ -439,8 +448,8 @@ placed list board =
     { board | hosted = Dict.map (\key hosted -> { hosted | standing = Maybe.withDefault Here (Dict.get key listed) }) board.hosted }
 
 
-settle : Body -> Board -> Board
-settle body board =
+settle : Float -> Body -> Board -> Board
+settle ts body board =
     let
         wheel goal change =
             { board | wheels = Dict.insert (goalIdToString goal) (change (Maybe.withDefault { holder = Nothing, waiting = [], instructed = [] } (Dict.get (goalIdToString goal) board.wheels))) board.wheels }
@@ -666,12 +675,31 @@ settle body board =
         ConsentAsked asked ->
             let
                 consent =
-                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, resolution = Open }
+                    { id = asked.consent, asker = asked.asker, call = asked.call, steered = asked.steered, reach = asked.reach, said = asked.said, control = asked.control, since = ts, resolution = Open }
             in
-            { board | consents = Dict.insert (consentIdToString asked.consent) consent board.consents, order = board.order ++ [ Permission consent ] }
+            { board
+                | consents = Dict.insert (consentIdToString asked.consent) consent board.consents
+                , order = board.order ++ [ Permission consent ]
+                , hosted =
+                    case asked.asker of
+                        ForWidget widget ->
+                            Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | asking = hosted.asking ++ [ askingOf consent ] })) board.hosted
+
+                        _ ->
+                            board.hosted
+            }
 
         ConsentAnswered answered ->
-            { board | consents = Dict.update (consentIdToString answered.consent) (Maybe.map (\c -> { c | resolution = Granted answered.grant })) board.consents }
+            { board
+                | consents = Dict.update (consentIdToString answered.consent) (Maybe.map (\c -> { c | resolution = Granted answered.grant })) board.consents
+                , hosted =
+                    case Maybe.map .asker (Dict.get (consentIdToString answered.consent) board.consents) of
+                        Just (ForWidget widget) ->
+                            Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | asking = List.filter (\waiting -> waiting.consent /= answered.consent) hosted.asking })) board.hosted
+
+                        _ ->
+                            board.hosted
+            }
 
         MergeConflicted conflicted ->
             let
@@ -873,8 +901,13 @@ settle body board =
         LogSetAside _ ->
             board
 
-        IntegrationCalled _ ->
-            board
+        IntegrationCalled called ->
+            case ( called.asker, called.call ) of
+                ( ForWidget widget, Protocol.IntegrationCall call ) ->
+                    { board | hosted = Dict.update (widgetIdToString widget) (Maybe.map (\hosted -> { hosted | calling = Just { integration = call.integration, since = ts } })) board.hosted }
+
+                _ ->
+                    board
 
         AgentRan _ ->
             board
@@ -1048,7 +1081,7 @@ settle body board =
                     widgetIdToString installed.widget
 
                 previous =
-                    Maybe.withDefault (unknown installed.widget) (Dict.get key board.hosted)
+                    Maybe.withDefault (unknown board installed.widget) (Dict.get key board.hosted)
             in
             { board
                 | hosted =
@@ -1079,7 +1112,7 @@ settle body board =
                     widgetIdToString failed.widget
 
                 previous =
-                    Maybe.withDefault (unknown failed.widget) (Dict.get key board.hosted)
+                    Maybe.withDefault (unknown board failed.widget) (Dict.get key board.hosted)
             in
             { board
                 | hosted = Dict.insert key { previous | shown = Broken failed.failure } board.hosted
@@ -1097,7 +1130,7 @@ settle body board =
                     widgetIdToString waiting.widget
 
                 previous =
-                    Maybe.withDefault (unknown waiting.widget) (Dict.get key board.hosted)
+                    Maybe.withDefault (unknown board waiting.widget) (Dict.get key board.hosted)
             in
             { board
                 | hosted = Dict.insert key { previous | shown = Waiting waiting.integration } board.hosted
@@ -1146,7 +1179,7 @@ settle body board =
                     widgetIdToString live.widget
 
                 previous =
-                    Maybe.withDefault (unknown live.widget) (Dict.get key board.hosted)
+                    Maybe.withDefault (unknown board live.widget) (Dict.get key board.hosted)
             in
             { board
                 | hosted = Dict.insert key { previous | shown = Live, shape = live.shape, parts = live.parts } board.hosted
@@ -1222,9 +1255,48 @@ settle body board =
             board
 
 
-unknown : WidgetId -> Hosted
-unknown id =
-    { id = id, title = widgetIdToString id, source = "", shown = Building, tree = Nothing, shape = CardShape, parts = [], offline = [], standing = Here, since = 0, late = OnTime }
+unknown : Board -> WidgetId -> Hosted
+unknown board id =
+    { id = id
+    , title = widgetIdToString id
+    , source = ""
+    , shown = Building
+    , tree = Nothing
+    , shape = CardShape
+    , parts = []
+    , offline = []
+    , standing = Here
+    , since = 0
+    , late = OnTime
+    , calling = Nothing
+    , asking = List.map askingOf (List.filter (\consent -> consent.asker == ForWidget id && consent.resolution == Open) (Dict.values board.consents))
+    }
+
+
+askingOf : Consent -> Asking
+askingOf consent =
+    { consent = consent.id
+    , said =
+        Maybe.withDefault
+            ((case consent.asker of
+                ForWidget widget ->
+                    "Widget " ++ widgetIdToString widget
+
+                _ ->
+                    "TeaIDE"
+             )
+                ++ (case consent.call of
+                        Protocol.IntegrationCall call ->
+                            " wants to call " ++ call.integration ++ "." ++ call.tool
+
+                        _ ->
+                            " asks for your OK"
+                   )
+            )
+            consent.said
+    , control = consent.control
+    , since = consent.since
+    }
 
 
 displayed : List Frame -> Board -> Board
@@ -1236,10 +1308,10 @@ displayed frames board =
                     widgetIdToString frame.surface
 
                 previous =
-                    Maybe.withDefault (unknown frame.surface) (Dict.get key known.hosted)
+                    Maybe.withDefault (unknown known frame.surface) (Dict.get key known.hosted)
             in
             { known
-                | hosted = Dict.insert key { previous | tree = Just frame.tree } known.hosted
+                | hosted = Dict.insert key { previous | tree = Just frame.tree, calling = Nothing } known.hosted
                 , hostedOrder =
                     if Dict.member key known.hosted then
                         known.hostedOrder

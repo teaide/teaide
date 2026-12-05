@@ -474,7 +474,7 @@ view (Model model) =
                     []
 
                 Asking action ->
-                    [ Widget.loading Widget.Active (described action) ]
+                    [ Widget.calling (described action) ]
 
                 Declined action (Problem p) ->
                     [ Widget.notification Widget.Error (described action) (p.text ++ " (" ++ p.code ++ ")") ]

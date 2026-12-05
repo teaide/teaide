@@ -57,6 +57,7 @@ import Threads
 import Tiles
 import Tiling
 import Ui
+import Ui.Callout
 import Ui.Content
 import Ui.Notification
 import Ui.Products
@@ -8682,8 +8683,33 @@ workbench model =
 
                                                         Board.Permission consent ->
                                                             Just
-                                                                ( Ui.Content.AgentMade "Asked by an agent"
-                                                                , "An agent asks for your consent"
+                                                                ( case consent.asker of
+                                                                    Protocol.ForAgent _ ->
+                                                                        Ui.Content.AgentMade "Asked by an agent"
+
+                                                                    Protocol.ForWidget _ ->
+                                                                        Ui.Content.Made
+
+                                                                    Protocol.ForReview _ ->
+                                                                        Ui.Content.Made
+
+                                                                    Protocol.ForTeaide ->
+                                                                        Ui.Content.Made
+                                                                , Maybe.withDefault
+                                                                    (case consent.asker of
+                                                                        Protocol.ForAgent _ ->
+                                                                            "An agent asks for your consent"
+
+                                                                        Protocol.ForWidget widget ->
+                                                                            "Widget " ++ widgetIdToString widget ++ " asks for your consent"
+
+                                                                        Protocol.ForReview _ ->
+                                                                            "A review asks for your consent"
+
+                                                                        Protocol.ForTeaide ->
+                                                                            "TeaIDE asks for your consent"
+                                                                    )
+                                                                    consent.said
                                                                 , case consent.call of
                                                                     Protocol.IntegrationCall call ->
                                                                         "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
@@ -9622,7 +9648,7 @@ gallery model cards =
                                         (Html.Lazy.lazy6 card
                                             model.catalog
                                             model.local
-                                            (if List.member Protocol.Embeds hosted.parts then
+                                            (if readsHosted hosted then
                                                 model.board.hosted
 
                                              else
@@ -9759,6 +9785,11 @@ type alias Drawing =
     { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg, catalog : Decode.Value }
 
 
+readsHosted : Hosted -> Bool
+readsHosted hosted =
+    List.member Protocol.Embeds hosted.parts || not (List.isEmpty hosted.asking) || hosted.calling /= Nothing
+
+
 wiring : Drawing -> String -> Hosted -> Widget.Wiring Msg
 wiring drawing scope hosted =
     { hooks = drawing.hooks
@@ -9766,7 +9797,7 @@ wiring drawing scope hosted =
     , scope = scope
     , local = drawing.local
     , embeds =
-        if List.member Protocol.Embeds hosted.parts then
+        if readsHosted hosted then
             drawing.all
 
         else
@@ -9835,6 +9866,27 @@ hooks density =
 drawn : Drawing -> String -> Hosted -> Widget Msg
 drawn drawing scope hosted =
     let
+        live tree =
+            List.foldl
+                (\waiting shown ->
+                    Widget.beside waiting.control
+                        (Native
+                            (Ui.blockHtml
+                                (Ui.Callout.asking
+                                    { key = Protocol.consentIdToString waiting.consent
+                                    , label = "Waiting for your OK"
+                                    , words = waiting.said
+                                    , allow = Consent waiting.consent Once
+                                    , deny = Consent waiting.consent Deny
+                                    }
+                                )
+                            )
+                        )
+                        shown
+                )
+                (wired drawing scope hosted tree)
+                hosted.asking
+
         drop label =
             Link { label = label, onPress = Commanded (WidgetDrop { widget = hosted.id }) }
 
@@ -9966,10 +10018,10 @@ drawn drawing scope hosted =
                     building
 
                 ( Board.Here, Building, Just tree ) ->
-                    wired drawing scope hosted tree
+                    live tree
 
                 ( Board.Here, Board.Live, Just tree ) ->
-                    wired drawing scope hosted tree
+                    live tree
 
                 ( Board.Here, Kept _, Nothing ) ->
                     building
@@ -9986,7 +10038,7 @@ drawn drawing scope hosted =
                 ( Board.Here, Kept failure, Just tree ) ->
                     Stack Column
                         [ Notification { kind = Widget.Warning, title = "The last good version runs", subtitle = "The new source did not load: " ++ failureText failure }
-                        , wired drawing scope hosted tree
+                        , live tree
                         ]
 
                 ( Board.Here, Broken failure, _ ) ->

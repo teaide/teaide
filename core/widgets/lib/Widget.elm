@@ -65,6 +65,7 @@ module Widget exposing
     , controlledToggle
     , copy
     , since
+    , calling
     , ago
     , thinking
     , thought
@@ -696,6 +697,8 @@ type Widget msg
     | Copy { label : String, text : String }
       -- What something is doing now and since when (seconds of the core's clock); the shell keeps the time current.
     | Since { text : String, since : Float }
+      -- A call of the widget's own in flight, by what it does; the shell says what it waits for and, after 10 s, why it still waits.
+    | Calling String
       -- A model turn as it streams: its thinking and what it wrote so far, open, with how long it has thought (seconds of the core's clock).
     | Thinking { thinking : String, said : String, since : Float }
       -- A model turn's thinking once the turn is over, closed under how long it thought; the person opens it.
@@ -1191,6 +1194,15 @@ copy name value =
 since : String -> Float -> Widget msg
 since text moment =
     Since { text = text, since = moment }
+
+
+{-| A call of the widget's own in flight, as one line by what it does, such as "Switch to klean2"; put it beside the control
+that made the call. The shell adds what the call waits for ("Waiting for your OK" while a consent card waits at that
+control, else the integration it went to: "Waiting for git") and, after 10 s, why it still waits and for how long.
+-}
+calling : String -> Widget msg
+calling doing =
+    Calling doing
 
 
 {-| A model turn as it streams: its thinking and what it wrote so far, open under "Thinking" and how long it has thought; `since` is the core's clock in seconds, as the Bus gives it.

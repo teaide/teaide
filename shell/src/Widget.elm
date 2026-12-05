@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -85,6 +85,15 @@ type Step
     | Current
     | Incomplete
     | Invalid
+
+
+{-| What a widget's call in flight waits for, as the journal tells it: the person's OK at a card asked then, the
+integration its last journaled call went to, or nothing the journal says (a call that only reads).
+-}
+type Waits
+    = ForOk Float
+    | ForIntegration { integration : String, since : Float }
+    | Unjournaled
 
 
 type Loading
@@ -531,6 +540,7 @@ type Widget msg
     | ReplaceInFiles { placeholder : String, onInput : String -> msg, typed : Maybe String }
     | Copy { label : String, text : String }
     | Since { text : String, since : Float }
+    | Calling { doing : String, waits : Waits }
     | Thinking { thinking : String, said : String, since : Float }
     | Thought { thinking : String, seconds : Float }
     | Ago { text : String, at : Float }
@@ -1318,6 +1328,21 @@ view widget =
             Html.node "cds-progress-indicator"
                 [ attribute "space-equally" "" ]
                 (List.map (\step -> Html.node "cds-progress-step" [ attribute "label" step.label, attribute "state" (stepName step.step) ] []) steps)
+
+        Calling call ->
+            Ui.blockHtml
+                (Ui.Status.pending
+                    (case call.waits of
+                        ForOk since ->
+                            { doing = call.doing, waits = "Waiting for your OK", since = Just since, overdue = "it has waited for your OK for" }
+
+                        ForIntegration called ->
+                            { doing = call.doing, waits = "Waiting for " ++ called.integration, since = Just called.since, overdue = called.integration ++ " has not answered for" }
+
+                        Unjournaled ->
+                            { doing = call.doing, waits = "Waiting for an answer", since = Nothing, overdue = "no answer for" }
+                    )
+                )
 
         InlineLoading loading ->
             Ui.blockHtml
@@ -2771,6 +2796,35 @@ wired hooks widget scope local embeds compositor path json =
     view (opened (Levels 2) (Wired { hooks = hooks, widget = widget, scope = scope, local = local, embeds = embeds, compositor = compositor } (Result.withDefault [] (Decode.decodeString (Decode.list Decode.value) path)) json))
 
 
+beside : Maybe Decode.Value -> Widget msg -> Widget msg -> Widget msg
+beside control aside widget =
+    let
+        steps =
+            Maybe.withDefault [] (Maybe.andThen (Result.toMaybe << Decode.decodeValue (Decode.list (Decode.oneOf [ Decode.map Just Decode.int, Decode.succeed Nothing ]))) control)
+
+        placed path node =
+            case ( path, opened (Levels 1) node ) of
+                ( (Just 2) :: (Just index) :: rest, Stack direction children ) ->
+                    Maybe.andThen
+                        (\held ->
+                            case ( placed rest held, direction ) of
+                                ( Just inner, _ ) ->
+                                    Just (Stack direction (List.take index children ++ inner :: List.drop (index + 1) children))
+
+                                ( Nothing, Column ) ->
+                                    Just (Stack Column (List.take (index + 1) children ++ aside :: List.drop (index + 1) children))
+
+                                ( Nothing, Row ) ->
+                                    Nothing
+                        )
+                        (List.head (List.drop index children))
+
+                _ ->
+                    Nothing
+    in
+    Maybe.withDefault (Stack Column [ aside, widget ]) (placed steps widget)
+
+
 afterFirst : Widget msg -> Widget msg
 afterFirst widget =
     case widget of
@@ -3111,6 +3165,31 @@ decoded depth wiring path =
                                     )
                                 )
                             )
+
+                    "Calling" ->
+                        Decode.map
+                            (\doing ->
+                                Calling
+                                    { doing = doing
+                                    , waits =
+                                        Maybe.withDefault Unjournaled
+                                            (Maybe.andThen
+                                                (\hosted ->
+                                                    case ( hosted.asking, hosted.calling ) of
+                                                        ( asked :: _, _ ) ->
+                                                            Just (ForOk asked.since)
+
+                                                        ( [], Just call ) ->
+                                                            Just (ForIntegration call)
+
+                                                        ( [], Nothing ) ->
+                                                            Nothing
+                                                )
+                                                (Dict.get wiring.widget wiring.embeds)
+                                            )
+                                    }
+                            )
+                            (at 1 Decode.string)
 
                     "InlineLoading" ->
                         at 1

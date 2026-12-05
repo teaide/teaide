@@ -1,4 +1,4 @@
-module Ui.Status exposing (Indicator(..), Loading(..), ProgressSize(..), SkeletonKind(..), indicator, inlineLoading, progress, skeleton)
+module Ui.Status exposing (Indicator(..), Loading(..), ProgressSize(..), SkeletonKind(..), indicator, inlineLoading, pending, progress, skeleton)
 
 {-| Carbon's loading states (C-LOADING, C-SKELETON, C-PROGRESS, C-P-LOADING): bounded, and saying what they wait for.
 -}
@@ -69,6 +69,17 @@ inlineLoading loading label =
                 )
             ]
             [ Html.text label ]
+        )
+
+
+pending : { doing : String, waits : String, since : Maybe Float, overdue : String } -> Ui.Block msg
+pending spec =
+    Ui.embed
+        (Html.node "cds-inline-loading"
+            [ attribute "status" "active", attribute "data-pending" spec.waits ]
+            [ Html.text (spec.doing ++ " · " ++ spec.waits)
+            , Html.node "x-overdue" (attribute "after" "10" :: attribute "note" spec.overdue :: Maybe.withDefault [] (Maybe.map (\since -> [ attribute "start" (String.fromFloat since) ]) spec.since)) []
+            ]
         )
 
 

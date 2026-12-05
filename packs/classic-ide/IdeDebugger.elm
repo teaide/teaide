@@ -709,7 +709,7 @@ view model =
                     []
 
                 Asking action ->
-                    [ Widget.loading Widget.Active (described action) ]
+                    [ Widget.calling (described action) ]
 
                 Declined action why ->
                     [ Widget.notification Widget.Error (described action) why ]

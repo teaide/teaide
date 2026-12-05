@@ -30,3 +30,27 @@ class Since extends HTMLElement {
 }
 
 if (!customElements.get("x-since")) customElements.define("x-since", Since);
+
+// <x-overdue after="10" note="git has not answered for" start="1795783043.5"> stays empty until `after` seconds have
+// passed since `start` (the core's clock; without it, since it came on the page), then says why a pending call still
+// waits and how long: " · git has not answered for 12 s". Only its text changes.
+class Overdue extends HTMLElement {
+  connectedCallback() {
+    this.shown = this.shown ?? Date.now() / 1000;
+    this.tick();
+    this.timer = setInterval(() => this.tick(), 1000);
+  }
+  disconnectedCallback() {
+    clearInterval(this.timer);
+  }
+  tick() {
+    const start = Number(this.getAttribute("start"));
+    const seconds = Math.max(0, Math.floor(Date.now() / 1000 - (Number.isFinite(start) && start > 0 ? start : this.shown)));
+    const due = seconds >= Number(this.getAttribute("after") ?? 10);
+    const text = due ? ` · ${this.getAttribute("note") ?? "No answer for"} ${said(seconds)}` : "";
+    this.toggleAttribute("data-overdue", due);
+    if (this.textContent !== text) this.textContent = text;
+  }
+}
+
+if (!customElements.get("x-overdue")) customElements.define("x-overdue", Overdue);
