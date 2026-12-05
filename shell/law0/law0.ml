@@ -10,13 +10,12 @@ type allowance =
   | Folder of string
   | Function of { file : string; name : string }
 
-module Key = struct
+module Counts = Map.Make (struct
   type t = metric * string
 
-  let compare = compare
-end
-
-module Counts = Map.Make (Key)
+  let compare (metric, file) (other, elsewhere) =
+    match Stdlib.compare metric other with 0 -> String.compare file elsewhere | order -> order
+end)
 
 type counts = int Counts.t
 
@@ -68,83 +67,83 @@ type lexeme =
 
 type token = { decl : string option; lexeme : lexeme }
 
-let tokens source =
-  let length = String.length source in
-  let at index = if index < length then Some source.[index] else None in
-  let starts index prefix =
-    index + String.length prefix <= length && String.sub source index (String.length prefix) = prefix
-  in
-  let naming = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' -> true | _ -> false in
-  let rec past_block index depth =
-    if index >= length then length
-    else if starts index "{-" then past_block (index + 2) (depth + 1)
-    else if starts index "-}" then if depth = 1 then index + 2 else past_block (index + 2) (depth - 1)
-    else past_block (index + 1) depth
-  in
-  let rec past_line index = if index >= length || source.[index] = '\n' then index else past_line (index + 1) in
-  let rec closing index quote buffer =
-    if index >= length then (index, Buffer.contents buffer)
-    else if starts index quote then (index + String.length quote, Buffer.contents buffer)
-    else if source.[index] = '\\' && index + 1 < length then (
-      Buffer.add_char buffer source.[index + 1];
-      closing (index + 2) quote buffer)
-    else (
-      Buffer.add_char buffer source.[index];
-      closing (index + 1) quote buffer)
-  in
-  let rec scan index line_start decl found =
-    match at index with
-    | None -> List.rev found
-    | Some '\n' -> scan (index + 1) (index + 1) decl found
-    | Some _ when starts index "{-" -> scan (past_block index 0) line_start decl found
-    | Some _ when starts index "--" -> scan (past_line index) line_start decl found
-    | Some _ when starts index "\"\"\"" ->
-        let next, text = closing (index + 3) "\"\"\"" (Buffer.create 16) in
-        scan next line_start decl ({ decl; lexeme = Quoted text } :: found)
-    | Some '"' ->
-        let next, text = closing (index + 1) "\"" (Buffer.create 16) in
-        scan next line_start decl ({ decl; lexeme = Quoted text } :: found)
-    | Some '\'' ->
-        let next, _ = closing (index + 1) "'" (Buffer.create 4) in
-        scan next line_start decl ({ decl; lexeme = Mark } :: found)
-    | Some c when naming c ->
-        let rec stop index = if index < length && naming source.[index] then stop (index + 1) else index in
-        let next = stop index in
-        let text = String.sub source index (next - index) in
-        let decl =
-          if index <> line_start then decl
-          else
-            match (text, c) with
-            | ("type" | "module" | "import" | "port" | "infix"), _ -> None
-            | _, 'a' .. 'z' -> Some text
-            | _ -> decl
-        in
-        scan next line_start decl ({ decl; lexeme = Name text } :: found)
-    | Some (' ' | '\t' | '\r') -> scan (index + 1) line_start decl found
-    | Some _ -> scan (index + 1) line_start decl ({ decl; lexeme = Mark } :: found)
-  in
-  scan 0 0 None []
-
-let named name text =
-  text = name
-  || String.length text > String.length name
-     && String.ends_with ~suffix:("." ^ name) text
-
-let carbon classes =
-  String.split_on_char ' ' classes
-  |> List.filter (( <> ) "")
-  |> List.for_all (String.starts_with ~prefix:"cds--")
-
-let allowed allowances file decl =
-  let in_folder folder = String.starts_with ~prefix:("src/" ^ folder ^ "/") file in
-  List.exists
-    (function
-      | Module name -> file = "src/" ^ name
-      | Folder folder -> in_folder folder
-      | Function { file = owner; name } -> file = "src/" ^ owner && decl = Some name)
-    allowances
-
 let view allowances ~file source =
+  let tokens source =
+    let length = String.length source in
+    let at index = if index < length then Some source.[index] else None in
+    let starts index prefix =
+      index + String.length prefix <= length && String.sub source index (String.length prefix) = prefix
+    in
+    let naming = function 'a' .. 'z' | 'A' .. 'Z' | '0' .. '9' | '_' | '.' -> true | _ -> false in
+    let rec past_block index depth =
+      if index >= length then length
+      else if starts index "{-" then past_block (index + 2) (depth + 1)
+      else if starts index "-}" then if depth = 1 then index + 2 else past_block (index + 2) (depth - 1)
+      else past_block (index + 1) depth
+    in
+    let rec past_line index = if index >= length || source.[index] = '\n' then index else past_line (index + 1) in
+    let rec closing index quote buffer =
+      if index >= length then (index, Buffer.contents buffer)
+      else if starts index quote then (index + String.length quote, Buffer.contents buffer)
+      else if source.[index] = '\\' && index + 1 < length then (
+        Buffer.add_char buffer source.[index + 1];
+        closing (index + 2) quote buffer)
+      else (
+        Buffer.add_char buffer source.[index];
+        closing (index + 1) quote buffer)
+    in
+    let rec scan index line_start decl found =
+      match at index with
+      | None -> List.rev found
+      | Some '\n' -> scan (index + 1) (index + 1) decl found
+      | Some _ when starts index "{-" -> scan (past_block index 0) line_start decl found
+      | Some _ when starts index "--" -> scan (past_line index) line_start decl found
+      | Some _ when starts index "\"\"\"" ->
+          let next, text = closing (index + 3) "\"\"\"" (Buffer.create 16) in
+          scan next line_start decl ({ decl; lexeme = Quoted text } :: found)
+      | Some '"' ->
+          let next, text = closing (index + 1) "\"" (Buffer.create 16) in
+          scan next line_start decl ({ decl; lexeme = Quoted text } :: found)
+      | Some '\'' ->
+          let next, _ = closing (index + 1) "'" (Buffer.create 4) in
+          scan next line_start decl ({ decl; lexeme = Mark } :: found)
+      | Some c when naming c ->
+          let rec stop index = if index < length && naming source.[index] then stop (index + 1) else index in
+          let next = stop index in
+          let text = String.sub source index (next - index) in
+          let decl =
+            if index <> line_start then decl
+            else
+              match (text, c) with
+              | ("type" | "module" | "import" | "port" | "infix"), _ -> None
+              | _, 'a' .. 'z' -> Some text
+              | _ -> decl
+          in
+          scan next line_start decl ({ decl; lexeme = Name text } :: found)
+      | Some (' ' | '\t' | '\r') -> scan (index + 1) line_start decl found
+      | Some _ -> scan (index + 1) line_start decl ({ decl; lexeme = Mark } :: found)
+    in
+    scan 0 0 None []
+  in
+  let named name text =
+    text = name
+    || String.length text > String.length name
+       && String.ends_with ~suffix:("." ^ name) text
+  in
+  let carbon classes =
+    String.split_on_char ' ' classes
+    |> List.filter (( <> ) "")
+    |> List.for_all (String.starts_with ~prefix:"cds--")
+  in
+  let allowed allowances file decl =
+    let in_folder folder = String.starts_with ~prefix:("src/" ^ folder ^ "/") file in
+    List.exists
+      (function
+        | Module name -> file = "src/" ^ name
+        | Folder folder -> in_folder folder
+        | Function { file = owner; name } -> file = "src/" ^ owner && decl = Some name)
+      allowances
+  in
   let rec walk counts = function
     | [] -> counts
     | Name text :: Quoted classes :: rest when named "class" text ->
@@ -186,7 +185,7 @@ let css ~file source =
   strip 0 |> lines
   |> List.fold_left (fun counts line -> if line = "" then counts else bump Css file counts) Counts.empty
 
-let union = List.fold_left (Counts.union (fun _ a b -> Some (a + b))) Counts.empty
+let union counts = List.fold_left (Counts.union (fun _ a b -> Some (a + b))) Counts.empty counts
 
 let total metric counts =
   Counts.fold (fun (counted, _) count sum -> if counted = metric then sum + count else sum) counts 0

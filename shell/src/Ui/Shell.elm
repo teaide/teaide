@@ -17,8 +17,8 @@ module Ui.Shell exposing
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class)
 import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 import Ui
 
 
@@ -83,7 +83,7 @@ view : { label : String, prefix : String, product : String, home : String } -> L
 view brand actions navigation content =
     let
         glyph name =
-            Html.node "x-icon" [ Html.Attributes.property "glyph" (Encode.string name), attribute "slot" "icon" ] []
+            Html.node "x-icon" [ Html.Attributes.property "glyph" (Json.Encode.string name), attribute "slot" "icon" ] []
 
         action each =
             case each of
@@ -168,7 +168,7 @@ view brand actions navigation content =
         sideLink (Link each) =
             Html.node "cds-side-nav-link"
                 (attribute "href" each.href
-                    :: Html.Events.preventDefaultOn "click" (Decode.succeed ( each.onGo, True ))
+                    :: Html.Events.preventDefaultOn "click" (Json.Decode.succeed ( each.onGo, True ))
                     :: (case each.place of
                             Current ->
                                 [ attribute "active" "" ]

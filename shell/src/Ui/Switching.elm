@@ -6,7 +6,7 @@ module Ui.Switching exposing (Contained(..), Contrast(..), Line(..), SwitcherSiz
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
+import Json.Decode
 import Ui
 
 
@@ -53,7 +53,7 @@ contentSwitcher size contrast switcher =
         (Html.node "cds-content-switcher"
             ([ attribute "aria-label" switcher.label
              , attribute "value" switcher.picked
-             , Html.Events.on "cds-content-switcher-selected" (Decode.map switcher.onPick (Decode.at [ "detail", "item", "value" ] Decode.string))
+             , Html.Events.on "cds-content-switcher-selected" (Json.Decode.map switcher.onPick (Json.Decode.at [ "detail", "item", "value" ] Json.Decode.string))
              ]
                 ++ (case size of
                         SmallSwitcher ->
@@ -86,7 +86,7 @@ tabs kind strip =
         (Html.node "cds-tabs"
             ([ attribute "aria-label" strip.label
              , attribute "value" strip.picked
-             , Html.Events.on "cds-tabs-selected" (Decode.map strip.onPick (Decode.at [ "detail", "item", "value" ] Decode.string))
+             , Html.Events.on "cds-tabs-selected" (Json.Decode.map strip.onPick (Json.Decode.at [ "detail", "item", "value" ] Json.Decode.string))
              ]
                 ++ (case kind of
                         LineTabs SmallLine ->

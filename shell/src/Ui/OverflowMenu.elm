@@ -6,7 +6,7 @@ module Ui.OverflowMenu exposing (Item(..), Size(..), view)
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Encode as Encode
+import Json.Encode
 import Ui
 
 
@@ -56,7 +56,7 @@ view size label items =
     Ui.embed
         (Html.node "cds-overflow-menu"
             [ attribute "size" sizeName, attribute "kind" "ghost" ]
-            [ Html.node "x-icon" [ Html.Attributes.property "glyph" (Encode.string "overflow-menu--vertical"), attribute "slot" "icon" ] []
+            [ Html.node "x-icon" [ Html.Attributes.property "glyph" (Json.Encode.string "overflow-menu--vertical"), attribute "slot" "icon" ] []
             , Html.node "span" [ attribute "slot" "tooltip-content" ] [ Html.text label ]
             , Html.node "cds-overflow-menu-body" [ attribute "size" sizeName ] (List.map item items)
             ]

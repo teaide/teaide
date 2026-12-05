@@ -17,8 +17,8 @@ module Ui.Products exposing
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 import Ui
 
 
@@ -74,7 +74,7 @@ emptyState : EmptyKind -> EmptySize -> { title : String, subtitle : String, acti
 emptyState kind size empty =
     Ui.embed
         (Html.node "clabs-empty-state"
-            [ Html.Attributes.property "title" (Encode.string empty.title)
+            [ Html.Attributes.property "title" (Json.Encode.string empty.title)
             , attribute "subtitle" empty.subtitle
             , attribute "kind"
                 (case kind of
@@ -109,7 +109,7 @@ pageHeader header =
         (Html.node "cds-page-header"
             []
             [ Html.node "cds-page-header-content"
-                [ Html.Attributes.property "title" (Encode.string header.title) ]
+                [ Html.Attributes.property "title" (Json.Encode.string header.title) ]
                 (List.map (\action -> Html.node "span" [ attribute "slot" "page-actions" ] [ Ui.blockHtml action ]) header.actions)
             ]
         )
@@ -119,7 +119,7 @@ sidePanel : PanelSize -> Placement -> Openness -> { title : String, label : Stri
 sidePanel size placement openness panel =
     Ui.embed
         (Html.node "cds-side-panel"
-            ([ Html.Attributes.property "title" (Encode.string panel.title)
+            ([ Html.Attributes.property "title" (Json.Encode.string panel.title)
              , attribute "label-text" panel.label
              , attribute "size"
                 (case size of
@@ -149,7 +149,7 @@ sidePanel size placement openness panel =
                     FromLeft ->
                         "left"
                 )
-             , Html.Events.on "cds-side-panel-closed" (Decode.succeed panel.onClose)
+             , Html.Events.on "cds-side-panel-closed" (Json.Decode.succeed panel.onClose)
              ]
                 ++ shown openness
             )
@@ -170,14 +170,14 @@ tearsheet width openness sheet =
                         "narrow"
                 )
              , attribute "aria-label" sheet.title
-             , Html.Events.on "cds-tearsheet-closed" (Decode.succeed sheet.onClose)
+             , Html.Events.on "cds-tearsheet-closed" (Json.Decode.succeed sheet.onClose)
              ]
                 ++ shown openness
             )
             [ Html.node "cds-tearsheet-header"
                 [ attribute "slot" "header" ]
                 [ Html.node "cds-tearsheet-header-content"
-                    [ attribute "slot" "header-content", Html.Attributes.property "title" (Encode.string sheet.title) ]
+                    [ attribute "slot" "header-content", Html.Attributes.property "title" (Json.Encode.string sheet.title) ]
                     [ Html.node "span" [ attribute "slot" "label" ] [ Html.text sheet.label ]
                     , Html.node "span" [ attribute "slot" "description" ] [ Html.text sheet.description ]
                     ]

@@ -25,11 +25,10 @@ let counted chosen = Law0.view [] ~file:"src/View.elm" (source chosen)
 
 let () =
   let views = Gen.(list_size (int_range 0 30) (oneof_list pieces)) in
-  let print chosen = source chosen in
   Pbt.run
     [
       Test.make ~name:"a view's own classes, styles, divs and spans are counted, never inside a comment or a string"
-        ~count:(Pbt.count 300) ~print views (fun chosen ->
+        ~count:(Pbt.count 300) ~print:source views (fun chosen ->
           let counts = counted chosen in
           List.for_all
             (fun (metric, field) -> Law0.total metric counts = tally field chosen)
@@ -40,7 +39,7 @@ let () =
               (Law0.Span, fun piece -> piece.span);
             ]);
       Test.make ~name:"the counts against themselves hold, one more own class rises, one fewer is stale"
-        ~count:(Pbt.count 300) ~print views (fun chosen ->
+        ~count:(Pbt.count 300) ~print:source views (fun chosen ->
           let counts = counted chosen in
           let more = counted (List.hd pieces :: chosen) in
           Law0.changes ~baseline:counts counts = []
@@ -48,12 +47,12 @@ let () =
              | [ Law0.Rose { metric = Own_class; _ }; Law0.Rose { metric = Div; _ } ] -> true
              | _ -> false)
           && List.for_all (function Law0.Fell _ -> true | Law0.Rose _ -> false) (Law0.changes ~baseline:more counts));
-      Test.make ~name:"a baseline written from counts reads back as the same counts" ~count:(Pbt.count 200) ~print views
+      Test.make ~name:"a baseline written from counts reads back as the same counts" ~count:(Pbt.count 200) ~print:source views
         (fun chosen ->
           let counts = counted chosen in
           Result.map (fun read -> Law0.changes ~baseline:read counts) (Law0.baseline (Law0.to_baseline counts)) = Ok []);
       Test.make ~name:"an allowed module or function is not counted, the rest of the file still is" ~count:(Pbt.count 200)
-        ~print views (fun chosen ->
+        ~print:source views (fun chosen ->
           let text = source chosen ^ "\n\nother : Html msg\nother =\n    Html.div [ class \"wb-x\" ] []\n" in
           match Law0.allowances "function View.elm view\n" with
           | Ok allowances ->

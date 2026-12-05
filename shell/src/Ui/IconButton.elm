@@ -6,7 +6,7 @@ module Ui.IconButton exposing (Align(..), Kind(..), Size(..), view)
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Encode as Encode
+import Json.Encode
 import Ui
 
 
@@ -97,7 +97,7 @@ view kind size align button =
                 )
             , Html.Events.onClick button.onPress
             ]
-            [ Html.node "x-icon" [ Html.Attributes.property "glyph" (Encode.string button.glyph), attribute "slot" "icon" ] []
+            [ Html.node "x-icon" [ Html.Attributes.property "glyph" (Json.Encode.string button.glyph), attribute "slot" "icon" ] []
             , Html.node "span" [ attribute "slot" "tooltip-content" ] [ Html.text button.label ]
             ]
         )

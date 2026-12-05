@@ -6,8 +6,8 @@ module Ui.Disclosure exposing (Alignment(..), Openness(..), Size(..), TreeSize(.
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 import Ui
 
 
@@ -74,7 +74,15 @@ accordion size alignment items =
             (List.map
                 (\item ->
                     Html.node "cds-accordion-item"
-                        (Html.Attributes.property "title" (Encode.string item.title) :: opened item.openness)
+                        (Html.Attributes.property "title" (Json.Encode.string item.title)
+                            :: (case item.openness of
+                                    Open ->
+                                        [ attribute "open" "" ]
+
+                                    Shut ->
+                                        []
+                               )
+                        )
                         (List.map Ui.blockHtml item.body)
                 )
                 items
@@ -125,17 +133,8 @@ tree size view =
                     SmallTree ->
                         "sm"
                 )
-            , Html.Events.on "cds-tree-node-selected" (Decode.map view.onPick (Decode.at [ "target", "dataset", "key" ] Decode.string))
+            , Html.Events.on "cds-tree-node-selected" (Json.Decode.map view.onPick (Json.Decode.at [ "target", "dataset", "key" ] Json.Decode.string))
             ]
             (List.map node view.nodes)
         )
 
-
-opened : Openness -> List (Html.Attribute msg)
-opened openness =
-    case openness of
-        Open ->
-            [ attribute "open" "" ]
-
-        Shut ->
-            []

@@ -6,7 +6,7 @@ module Ui.Modal exposing (Footer(..), Openness(..), Size(..), view)
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
+import Json.Decode
 import Ui
 
 
@@ -61,7 +61,7 @@ view size openness footer modal =
                     Large ->
                         "lg"
                 )
-             , Html.Events.on "cds-modal-closed" (Decode.succeed modal.onClose)
+             , Html.Events.on "cds-modal-closed" (Json.Decode.succeed modal.onClose)
              ]
                 ++ (case openness of
                         Open ->

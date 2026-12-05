@@ -6,8 +6,8 @@ module Ui.Notification exposing (Contrast(..), Dismissal(..), Kind(..), actionab
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 import Ui
 
 
@@ -67,7 +67,7 @@ facts kind contrast dismissal words =
             Error ->
                 "error"
         )
-    , Html.Attributes.property "title" (Encode.string words.title)
+    , Html.Attributes.property "title" (Json.Encode.string words.title)
     , attribute "subtitle" words.subtitle
     , attribute "open" ""
     ]
@@ -83,5 +83,5 @@ facts kind contrast dismissal words =
                     [ attribute "hide-close-button" "" ]
 
                 Dismissible onClose ->
-                    [ Html.Events.on "cds-notification-closed" (Decode.succeed onClose) ]
+                    [ Html.Events.on "cds-notification-closed" (Json.Decode.succeed onClose) ]
            )

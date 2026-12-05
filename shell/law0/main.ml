@@ -29,11 +29,6 @@ let describe = function
 
 let risen changes = List.filter_map (function Law0.Rose _ as change -> Some change | Law0.Fell _ -> None) changes
 
-let summary counts =
-  [ Law0.Own_class; Style; Div; Span; Css ]
-  |> List.map (fun metric -> Printf.sprintf "%s %d" (Law0.metric_name metric) (Law0.total metric counts))
-  |> String.concat ", "
-
 let () =
   match Sys.argv with
   | [| _; mode; shell; baseline_file; allowed_file |] -> (
@@ -68,7 +63,11 @@ let () =
           | [] ->
               Out_channel.with_open_bin baseline_file (fun channel ->
                   Out_channel.output_string channel (Law0.to_baseline counts));
-              print_endline ("law 0: " ^ summary counts)
+              [ Law0.Own_class; Style; Div; Span; Css ]
+              |> List.map (fun metric -> Printf.sprintf "%s %d" (Law0.metric_name metric) (Law0.total metric counts))
+              |> String.concat ", "
+              |> ( ^ ) "law 0: "
+              |> print_endline
           | rose ->
               List.iter (fun change -> prerr_endline ("law 0: " ^ describe change)) rose;
               prerr_endline "law 0: refusing to write a baseline that lets a count rise";

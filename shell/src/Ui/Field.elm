@@ -6,8 +6,8 @@ module Ui.Field exposing (Size(..), Validity(..), search, textInput)
 import Html
 import Html.Attributes exposing (attribute)
 import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
+import Json.Decode
+import Json.Encode
 import Ui
 
 
@@ -36,8 +36,8 @@ textInput size validity field =
              , attribute "label" field.label
              , attribute "helper-text" field.helper
              , attribute "placeholder" field.placeholder
-             , Html.Attributes.property "value" (Encode.string field.value)
-             , Html.Events.on "input" (Decode.map field.onInput (Decode.at [ "target", "value" ] Decode.string))
+             , Html.Attributes.property "value" (Json.Encode.string field.value)
+             , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
              ]
                 ++ (case validity of
                         Fine ->
@@ -62,8 +62,8 @@ search size field =
             , attribute "label-text" field.label
             , attribute "placeholder" field.placeholder
             , attribute "close-button-label-text" "Clear"
-            , Html.Attributes.property "value" (Encode.string field.value)
-            , Html.Events.on "cds-search-input" (Decode.map field.onSearch (Decode.at [ "detail", "value" ] Decode.string))
+            , Html.Attributes.property "value" (Json.Encode.string field.value)
+            , Html.Events.on "cds-search-input" (Json.Decode.map field.onSearch (Json.Decode.at [ "detail", "value" ] Json.Decode.string))
             ]
             []
         )
