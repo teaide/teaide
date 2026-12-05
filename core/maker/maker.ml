@@ -239,6 +239,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     match basis with New_widget -> asked | Changing { source; _ } -> Brief.Choice.widened catalogue (referenced source) asked
   in
   let brief = Brief.made catalogue chosen in
+  let taken = List.map fst (Widgets.Layer.held layer) in
   let found = Skills.Catalog.discover skills in
   let stable =
     String.concat "\n"
@@ -275,9 +276,13 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                Option.fold ~none:""
                  ~some:(fun skill -> Result.fold ~ok:(fun text -> "## Patterns for data widgets\n\n" ^ String.trim text) ~error:(fun _ -> "") (Skills.Skill.file skill "reference/patterns.md"))
                  (Skills.Catalog.find found "project-widgets"));
-           (match basis with
-           | New_widget -> ""
-           | Changing { widget = Widget_id name; _ } ->
+           (match (basis, taken) with
+           | New_widget, [] -> ""
+           | New_widget, (_ :: _ as kept) ->
+               "The person keeps widgets named "
+               ^ String.concat ", " (List.filteri (fun index _ -> index < 40) (List.map Widgets.Layer.Name.to_string kept))
+               ^ ". This one is new: name it for what the person asks, apart from all of them; it never replaces one."
+           | Changing { widget = Widget_id name; _ }, _ ->
                "This time you change a widget that exists, " ^ name ^ ": keep its module name, keep what the person did not ask to change, and send the whole module back.");
          ])
   in
@@ -329,6 +334,20 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
     List.find_map
       (fun line -> match String.split_on_char ' ' (String.trim line) with "module" :: name :: _ -> Widgets.Layer.Name.parsed name | _ -> None)
       (String.split_on_char '\n' source)
+  in
+  let fresh source =
+    match (basis, named source) with
+    | New_widget, Some name when List.mem name taken ->
+        let given = Widgets.Layer.Name.to_string (Widgets.Layer.Name.derived wish ~taken) in
+        let rec renamed = function
+          | [] -> []
+          | line :: rest -> (
+              match String.split_on_char ' ' (String.trim line) with
+              | "module" :: _ :: words -> String.concat " " ("module" :: given :: words) :: rest
+              | _ -> line :: renamed rest)
+        in
+        String.concat "\n" (renamed (String.split_on_char '\n' source))
+    | New_widget, (Some _ | None) | Changing _, _ -> source
   in
   let needed answer =
     List.find_map
@@ -553,7 +572,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
               let history = history @ [ Servers.Turn.person note ] in
               let* () = on (Fixing { round = number + 1; widget }) in
               let* answer = turned (attempts + number + 1) history in
-              match Result.map (fun answer -> (answer, written ~draft:(Some source) answer)) answer with
+              match Result.map (fun answer -> (answer, Result.map fresh (written ~draft:(Some source) answer))) answer with
               | Error _ | Ok (_, Error _) -> finished ~on_disk:source first rest
               | Ok (_, Ok fixed) when fixed = source || named fixed <> Some name -> finished ~on_disk:source first rest
               | Ok (answer, Ok fixed) -> (
@@ -586,6 +605,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
         | Error unfit when number < attempts -> attempt (number + 1) (again (unapplied unfit)) told
         | Error (`Edits _) -> Lwt.return (Finished (Error (Protocol.Model_sent_no_module { attempts = number })))
         | Ok source -> (
+            let source = fresh source in
             let told = { told with draft = Option.fold ~none:told.draft ~some:(fun _ -> Some source) (named source) } in
             match (named source, needed answer, Brief.requested answer, basis) with
             | None, _, (_ :: _ as names), _ when told.looked < 2 ->

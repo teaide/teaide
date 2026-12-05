@@ -93,7 +93,7 @@ let of_events (events : Protocol.event list) =
   let spawn agent =
     first
       (function
-        | Protocol.Agent_spawned { agent = Agent_id key; goal; parent; task; title } when String.equal key agent ->
+        | Protocol.Agent_spawned { agent = Agent_id key; goal; parent; task; title; role = _ } when String.equal key agent ->
             Some { key; goal; parent; title = Option.value ~default:task title }
         | _ -> None)
       events

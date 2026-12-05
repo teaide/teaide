@@ -40,8 +40,8 @@ let told index story =
   in
   [ Protocol.Goal_created { goal; text = story.words } ]
   @ (match story.launched with `Launched -> [ Protocol.Goal_launched { goal; budget = 400000; branch = "teaide/" ^ goal_key index; model = "replay" } ] | `Written -> [])
-  @ [ Protocol.Agent_spawned { agent = Agent_id (planner index); goal; parent = None; task = "Plan the goal"; title = Some "Plan the goal" } ]
-  @ List.mapi (fun at title -> Protocol.Agent_spawned { agent = Agent_id (worker index at); goal; parent = Some (Agent_id (planner index)); task = title; title = Some title }) story.workers
+  @ [ Protocol.Agent_spawned { agent = Agent_id (planner index); goal; parent = None; task = "Plan the goal"; title = Some "Plan the goal"; role = None } ]
+  @ List.mapi (fun at title -> Protocol.Agent_spawned { agent = Agent_id (worker index at); goal; parent = Some (Agent_id (planner index)); task = title; title = Some title; role = None }) story.workers
   @ asked
   @ match story.ending with `Ended -> [ Protocol.Goal_ended { goal; ending = Stopped } ] | `Running -> []
 
@@ -79,7 +79,7 @@ let () =
         (fun (steps, ending) ->
           let agent = Protocol.Agent_id "a2" in
           let bodies =
-            [ Protocol.Goal_created { goal = Goal_id "g1"; text = "Fix it" }; Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "Plan the goal"; title = Some "Plan the goal" } ]
+            [ Protocol.Goal_created { goal = Goal_id "g1"; text = "Fix it" }; Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "Plan the goal"; title = Some "Plan the goal"; role = None } ]
             @ List.mapi
                 (fun at step ->
                   match step with

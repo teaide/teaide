@@ -11,6 +11,62 @@ module Name = struct
 
   let widget (Name name) = Protocol.Widget_id name
   let to_string (Name name) = name
+
+  let derived ask ~taken =
+    let fillers =
+      [
+        "a"; "an"; "the"; "make"; "build"; "create"; "write"; "widget"; "widgets"; "that"; "which"; "with"; "for"; "of"; "to"; "on"; "in"; "me";
+        "please"; "new"; "another"; "i"; "want"; "need"; "can"; "you"; "could"; "it"; "and"; "is"; "are"; "from"; "by";
+        "сделай"; "сделайте"; "сделать"; "создай"; "создать"; "напиши"; "виджет"; "виджета"; "виджетом"; "который"; "которая"; "которое";
+        "которые"; "которых"; "с"; "со"; "в"; "на"; "для"; "и"; "от"; "мне"; "пожалуйста"; "новый"; "ещё"; "еще"; "чтобы"; "можно";
+        "можешь"; "хочу"; "нужен"; "по"; "к"; "из"; "это";
+      ]
+    in
+    let latin =
+      [
+        ("а", "a"); ("б", "b"); ("в", "v"); ("г", "g"); ("д", "d"); ("е", "e"); ("ё", "e"); ("ж", "zh"); ("з", "z"); ("и", "i"); ("й", "y");
+        ("к", "k"); ("л", "l"); ("м", "m"); ("н", "n"); ("о", "o"); ("п", "p"); ("р", "r"); ("с", "s"); ("т", "t"); ("у", "u"); ("ф", "f");
+        ("х", "kh"); ("ц", "ts"); ("ч", "ch"); ("ш", "sh"); ("щ", "shch"); ("ъ", ""); ("ы", "y"); ("ь", ""); ("э", "e"); ("ю", "yu"); ("я", "ya");
+      ]
+    in
+    let spelt word =
+      let buffer = Buffer.create (String.length word) in
+      let rec walk at =
+        match at < String.length word with
+        | false -> Buffer.contents buffer
+        | true -> (
+            let decoded = String.get_utf_8_uchar word at in
+            let length = Uchar.utf_decode_length decoded in
+            let piece = String.sub word at length in
+            match List.assoc_opt piece latin with
+            | Some spelt ->
+                Buffer.add_string buffer spelt;
+                walk (at + length)
+            | None when length = 1 && ((piece.[0] >= 'a' && piece.[0] <= 'z') || (piece.[0] >= '0' && piece.[0] <= '9')) ->
+                Buffer.add_string buffer piece;
+                walk (at + length)
+            | None -> walk (at + length))
+      in
+      walk 0
+    in
+    let chosen =
+      List.filteri (fun index _ -> index < 3)
+        (List.filter_map
+           (fun word -> match List.mem word fillers with true -> None | false -> ( match spelt word with "" -> None | spelt -> Some spelt))
+           (Self.Names.words ask))
+    in
+    let stem =
+      match String.concat "" (List.map String.capitalize_ascii chosen) with
+      | "" -> "Widget"
+      | joined when joined.[0] >= '0' && joined.[0] <= '9' -> "Widget" ^ joined
+      | joined -> joined
+    in
+    let stem = match String.length stem > 40 with true -> String.sub stem 0 40 | false -> stem in
+    let rec free number =
+      let candidate = match number with 1 -> stem | number -> stem ^ string_of_int number in
+      match List.mem (Name candidate) taken with true -> free (number + 1) | false -> Name candidate
+    in
+    free 1
 end
 
 type t = { project : string; folder : Servers.Root.t }

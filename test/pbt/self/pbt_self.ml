@@ -26,7 +26,7 @@ let live =
           List.map (fun name -> Protocol.Widget_live { widget = Widget_id name; shape = Card_shape; parts = [] }) (List.sort_uniq compare widgets)
           @ List.mapi (fun at text -> Protocol.Goal_created { goal = Goal_id ("g" ^ string_of_int (at + 1)); text }) sessions
           @ List.mapi
-              (fun at title -> Protocol.Agent_spawned { agent = Agent_id ("a" ^ string_of_int (at + 1)); goal = Goal_id "g0"; parent = None; task = title; title = Some title })
+              (fun at title -> Protocol.Agent_spawned { agent = Agent_id ("a" ^ string_of_int (at + 1)); goal = Goal_id "g0"; parent = None; task = title; title = Some title; role = None })
               agents
           @ List.mapi (fun at name -> Protocol.Person_invited { person = Person_id ("p" ^ string_of_int at); name; colour = "#e0a040"; role = Guest }) people
           @ List.mapi
@@ -50,7 +50,7 @@ let live =
                  (fun at budget ->
                    [
                      Protocol.Goal_launched { goal = Goal_id ("g" ^ string_of_int (at + 1)); budget; branch = ""; model = "replay" };
-                     Agent_spawned { agent = Agent_id ("b" ^ string_of_int at); goal = Goal_id ("g" ^ string_of_int (at + 1)); parent = None; task = "spend"; title = None };
+                     Agent_spawned { agent = Agent_id ("b" ^ string_of_int at); goal = Goal_id ("g" ^ string_of_int (at + 1)); parent = None; task = "spend"; title = None; role = None };
                      Budget_tick
                        {
                          agent = Agent_id ("b" ^ string_of_int at);
@@ -345,7 +345,7 @@ let () =
                   [
                     Goal_created { goal = Goal_id "g1"; text = "Paginate the posts list" };
                     Goal_created { goal = Goal_id "g2"; text = "Triage Sentry" };
-                    Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g2"; parent = None; task = "Look at the newest issue"; title = Some "Sentry issue" };
+                    Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g2"; parent = None; task = "Look at the newest issue"; title = Some "Sentry issue"; role = None };
                     Person_invited { person = Person_id "p1"; name = "Mira"; colour = "#e0a040"; role = Guest };
                     Comment_added
                       { comment = Comment_id "c1"; thread = None; target = In_file { path = "README.md"; room = "README.md"; anchor = ""; head = ""; quote = "" }; author = Person_id "p1"; text = "Say what it does first" };
@@ -496,7 +496,7 @@ let () =
                  [
                    Goal_created { goal = Goal_id "g1"; text = "Paginate the posts list" };
                    Goal_launched { goal = Goal_id "g1"; budget = 40000; branch = ""; model = "replay" };
-                   Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = "Paginate"; title = None };
+                   Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = "Paginate"; title = None; role = None };
                    Budget_tick
                      { agent = Agent_id "a1"; input_tokens = 3000; output_tokens = 200; counted = None; cached_tokens = Some 1000; written_tokens = None; model = None; step = None; over = None };
                    Question_asked { question = Question_id "k1"; text = "How is the code index kept on disk?"; items = []; conversation = Some (Conversation_id "v1"); turn = None };

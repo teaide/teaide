@@ -118,7 +118,7 @@ type Silence
 
 
 type alias Agent =
-    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String, silence : Silence }
+    { id : AgentId, goal : GoalId, parent : Maybe AgentId, title : String, role : Maybe Protocol.AgentRole, task : String, phase : Phase, tokens : Int, touched : List String, rules : List RuleApplied, steps : List String, silence : Silence }
 
 
 {-| How far a goal got: only written down, run by agents on a branch with a token budget, or ended.
@@ -968,6 +968,7 @@ settle body board =
                         , goal = spawned.goal
                         , parent = spawned.parent
                         , title = Maybe.withDefault (titleOf spawned.task) spawned.title
+                        , role = spawned.role
                         , task = spawned.task
                         , phase = Spawned
                         , tokens = 0
@@ -1127,6 +1128,9 @@ settle body board =
             board
 
         AppRemoved _ ->
+            board
+
+        WidgetAimed _ ->
             board
 
         WidgetKept kept ->

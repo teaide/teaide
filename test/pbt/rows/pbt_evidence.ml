@@ -29,7 +29,7 @@ let card story =
     @ Option.fold ~none:[] ~some:(fun by -> [ Protocol.Goal_asked { goal; by; name = String.capitalize_ascii by } ]) story.asker
     @ [
         Protocol.Goal_launched { goal; budget = 400000; branch = "teaide/g1"; model = "replay" };
-        Protocol.Agent_spawned { agent = Agent_id "a1"; goal; parent = None; task = "Fix the crash"; title = Some "Fixer" };
+        Protocol.Agent_spawned { agent = Agent_id "a1"; goal; parent = None; task = "Fix the crash"; title = Some "Fixer"; role = None };
         Protocol.Diff_staged { diff; author = By_agent (Agent_id "a1"); claim = "Guard the null"; hunks = [ { file = "src/app.ml"; before = "a"; after = "b" } ]; unshown = None };
       ]
     @ List.map

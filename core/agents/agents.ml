@@ -49,7 +49,7 @@ type planned = Parts_given | No_parts
 
 (** Which way a goal went, as a follow-up goes on with it: a widget the maker writes (where, and from what), a change
     to the person's TeaIDE that an agent proposes, an arrangement of the IDE, or the project's code. *)
-type course = Making of { place : Protocol.workspace_place; basis : Maker.basis } | Layering | Arranging | Coding of planned
+type course = Making of { place : Protocol.workspace_place; aim : Widgets.Aim.t } | Layering | Arranging | Coding of planned
 
 (** A follow-up as [send] resolved it: its words, the way the goal went, what came before it for the brief, the agent
     it goes on from, its row's title, and the model a hand-off names. *)
@@ -265,8 +265,28 @@ let widgets_of events =
   List.sort_uniq compare
     (List.filter_map (fun (event : Protocol.event) -> match event.body with Widget_live { widget = Widget_id name; _ } when not (packed name) -> Some name | _ -> None) events)
 
+let layer_of t (place : Protocol.workspace_place) =
+  match place with Personal -> Widgets.Layer.personal ~config:t.person ~project:t.project | Shared -> Widgets.Layer.shared ~project:t.project
+
 let catalogue t events =
   Self.Catalogue.of_live events (match Lwt.state t.arranged with Lwt.Return arranging -> arranging.seen () | Lwt.Fail _ | Lwt.Sleep -> Self.Catalogue.unseen)
+
+let reach_of t ~place ~made events : Widgets.Aim.reach =
+  let kept = List.map fst (Widgets.Layer.held (layer_of t place)) in
+  let held name = Option.bind (Widgets.Layer.Name.parsed name) (fun name -> List.find_opt (( = ) name) kept) in
+  let widget (ref : Self.Ref.t) = match ref.kind with Widget -> held ref.id | _ -> None in
+  let map = catalogue t events in
+  let focused = Option.bind (Self.Catalogue.focus map) widget in
+  {
+    kept;
+    made = Option.bind made (fun (Protocol.Widget_id name) -> held name);
+    opened =
+      Option.to_list focused
+      @ List.filter_map
+          (fun (entry : Self.Catalogue.entry) ->
+            match (entry.where.state, widget entry.ref) with Open _, Some name when Some name <> focused -> Some name | (Open _ | Closed), _ -> None)
+          (Self.Catalogue.entries map);
+  }
 
 let for_agent t os =
   Self.Catalogue.for_agents
@@ -1317,9 +1337,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     Hashtbl.remove t.agents agent_key;
     noticed t agent Gone
   in
-  let spawned ~parent (task : Plan.Task.t) =
+  let spawned ~parent ~role (task : Plan.Task.t) =
     let agent = Protocol.Agent_id (fresh t "a") in
-    append t (Agent_spawned { agent; goal; parent; task = task.brief; title = Some task.title });
+    append t (Agent_spawned { agent; goal; parent; task = task.brief; title = Some task.title; role });
     (agent, held agent, [])
   in
   let resumed (stopped : Course.stopped) =
@@ -1387,8 +1407,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
          ])
   in
   let routed target by = append t (Goal_routed { goal; target; by }) in
-  let widget ~place ~parent ~basis (task : Plan.Task.t) =
-    let agent, cancelled, _ = spawned ~parent task in
+  let widget ~place ~parent ~aim (task : Plan.Task.t) =
+    let agent, cancelled, _ = spawned ~parent ~role:(Some Widget_maker) task in
     let steps = ref (steps_of agent) in
     let step description =
       incr steps;
@@ -1396,7 +1416,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       append t (Agent_step { agent; step = !steps; description });
       Lwt.return_unit
     in
-    let layer = match (place : Protocol.workspace_place) with Personal -> Widgets.Layer.personal ~config:t.person ~project:t.project | Shared -> Widgets.Layer.shared ~project:t.project in
+    let layer = layer_of t place in
     let before = Widgets.Layer.held layer in
     let (Protocol.Agent_id agent_key) = agent in
     let retried = Lwt_condition.create () in
@@ -1486,6 +1506,39 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       (match event.happened with Logged logged -> Option.iter (fun channel -> logged_in channel logged) kept | Began _ | Merged _ | Proposed _ | Asking _ -> ());
       Lwt.return_unit
     in
+    let* (basis, reason), by =
+      let changing widget =
+        match In_channel.with_open_bin (Widgets.Layer.file layer widget) In_channel.input_all with
+        | source -> (Maker.Changing { widget = Widgets.Layer.Name.widget widget; source }, Widgets.Aim.line aim)
+        | exception Sys_error _ -> (Maker.New_widget, "A new widget: the file of " ^ Widgets.Layer.Name.to_string widget ^ " is gone")
+      in
+      match aim with
+      | Fresh _ -> Lwt.return ((Maker.New_widget, Widgets.Aim.line aim), Protocol.Aimed_by_words)
+      | Change { widget; _ } -> Lwt.return (changing widget, Protocol.Aimed_by_words)
+      | Unsure widget ->
+          let shown = Widgets.Layer.Name.to_string widget in
+          noticed t agent (Began Awaiting_model);
+          Lwt.map
+            (fun answer ->
+              let changes =
+                Result.fold ~error:(fun _ -> None)
+                  ~ok:(fun answer -> List.find_opt (fun word -> word = "change") (Self.Names.words answer))
+                  answer
+              in
+              ( Option.fold ~none:(Maker.New_widget, "A new widget: the model read the words as a new one, not a change of " ^ shown)
+                  ~some:(fun _ -> (fst (changing widget), "Changing " ^ shown ^ ": the model read the words as a change of it"))
+                  changes,
+                Protocol.Aimed_by_model ))
+            (Servers.Turn.asked (metered agent own maker) ~cue:(Resolving { words = task.brief })
+               ~system:"You decide where a person's words about a widget go. Answer with one word: change, or new."
+               [
+                 Servers.Turn.person
+                   ("The person has their widget " ^ shown ^ " open and says: " ^ task.brief ^ "\n\nDo the words ask to change " ^ shown
+                  ^ ", or for a new widget? Answer change or new.");
+               ])
+    in
+    append t (Widget_aimed { goal; aim = (match basis with Changing { widget; _ } -> Aims_change { widget } | New_widget -> Aims_new); by; reason });
+    let* () = match aim with Fresh Opening -> Lwt.return_unit | Fresh (Asks_new | Names_none) | Change _ | Unsure _ -> step reason in
     let* outcome =
       Lwt.finalize
         (fun () ->
@@ -1602,7 +1655,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     ended (ending ())
   in
   let arranged ~parent (task : Plan.Task.t) =
-    let ((Protocol.Agent_id agent_key as agent), cancelled, _) = spawned ~parent task in
+    let ((Protocol.Agent_id agent_key as agent), cancelled, _) = spawned ~parent ~role:None task in
     let own = child ~name:("agent " ^ agent_key ^ ", arranger") Result.ok in
     Lwt.on_success cancelled (fun cause -> Job.kill own (halted_by cause));
     append t (Agent_step { agent; step = 1; description = "Reading how your TeaIDE is arranged" });
@@ -1795,12 +1848,18 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | `Fresh (Route.Workspace { place; surface = Widget }) -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
               match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
-              | Some task -> widget ~place ~parent:None ~basis:New_widget task
+              | Some task ->
+                  widget ~place ~parent:None
+                    ~aim:
+                      (match Widgets.Aim.read { (reach_of t ~place ~made:None (Log.since t.log 0)) with opened = [] } text with
+                      | Change _ as named -> named
+                      | Fresh _ | Unsure _ -> Fresh Opening)
+                    task
               | None -> ended (No_work { reason = "The goal says nothing to make." }))
-          | `Followed { course = Making { place; basis }; said; parent; title; _ } -> (
+          | `Followed { course = Making { place; aim }; said; parent; title; _ } -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
               match Plan.Task.make ~title ~brief:said with
-              | Some task -> widget ~place ~parent ~basis task
+              | Some task -> widget ~place ~parent ~aim task
               | None -> ended (No_work { reason = "The follow-up says nothing to change." }))
           | `Fresh (Route.Workspace { surface = Arrangement; _ }) | `Followed { course = Arranging; _ } -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
@@ -1888,7 +1947,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                             match part with
                             | Settled _ -> None
                             | Unstarted task ->
-                                let ((Protocol.Agent_id agent_key, _, _) as worker) = spawned ~parent:(Some planner) task in
+                                let ((Protocol.Agent_id agent_key, _, _) as worker) = spawned ~parent:(Some planner) ~role:None task in
                                 Some (worker, task, 0, Worktree.branched run.trunk ~name:(goal_key ^ "-" ^ agent_key))
                             | Resumable stopped ->
                                 let ((Protocol.Agent_id agent_key as agent), _, recorded) as worker = resumed stopped in
@@ -1924,7 +1983,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     closed (ending ())
                   in
                   let layered (task : Plan.Task.t) =
-                    let agent, cancelled, recorded = spawned ~parent:None task in
+                    let agent, cancelled, recorded = spawned ~parent:None ~role:None task in
                     let* () =
                       worked agent cancelled recorded run.trunk task ~taken:0 ~calls:[ Os.Read; Grep; Person ]
                         ~told:
@@ -1987,7 +2046,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     | `Answered (_, _, Ok (Plan.No_work reason)), Sleep -> ended (No_work { reason })
                     | `Answered (_, _, Ok (Workspace { surface; task })), Sleep -> (
                         routed (Workspace { place = Personal; surface }) Planner;
-                        match surface with Widget -> widget ~place:Personal ~parent:None ~basis:New_widget task | Layer -> layered task | Arrangement -> arranged ~parent:None task)
+                        match surface with Widget -> widget ~place:Personal ~parent:None ~aim:(Fresh Opening) task | Layer -> layered task | Arrangement -> arranged ~parent:None task)
                     | `Answered (planner, cancelled, Ok (Ambiguous question)), Sleep -> (
                         let teaide = "Your TeaIDE: a widget or a view" in
                         let* choice = decided planner cancelled question [ teaide; "The project's code" ] None in
@@ -1995,12 +2054,12 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         | `Chose chosen when chosen = teaide ->
                             routed (Workspace { place = Personal; surface = Widget }) Person;
                             (match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
-                            | Some task -> widget ~place:Personal ~parent:None ~basis:New_widget task
+                            | Some task -> widget ~place:Personal ~parent:None ~aim:(Fresh Opening) task
                             | None -> ended (No_work { reason = "The goal says nothing to make." }))
                         | `Chose _ ->
                             routed Project Person;
                             let* outcome =
-                              planning ~told:[ "The person says it is a change to the project's code." ] (spawned ~parent:None Plan.Task.planner)
+                              planning ~told:[ "The person says it is a change to the project's code." ] (spawned ~parent:None ~role:None Plan.Task.planner)
                             in
                             settled outcome
                         | `Stopped _ -> ended (ending ()))
@@ -2018,19 +2077,19 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                       | Some task -> layered task
                       | None -> ended (No_work { reason = "The follow-up says nothing to change." }))
                   | `Followed { course = Coding No_parts; said; before; _ } ->
-                      let* outcome = planning ~told:[ before; "The person follows up: " ^ said ] (spawned ~parent:None Plan.Task.planner) in
+                      let* outcome = planning ~told:[ before; "The person follows up: " ^ said ] (spawned ~parent:None ~role:None Plan.Task.planner) in
                       settled outcome
                   | `Followed { course = Coding Parts_given; said; before; parent; title; _ } -> (
                       match (Plan.Task.make ~title ~brief:(said ^ "\n\n" ^ before), parent) with
                       | Some task, Some parent -> parted parent [ Course.Unstarted task ]
                       | Some _, None | None, _ ->
-                          let* outcome = planning ~told:[ before; "The person follows up: " ^ said ] (spawned ~parent:None Plan.Task.planner) in
+                          let* outcome = planning ~told:[ before; "The person follows up: " ^ said ] (spawned ~parent:None ~role:None Plan.Task.planner) in
                           settled outcome)
                   | `Fresh _ | `Raised { Course.from = { plan = Unplanned None; _ }; _ } ->
                       let* outcome =
                         planning
                           ~told:(match hinted with Project -> [ "It is a change to the project." ] | Workspace _ | Unclear -> [])
-                          (spawned ~parent:None Plan.Task.planner)
+                          (spawned ~parent:None ~role:None Plan.Task.planner)
                       in
                       settled outcome
                   | `Raised { Course.from = { plan = Unplanned (Some planner); _ }; _ } ->
@@ -2128,7 +2187,7 @@ let spawned_of events goal =
   List.filter_map
     (fun (event : Protocol.event) ->
       match event.body with
-      | Agent_spawned { agent; goal = owner; parent; task; title } when owner = goal ->
+      | Agent_spawned { agent; goal = owner; parent; task; title; role = _ } when owner = goal ->
           Some { agent; parent; task; title = Option.value ~default:(Plan.Task.title_of task) title }
       | _ -> None)
     events
@@ -2262,27 +2321,16 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
                   Option.value ~default:place
                     (latest (function Protocol.Session_set { goal = set; setting = Lands_in { place }; _ } when set = goal -> Some place | _ -> None))
                 in
-                Making
-                  {
-                    place;
-                    basis =
-                      Option.fold ~none:Maker.New_widget
-                        ~some:(fun (widget, path) ->
-                          match In_channel.with_open_bin path In_channel.input_all with
-                          | source -> Maker.Changing { widget; source }
-                          | exception Sys_error _ -> New_widget)
-                        made;
-                  }
+                Making { place; aim = Widgets.Aim.read (reach_of t ~place ~made:(Option.map fst made) events) said }
             | Some (Workspace { surface = Layer; _ }) -> Layering
             | Some (Workspace { surface = Arrangement; _ }) -> Arranging
             | Some Project | None ->
                 Coding (match List.exists (fun (known : known) -> Option.is_some known.parent) spawned with true -> Parts_given | false -> No_parts)
           in
-          let brief = match course with Making { basis = New_widget; _ } -> opening ^ "\n\n" ^ said | Making _ | Layering | Arranging | Coding _ -> said in
           let parent = match addressed with Some agent -> Some agent | None -> Option.map (fun (first : known) -> first.agent) (List.nth_opt spawned 0) in
           let title = Option.fold ~none:(Plan.Task.title_of said) ~some:(fun (known : known) -> known.title) continued in
           append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
-          launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said = brief; course; before; parent; title; chosen }) ~by:author;
+          launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
 

@@ -2184,6 +2184,64 @@ routingDecoder =
                         Decode.fail ("unknown routing " ++ tag)
             )
 
+type WidgetAim
+    = AimsNew
+    | AimsChange { widget : WidgetId }
+
+widgetAimDecoder : Decode.Decoder WidgetAim
+widgetAimDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "new" ->
+                        Decode.succeed AimsNew
+
+                    "change" ->
+                        Decode.map
+                            (\widget -> AimsChange { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown widget_aim " ++ tag)
+            )
+
+type AimedBy
+    = AimedByWords
+    | AimedByModel
+
+aimedByDecoder : Decode.Decoder AimedBy
+aimedByDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "words" ->
+                        Decode.succeed AimedByWords
+
+                    "model" ->
+                        Decode.succeed AimedByModel
+
+                    _ ->
+                        Decode.fail ("unknown aimed_by " ++ tag)
+            )
+
+type AgentRole
+    = WidgetMaker
+
+agentRoleDecoder : Decode.Decoder AgentRole
+agentRoleDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "widget_maker" ->
+                        Decode.succeed WidgetMaker
+
+                    _ ->
+                        Decode.fail ("unknown agent_role " ++ tag)
+            )
+
 type Unshown
     = UnshownBinary
     | UnshownTooLarge
@@ -4760,7 +4818,7 @@ type alias Event =
 
 type Body
     = GoalCreated { goal : GoalId, text : String }
-    | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, title : Maybe String }
+    | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, title : Maybe String, role : Maybe AgentRole }
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
@@ -4860,6 +4918,7 @@ type Body
     | SessionMarked { session : SessionRef, pin : SessionPin }
     | LogRepaired { backup : String, lines : List Int }
     | LogSetAside { kind : Maybe String, reason : SetAside, bytes : Int, file : String }
+    | WidgetAimed { goal : GoalId, aim : WidgetAim, by : AimedBy, reason : String }
     | WidgetMade { goal : GoalId, widget : WidgetId, path : String, previous : Maybe String, source : Maybe String, config : Maybe String }
     | GoalArranged { goal : GoalId, ops : List ArrangementOp, said : String, before : Decode.Value, audience : Maybe Audience }
     | GoalUnarranged { goal : GoalId }
@@ -4978,13 +5037,14 @@ bodyDecoder kind =
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.field "text" Decode.string)
         "agent.spawned" ->
-            Decode.map5
-                (\agent goal parent task title -> AgentSpawned { agent = agent, goal = goal, parent = parent, task = task, title = title })
+            Decode.map6
+                (\agent goal parent task title role -> AgentSpawned { agent = agent, goal = goal, parent = parent, task = task, title = title, role = role })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "goal" (Decode.map GoalId Decode.string))
                 (Decode.oneOf [ Decode.field "parent" (Decode.nullable (Decode.map AgentId Decode.string)), Decode.succeed Nothing ])
                 (Decode.field "task" Decode.string)
                 (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "role" (Decode.nullable agentRoleDecoder), Decode.succeed Nothing ])
         "agent.step" ->
             Decode.map3
                 (\agent step description -> AgentStep { agent = agent, step = step, description = description })
@@ -5589,6 +5649,13 @@ bodyDecoder kind =
                 (Decode.field "reason" setAsideDecoder)
                 (Decode.field "bytes" Decode.int)
                 (Decode.field "file" Decode.string)
+        "widget.aimed" ->
+            Decode.map4
+                (\goal aim by reason -> WidgetAimed { goal = goal, aim = aim, by = by, reason = reason })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "aim" widgetAimDecoder)
+                (Decode.field "by" aimedByDecoder)
+                (Decode.field "reason" Decode.string)
         "widget.made" ->
             Decode.map6
                 (\goal widget path previous source config -> WidgetMade { goal = goal, widget = widget, path = path, previous = previous, source = source, config = config })

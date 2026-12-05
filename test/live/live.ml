@@ -10,11 +10,11 @@ let () =
   let script =
     [
       Protocol.Goal_created { goal; text = "Add CSV export of the report" };
-      Agent_spawned { agent = Protocol.Agent_id "plan"; goal; parent = None; task = "Planner"; title = None };
+      Agent_spawned { agent = Protocol.Agent_id "plan"; goal; parent = None; task = "Planner"; title = None; role = None };
       Agent_step { agent = Protocol.Agent_id "plan"; step = 1; description = "reads report.ml" };
       Budget_tick { agent = Protocol.Agent_id "plan"; input_tokens = 900; output_tokens = 120; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None };
-      Agent_spawned { agent = Protocol.Agent_id "code"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Export code"; title = None };
-      Agent_spawned { agent = Protocol.Agent_id "test"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Tests"; title = None };
+      Agent_spawned { agent = Protocol.Agent_id "code"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Export code"; title = None; role = None };
+      Agent_spawned { agent = Protocol.Agent_id "test"; goal; parent = Some (Protocol.Agent_id "plan"); task = "Tests"; title = None; role = None };
       Agent_finished { agent = Protocol.Agent_id "plan"; summary = "two subtasks" };
       Agent_step { agent = Protocol.Agent_id "code"; step = 1; description = "writes Csv.encode" };
       Agent_step { agent = Protocol.Agent_id "test"; step = 1; description = "writes test_csv.ml" };

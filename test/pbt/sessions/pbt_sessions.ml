@@ -37,7 +37,7 @@ let step model (action, number) =
   match (action mod 8, model.phase) with
   | 0, `Absent -> told (Goal_created { goal; text = "make a snake" }) { model with phase = `Written; turns = [ (0, "make a snake", None) ] }
   | 1, `Written -> told (Goal_launched { goal; budget = 400; branch = ""; model = "replay" }) { model with phase = `Live }
-  | 2, `Live -> told (Agent_spawned { agent = Agent_id agent; goal; parent = None; task = "Write it"; title = None }) { model with agents = model.agents @ [ (latest, agent) ] }
+  | 2, `Live -> told (Agent_spawned { agent = Agent_id agent; goal; parent = None; task = "Write it"; title = None; role = None }) { model with agents = model.agents @ [ (latest, agent) ] }
   | 3, `Live -> (
       match List.nth_opt current (number mod max 1 (List.length current)) with
       | Some asker ->

@@ -126,7 +126,7 @@ let () =
       in
       let spawn goal parent task acts =
         let agent = Protocol.Agent_id (fresh "a") in
-        append (Agent_spawned { agent; goal; parent; task; title = None });
+        append (Agent_spawned { agent; goal; parent; task; title = None; role = None });
         Lwt.bind (pause 0.5 1.5) (fun () -> run agent acts)
       in
       let worker task =
@@ -151,7 +151,7 @@ let () =
         append (Goal_created { goal; text });
         Lwt.bind (pause 0.5 1.) (fun () ->
             let planner = Protocol.Agent_id (fresh "a") in
-            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner"; title = None });
+            append (Agent_spawned { agent = planner; goal; parent = None; task = "Planner"; title = None; role = None });
             Lwt.bind
               (run planner [ Step "reads the task"; Step "splits it into subtasks" ])
               (fun () ->

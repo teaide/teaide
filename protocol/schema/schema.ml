@@ -498,6 +498,9 @@ let protocol =
             ];
         };
         { name = "routing"; cases = [ case "hints" []; case "planner" []; case "person" [] ] };
+        { name = "widget_aim"; cases = [ named "new" "aims_new" []; named "change" "aims_change" [ field "widget" (Id "widget") ] ] };
+        { name = "aimed_by"; cases = [ named "words" "aimed_by_words" []; named "model" "aimed_by_model" [] ] };
+        { name = "agent_role"; cases = [ named "widget_maker" "widget_maker" [] ] };
         { name = "unshown"; cases = [ named "binary" "unshown_binary" []; named "too_large" "unshown_too_large" [] ] };
         {
           name = "set_aside";
@@ -944,6 +947,7 @@ let protocol =
               field "parent" (Option (Id "agent"));
               field "task" String;
               field "title" (Option String);
+              field "role" (Option (Variant "agent_role"));
             ];
         };
         {
@@ -1285,6 +1289,10 @@ let protocol =
         {
           kind = "log.set_aside";
           fields = [ field "kind" (Option String); field "reason" (Variant "set_aside"); field "bytes" Int; field "file" String ];
+        };
+        {
+          kind = "widget.aimed";
+          fields = [ field "goal" (Id "goal"); field "aim" (Variant "widget_aim"); field "by" (Variant "aimed_by"); field "reason" String ];
         };
         {
           kind = "widget.made";

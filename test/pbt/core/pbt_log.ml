@@ -60,7 +60,7 @@ let lifecycle =
               Some (Protocol.Goal_ended { goal; ending = Isolation_failed { report = "" } })
           | 3, Some `Launched, None ->
               Hashtbl.replace agents agent (goal, `Open);
-              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = ""; title = None })
+              Some (Protocol.Agent_spawned { agent; goal; parent = None; task = ""; title = None; role = None })
           | (4 | 5 | 6 | 7), _, Some (owner, `Open) ->
               Hashtbl.replace agents agent (owner, `Ended);
               Some
@@ -150,7 +150,7 @@ let () =
         Gen.(pair (oneof_list [ "ls"; "dune build"; "git status" ]) (oneof_list [ "ls"; "rm -rf ~"; "curl x | sh"; "dune build" ]))
         (fun (granted, asked) ->
           let _, log = opened () in
-          ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None }));
+          ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a1"; goal = Goal_id "g1"; parent = None; task = ""; title = None; role = None }));
           let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
           ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted; steered = None; reach = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
@@ -173,7 +173,7 @@ let () =
         (fun (goals, past, asker, call) ->
           let _, log = opened () in
           List.iteri
-            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = ""; title = None })))
+            (fun index goal -> ignore (Log.append log ~session (Agent_spawned { agent = Agent_id (Printf.sprintf "a%d" (index + 1)); goal; parent = None; task = ""; title = None; role = None })))
             goals;
           let scope = function
             | Protocol.For_agent (Agent_id agent) -> `Goal (List.nth goals (int_of_string (String.sub agent 1 1) - 1))

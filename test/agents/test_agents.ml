@@ -214,8 +214,8 @@ let () =
   | Ok log ->
       let session = Protocol.Session_id "s" and agent = Protocol.Agent_id "a1" in
       ignore (Log.append log ~session (Goal_created { goal = Goal_id "g1"; text = "goal" }));
-      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
-      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t"; title = None }));
+      ignore (Log.append log ~session (Agent_spawned { agent; goal = Goal_id "g1"; parent = None; task = "t"; title = None; role = None }));
+      ignore (Log.append log ~session (Agent_spawned { agent = Agent_id "a2"; goal = Goal_id "g1"; parent = None; task = "t"; title = None; role = None }));
       let call = Protocol.Integration_call { integration = "slack"; tool = "slack_send_message"; arguments = `Assoc [] } in
       let asked = Consent.ask log ~session (For_agent agent) (Plain call) in
       check "a call without a grant asks the person" (match Lwt.state asked with Sleep -> Ok () | _ -> Error "answered");

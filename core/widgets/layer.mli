@@ -10,6 +10,10 @@ module Name : sig
   val parsed : string -> t option
   val widget : t -> Protocol.widget_id
   val to_string : t -> string
+
+  (** A name made of the first words of an ask that say what it shows (Russian spelt in Latin letters), none of [taken]:
+      "сделай виджет который рисует треугольник" is [RisuetTreugolnik]. *)
+  val derived : string -> taken:t list -> t
 end
 
 val personal : config:string -> project:string -> t

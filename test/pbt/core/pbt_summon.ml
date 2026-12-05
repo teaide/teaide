@@ -92,7 +92,7 @@ let () =
               append (Goal_created { goal = chat; text = "an earlier ask" });
               Option.iter (fun target -> append (Goal_routed { goal = chat; target; by = Hints })) routed;
               append (Goal_launched { goal = chat; budget = 1000; branch = ""; model = "replay" });
-              append (Agent_spawned { agent; goal = chat; parent = None; task = "an earlier ask"; title = Some "Earlier" });
+              append (Agent_spawned { agent; goal = chat; parent = None; task = "an earlier ask"; title = Some "Earlier"; role = None });
               (match standing with `Ended -> append (Goal_ended { goal = chat; ending = Completed { merged = 0 } }) | `Running -> ()));
           let hub = Integration.Hub.start ~project:dir ~path:[] in
           let skills = Skills.Catalog.roots ~built_in:dir ~config:dir ~project:dir in

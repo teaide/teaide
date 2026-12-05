@@ -32,7 +32,7 @@ let step model (action, number) =
   | 1, `Written -> told { model with phase = `Launched; budget = 100 + number } (Goal_launched { goal; budget = 100 + number; branch = "teaide/g1"; model = "replay" })
   | 2, `Launched when planner = None ->
       told { model with agents = model.agents @ [ (agent_named, (None, "Plan the goal", Working)) ] }
-        (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal"; title = None })
+        (Agent_spawned { agent = Agent_id agent_named; goal; parent = None; task = "Plan the goal"; title = None; role = None })
   | 3, `Launched -> (
       match picked with
       | Some (agent, _) -> told { model with spent = model.spent + number } (Budget_tick { agent = Agent_id agent; input_tokens = number; output_tokens = 0; counted = None; cached_tokens = None; written_tokens = None; model = None; step = None; over = None })
@@ -49,7 +49,7 @@ let step model (action, number) =
       match (planner, List.find_opt (fun part -> not (List.mem part begun)) model.parts) with
       | Some (parent, (_, _, Finished)), Some task ->
           told { model with agents = model.agents @ [ (agent_named, (Some parent, task, Working)) ] }
-            (Agent_spawned { agent = Agent_id agent_named; goal; parent = Some (Agent_id parent); task; title = None })
+            (Agent_spawned { agent = Agent_id agent_named; goal; parent = Some (Agent_id parent); task; title = None; role = None })
       | _ -> model)
   | 6, `Launched -> (
       match picked with

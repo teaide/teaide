@@ -19,8 +19,8 @@ let goal = Protocol.Goal_id "g1"
 let bodies =
   [
     Protocol.Goal_created { goal; text = "Make an «accept» button — with unicode" };
-    Agent_spawned { agent; goal; parent = None; task = "plan"; title = None };
-    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code"; title = None };
+    Agent_spawned { agent; goal; parent = None; task = "plan"; title = None; role = None };
+    Agent_spawned { agent = Agent_id "a2"; goal; parent = Some agent; task = "code"; title = None; role = None };
     Agent_step { agent; step = 3; description = "reads main.ml" };
     Agent_finished { agent; summary = "done" };
     Agent_failed { agent = Agent_id "a2"; reason = "tests failed" };

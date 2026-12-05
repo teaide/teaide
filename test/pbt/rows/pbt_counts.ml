@@ -81,7 +81,7 @@ let () =
           let added, removed =
             row
               [
-                Protocol.Agent_spawned { agent; goal = Goal_id "g895"; parent = None; task = "Add a test"; title = Some "Add a test" };
+                Protocol.Agent_spawned { agent; goal = Goal_id "g895"; parent = None; task = "Add a test"; title = Some "Add a test"; role = None };
                 Diff_staged { diff; author = By_agent agent; claim = "Add a test for option_list"; hunks = [ hunk (text base) (text changed) ]; unshown = None };
               ]
           in

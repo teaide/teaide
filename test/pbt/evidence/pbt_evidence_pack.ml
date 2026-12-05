@@ -61,9 +61,9 @@ let render goals =
           @ Option.fold ~none:[] ~some:(fun by -> [ Protocol.Goal_asked { goal; by; name = String.capitalize_ascii by } ]) story.asker
           @ [
               Protocol.Goal_launched { goal; budget = 1000; branch = Printf.sprintf "teaide/g%d" index; model = "base-model" };
-              Agent_spawned { agent = planner; goal; parent = None; task = "Plan"; title = Some "Planner" };
+              Agent_spawned { agent = planner; goal; parent = None; task = "Plan"; title = Some "Planner"; role = None };
               Budget_tick { agent = planner; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = Some "plan-model"; step = Some Planner_turn; over = None };
-              Agent_spawned { agent = writer; goal; parent = Some planner; task = "Write"; title = None };
+              Agent_spawned { agent = writer; goal; parent = Some planner; task = "Write"; title = None; role = None };
               Budget_tick { agent = writer; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = None; step = Some Part_turn; over = None };
             ]
           @ List.map (fun person -> Protocol.Wheel_taken { goal; by = steerer person }) story.operators
