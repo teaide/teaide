@@ -37,7 +37,8 @@
   apps
   store
   staging
-  contained))
+  contained
+  project_command))
 
 (rule
  (targets library.ml)

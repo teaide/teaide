@@ -14,9 +14,9 @@ val steering : untrusted:string list -> Value.source list -> Protocol.consent_ca
 
 val teagent : Device.question -> question
 
-(** What a call can do, as its consent card says it: [Call_reads] only for a terminal command {!Shell_reach} reads as
-    reading (every command one TeaIDE knows reads, writes only to [/dev/null] or a temp folder the script made);
-    every other call changes something (D111). *)
+(** What a call can do, as its consent card says it: [Call_reads] for a terminal command {!Shell_reach} reads as
+    reading (every command one TeaIDE knows reads, writes only to [/dev/null] or a temp folder the script made) and
+    for a typed project command declared [reads]; every other call changes something (D111, D112). *)
 val reach : Protocol.consent_call -> Protocol.call_reach
 
 (** Where a widget's program comes from, as far as consent goes (docs/decisions.md, D103). *)

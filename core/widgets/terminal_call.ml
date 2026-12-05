@@ -1,8 +1,8 @@
-type answer = Ran | Transcript
+type answer = Ran | Transcript | Typed of Project_command.call
 type order = { command : string; seconds : int; answer : answer }
-type t = Contained of order | Task of { name : string; seconds : int } | Refused of string | Passed
+type t = Contained of order | Task of { name : string; seconds : int } | Typed of Project_command.call | Refused of string | Passed
 
-let of_bound (bound : Integration.Hub.bound) =
+let of_bound ~project (bound : Integration.Hub.bound) =
   let field key = match bound.arguments with `Assoc fields -> List.assoc_opt key fields | _ -> None in
   let text key = Option.bind (field key) (function `String text when String.trim text <> "" -> Some text | _ -> None) in
   let seconds = max 1 (min 3600 (Option.value ~default:60 (Option.bind (field "timeout") (function `Int seconds -> Some seconds | _ -> None)))) in
@@ -15,6 +15,13 @@ let of_bound (bound : Integration.Hub.bound) =
       Refused
         "a widget cannot start a long-lived process or type into a terminal: TeaIDE contains one-shot commands only \
          (run_command), so start it from the Terminal yourself"
+  | "commands", tool -> (
+      match Project_command.declared ~project with
+      | Error why -> Refused why
+      | Ok declared ->
+          Option.fold ~none:(Refused ("the project declares no command " ^ tool))
+            ~some:(fun command -> Result.fold ~ok:(fun call -> Typed call) ~error:(fun why -> Refused why) (Project_command.called command bound.arguments))
+            (List.find_opt (fun command -> (Project_command.tool command).name = tool) declared))
   | _ -> Passed
 
 let run log ~session ~widget ~project reach order =
@@ -29,7 +36,11 @@ let run log ~session ~widget ~project reach order =
         | Call_changes, _ ->
             let (Protocol.Widget_id name) = widget and from = Log.last log in
             let diff = Protocol.Diff_id (Printf.sprintf "w%d" (from + 1)) and staging = Staging.of_changes ran.written in
-            let first = List.hd (String.split_on_char '\n' (String.trim order.command)) in
+            let first =
+              match order.answer with
+              | Typed call -> Project_command.name (Project_command.command call)
+              | Ran | Transcript -> List.hd (String.split_on_char '\n' (String.trim order.command))
+            in
             ignore
               (Log.append log ~session
                  (Diff_staged
@@ -72,6 +83,7 @@ let run log ~session ~widget ~project reach order =
                 | false -> `Null );
             ]
         | Transcript -> [ ("exitCode", `Int code); ("transcript", `String (ran.output ^ note)); ("durationMs", `Int ran.duration_ms); ("timedOut", timed) ]
+        | Typed call -> Project_command.answered call ~output:ran.output ~ending:ran.ending ~duration_ms:ran.duration_ms
       in
       Ok (Value.V_json (`Assoc (told @ fate))))
     (Contained.run ~project ~seconds:order.seconds order.command)

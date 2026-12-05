@@ -146,7 +146,7 @@ let () =
           | Some mend, _ :: _ -> mend.lines = dropped && In_channel.with_open_bin mend.backup In_channel.input_all = text || Test.fail_reportf "reported lines %s" (String.concat "," (List.map string_of_int mend.lines))
           | None, _ :: _ -> Test.fail_report "strays not reported"
           | Some _, [] -> Test.fail_report "a mend with no strays");
-      Test.make ~name:"Always on a terminal card frees that command only, never another one of the same tool" ~count
+      Test.make ~name:"D112: Always on a terminal card frees no raw shell, not even the same command again" ~count
         Gen.(pair (oneof_list [ "ls"; "dune build"; "git status" ]) (oneof_list [ "ls"; "rm -rf ~"; "curl x | sh"; "dune build" ]))
         (fun (granted, asked) ->
           let _, log = opened () in
@@ -154,9 +154,9 @@ let () =
           let call command = Protocol.Integration_call { integration = "terminal"; tool = "run_command"; arguments = `Assoc [ ("command", `String command) ] } in
           ignore (Log.append log ~session (Consent_asked { consent = Consent_id "c1"; asker = For_agent (Agent_id "a1"); call = call granted; steered = None; reach = None; said = None; control = None }));
           ignore (Log.append log ~session (Consent_answered { consent = Consent_id "c1"; grant = Always; by = None }));
-          match (Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (Plain (call asked))), granted = asked) with
-          | Return Agrees, true | Sleep, false -> true
-          | _ -> false);
+          match Lwt.state (Consent.ask log ~session (For_agent (Agent_id "a1")) (Plain (call asked))) with
+          | Sleep -> true
+          | Return _ | Fail _ -> Test.fail_reportf "%s ran from the Always given to %s" asked granted);
       Test.make ~name:"Always lets a call through for the same goal or widget and the same call only" ~count
         ~print:(fun (_, past, asker, call) ->
           let shown asker call =

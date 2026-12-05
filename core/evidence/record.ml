@@ -309,6 +309,7 @@ let of_events (events : Protocol.event list) =
                                 Option.fold ~none:(integration ^ "." ^ tool)
                                   ~some:(fun command -> integration ^ "." ^ tool ^ ": " ^ command)
                                   (match arguments with `Assoc fields -> Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None) | _ -> None)
+                            | Command_call { title; choices; _ } -> String.concat " " (title :: choices)
                             | Teagent_question { question } -> question
                             | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
                             | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch

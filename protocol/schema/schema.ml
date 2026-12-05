@@ -319,6 +319,16 @@ let protocol =
           cases =
             [
               case "integration_call" [ field "integration" String; field "tool" String; field "arguments" Json ];
+              case "command_call"
+                [
+                  field "command" String;
+                  field "title" String;
+                  field "choices" (List String);
+                  field "input" (Option String);
+                  field "reach" (Variant "call_reach");
+                  field "shape" String;
+                  field "arguments" Json;
+                ];
               case "teagent_question" [ field "question" String ];
               case "app_rights"
                 [

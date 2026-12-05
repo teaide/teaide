@@ -36,6 +36,7 @@ module Board exposing
     , installTitle
     , installNotice
     , shellCommand
+    , bindable
     , containedNotice
     , unshownText
     , titleOf
@@ -103,11 +104,37 @@ shellCommand call =
         Nothing
 
 
-{-| What a consent card says of a widget's one-shot terminal command, which runs in a sealed copy of the project (D111).
+{-| The "Always" a consent card offers, unless the call is raw shell: Always binds to a typed command's declared shape, never to a script (D112).
+-}
+bindable : ConsentCall -> Maybe String -> Maybe String
+bindable call scope =
+    case call of
+        Protocol.IntegrationCall called ->
+            if called.integration == "terminal" then
+                Nothing
+
+            else
+                scope
+
+        _ ->
+            scope
+
+
+{-| What a consent card says of a widget's one-shot terminal command or a typed project command, which run in a sealed copy of the project (D111, D112).
 -}
 containedNotice : Protocol.Asker -> ConsentCall -> Maybe CallReach -> Maybe ( String, String, String )
 containedNotice asker call reach =
     case ( asker, call ) of
+        ( _, Protocol.CommandCall called ) ->
+            Just
+                (case called.reach of
+                    Protocol.CallReads ->
+                        ( "info", "It runs sealed and only reads.", "In a copy of the project with no network: whatever it writes stays in the copy. Nothing runs until you allow it." )
+
+                    Protocol.CallChanges ->
+                        ( "info", "It runs sealed; you review what it changes.", "In a copy of the project with no network: what it changes waits for your review as a diff. Nothing runs until you allow it." )
+                )
+
         ( Protocol.ForWidget _, Protocol.IntegrationCall called ) ->
             if called.integration == "terminal" && List.member called.tool [ "run_command", "run_task", "pty_run" ] then
                 Just
@@ -1321,6 +1348,9 @@ askingOf consent =
                 ++ (case consent.call of
                         Protocol.IntegrationCall call ->
                             " wants to call " ++ call.integration ++ "." ++ call.tool
+
+                        Protocol.CommandCall call ->
+                            " wants to run " ++ call.title
 
                         _ ->
                             " asks for your OK"

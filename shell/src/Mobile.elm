@@ -599,6 +599,9 @@ inbox ctx =
                                 IntegrationCall call ->
                                     "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
 
+                                CommandCall call ->
+                                    "Run " ++ call.title ++ "?"
+
                                 TeagentQuestion _ ->
                                     "Allow this?"
 
@@ -741,6 +744,7 @@ item ctx model key =
                             "Asked by TeaIDE for this project"
 
                 always =
+                    Board.bindable consent.call <|
                     case ( consent.call, consent.steered, consent.asker ) of
                         ( AppRights _, _, _ ) ->
                             Nothing
@@ -839,6 +843,20 @@ item ctx model key =
                                             snippet (Encode.encode 2 call.arguments)
                                     ]
                               ]
+                            )
+
+                        CommandCall call ->
+                            ( "Run " ++ call.title ++ "?"
+                            , field "Command" call.command
+                                :: (case call.choices of
+                                        [] ->
+                                            []
+
+                                        _ ->
+                                            [ field "With" (String.join ", " call.choices) ]
+                                   )
+                                ++ Maybe.withDefault [] (Maybe.map (\noun -> [ field "Input" noun ]) call.input)
+                                ++ [ field "Always" ("binds to this command's declared shape (" ++ String.left 19 call.shape ++ "), never to other shell") ]
                             )
 
                         TeagentQuestion asked ->

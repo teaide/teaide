@@ -835,6 +835,35 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         (fun (searched : Code.Search.t) ->
                           Handler.Performed (Ok (Value.V_string (Yojson.Safe.to_string (Code.Search.json { searched with hits = List.filter visible searched.hits }))), state))
                         (found t ~root:(Worktree.directory tree) ~staged asked))
+              | Some { integration = "commands"; tool; arguments; _ } -> (
+                  match
+                    Option.map
+                      (fun declared -> Result.map (fun call -> (declared, call)) (Project_command.called declared arguments))
+                      (Option.bind (Result.to_option (Project_command.declared ~project:t.project)) (List.find_opt (fun declared -> (Project_command.tool declared).name = tool)))
+                  with
+                  | None -> Lwt.return (Handler.Performed (Error (Value.V_string ("the project declares no command " ^ tool)), state))
+                  | Some (Error why) -> Lwt.return (Handler.Performed (Error (Value.V_string why), state))
+                  | Some (Ok (declared, call)) -> (
+                      let* consented = consent (Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Project_command.consent call)) in
+                      match consented with
+                      | Declines -> Lwt.return (Handler.Performed (Error (Device.refused ~name "the person did not allow this call"), state))
+                      | Agrees ->
+                          let started = Unix.gettimeofday () in
+                          Lwt.map
+                            (function
+                              | Handler.Performed (Ok (Value.V_record fields), after) ->
+                                  let number = Option.fold ~none:126 ~some:(function Value.V_number code -> Float.to_int code | _ -> 126) (List.assoc_opt "code" fields) in
+                                  Handler.Performed
+                                    ( Ok
+                                        (Value.V_json
+                                           (`Assoc
+                                              (Project_command.answered call
+                                                 ~output:(Option.fold ~none:"" ~some:(function Value.V_string out -> out | _ -> "") (List.assoc_opt "out" fields))
+                                                 ~ending:(Exited number)
+                                                 ~duration_ms:(Float.to_int ((Unix.gettimeofday () -. started) *. 1000.))))),
+                                      match Project_command.reach declared with Call_reads -> state | Call_changes -> after )
+                              | performed -> performed)
+                            (inner.perform (Shell (Project_command.script call)) sources state)))
               | Some { integration = "machine"; tool = "connect"; arguments; _ } ->
                   let text key = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
                   let+ ended_as =

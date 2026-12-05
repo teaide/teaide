@@ -2,12 +2,13 @@
 // pack's widget) switches the branch at once, with no consent card, journaled with the person as actor and the widget
 // as the place; a project widget's call (untrusted) asks at the control that made it, as a warning callout inside the
 // widget's own region that names the widget and the call, its pending line says what it waits for, the toast says the
-// same words, and the call runs after Allow.
+// same words, and the call runs after Allow. A project widget's typed command (D112, the QueryGen fixture) asks in
+// words, runs sealed after Allow with its input on stdin, and leaves the project tree as it was.
 // Usage: node widget-consent.mjs [build dir] [screenshots dir]
 import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,12 +33,15 @@ git("init", "-q", "-b", "main");
 git("config", "user.name", "Tester");
 git("config", "user.email", "tester@example.com");
 writeFileSync(join(project, "README.md"), "# Consent\n");
+cpSync(join(here, "fixtures/query-gen/tools"), join(project, "tools"), { recursive: true });
 git("add", "-A");
 git("commit", "-qm", "Start");
 git("branch", "klean2");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\n", { flag: "a" });
 mkdirSync(join(project, "widgets"));
+cpSync(join(here, "fixtures/query-gen/.teaide/commands.json"), join(project, ".teaide/commands.json"));
+cpSync(join(here, "fixtures/query-gen/widgets/QueryGen.elm"), join(project, "widgets/QueryGen.elm"));
 writeFileSync(
   join(project, "widgets/Flip.elm"),
   [
@@ -192,6 +196,25 @@ check("the callout goes once answered", await settled(gallery, (selector) => !do
 check("the widget says what it did", await settled(gallery, () => /Made the branch flip/.test(document.querySelector("#w-Flip")?.innerText ?? ""), 15000));
 const flipped = logged("integration.called").find((event) => event.payload.asker?.value === "Flip");
 check("the allowed call is journaled for the widget, with no person as its actor", !!flipped && (flipped.payload.by ?? null) === null, JSON.stringify(flipped?.payload ?? null));
+
+// 3. A project widget's typed command: asked in words, run sealed after Allow, its input on stdin, the tree untouched
+const queryGen = "#w-QueryGen";
+check("the typed-command fixture QueryGen draws", await settled(gallery, () => /Generate/.test(document.querySelector("#w-QueryGen")?.innerText ?? ""), 60000));
+await gallery.locator(`${queryGen} cds-button`, { hasText: "Generate" }).first().click();
+const typed = await until(() => logged("consent.asked").find((event) => event.payload.asker?.value === "QueryGen"), 15000);
+check(
+  "the typed command asks in words, read only",
+  typed?.payload.said === "QueryGen wants to run gen generate (xml, sqlite) on your query, read only" && typed.payload.call?.tag === "command_call" && typed.payload.reach?.tag === "reads",
+  JSON.stringify(typed?.payload ?? null),
+);
+await gallery.locator(`${queryGen} [data-asking="${typed?.payload.consent}"] cds-button`, { hasText: "Allow" }).first().click();
+const generated = await until(() => gallery.evaluate(() => (/generated xml for sqlite/.test(document.querySelector("#w-QueryGen")?.innerText ?? "") ? document.querySelector("#w-QueryGen").innerText : null)), 30000);
+check(
+  "after Allow it answers stdout with the SQL as given and stderr apart",
+  !!generated && generated.includes("SELECT 'it''s' AS quoted;") && generated.includes("-- $(rm -rf ~)") && /stderr: gen: no @name on the last statement/.test(generated),
+  String(generated),
+);
+check("what the read-only command wrote stayed in its sealed copy", !existsSync(join(project, "leaked.txt")) && git("status", "--porcelain") === "", git("status", "--porcelain"));
 check("no page errors", errors.length === 0, errors.join(" | "));
 
 await browser.close();

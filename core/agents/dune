@@ -23,6 +23,7 @@
   self
   studio
   widgets
+  project_command
   telemetry
   trace.core
   lwt

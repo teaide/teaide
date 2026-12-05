@@ -220,6 +220,9 @@ canvas goals agents diffs decisions consents conflicts order =
                                 IntegrationCall call ->
                                     "Wants to call " ++ call.integration ++ "." ++ call.tool
 
+                                CommandCall call ->
+                                    "Wants to run " ++ call.title
+
                                 TeagentQuestion asked ->
                                     asked.question
 

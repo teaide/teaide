@@ -77,6 +77,7 @@ let json events notices =
             (match asker with For_agent agent -> owner agent | For_widget _ | For_review _ | For_teaide -> `Null),
             match call with
             | Integration_call { integration; tool; _ } -> `Assoc [ ("integration", `String integration); ("tool", `String tool) ]
+            | Command_call { title; _ } -> `String ("Run " ^ title)
             | Teagent_question { question } -> `String question
             | App_rights { title; _ } -> `String ("Rights for " ^ title)
             | Toolchain_switch { switch; _ } -> `String ("Use opam switch " ^ switch)

@@ -451,7 +451,11 @@ let () =
           | _ :: _, [] -> true
           | [], _ -> Test.fail_report "the 2048 that takes no keys got no must-fix for behaviour"
           | _ :: _, _ :: _ -> Test.fail_report "the 2048 played with the arrows got a must-fix for behaviour");
-      Test.make ~name:"D84: run 2's SQLite words reach a widget; the maker's prompt sends local data through the terminal and refuses only the unreachable" ~count:1
+      Test.make
+        ~name:
+          "D84, D112: run 2's SQLite words reach a widget; the maker's prompt sends local data through a declared typed \
+           command, not a here-document shell script, and refuses only the unreachable"
+        ~count:1
         Gen.(pure ())
         (fun () ->
           let observed =
@@ -479,9 +483,13 @@ let () =
           | prompts ->
               List.for_all
                 (fun prompt ->
-                  (holds "is read through Terminal's runCommand" prompt && holds "sqlite3 -readonly" prompt
-                  && not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables" ]))
+                  ((holds "sqlite3 -readonly" prompt
+                   && not (List.exists (fun refused -> holds refused prompt) [ "Needs: a SQLite"; "SQLite integration"; "integration that lists the tables" ]))
                   || Test.fail_report "the prompt still gives a local database as the example of a missing integration")
+                  && (holds "Prefer a command the project declares" prompt && holds "Commands.<name>Once" prompt && holds "Needs: a project command" prompt
+                      && holds "never build a shell script out of here-documents" prompt
+                      && not (List.exists (fun default -> holds default prompt) [ "is read through Terminal's runCommand"; "with the query in a quoted here-document" ])
+                     || Test.fail_report "the prompt still makes a here-document shell script through runCommand the way to local data"))
                 prompts)
           &&
           match observed.ended with

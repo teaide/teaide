@@ -1,0 +1,39 @@
+(** A command the project declares in [.teaide/commands.json] (docs/decisions.md, D112): one program with typed
+    arguments, run contained with its argv quoted by the core and its input on stdin, answering stdout, stderr, the
+    exit code and the time. Widgets and agents reach it as the [Commands] module; its consent card says it in words,
+    and "Always" binds to its declared shape. *)
+
+type t
+
+(** One call of a command with arguments that fit its declaration. *)
+type call
+
+(** The project's commands; none when the file is absent, the reason when it does not parse. *)
+val declared : project:string -> (t list, string) result
+
+val name : t -> string
+
+(** The tool the [Commands] module calls it through, such as [sqlgg_generate] for [sqlgg.generate]. *)
+val tool : t -> Integration.Client.tool
+
+val called : t -> Yojson.Safe.t -> (call, string) result
+val command : call -> t
+val seconds : t -> int
+val reach : t -> Protocol.call_reach
+
+(** What the consent card shows: the command's words, the arguments' choices, what its input is, and its shape. *)
+val consent : call -> Protocol.consent_call
+
+(** The call as one contained shell command: the program and each argument quoted, the input piped in from the
+    shell's own [printf], stderr kept apart behind a marker. *)
+val script : call -> string
+
+(** The answer to the call from what the contained run printed: [stdout], [stderr], [exitCode], [durationMs],
+    [timedOut]. *)
+val answered : call -> output:string -> ending:Contained.ending -> duration_ms:int -> (string * Yojson.Safe.t) list
+
+(** When the declarations were last hosted as the [Commands] integration. *)
+type stamp = Unhosted | Hosted of float option
+
+(** Hosts the declarations as the [Commands] integration again when [.teaide/commands.json] changed since [stamp]. *)
+val hosted : Integration.Hub.t -> project:string -> stamp -> stamp

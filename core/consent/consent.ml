@@ -16,6 +16,7 @@ let reach = function
       match Option.map Shell_reach.of_script (Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None)) with
       | Some Reads -> Protocol.Call_reads
       | Some (Changes _) | None -> Call_changes)
+  | Command_call { reach; _ } -> reach
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
 type provenance = Shipped | Made | Foreign
@@ -81,6 +82,11 @@ let offered log ~session asker ~who ~control call steered =
                 ^ (match lines with [ line ] -> line | _ -> Printf.sprintf "a %d-line shell script" (List.length lines))
                 ^ match Shell_reach.of_script (text "command") with Reads -> ", which only reads" | Changes change -> "; " ^ Shell_reach.said change)
         | _ -> who ^ " wants to call " ^ integration ^ "." ^ tool)
+    | Command_call { title; choices; input; reach; _ } ->
+        who ^ " wants to run " ^ title
+        ^ (match choices with [] -> "" | _ :: _ -> " (" ^ String.concat ", " choices ^ ")")
+        ^ Option.fold ~none:"" ~some:(fun noun -> " on " ^ noun) input
+        ^ (match reach with Call_reads -> ", read only" | Call_changes -> "; what it changes waits for your review")
     | Teagent_question { question } -> who ^ " asks: " ^ question
     | App_rights { title; rights; _ } -> who ^ " wants the rights of " ^ title ^ ": " ^ String.concat ", " rights
     | Toolchain_switch { switch; _ } -> who ^ " wants to use the opam switch " ^ switch
@@ -107,13 +113,13 @@ let asked log ~session (asker : Protocol.asker) ~who ~control question =
           events
   in
   let key = function
-    | Protocol.Integration_call { integration = "terminal"; tool; arguments } ->
-        `Command (tool, Yojson.Safe.to_string (Yojson.Safe.Util.member "command" arguments))
-    | Protocol.Integration_call { integration; tool; _ } -> `Tool (integration, tool)
-    | Teagent_question { question } -> `Question question
-    | App_rights { app; rights; _ } -> `Rights (app, rights)
-    | Toolchain_switch { switch; _ } -> `Switch switch
-    | App_install { app; version; rights; _ } -> `Install (app, version, rights)
+    | Protocol.Integration_call { integration = "terminal"; _ } -> None
+    | Protocol.Integration_call { integration; tool; _ } -> Some (`Tool (integration, tool))
+    | Command_call { command; shape; _ } -> Some (`Shape (command, shape))
+    | Teagent_question { question } -> Some (`Question question)
+    | App_rights { app; rights; _ } -> Some (`Rights (app, rights))
+    | Toolchain_switch { switch; _ } -> Some (`Switch switch)
+    | App_install { app; version; rights; _ } -> Some (`Install (app, version, rights))
   in
   let granted =
     List.filter_map
@@ -124,7 +130,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control question =
               (fun (asked : Protocol.event) ->
                 match asked.body with
                 | Consent_asked { consent = known; asker; call; steered = None; _ } when known = consent ->
-                    Option.map (fun scope -> (scope, key call)) (scope asker)
+                    Option.bind (scope asker) (fun scope -> Option.map (fun key -> (scope, key)) (key call))
                 | _ -> None)
               events
         | _ -> None)
@@ -132,7 +138,7 @@ let asked log ~session (asker : Protocol.asker) ~who ~control question =
   in
   let call, steered, remembered =
     match question with
-    | Plain call -> (call, None, Option.bind (scope asker) (fun scope -> List.find_opt (( = ) (scope, key call)) granted))
+    | Plain call -> (call, None, Option.bind (scope asker) (fun scope -> Option.bind (key call) (fun key -> List.find_opt (( = ) (scope, key)) granted)))
     | Steered { call; by = first, rest } -> (call, Some { Protocol.by = first :: rest }, None)
   in
   match remembered with
