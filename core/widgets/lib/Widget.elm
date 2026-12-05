@@ -45,6 +45,8 @@ module Widget exposing
     , choice
     , canvas
     , drawing
+    , every
+    , onFrame
     , card
     , chart
     , chartWith
@@ -615,6 +617,8 @@ type Widget msg
     | ClickableTile { onPress : msg, body : List (Widget msg) }
       -- What it holds, taking these keys while the person's focus is in it: a game's arrows, a board's moves.
     | Keys { keys : List { key : String, onKey : msg }, body : Widget msg }
+      -- What it holds, sent `onTick` every `every` milliseconds (at least 33) while it is on screen; nothing while hidden or closed.
+    | Ticks { every : Int, onTick : msg, body : Widget msg }
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
     | Accordion { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
@@ -816,6 +820,29 @@ the arrow key in its direction, so a game bound to the arrows plays on a phone t
 keys : List ( String, msg ) -> Widget msg -> Widget msg
 keys bound body =
     Keys { keys = List.map (\( key, message ) -> { key = key, onKey = message }) bound, body = body }
+
+
+{-| What the body draws, with a clock: `msg` comes every `ms` milliseconds while the widget is on screen, never faster
+than every 33 ms, and not at all while it is hidden, off screen or closed. Widgets have no `Time`, `Browser.Events` or
+`Process`: this is their clock. Count the ticks in the model for the time that passed.
+
+    Widget.every 1000 Second (clock model)
+
+-}
+every : Int -> msg -> Widget msg -> Widget msg
+every ms message body =
+    Ticks { every = max 33 ms, onTick = message, body = body }
+
+
+{-| What the body draws, with `msg` on every frame the screen draws while the widget is on screen, at most every 33 ms:
+an animation steps its model on each one, such as particles that move and fade.
+
+    Widget.onFrame Frame (Widget.drawing (Canvas.draw { width = 320, height = 200 } (particles model)))
+
+-}
+onFrame : msg -> Widget msg -> Widget msg
+onFrame message body =
+    Ticks { every = 33, onTick = message, body = body }
 
 
 clickableTile : msg -> List (Widget msg) -> Widget msg

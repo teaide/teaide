@@ -95,6 +95,7 @@ type t = {
   people : Yojson.Safe.t ref;  (** Who is in the session now, as the [people] source answers it. *)
   thoughts : Thoughts.t;  (** The model turns agents are in the middle of, as the [thinking] source answers them. *)
   display : Display.t;
+  clocks : (string, Clock.t) Hashtbl.t;  (** Each ticking widget's clock, by its name. *)
   rows : ((int * scan) * (string * Yojson.Safe.t) list) ref;  (** The log's rows, by the log's length and the widget files they were folded at. *)
   digests : (string, Yojson.Safe.t * string) Hashtbl.t;  (** Each source's data as last digested. *)
   workspace : workspace;
@@ -217,6 +218,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     watchers = Hashtbl.create 4;
     watcher = ref 0;
     display;
+    clocks = Hashtbl.create 4;
     rows = ref ((-1, Unscanned), []);
     digests = Hashtbl.create 64;
     viewer =
@@ -1346,7 +1348,18 @@ let delivered t ~widget ~path ~arguments ~reply =
     (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
 
 let event t ~widget ~path ~text ~reply =
-  delivered t ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply
+  let deliver () = delivered t ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
+  let (Protocol.Widget_id name) = widget in
+  match List.rev (match path with `List steps -> steps | _ -> []) with
+  | `String "onTick" :: _ -> (
+      match Clock.ticked (Option.value ~default:Clock.idle (Hashtbl.find_opt t.clocks name)) ~sight:(Display.shown t.display widget) ~at:(Unix.gettimeofday ()) with
+      | Held (Too_soon | Unseen | Busy) -> Lwt.return_unit
+      | Let_in busy ->
+          Hashtbl.replace t.clocks name busy;
+          Lwt.finalize deliver (fun () ->
+              Hashtbl.replace t.clocks name (Clock.taken (Option.value ~default:busy (Hashtbl.find_opt t.clocks name)));
+              Lwt.return_unit))
+  | _ -> deliver ()
 
 let pointer t ~widget ~path ~(pointer : Protocol.pointer) ~reply =
   delivered t ~widget ~path

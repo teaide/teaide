@@ -401,6 +401,7 @@ let made (catalogue : Catalogue.t) (choice : Choice.t) =
            "# The modules a widget calls";
            "## Primitives";
            "Every widget draws with `Widget` and acts with `Action`; `Feed` carries an integration's typed answer; `Auto` draws any answer with no view to write; `Canvas` is a free drawing, 2D shapes or WebGL, that `Widget.drawing` puts in a view.";
+           "A widget's clock is `Widget.every ms msg body` and `Widget.onFrame msg body` (at most every 33 ms, only while it is on screen); there is no `Time`, `Browser.Events`, `Process` or `Random`.";
          ]
         @ List.map (fun (elm : Elm.t) -> fenced elm.name (headline elm.about) elm.declarations) catalogue.primitives
         @ [

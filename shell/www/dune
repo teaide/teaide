@@ -47,6 +47,7 @@
   drawing.js
   leader.js
   swipe.js
+  ticker.js
   start.js
   shot.js
   sw.js

@@ -1513,7 +1513,21 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    | Model_failed _ -> "The model did not answer."
                    | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
                    | Widget_unanswered { widget = Widget_id name; seconds } -> Printf.sprintf "%s did not start within %d s." name seconds
-                   | Widget_build_failed { widget = Widget_id name; attempts; _ } -> Printf.sprintf "%s did not build after %d attempts." name attempts
+                   | Widget_build_failed { widget = Widget_id name; attempts; failure } ->
+                       Printf.sprintf "%s did not build after %d attempts: %s." name attempts
+                         (Option.fold
+                            ~none:
+                              (match failure with
+                              | Compile_failed { report } | Misshaped { report } ->
+                                  Option.fold ~none:"the build failed"
+                                    ~some:(fun line ->
+                                      let line = String.trim line in
+                                      "the build said \"" ^ (match String.ends_with ~suffix:":" line with true -> String.sub line 0 (String.length line - 1) | false -> line) ^ "\"")
+                                    (List.find_opt
+                                       (fun line -> String.trim line <> "" && not (String.starts_with ~prefix:"--" (String.trim line)))
+                                       (String.split_on_char '\n' report))
+                              | _ -> "the build failed")
+                            ~some:Maker.Kernel.plain (Maker.Kernel.missing failure))
                    | Widget_unwritable { widget = Widget_id name } -> Printf.sprintf "%s could not be written into the widgets folder." name
                    | _ -> "The widget could not be made.");
                });

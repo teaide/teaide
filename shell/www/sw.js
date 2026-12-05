@@ -11,7 +11,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["./", "index.html", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Mobile.alerts.js", "main.Mobile.settings.js", "main.Mobile.threads.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "leader.js", "swipe.js", "start.js", "shot.js", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "mobile.css", "first-run.css", "manifest.webmanifest", "icons/icon-192.png"]))
+      .then((cache) => cache.addAll(["./", "index.html", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Mobile.alerts.js", "main.Mobile.settings.js", "main.Mobile.threads.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "leader.js", "swipe.js", "ticker.js", "start.js", "shot.js", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "mobile.css", "first-run.css", "manifest.webmanifest", "icons/icon-192.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );

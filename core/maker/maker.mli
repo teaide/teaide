@@ -22,6 +22,20 @@ module Trial : sig
   val describe : t -> string
 end
 
+(** An Elm module a widget imported that widgets do not have ([Time], [Browser], [Process], [Random]), read from a
+    build's report, and what does its work in a widget. *)
+module Kernel : sig
+  type t
+
+  val missing : Protocol.widget_failure -> t option
+
+  (** What to tell the model: the module is not there, and the primitive to use. *)
+  val hint : t -> string
+
+  (** What to tell the person, in words: "it uses Time, which widgets do not have". *)
+  val plain : t -> string
+end
+
 (** What the self-review came to: nothing left to fix, the must-fix and should-fix findings left, or why it could not
     shoot the widget. *)
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string

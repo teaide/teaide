@@ -466,6 +466,7 @@ type Widget msg
     | Tile (List (Widget msg))
     | ClickableTile { onPress : msg, body : List (Widget msg) }
     | Keys { keys : List { key : String, onKey : msg }, body : Widget msg }
+    | Ticks { every : Int, onTick : msg, body : Widget msg }
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { key : String, panels : List (Panel msg), onSelect : Maybe (String -> msg) }
     | Accordion { panels : List (Panel msg), onSelect : Maybe (String -> msg) }
@@ -1226,6 +1227,13 @@ view widget =
                     )
                 ]
                 [ view bound.body ]
+
+        Ticks clock ->
+            Html.node "x-ticker"
+                [ attribute "every" (String.fromInt clock.every)
+                , Html.Events.on "tick" (Decode.succeed clock.onTick)
+                ]
+                [ view clock.body ]
 
         Grid cells ->
             Ui.blockHtml
@@ -3035,6 +3043,13 @@ decoded depth wiring path =
                         at 1
                             (Decode.map2 (\bound body -> Keys { keys = bound, body = body })
                                 (Decode.field "keys" (indexed (\index -> Decode.map (\name -> { key = name, onKey = pressed [ int 1, key "keys", int index, key "onKey" ] }) (text "key"))))
+                                (Decode.field "body" (child [ int 1, key "body" ]))
+                            )
+
+                    "Ticks" ->
+                        at 1
+                            (Decode.map2 (\every body -> Ticks { every = max 33 every, onTick = pressed [ int 1, key "onTick" ], body = body })
+                                (whole "every")
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                             )
 

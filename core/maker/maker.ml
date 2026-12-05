@@ -58,6 +58,40 @@ module Trial = struct
     | Silent sources -> "these sources had not answered yet: " ^ String.concat ", " sources
 end
 
+module Kernel = struct
+  type t = { module_name : string; instead : string }
+
+  let missing (failure : Protocol.widget_failure) =
+    let contains piece whole =
+      let n = String.length piece in
+      let rec at i = i + n <= String.length whole && (String.sub whole i n = piece || at (i + 1)) in
+      at 0
+    in
+    match failure with
+    | Compile_failed { report } | Misshaped { report } ->
+        List.find_map
+          (fun (module_name, instead) ->
+            match
+              List.exists
+                (fun piece -> contains piece report)
+                [ module_name ^ ".elm"; "Elm.Kernel." ^ module_name ^ "."; "import " ^ module_name; "`" ^ module_name ^ "`"; "`" ^ module_name ^ "." ]
+            with
+            | true -> Some { module_name; instead }
+            | false -> None)
+          [
+            ( "Time",
+              "Its clock is `Widget.every ms msg body` (a message every ms milliseconds, at least 33) or `Widget.onFrame msg body` (a message each frame the screen draws); count the ticks in the model for the time that passed." );
+            ( "Browser",
+              "Its program is `Live.program`; each frame is `Widget.onFrame msg body`, keys are `Widget.keys`, and the pointer on a canvas is `Canvas.onPointer`." );
+            ("Process", "A delay is `Widget.every ms msg body`: act on the tick and stop counting.");
+            ("Random", "Keep a seed in the model and step it on each use, such as `modBy 2147483648 (seed * 1103515245 + 12345)`.");
+          ]
+    | _ -> None
+
+  let hint kernel = "Widgets have no " ^ kernel.module_name ^ " module. " ^ kernel.instead
+  let plain kernel = "it uses " ^ kernel.module_name ^ ", which widgets do not have"
+end
+
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string
 type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : checked } | Needs of string
 
@@ -586,6 +620,7 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                     attempt (number + 1)
                       (again
                          ("The core answered:\n" ^ explained failure
+                         ^ Option.fold ~none:"" ~some:(fun kernel -> "\n\n" ^ Kernel.hint kernel) (Kernel.missing failure)
                          ^ Option.fold ~none:""
                              ~some:(fun name ->
                                "\n\nLive has no " ^ name
