@@ -328,6 +328,8 @@ const journey = async ({ name, project, env, goal, hoverWord, hoverText, definit
   }
   check(`${name}: ⌥-click on ${peekWord} peeks its definition inside the diff`, await settled(page, () => !!document.querySelector("#canvas x-diff .cm-teaide-peek"), null, 30000));
   await shot(page, `${name}-diff-peek-1440-g100`);
+  // the waiting decisions' toasts stand at the top right over the peek's close; a person puts them away first (Not now)
+  for (const close of await page.locator("#notices cds-actionable-notification .cds--actionable-notification__close-button").all()) await close.click({ timeout: 2000 }).catch(() => null);
   await page.locator("#canvas x-diff .cm-teaide-peek-close").click({ timeout: 5000 }).catch(() => null);
   check(`${name}: the peek closes`, await settled(page, () => !document.querySelector("#canvas x-diff .cm-teaide-peek")));
 

@@ -99,8 +99,8 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   check(`${width}: each group's title starts on the grid's edge`, m.groups.every((group) => Math.abs(group.titleLeft - group.left) <= 1), m.groups.map((group) => `${group.titleLeft.toFixed(1)}/${group.left.toFixed(1)}`).join(" "));
   const rows = [...new Set(m.groups.map((group) => Math.round(group.top)))].map((top) => m.groups.filter((group) => Math.round(group.top) === top).sort((a, b) => a.left - b.left));
   const first = rows[0];
-  const spaced = rows.every((row) => row.slice(1).every((group, at) => Math.abs(group.left - row[at].right - (group.pitch + m.gap)) <= 1));
-  check(`${width}: groups side by side are one empty cell apart`, spaced);
+  const spaced = rows.every((row) => row.slice(1).every((group, at) => Math.abs(group.left - row[at].right - 48) <= 1));
+  check(`${width}: groups side by side stand 48 px apart (spacing-09)`, spaced);
   const leftMargin = first[0].left;
   const rightMargin = m.width - first[first.length - 1].right;
   check(`${width}: the groups fill the width or sit centred, with no empty side`, Math.abs(leftMargin - rightMargin) <= 2 && Math.min(leftMargin, rightMargin) >= m.padding - 1, `${leftMargin.toFixed(1)} | ${rightMargin.toFixed(1)}`);
