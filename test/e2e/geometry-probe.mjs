@@ -11,8 +11,8 @@
 //            band that hangs one inset past the column, its glyph and text on the edge (a row, a ghost button), may be
 //            measured by what it holds, a button on the edge by its box; a column behind a guide (a rule on its
 //            left, an agent's thread under its row) is a column of its own; a list keeps its bullets (drawn before
-//            its items) on the edge and is left out; a column of a grid of several column tracks (the review room's
-//            change and its evidence) is a column of its own.
+//            its items) on the edge and is left out; a block the scroller's fold cuts is measured whole; a column of a
+//            grid of several column tracks (the review room's change and its evidence) is a column of its own.
 //   words    no word broken across lines in any text (an identifier set as code or a link may break, and so may a
 //            word in a token wider than its box), no text wrapping at fewer than 8 characters a line, and no cut
 //            label of a heading, header, tab or button without its whole text as a title.
@@ -281,9 +281,11 @@ export const probe = ({ pane: selector, inset, top }) => {
       const edges = frame.getBoundingClientRect();
       let least = Infinity;
       let hung = Infinity;
+      const span = block.getBoundingClientRect();
       const visible = (element, rect) => {
         const clip = clipOf(element, frame);
-        if (rect.right <= clip.left + 1 || rect.left >= clip.right - 1 || rect.bottom <= clip.top || rect.top >= clip.bottom) return null;
+        const cut = span.top < clip.bottom && span.bottom > clip.top ? span : rect;
+        if (rect.right <= clip.left + 1 || rect.left >= clip.right - 1 || cut.bottom <= clip.top || cut.top >= clip.bottom) return null;
         return Math.max(rect.left, clip.left);
       };
       const seen = (element, rect) => {

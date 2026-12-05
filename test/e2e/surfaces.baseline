@@ -45,10 +45,10 @@ C-COMP-1 1440 3 project switcher
 C-COMP-4 390 1 agent pane
 C-COMP-4 390 1 install consent card
 C-COMP-4 390 1 store
+C-COMP-4 390 2 full-screen tile
+C-COMP-4 390 2 integrations full screen
 C-COMP-4 390 2 palette
 C-COMP-4 390 2 start screen
-C-COMP-4 390 3 full-screen tile
-C-COMP-4 390 3 integrations full screen
 C-COMP-4 390 5 store app page
 C-COMP-4 768 1 agent pane
 C-COMP-4 768 1 install consent card
@@ -87,11 +87,10 @@ C-COMP-9 1440 1 store app page
 C-GRID-10 390 1 the settings view
 C-GRID-10 390 2 the scm view
 C-GRID-11 390 1 start screen
-C-GRID-11 390 6 store app page
+C-GRID-11 390 5 store app page
 C-GRID-11 768 6 store app page
 C-GRID-11 1024 6 store app page
 C-GRID-11 1440 7 store app page
-C-GRID-21 390 1 agent pane
 C-GRID-21 390 1 all apps
 C-GRID-21 390 1 integrations full screen
 C-GRID-21 390 1 the scm view

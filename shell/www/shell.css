@@ -376,7 +376,7 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
 .store-section { display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
 .store-rights { padding-inline-start: var(--cds-spacing-05); }
 .store-releases { list-style: none; margin: 0; padding: 0; border-block-start: 1px solid var(--cds-border-subtle-01); }
-.store-release { display: grid; grid-template-columns: 5rem 4rem minmax(0, 1fr); gap: var(--cds-spacing-05); align-items: baseline; padding-block: var(--cds-spacing-03); border-block-end: 1px solid var(--cds-border-subtle-01); }
+.store-release { display: grid; grid-template-columns: 5rem 4rem minmax(0, 1fr); gap: var(--cds-spacing-05); align-items: baseline; padding-block: var(--cds-spacing-03); padding-inline-end: var(--cds-spacing-04); border-block-end: 1px solid var(--cds-border-subtle-01); }
 .store-hash, .store-key { overflow-wrap: anywhere; word-break: break-all; min-inline-size: 0; }
 .store-facts { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--cds-spacing-04) var(--cds-spacing-05); padding: var(--cds-spacing-05); background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-01); }
 .store-fact { display: contents; }
