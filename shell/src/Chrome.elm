@@ -2601,13 +2601,13 @@ view handlers parts arrangement current desktop =
                                 , label = summoner.text ++ Maybe.withDefault "" (Maybe.map (\found -> " (" ++ found ++ ")") (chordFor ("Toggle " ++ summoner.dock)))
                                 , glyph = Widget.iconName summoner.icon
                                 , badge = Ui.Shell.Unbadged
-                                , active =
+                                , stance =
                                     case dockVisibility current arrangement summoner.dock of
                                         Shown ->
-                                            Ui.Shell.Current
+                                            Ui.Shell.Pressed Ui.Shell.Current
 
                                         Hidden ->
-                                            Ui.Shell.Elsewhere
+                                            Ui.Shell.Pressed Ui.Shell.Elsewhere
                                 , hooks = [ Ui.Shell.Hook "summon" summoner.dock ]
                                 }
                                 (handlers.act (ToggleView summoner.dock))
@@ -2622,13 +2622,13 @@ view handlers parts arrangement current desktop =
                 actions =
                     List.concat
                         [ if has Searching then
-                            [ Ui.Shell.press { key = "command-centre", label = "Search files, symbols and commands (⌘P)", glyph = "search", badge = Ui.Shell.Unbadged, active = Ui.Shell.Elsewhere, hooks = [] } handlers.palette ]
+                            [ Ui.Shell.press { key = "command-centre", label = "Search files, symbols and commands (⌘P)", glyph = "search", badge = Ui.Shell.Unbadged, stance = Ui.Shell.Plain, hooks = [] } handlers.palette ]
 
                           else
                             []
                         , List.concatMap summoned desktop.header
                         , if has Queueing then
-                            [ Ui.Shell.press { key = "queue-action", label = "Waiting for you: " ++ String.fromInt parts.waiting, glyph = "task", badge = Ui.Shell.Counted parts.waiting, active = Ui.Shell.Elsewhere, hooks = [] } handlers.queue ]
+                            [ Ui.Shell.press { key = "queue-action", label = "Waiting for you: " ++ String.fromInt parts.waiting, glyph = "task", badge = Ui.Shell.Counted parts.waiting, stance = Ui.Shell.Plain, hooks = [] } handlers.queue ]
 
                           else
                             []
@@ -2643,13 +2643,13 @@ view handlers parts arrangement current desktop =
                                 , label = "Notifications: " ++ String.fromInt parts.unread ++ " unread"
                                 , glyph = "notification"
                                 , badge = Ui.Shell.Counted parts.unread
-                                , active =
+                                , stance =
                                     case parts.notices of
                                         Shown ->
-                                            Ui.Shell.Current
+                                            Ui.Shell.Expanded Ui.Shell.Current
 
                                         Hidden ->
-                                            Ui.Shell.Elsewhere
+                                            Ui.Shell.Expanded Ui.Shell.Elsewhere
                                 , hooks = []
                                 }
                                 handlers.notices

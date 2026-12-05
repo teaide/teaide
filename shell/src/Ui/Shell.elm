@@ -7,6 +7,7 @@ module Ui.Shell exposing
     , Nav
     , Navigation(..)
     , Place(..)
+    , Stance(..)
     , Switch
     , entry
     , header
@@ -51,6 +52,14 @@ type Badge
     | Unbadged
 
 
+{-| What a global action's press does to it: nothing it keeps, a toggle it holds (aria-pressed), or a panel it opens (aria-expanded).
+-}
+type Stance
+    = Plain
+    | Pressed Place
+    | Expanded Place
+
+
 {-| A header menu entry: one that goes somewhere, or a line that only says something (a section's name, a refusal).
 -}
 type Entry msg
@@ -68,7 +77,7 @@ type Nav msg
 {-| A header global action: one that does something, or one that opens its header panel.
 -}
 type Action msg
-    = Press { key : String, label : String, glyph : String, badge : Badge, active : Place, hooks : List Hook, onPress : msg }
+    = Press { key : String, label : String, glyph : String, badge : Badge, stance : Stance, hooks : List Hook, onPress : msg }
     | Opens { key : String, label : String, glyph : String, badge : Badge, hooks : List Hook, panel : List (Html msg) }
 
 
@@ -111,9 +120,9 @@ item named onGo =
     Item { label = named.label, place = named.place, hooks = named.hooks, onGo = onGo }
 
 
-press : { key : String, label : String, glyph : String, badge : Badge, active : Place, hooks : List Hook } -> msg -> Action msg
+press : { key : String, label : String, glyph : String, badge : Badge, stance : Stance, hooks : List Hook } -> msg -> Action msg
 press named onPress =
-    Press { key = named.key, label = named.label, glyph = named.glyph, badge = named.badge, active = named.active, hooks = named.hooks, onPress = onPress }
+    Press { key = named.key, label = named.label, glyph = named.glyph, badge = named.badge, stance = named.stance, hooks = named.hooks, onPress = onPress }
 
 
 opens : { key : String, label : String, glyph : String, badge : Badge, hooks : List Hook } -> List (Html msg) -> Action msg
@@ -180,22 +189,31 @@ header brand menus actions navigation =
         action at each =
             case each of
                 Press pressed ->
+                    let
+                        held state place =
+                            case place of
+                                Current ->
+                                    [ property "active" (Json.Encode.bool True), attribute state "true" ]
+
+                                Elsewhere ->
+                                    [ property "active" (Json.Encode.bool False), attribute state "false" ]
+                    in
                     Html.node "cds-header-global-action"
                         (id pressed.key
                             :: attribute "aria-label" pressed.label
                             :: attribute "tooltip-text" pressed.label
-                            :: property "active"
-                                (Json.Encode.bool
-                                    (case pressed.active of
-                                        Current ->
-                                            True
-
-                                        Elsewhere ->
-                                            False
-                                    )
-                                )
                             :: Html.Events.onClick pressed.onPress
-                            :: aligned at
+                            :: (case pressed.stance of
+                                    Plain ->
+                                        []
+
+                                    Pressed place ->
+                                        held "data-aria-pressed" place
+
+                                    Expanded place ->
+                                        held "data-aria-expanded" place
+                               )
+                            ++ aligned at
                             ++ List.concatMap hooked pressed.hooks
                         )
                         (glyph "icon" (pressed.glyph ++ "/20") :: badged pressed.badge)
