@@ -151,8 +151,9 @@ export const audit = (selector) => {
     if (other) file("C-TABLE-1", `${describe(table)}: its header row is ${px(tall)} px tall, a row ${px(other.getBoundingClientRect().height)} px`);
   }
 
-  const agentMade = '.wb-view[data-view="agent"] .w-spotlight, .wb-view[data-view="agent"] .w-turn, .wb-view[data-view="agent"] .w-callout, .wb-review-file, #queue cds-modal-body:not(:has(.consent-rights)), #notices [data-toast^="decision:"], #notices [data-toast^="consent:"], .w-thoughts';
-  for (const content of [...(surface.matches(agentMade) ? [surface] : []), ...surface.querySelectorAll(agentMade)])
+  const agentMade = '.wb-view[data-view="agent"] .w-spotlight, .wb-view[data-view="agent"] .w-turn, .wb-view[data-view="agent"] .w-callout, .wb-review-file, #queue cds-modal-body:not(:has(.consent-rights)), #notices [data-toast^="decision:"], .w-thoughts';
+  const agentAsked = [...surface.querySelectorAll('#notices [data-toast^="consent:"]')].filter((toast) => /^(Agent |An agent )/.test(toast.querySelector('[slot="title"]')?.textContent.trim() ?? ""));
+  for (const content of [...(surface.matches(agentMade) ? [surface] : []), ...surface.querySelectorAll(agentMade), ...agentAsked])
     if (shown(content) && !content.querySelector("cds-ai-label") && !content.closest("[ai-label]")?.querySelector(":scope > cds-ai-label")) file("C-AI-GEN-1", `${describe(content)} is agent-made and carries no AI label`);
 
   for (const header of [...(surface.matches("cds-header") ? [surface] : []), ...surface.querySelectorAll("cds-header")])
