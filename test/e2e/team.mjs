@@ -465,7 +465,7 @@ await ravi.locator('.invite-row[data-person="sam-okafor"] .invite-revoke').click
 check("the revocation is journaled with who revoked", !!(await until(async () => kinds("invite.revoked").some((r) => r.by === "ravi-patel"), 8000)));
 await ravi.locator(".invite-modal cds-modal-close-button").click();
 const lostWords = /lost|нет связи|not connected|offline|reconnect/i;
-check("Sam's open session loses the core", !!(await until(async () => lostWords.test((await sam.getAttribute(chrome.connection, chrome.connectionWords).catch(() => "")) ?? ""), 15000)), await sam.getAttribute(chrome.connection, chrome.connectionWords).catch(() => ""));
+check("Sam's open session loses the core", !!(await until(async () => lostWords.test(await chrome.connectionSays(sam).catch(() => "")), 15000)), await chrome.connectionSays(sam).catch(() => ""));
 check("Sam's revoked link opens no socket", !(await socket(ravi, samToken, [])).opened);
 
 // SCIM deprovisions Maya: her sockets close, her session and SSO never admit her again
@@ -473,7 +473,7 @@ const mayaToken = new URL(maya.url()).searchParams.get("token");
 const gone = await idp.deprovision({ core: origin, token: scim, email: "maya@dream.dev" });
 check("the provider deprovisions Maya over SCIM", gone.found && gone.status === 200 && gone.user.active === false, JSON.stringify(gone));
 check("the roster marks her departed and the journal says by SCIM", JSON.parse(readFileSync(join(config, "org/people.json"), "utf8")).members.some((m) => m.handle === "maya-chen" && m.active === false) && kinds("member.departed").some((m) => m.person === "maya-chen" && m.by === "scim"));
-check("Maya's open session loses the core", !!(await until(async () => lostWords.test((await maya.getAttribute(chrome.connection, chrome.connectionWords).catch(() => "")) ?? ""), 15000)));
+check("Maya's open session loses the core", !!(await until(async () => lostWords.test(await chrome.connectionSays(maya).catch(() => "")), 15000)));
 check("her session token opens no socket", !(await socket(ravi, mayaToken, [])).opened);
 const again = await context("maya-again");
 await again.goto(`${origin}/sso/start`);

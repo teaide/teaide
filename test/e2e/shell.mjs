@@ -74,7 +74,14 @@ await page.waitForTimeout(300);
 check("reload restores the same canvas from the log", JSON.stringify(await snapshot(page)) === JSON.stringify(finished));
 
 stop(live.child);
-await page.waitForSelector(`${chrome.connection}[${chrome.connectionWords}="Connection to the core lost"]`, { timeout: 5000 });
+await page.waitForFunction(
+  ({ selector, packed }) => {
+    const item = document.querySelector(selector);
+    return ((packed ? document.getElementById(item?.getAttribute("aria-describedby") ?? "")?.textContent : item?.getAttribute("aria-label")) ?? "") === "Connection to the core lost";
+  },
+  { selector: chrome.connection, packed: chrome.packed },
+  { timeout: 5000 },
+);
 check(
   "lost core is shown with sign and word",
   /^warning--alt(\/20|--filled)$/.test(await page.evaluate((selector) => document.querySelector(`${selector} x-icon`)?.glyph, chrome.connection)),

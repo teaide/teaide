@@ -235,10 +235,10 @@ window rail frame regions after =
         widths width =
             case width of
                 Pixels size ->
-                    ( "min(" ++ String.fromInt size ++ "px, 50%)", "1fr" )
+                    ( "min(" ++ String.fromInt size ++ "px, 50%)", "minmax(0, 1fr)" )
 
                 Shares own rest ->
-                    ( String.fromInt own ++ "fr", String.fromInt rest ++ "fr" )
+                    ( "minmax(0, " ++ String.fromInt own ++ "fr)", "minmax(0, " ++ String.fromInt rest ++ "fr)" )
 
         grid attributes ( start, end ) halves =
             Html.node "cds-resizer-grid"

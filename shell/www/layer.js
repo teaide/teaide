@@ -19,12 +19,8 @@ globalThis.TeaideLayer = (() => {
   const placement = (base, slots) => {
     const slot = slots.find((found) => found.shown && found.rect.width > 0 && found.rect.height > 0);
     if (slot === undefined) return null;
-    return {
-      x: Math.round(slot.rect.left - base.left),
-      y: Math.round(slot.rect.top - base.top),
-      width: Math.round(slot.rect.width),
-      height: Math.round(slot.rect.height),
-    };
+    const [left, top] = [Math.round(slot.rect.left - base.left), Math.round(slot.rect.top - base.top)];
+    return { x: left, y: top, width: Math.round(slot.rect.right - base.left) - left, height: Math.round(slot.rect.bottom - base.top) - top };
   };
 
   const slots = new Map();

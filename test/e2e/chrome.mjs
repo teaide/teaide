@@ -164,7 +164,15 @@ export const tokens = (page) =>
     ? page.evaluate(() => document.getElementById(document.querySelector('[data-status="tokens"]')?.getAttribute("aria-describedby"))?.textContent ?? null)
     : page.getAttribute("#tokens", "aria-label");
 export const connection = packed ? '[data-status="core"]' : "#connection";
-export const connectionWords = packed ? "title" : "aria-label";
+// What the connection item says: its Carbon tooltip in a pack, its label in the header.
+export const connectionSays = (page) =>
+  page.evaluate(
+    ({ selector, packed }) => {
+      const item = document.querySelector(selector);
+      return (packed ? document.getElementById(item?.getAttribute("aria-describedby") ?? "")?.textContent : item?.getAttribute("aria-label")) ?? "";
+    },
+    { selector: connection, packed },
+  );
 export const queue = "#queue-action";
 
 // Shows a pack's dock view through its rail item, unless it is drawn already (picking the current item folds the dock).

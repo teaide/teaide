@@ -69,7 +69,7 @@ const held = (page) =>
   page.evaluate(() => {
     const past = [];
     if (document.documentElement.scrollWidth > innerWidth) past.push(`the page is ${document.documentElement.scrollWidth} px wide`);
-    for (const element of document.querySelectorAll("cds-header > *, .wb-status-side > *, cds-content-switcher[data-fronts], .ui-ide-grid > [data-region], .wb-pane, .wb-layer > .wb-view[data-placed='here']")) {
+    for (const element of document.querySelectorAll("cds-header > *, .wb-status-side > *, cds-content-switcher[data-fronts], main.ui-ide [data-region], .wb-pane, .wb-layer > .wb-view[data-placed='here']")) {
       if (!element.checkVisibility()) continue;
       const box = element.getBoundingClientRect();
       if (box.width > 0 && (box.left < -0.5 || box.right > innerWidth + 0.5)) past.push(`${element.localName}.${[...element.classList].join(".")}${element.dataset.pane ?? element.dataset.region ? `[${element.dataset.pane ?? element.dataset.region}]` : ""}${element.dataset.view ? `[${element.dataset.view}]` : ""} ${Math.round(box.left)}..${Math.round(box.right)}`);
@@ -78,8 +78,8 @@ const held = (page) =>
   });
 const front = (page) =>
   page.evaluate(() => {
-    const visible = [...document.querySelectorAll('.ui-ide-grid > [data-region], .wb-split-center > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
-    const frame = document.querySelector(".ui-ide-grid").getBoundingClientRect();
+    const visible = [...document.querySelectorAll('main.ui-ide [data-region], .wb-split-center > .wb-pane')].filter((pane) => pane.getBoundingClientRect().width > 0 && pane.getBoundingClientRect().height > 0 && pane.checkVisibility());
+    const frame = document.querySelector(".ui-ide-grid, .ui-ide-split").getBoundingClientRect();
     return { panes: visible.map((pane) => pane.dataset.region ?? pane.dataset.pane), whole: visible.every((pane) => Math.abs(pane.getBoundingClientRect().width - frame.width) <= 1), picked: document.querySelector("cds-content-switcher[data-fronts] cds-content-switcher-item[selected]")?.dataset.front ?? null };
   });
 const shown = (page) => page.evaluate(() => [...document.querySelectorAll(".wb-layer > .wb-view[data-placed='here']")].filter((view) => view.checkVisibility() && view.getBoundingClientRect().width > 40).map((view) => view.dataset.view));
@@ -100,7 +100,7 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
   if (!narrow) {
     const wide = await front(page);
     check(`${width}: the docks stand beside the editor area, with no switcher`, wide.panes.length >= 3 && !(await page.$("cds-content-switcher[data-fronts]")), JSON.stringify(wide));
-    const widths = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".ui-ide-grid > [data-region]")].filter((pane) => pane.getBoundingClientRect().width > 0).map((pane) => [pane.dataset.region, Math.round(pane.getBoundingClientRect().width)])));
+    const widths = await page.evaluate(() => Object.fromEntries([...document.querySelectorAll("main.ui-ide [data-region]")].filter((pane) => pane.getBoundingClientRect().width > 0).map((pane) => [pane.dataset.region, Math.round(pane.getBoundingClientRect().width)])));
     const docks = Object.entries(widths).filter(([pane]) => pane !== "center").map(([, size]) => size);
     check(`${width}: the editor area is at least as wide as the widest dock`, (widths.center ?? 0) + docks.length >= Math.max(0, ...docks), JSON.stringify(widths));
     for (const view of await shown(page)) await measure(page, `${width}, ${view}`, `.wb-layer > .wb-view[data-view="${view}"][data-placed="here"]`);
@@ -121,10 +121,17 @@ for (const width of [320, 390, 768, 1024, 1440, 1920]) {
       if (shots) await page.screenshot({ path: join(shots, `narrow-${width}-${key}.png`) });
     }
     const rail = async (view) => {
+      if (await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).isVisible()) {
+        await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
+        await page.mouse.move(width / 2, 450);
+        await settled(page, () => !document.querySelector("#rail[expanded]"), null, 2000);
+        return;
+      }
       await page.locator("cds-header-menu-button").click();
       await page.locator(`#rail cds-side-nav-link[data-view="${view}"]`).click();
       await settled(page, () => !!document.querySelector("#rail[expanded]"), null, 2000);
       if (await page.$("#rail[expanded]")) await page.locator("cds-header-menu-button").click();
+      await page.mouse.move(width / 2, 450);
       await settled(page, () => !document.querySelector("#rail[expanded]"), null, 2000);
     };
     await rail("search");
