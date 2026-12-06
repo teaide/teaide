@@ -368,6 +368,7 @@ for (const [width, height] of widths) {
     await tab.locator(".ch-row[data-chat]").first().dispatchEvent("click");
     await tab.waitForFunction(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0, null, { timeout: 10000 }).catch(() => {});
     await tab.waitForTimeout(600);
+    await tab.evaluate(() => Promise.all([...document.querySelectorAll(".ch-thread *")].flatMap((element) => element.getAnimations()).map((animation) => animation.finished)));
     const bubbles = await tab.evaluate(() => [...document.querySelectorAll(".ch-you")].map((bubble) => `${getComputedStyle(bubble).opacity} ${getComputedStyle(bubble).color}`));
     check(`${width}: the person's bubbles have settled, opaque and light on dark`, bubbles.length > 0 && bubbles.every((seen) => seen === "1 rgb(244, 244, 244)"), bubbles.join(", "));
   }
@@ -403,8 +404,24 @@ for (const [width, height] of widths) {
     check(`${width}: the home indicator goes home`, await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).then(() => true, () => false));
   }
   if (width === 1920) {
+    const held = await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`));
     await tab.locator('.hs-banner [data-answer="Allow"]').click();
-    check("Allow in the banner answers the consent in place: the banner leaves", await tab.waitForFunction(() => !document.querySelector('.hs-banner[data-held^="consent:"]'), null, { timeout: 15000 }).then(() => true, () => false));
+    const answered = await tab.evaluate(() => document.querySelector('.hs-banner[data-held^="consent:"]')?.dataset.held ?? "none");
+    const queued = await tab.evaluate(() => /\+\d+ more/.test(document.querySelector(".hs-banner")?.innerText ?? ""));
+    check(
+      "Allow in the banner answers the consent in place: it leaves the banner, and only the next one waiting takes its place",
+      await tab
+        .waitForFunction(
+          ([held, more]) => {
+            const front = document.querySelector('.hs-banner[data-held^="consent:"]');
+            return front?.dataset.held !== held && (more || !front);
+          },
+          [answered, queued],
+          { timeout: 15000 },
+        )
+        .then(() => true, () => false),
+      `before: ${held.join(" | ")}; after: ${(await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`))).join(" | ")}`,
+    );
   }
   await view.close();
 }
