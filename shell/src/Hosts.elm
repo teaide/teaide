@@ -1,4 +1,4 @@
-module Hosts exposing (Model, Msg, Order(..), Showing(..), answered, empty, opened, refreshed, shown, skeleton, update, view)
+module Hosts exposing (Model, Msg, Order(..), Showing(..), answered, empty, located, opened, refreshed, shown, skeleton, update, view)
 
 import Dict exposing (Dict)
 import Html exposing (Html)
@@ -103,7 +103,7 @@ type Showing
 
 
 type alias Model =
-    { here : Maybe { project : String, path : String }
+    { here : Maybe { project : String, path : String, name : String }
     , hosts : Load (List Host)
     , projects : Dict String (Load (List Project))
     , worktrees : Dict String (Load (List Worktree))
@@ -190,7 +190,12 @@ machinesCall integration key tool fields =
 
 opened : Model -> ( Model, List Command )
 opened model =
-    ( model, [ call "here" "here" [], call "hosts" "hosts" [], machinesCall "machines" "machines" "list" [], machinesCall "machines" "known" "known" [] ] )
+    ( model, located ++ [ call "hosts" "hosts" [], machinesCall "machines" "machines" "list" [], machinesCall "machines" "known" "known" [] ] )
+
+
+located : List Command
+located =
+    [ call "here" "here" [] ]
 
 
 refreshed : List Command
@@ -516,7 +521,7 @@ answered key outcome model =
     in
     case parts of
         [ "here" ] ->
-            decoded (Decode.map2 (\project path -> { project = project, path = path }) (field "project") (field "path"))
+            decoded (Decode.map3 (\project path name -> { project = project, path = path, name = name }) (field "project") (field "path") (field "name"))
                 (\here -> ( { model | here = Just here }, [], Nothing ))
 
         [ "hosts" ] ->

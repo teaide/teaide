@@ -1,4 +1,4 @@
-module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), Span(..), StartParts, TiledParts, View, When(..), chordText, decoder, dockVisibility, floating, hiding, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
+module Chrome exposing (Binding, Center(..), Chord, Command, Desktop, Handlers, HomeParts, Indicator(..), Layout, Link(..), Mark(..), Modifier(..), Parts, Said(..), Scene, Shows(..), Span(..), StartParts, TiledParts, View, When(..), chordText, decoder, dockVisibility, floating, hiding, home, mosaic, moving, offered, opening, placedViews, pressed, reviewMode, saved, scene, showing, tiling, toggling, view, visible, zooming)
 
 {-| The compositor's chrome for a workspace pack: it reads the pack's desktop (views, named layouts, status items, header) and draws it with the person's arrangement on top: the header, the activity rail, the three docks around the editor area, views floating over them, and the status bar. Every resize, switch, toggle, move, float and zoom happens here at once and is committed once per gesture; the pack only says what exists and where it starts. Views and editors are surfaces: their bodies live in one flat layer positioned over empty slots (`x-layer`, `x-slot`, docs/os.md §4.5), so moving them never recreates them.
 
@@ -6,11 +6,13 @@ The desktop is the workspace program's: the starter and every layer over it alre
 -}
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
+import HomeScreen
 import Mosaic
 import Placement
 import Presets
 import Start
 import Rules
+import Springboard
 import Protocol exposing (FramePane(..))
 import Tiles
 import Tiling
@@ -116,7 +118,7 @@ type alias Frame =
     { rail : List String, foot : List String, left : Dock, right : Dock, bottom : Dock, center : Center }
 
 
-{-| The centre: the documents it opens first, the documents with a view filling the centre while none is open (a start surface), a view that always fills it with the documents in the code panel to its left, or a tiling of views and documents over workspaces.
+{-| The centre: the documents it opens first, the documents with a view filling the centre while none is open (a start surface), a view that always fills it with the documents in the code panel to its left, a tiling of views and documents over workspaces, a start screen of groups of live tiles, or a home screen: its dock's apps and its pages of widgets after the first.
 -}
 type Center
     = Opened (List Widget.Ref)
@@ -124,6 +126,7 @@ type Center
     | Canvassed String
     | Tiled (List Tiles.Space)
     | Started (List Mosaic.Group)
+    | Homed { dock : List String, pages : List Springboard.Page }
 
 
 type alias Dock =
@@ -234,6 +237,7 @@ type alias Parts msg =
     , language : Maybe String
     , tiled : Maybe (TiledParts msg)
     , start : Maybe (StartParts msg)
+    , home : Maybe (HomeParts msg)
     , opened : Int
     , tabs : Int
     , notice : Html msg
@@ -265,11 +269,66 @@ type alias StartParts msg =
     }
 
 
+{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, the agents at work, what waits for review, and what Edit home offers to add.
+-}
+type alias HomeParts msg =
+    { session : Start.Session
+    , face : String -> Mosaic.Size -> Start.Face msg
+    , activity : String -> Maybe HomeScreen.Activity
+    , decisions : List HomeScreen.Decision
+    , project : Maybe String
+    , draft : String
+    , app : Maybe { key : String, surface : Maybe String, title : String }
+    , chats : List (Html msg)
+    , working : Int
+    , offered : List Start.Entry
+    }
+
+
 mosaic : Scene -> Arrangement -> Maybe Mosaic.Mosaic
 mosaic current arrangement =
     case current.layout.frame.center of
         Started declared ->
             Just (Maybe.withDefault (Mosaic.make declared) (Arrange.started current.layout.name arrangement))
+
+        Homed _ ->
+            Maybe.map (\found -> Mosaic.make [ { name = "", tiles = List.map (\key -> { key = key, size = Mosaic.Small }) found.dock ++ List.concatMap Springboard.tiles found.pages } ]) (home current arrangement)
+
+        _ ->
+            Nothing
+
+
+home : Scene -> Arrangement -> Maybe { dock : List String, pages : List Springboard.Page }
+home current arrangement =
+    case current.layout.frame.center of
+        Homed declared ->
+            Just
+                (Maybe.withDefault declared
+                    (Maybe.map
+                        (\edits ->
+                            let
+                                kept =
+                                    List.map (\page -> List.filter (\tile -> not (List.member tile.key edits.hidden)) (Springboard.tiles page)) declared.pages
+
+                                present =
+                                    List.concatMap (List.map .key) kept
+
+                                added =
+                                    List.filter (\tile -> not (List.member tile.key present)) edits.added
+
+                                flowed =
+                                    case List.reverse (List.filter (not << List.isEmpty) kept) of
+                                        last :: before ->
+                                            List.reverse before ++ [ last ++ added ]
+
+                                        [] ->
+                                            [ added ]
+                            in
+                            { declared | pages = List.concatMap Springboard.paged flowed }
+                        )
+                        (Arrange.homed current.layout.name arrangement)
+                    )
+                )
 
         _ ->
             Nothing
@@ -476,59 +535,66 @@ decoder wiring =
                     )
                 )
 
-        groupOf =
-            Decode.map2 (\name tiles -> { name = name, tiles = List.filterMap identity tiles })
-                (Decode.field "name" Decode.string)
-                (Decode.field "tiles"
-                    (Decode.list
-                        (Decode.map2 (\key size -> Maybe.map (\found -> { key = found, size = size }) key)
-                            (Decode.field "pin"
-                                (Decode.index 0 Decode.string
-                                    |> Decode.andThen
-                                        (\tag ->
-                                            case tag of
-                                                "ViewPin" ->
-                                                    Decode.map (\id -> Just ("view:" ++ id)) (Decode.index 1 Decode.string)
+        pinOf =
+            Decode.index 0 Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "ViewPin" ->
+                                Decode.map (\id -> Just ("view:" ++ id)) (Decode.index 1 Decode.string)
 
-                                                "CommandPin" ->
-                                                    Decode.map (\id -> Just ("command:" ++ id)) (Decode.index 1 Decode.string)
+                            "CommandPin" ->
+                                Decode.map (\id -> Just ("command:" ++ id)) (Decode.index 1 Decode.string)
 
-                                                "AgentPin" ->
-                                                    Decode.map (\id -> Just ("agent:" ++ id)) (Decode.index 1 Decode.string)
+                            "AgentPin" ->
+                                Decode.map (\id -> Just ("agent:" ++ id)) (Decode.index 1 Decode.string)
 
-                                                "ThreadPin" ->
-                                                    Decode.map (\id -> Just ("thread:" ++ id)) (Decode.index 1 Decode.string)
+                            "ThreadPin" ->
+                                Decode.map (\id -> Just ("thread:" ++ id)) (Decode.index 1 Decode.string)
 
-                                                "IntegrationPin" ->
-                                                    Decode.map (\id -> Just ("integration:" ++ id)) (Decode.index 1 Decode.string)
+                            "IntegrationPin" ->
+                                Decode.map (\id -> Just ("integration:" ++ id)) (Decode.index 1 Decode.string)
 
-                                                _ ->
-                                                    Decode.map Tiles.documentKey (Decode.index 1 Widget.refOf)
-                                        )
+                            _ ->
+                                Decode.map Tiles.documentKey (Decode.index 1 Widget.refOf)
+                    )
+
+        tilesOf =
+            Decode.map (List.filterMap identity)
+                (Decode.list
+                    (Decode.map2 (\key size -> Maybe.map (\found -> { key = found, size = size }) key)
+                        (Decode.field "pin" pinOf)
+                        (Decode.field "size"
+                            (Decode.map
+                                (\size ->
+                                    case size of
+                                        "Small" ->
+                                            Mosaic.Small
+
+                                        "Wide" ->
+                                            Mosaic.Wide
+
+                                        "Large" ->
+                                            Mosaic.Large
+
+                                        _ ->
+                                            Mosaic.Medium
                                 )
-                            )
-                            (Decode.field "size"
-                                (Decode.map
-                                    (\size ->
-                                        case size of
-                                            "Small" ->
-                                                Mosaic.Small
-
-                                            "Wide" ->
-                                                Mosaic.Wide
-
-                                            "Large" ->
-                                                Mosaic.Large
-
-                                            _ ->
-                                                Mosaic.Medium
-                                    )
-                                    Decode.string
-                                )
+                                Decode.string
                             )
                         )
                     )
                 )
+
+        homeOf =
+            Decode.map2 (\dock pages -> Homed { dock = List.filterMap identity dock, pages = List.concatMap Springboard.paged pages })
+                (Decode.field "dock" (Decode.list pinOf))
+                (Decode.field "pages" (Decode.list (Decode.index 1 tilesOf)))
+
+        groupOf =
+            Decode.map2 (\name tiles -> { name = name, tiles = tiles })
+                (Decode.field "name" Decode.string)
+                (Decode.field "tiles" tilesOf)
 
         frameOf =
             Decode.map6 Frame
@@ -547,6 +613,9 @@ decoder wiring =
 
                                     "Start" ->
                                         Decode.map Started (Decode.index 1 (Decode.list groupOf))
+
+                                    "Home" ->
+                                        Decode.index 1 homeOf
 
                                     "Welcome" ->
                                         Decode.map Welcoming (Decode.index 1 Decode.string)
@@ -1210,6 +1279,9 @@ visible viewId current arrangement =
         Started _ ->
             Hidden
 
+        Homed _ ->
+            Hidden
+
         Opened _ ->
             docked viewId current arrangement
 
@@ -1366,6 +1438,37 @@ saved current arrangement center =
             else
                 Maybe.map (\ref -> Encode.list identity [ Encode.string "DocumentPin", reference ref ]) (Tiles.reference key)
 
+        tiled tiles =
+            Encode.list identity
+                (List.filterMap
+                    (\tile ->
+                        Maybe.map
+                            (\pinned ->
+                                Encode.object
+                                    [ ( "pin", pinned )
+                                    , ( "size"
+                                      , Encode.string
+                                            (case tile.size of
+                                                Mosaic.Small ->
+                                                    "Small"
+
+                                                Mosaic.Medium ->
+                                                    "Medium"
+
+                                                Mosaic.Wide ->
+                                                    "Wide"
+
+                                                Mosaic.Large ->
+                                                    "Large"
+                                            )
+                                      )
+                                    ]
+                            )
+                            (pin tile.key)
+                    )
+                    tiles
+                )
+
         name =
             current.layout.name
 
@@ -1461,43 +1564,21 @@ saved current arrangement center =
                     Encode.list identity
                         [ Encode.string "Start"
                         , Encode.list
-                            (\group ->
-                                Encode.object
-                                    [ ( "name", Encode.string group.name )
-                                    , ( "tiles"
-                                      , Encode.list identity
-                                            (List.filterMap
-                                                (\tile ->
-                                                    Maybe.map
-                                                        (\pinned ->
-                                                            Encode.object
-                                                                [ ( "pin", pinned )
-                                                                , ( "size"
-                                                                  , Encode.string
-                                                                        (case tile.size of
-                                                                            Mosaic.Small ->
-                                                                                "Small"
-
-                                                                            Mosaic.Medium ->
-                                                                                "Medium"
-
-                                                                            Mosaic.Wide ->
-                                                                                "Wide"
-
-                                                                            Mosaic.Large ->
-                                                                                "Large"
-                                                                        )
-                                                                  )
-                                                                ]
-                                                        )
-                                                        (pin tile.key)
-                                                )
-                                                group.tiles
-                                            )
-                                      )
-                                    ]
-                            )
+                            (\group -> Encode.object [ ( "name", Encode.string group.name ), ( "tiles", tiled group.tiles ) ])
                             (Mosaic.groups (Maybe.withDefault (Mosaic.make declared) (Arrange.started name arrangement)))
+                        ]
+
+                Homed _ ->
+                    let
+                        placed =
+                            Maybe.withDefault { dock = [], pages = [] } (home current arrangement)
+                    in
+                    Encode.list identity
+                        [ Encode.string "Home"
+                        , Encode.object
+                            [ ( "dock", Encode.list identity (List.filterMap pin placed.dock) )
+                            , ( "pages", Encode.list (\page -> Encode.list identity [ Encode.string "Page", tiled (Springboard.tiles page) ]) placed.pages )
+                            ]
                         ]
 
                 Tiled spaces ->
@@ -3005,58 +3086,174 @@ view handlers parts arrangement current desktop =
                 _ ->
                     Nothing
 
+        homeNow =
+            case frame.center of
+                Homed _ ->
+                    parts.home
+
+                _ ->
+                    Nothing
+
+        surfacesKept shownSurface recent pinned =
+            List.filterMap
+                (\key ->
+                    Maybe.map
+                        (\each ->
+                            ( key
+                            , Html.div [ class "wb-view wb-surface st-surface", attribute "data-view" each.id, attribute "data-surface" key ]
+                                (if Just key == shownSurface then
+                                    body each
+
+                                 else
+                                    [ Widget.view (Tuple.second (content each)) ]
+                                )
+                            )
+                        )
+                        (viewOf (String.dropLeft 5 key))
+                )
+                (List.foldl
+                    (\key known ->
+                        if List.member key known || not (String.startsWith "view:" key) then
+                            known
+
+                        else
+                            known ++ [ key ]
+                    )
+                    []
+                    (List.filterMap identity [ shownSurface ]
+                        ++ recent
+                        ++ List.filter
+                            (\key ->
+                                case Maybe.map .shows (viewOf (String.dropLeft 5 key)) of
+                                    Just (Drawn widget) ->
+                                        case Widget.peek widget of
+                                            Widget.Terminal _ ->
+                                                True
+
+                                            _ ->
+                                                False
+
+                                    _ ->
+                                        False
+                            )
+                            pinned
+                    )
+                )
+
+        launched =
+            Encode.list
+                (\( chord, launcher ) ->
+                    Encode.object
+                        [ ( "key", Encode.string chord.key )
+                        , ( "mod", Encode.bool (List.member Mod chord.modifiers) )
+                        , ( "shift", Encode.bool (List.member Shift chord.modifiers) )
+                        , ( "alt", Encode.bool (List.member Alt chord.modifiers) )
+                        , ( "run"
+                          , Encode.string
+                                (case launcher of
+                                    ToStart ->
+                                        "start"
+
+                                    NextApp ->
+                                        "next"
+
+                                    PreviousApp ->
+                                        "previous"
+                                )
+                          )
+                        ]
+                )
+                desktop.launchers
+
+        homeRoot found =
+            let
+                placed =
+                    Maybe.withDefault { dock = [], pages = [] } (home current arrangement)
+
+                shownSurface =
+                    Maybe.andThen .surface found.app
+            in
+            Html.div
+                [ class "wb wb-home cds--layout--size-sm cds--layout--density-condensed"
+                , id "code"
+                , attribute "data-layout" layout.name
+                , attribute "data-showing"
+                    (case found.session.showing of
+                        Start.Home ->
+                            "start"
+
+                        Start.Showing key ->
+                            key
+                    )
+                ]
+                (HomeScreen.view { event = handlers.start }
+                    { session = found.session
+                    , dock = placed.dock
+                    , pages = placed.pages
+                    , face = found.face
+                    , activity = found.activity
+                    , decisions = found.decisions
+                    , place =
+                        String.join " · "
+                            (List.filterMap identity
+                                [ found.project
+                                , List.head
+                                    (List.filterMap
+                                        (\item ->
+                                            case ( item.id, item.shows ) of
+                                                ( "branch", Fact fact ) ->
+                                                    Just fact.text
+
+                                                _ ->
+                                                    Nothing
+                                        )
+                                        desktop.status
+                                    )
+                                ]
+                            )
+                    , draft = found.draft
+                    , app = found.app
+                    , chats = found.chats
+                    , working = found.working
+                    , waiting = parts.waiting
+                    , offered =
+                        let
+                            hidden =
+                                Maybe.withDefault [] (Maybe.map .hidden (Arrange.homed current.layout.name arrangement))
+
+                            ( taken, others ) =
+                                List.partition (\entry -> List.member entry.key hidden)
+                                    (List.filter (\entry -> not (List.member entry.key (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages))) found.offered)
+                        in
+                        List.map (\entry -> { key = entry.key, title = entry.title }) (taken ++ others)
+                    , chords = launched
+                    , switchKey =
+                        Maybe.withDefault "⌥Tab"
+                            (List.head
+                                (List.filterMap
+                                    (\( chord, launcher ) ->
+                                        if launcher == NextApp then
+                                            Just (chordText desktop.leader chord)
+
+                                        else
+                                            Nothing
+                                    )
+                                    desktop.launchers
+                                )
+                            )
+                    }
+                    ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] (List.sortBy Tuple.first (surfacesKept shownSurface found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces))
+                       , parts.toasts
+                       ]
+                )
+
         startRoot found =
             let
                 shownSurface =
                     Maybe.andThen .surface found.app
 
-                kept =
-                    List.foldl
-                        (\key known ->
-                            if List.member key known || not (String.startsWith "view:" key) then
-                                known
-
-                            else
-                                known ++ [ key ]
-                        )
-                        []
-                        (List.filterMap identity [ shownSurface ]
-                            ++ found.session.recent
-                            ++ List.filter
-                                (\key ->
-                                    case Maybe.map .shows (viewOf (String.dropLeft 5 key)) of
-                                        Just (Drawn widget) ->
-                                            case Widget.peek widget of
-                                                Widget.Terminal _ ->
-                                                    True
-
-                                                _ ->
-                                                    False
-
-                                        _ ->
-                                            False
-                                )
-                                (Mosaic.keys found.mosaic)
-                        )
-
                 startSurfaces =
-                    List.filterMap
-                        (\key ->
-                            Maybe.map
-                                (\each ->
-                                    ( key
-                                    , Html.div [ class "wb-view wb-surface st-surface", attribute "data-view" each.id, attribute "data-surface" key ]
-                                        (if Just key == shownSurface then
-                                            body each
-
-                                         else
-                                            [ Widget.view (Tuple.second (content each)) ]
-                                        )
-                                    )
-                                )
-                                (viewOf (String.dropLeft 5 key))
-                        )
-                        kept
+                    surfacesKept shownSurface found.session.recent (Mosaic.keys found.mosaic)
 
                 app =
                     Maybe.map
@@ -3087,31 +3284,6 @@ view handlers parts arrangement current desktop =
                             }
                         )
                         found.app
-
-                chords =
-                    Encode.list
-                        (\( chord, launcher ) ->
-                            Encode.object
-                                [ ( "key", Encode.string chord.key )
-                                , ( "mod", Encode.bool (List.member Mod chord.modifiers) )
-                                , ( "shift", Encode.bool (List.member Shift chord.modifiers) )
-                                , ( "alt", Encode.bool (List.member Alt chord.modifiers) )
-                                , ( "run"
-                                  , Encode.string
-                                        (case launcher of
-                                            ToStart ->
-                                                "start"
-
-                                            NextApp ->
-                                                "next"
-
-                                            PreviousApp ->
-                                                "previous"
-                                        )
-                                  )
-                                ]
-                        )
-                        desktop.launchers
 
                 topCount count =
                     if count == 0 then
@@ -3314,7 +3486,7 @@ view handlers parts arrangement current desktop =
                     , appTop = appTop
                     , app = app
                     , sections = found.sections
-                    , chords = chords
+                    , chords = launched
                     , said = Html.span [ class "st-said-host" ] [ facts, lost, said ]
                     }
                     ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] (List.sortBy Tuple.first (startSurfaces ++ parts.surfaces))
@@ -3322,11 +3494,14 @@ view handlers parts arrangement current desktop =
                        ]
                 )
     in
-    case startNow of
-        Just found ->
+    case ( startNow, homeNow ) of
+        ( Just found, _ ) ->
             startRoot found
 
-        Nothing ->
+        ( Nothing, Just found ) ->
+            homeRoot found
+
+        ( Nothing, Nothing ) ->
             Html.div
                 [ class
                     ("wb cds--layout--size-sm cds--layout--density-condensed"

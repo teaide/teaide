@@ -38,6 +38,7 @@
   shell.css
   workbench.css
   start.css
+  home.css
   mobile.css
   first-run.css
   canvas.css
@@ -49,6 +50,7 @@
   swipe.js
   ticker.js
   start.js
+  home.js
   shot.js
   sw.js
   manifest.webmanifest

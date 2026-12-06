@@ -430,6 +430,13 @@ desktop context model =
         , { id = "bell", side = Trailing, rank = 3, shows = Indicator NoticeBell }
         ]
             ++ List.map (\text -> { id = "layers", side = Leading, rank = 0, shows = Fact { icon = Just Widget.AttentionIcon, text = text, tip = "The workspace program's layers: which are off, and why", run = Nothing } }) layersFact
+            ++ (case model.checkout of
+                    OnBranch on ->
+                        [ { id = "branch", side = Leading, rank = 1, shows = Fact { icon = Just Widget.BranchIcon, text = on.name, tip = "The branch checked out", run = Nothing } } ]
+
+                    Unread ->
+                        []
+               )
     , header = [ CommandCentre, ReviewQueue, NoticePanel, People, LayoutMenu ]
     , commands = commands
     , keys =

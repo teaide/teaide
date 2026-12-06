@@ -6,6 +6,7 @@ import Arrange
 import Ask
 import Board exposing (Board, Diff, Hosted, Pending(..), Shown(..))
 import Changes
+import Chats
 import Diffing
 import Incoming
 import Browser
@@ -35,6 +36,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Mobile
 import Modal
+import HomeScreen
 import Mosaic
 import Notices
 import Outage
@@ -49,6 +51,7 @@ import Presets
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
 import Review
+import Springboard
 import Start
 import Task
 import Time
@@ -562,6 +565,7 @@ type Msg
     | FromCode Code.Msg
     | FromTiles Tiles.Event
     | FromStart Start.Event
+    | FromChats Chats.Event
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | TypedInto String (List Encode.Value) String
@@ -1186,7 +1190,7 @@ update msg model =
                         homeOrders Home.opened
 
                     InProject ->
-                        Cmd.batch (homeOrders Home.refresh :: browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ]) :: List.map send FirstRun.opened)
+                        Cmd.batch (homeOrders Home.refresh :: List.map send Hosts.located ++ browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ]) :: List.map send FirstRun.opened)
                  )
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
@@ -1203,6 +1207,35 @@ update msg model =
 
         FromStart event ->
             startEvent event model
+
+        FromChats event ->
+            case ( event, model.overlay ) of
+                ( Chats.Picked id, _ ) ->
+                    update (FromThreads (Threads.Opened id)) model
+
+                ( Chats.Back, _ ) ->
+                    ( { model | overlay = Bare, thread = Nothing }, Cmd.none )
+
+                ( Chats.Started, _ ) ->
+                    ( { model | overlay = Bare, thread = Nothing }, focus "ch-say" )
+
+                ( Chats.Wrote text, Conversing (Conversation.Talking _) ) ->
+                    update (FollowUpDrafted text) model
+
+                ( Chats.Wrote text, _ ) ->
+                    ( { model | draft = text }, Cmd.none )
+
+                ( Chats.Sent, Conversing (Conversation.Talking _) ) ->
+                    update FollowedUp model
+
+                ( Chats.Sent, _ ) ->
+                    if String.isEmpty (String.trim model.draft) then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | draft = "", overlay = Conversing (Conversation.Starting (String.trim model.draft)), thread = Nothing }
+                        , feed (ConversationAsk { question = String.trim model.draft, context = Encode.list identity [] })
+                        )
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
@@ -2838,6 +2871,9 @@ update msg model =
                         Presets.LiveTiles ->
                             perform (Workspaces (Packed "tiles")) model
 
+                        Presets.Home ->
+                            perform (Workspaces (Packed "home")) model
+
                 back =
                     case preset of
                         Presets.TilingWm ->
@@ -2845,6 +2881,9 @@ update msg model =
 
                         Presets.LiveTiles ->
                             "the switcher on the Start bar"
+
+                        Presets.Home ->
+                            "the palette's Switch workspace"
 
                         _ ->
                             "the switcher beside TeaIDE's name"
@@ -4053,6 +4092,20 @@ startEvent event model =
                         else
                             rearranged now.scene.layout.name [ Arrange.Started after ] (with changed)
 
+                    homing =
+                        case now.scene.layout.frame.center of
+                            Chrome.Homed declared ->
+                                Just
+                                    ( List.concatMap (Springboard.tiles >> List.map .key) declared.pages
+                                    , Maybe.withDefault { hidden = [], added = [] } (Arrange.homed now.scene.layout.name model.arranged)
+                                    )
+
+                            _ ->
+                                Nothing
+
+                    homed edits changed =
+                        rearranged now.scene.layout.name [ Arrange.Homed edits ] (with changed)
+
                     focusing surface =
                         browser (Encode.object [ ( "action", Encode.string "focus-surface" ), ( "surface", Encode.string surface ) ])
 
@@ -4068,9 +4121,16 @@ startEvent event model =
                             let
                                 id =
                                     String.dropLeft 7 key
+
+                                seen =
+                                    { calm | seen = List.map (\( known, turns ) -> if known == id then ( known, Maybe.withDefault turns (Maybe.map .turns (List.head (List.filter (\row -> row.id == id) model.threads.rows))) ) else ( known, turns )) session.seen }
                             in
                             update (FromThreads (Threads.Opened id))
-                                (with { calm | seen = List.map (\( known, turns ) -> if known == id then ( known, Maybe.withDefault turns (Maybe.map .turns (List.head (List.filter (\row -> row.id == id) model.threads.rows))) ) else ( known, turns )) session.seen })
+                                (with
+                                    (Maybe.withDefault seen
+                                        (Maybe.map (\_ -> { seen | showing = Start.Showing "view:threads", recent = "view:threads" :: List.filter (\other -> other /= "view:threads") session.recent }) homing)
+                                    )
+                                )
 
                         else if String.startsWith "agent:" key then
                             let
@@ -4181,10 +4241,38 @@ startEvent event model =
                         commit (Mosaic.resize key size now.mosaic) calm
 
                     Start.UnpinnedKey key ->
-                        commit (Mosaic.unpin key now.mosaic) { session | menu = Start.Unmenued }
+                        case homing of
+                            Just ( _, edits ) ->
+                                homed { hidden = key :: List.filter (\other -> other /= key) edits.hidden, added = List.filter (\tile -> tile.key /= key) edits.added } session
+
+                            Nothing ->
+                                commit (Mosaic.unpin key now.mosaic) { session | menu = Start.Unmenued }
 
                     Start.PinnedKey key ->
-                        commit (Mosaic.pin key (defaultSize key) now.mosaic) session
+                        case homing of
+                            Just ( declared, edits ) ->
+                                homed
+                                    { hidden = List.filter (\other -> other /= key) edits.hidden
+                                    , added =
+                                        if List.member key declared || List.any (\tile -> tile.key == key) edits.added then
+                                            edits.added
+
+                                        else
+                                            edits.added
+                                                ++ [ { key = key
+                                                     , size =
+                                                        if String.startsWith "agent:" key then
+                                                            Mosaic.Wide
+
+                                                        else
+                                                            Mosaic.Small
+                                                     }
+                                                   ]
+                                    }
+                                    session
+
+                            Nothing ->
+                                commit (Mosaic.pin key (defaultSize key) now.mosaic) session
 
                     Start.Moved key spot ->
                         commit (Mosaic.move key spot now.mosaic) calm
@@ -4286,9 +4374,44 @@ startEvent event model =
 
                             Start.Home ->
                                 ( model, Cmd.none )
+
+                    Start.Paged index ->
+                        ( with { session | page = max 0 index, tray = Start.Folded }, Cmd.none )
+
+                    Start.Prompted text ->
+                        update (Drafted text) model
+
+                    Start.Prompting ->
+                        update Submitted { model | composer = Composer.setMode GoalMode model.composer }
+
+                    Start.Answered decision option ->
+                        update (Answer (Protocol.DecisionId decision) option) model
+
+                    Start.Edited editing ->
+                        ( with { calm | editing = editing }, Cmd.none )
+
+                    Start.Islanded fold ->
+                        ( with { session | island = fold }, Cmd.none )
+
+                    Start.Trayed fold ->
+                        ( with { session | tray = fold }, Cmd.none )
             )
             (startNow model)
         )
+
+
+homeShown : Model -> Maybe Start.Showing
+homeShown model =
+    Maybe.andThen
+        (\current ->
+            case current.layout.frame.center of
+                Chrome.Homed _ ->
+                    Just model.start.showing
+
+                _ ->
+                    Nothing
+        )
+        (sceneOf model)
 
 
 tiledNow : Model -> Maybe { scene : Chrome.Scene, tiling : Tiling.Tiling, spaces : List Tiles.Space, desktop : Chrome.Desktop Msg }
@@ -4535,6 +4658,9 @@ centerRefs center =
             List.concatMap .refs spaces
 
         Chrome.Started _ ->
+            []
+
+        Chrome.Homed _ ->
             []
 
 
@@ -6216,18 +6342,7 @@ packView model name toasting =
                                                         in
                                                         Just
                                                             { key = key
-                                                            , surface =
-                                                                if String.startsWith "agent:" key then
-                                                                    Just "view:agent"
-
-                                                                else if String.startsWith "integration:" key then
-                                                                    Just "view:integrations"
-
-                                                                else if String.startsWith "view:" key || String.startsWith "tab:" key then
-                                                                    Just key
-
-                                                                else
-                                                                    Nothing
+                                                            , surface = surfaceOf key
                                                             , title = Maybe.withDefault known.title (Maybe.map .title tab)
                                                             , detail = Maybe.withDefault "" (Maybe.map .detail tab)
                                                             , icon = Maybe.withDefault known.icon (Maybe.map .icon tab)
@@ -6236,6 +6351,188 @@ packView model name toasting =
                                             }
                                         )
                                         (Chrome.mosaic current model.arranged)
+
+                                surfaceOf key =
+                                    if String.startsWith "agent:" key then
+                                        Just "view:agent"
+
+                                    else if String.startsWith "integration:" key then
+                                        Just "view:integrations"
+
+                                    else if key == "view:threads" then
+                                        Nothing
+
+                                    else if String.startsWith "view:" key || String.startsWith "tab:" key then
+                                        Just key
+
+                                    else
+                                        Nothing
+
+                                homed =
+                                    Maybe.map
+                                        (\showing ->
+                                            let
+                                                goalOf id =
+                                                    List.head (List.filter (\goal -> Protocol.goalIdToString goal.id == id) model.board.goals)
+
+                                                decisions =
+                                                    List.filterMap
+                                                        (\pending ->
+                                                            case pending of
+                                                                Question decision ->
+                                                                    let
+                                                                        asker =
+                                                                            Dict.get (Protocol.agentIdToString decision.agent) model.board.agents
+
+                                                                        goal =
+                                                                            Maybe.andThen (\agent -> goalOf (Protocol.goalIdToString agent.goal)) asker
+                                                                    in
+                                                                    Just
+                                                                        { id = Protocol.decisionIdToString decision.id
+                                                                        , about = Maybe.withDefault "An agent" (Maybe.map .title asker)
+                                                                        , question = decision.question
+                                                                        , options = decision.options
+                                                                        , key = Maybe.withDefault "view:agents" (Maybe.map (\found -> "agent:" ++ Protocol.goalIdToString found.id) goal)
+                                                                        }
+
+                                                                _ ->
+                                                                    Nothing
+                                                        )
+                                                        (Board.queue model.board)
+
+                                                activity key =
+                                                    if String.startsWith "agent:" key then
+                                                        Maybe.map
+                                                            (\goal ->
+                                                                let
+                                                                    agents =
+                                                                        List.filterMap (\id -> Dict.get (Protocol.agentIdToString id) model.board.agents) goal.agents
+
+                                                                    tokens =
+                                                                        List.sum (List.map .tokens agents)
+
+                                                                    asking =
+                                                                        List.head (List.filter (\decision -> decision.key == key) decisions)
+
+                                                                    doing =
+                                                                        List.head
+                                                                            (List.filterMap
+                                                                                (\agent ->
+                                                                                    case agent.phase of
+                                                                                        Board.Working working ->
+                                                                                            Just working.doing
+
+                                                                                        _ ->
+                                                                                            Nothing
+                                                                                )
+                                                                                agents
+                                                                            )
+
+                                                                    budget =
+                                                                        case goal.course of
+                                                                            Board.Written ->
+                                                                                0
+
+                                                                            Board.Launched launched ->
+                                                                                launched.budget
+
+                                                                            Board.Ended ended _ ->
+                                                                                ended.budget
+
+                                                                    ( state, step ) =
+                                                                        case ( goal.course, asking ) of
+                                                                            ( Board.Ended _ (Protocol.Completed _), _ ) ->
+                                                                                ( HomeScreen.Done, "Finished" )
+
+                                                                            ( Board.Ended _ _, _ ) ->
+                                                                                ( HomeScreen.Failed, "Ended without a change" )
+
+                                                                            ( _, Just decision ) ->
+                                                                                ( HomeScreen.NeedsYou, decision.question )
+
+                                                                            ( _, Nothing ) ->
+                                                                                ( HomeScreen.Working, Maybe.withDefault "Starting" doing )
+                                                                in
+                                                                { name = goal.text
+                                                                , step = step
+                                                                , state = state
+                                                                , spent =
+                                                                    if budget > 0 then
+                                                                        min 100 (tokens * 100 // budget)
+
+                                                                    else
+                                                                        0
+                                                                , tokens =
+                                                                    if tokens >= 1000 then
+                                                                        String.fromFloat (toFloat (tokens // 100) / 10) ++ "k tok"
+
+                                                                    else
+                                                                        String.fromInt tokens ++ " tok"
+                                                                , asking = asking
+                                                                }
+                                                            )
+                                                            (goalOf (String.dropLeft 6 key))
+
+                                                    else
+                                                        Nothing
+                                            in
+                                            { session = model.start
+                                            , face = Faces.face faced
+                                            , activity = activity
+                                            , decisions = decisions
+                                            , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
+                                            , draft = model.draft
+                                            , app =
+                                                case showing of
+                                                    Start.Home ->
+                                                        Nothing
+
+                                                    Start.Showing key ->
+                                                        Just
+                                                            { key = key
+                                                            , surface = surfaceOf key
+                                                            , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
+                                                            }
+                                            , chats =
+                                                if showing == Start.Showing "view:threads" then
+                                                    Chats.view FromChats
+                                                        { rows = model.threads.rows
+                                                        , talk =
+                                                            case model.overlay of
+                                                                Conversing talk ->
+                                                                    Just talk
+
+                                                                _ ->
+                                                                    Nothing
+                                                        , thread = model.thread
+                                                        , draft =
+                                                            case model.overlay of
+                                                                Conversing (Conversation.Talking talking) ->
+                                                                    talking.draft
+
+                                                                _ ->
+                                                                    model.draft
+                                                        }
+
+                                                else
+                                                    []
+                                            , working =
+                                                List.length
+                                                    (List.filter
+                                                        (\agent ->
+                                                            case agent.phase of
+                                                                Board.Working _ ->
+                                                                    True
+
+                                                                _ ->
+                                                                    False
+                                                        )
+                                                        (Dict.values model.board.agents)
+                                                    )
+                                            , offered = List.concatMap .entries (Faces.sections faced)
+                                            }
+                                        )
+                                        (homeShown model)
 
                                 docked =
                                     Code.docked FromCode model.code
@@ -6375,6 +6672,7 @@ packView model name toasting =
                                         tiling
                                         tiledCode
                                 , start = started
+                                , home = homed
                                 , evidence = Review.evidence model.board active
                                 , board = boardCanvas
                                 , threads = Html.Split.view (Threads.skeleton Threads.Pane) (Threads.view Threads.Pane FromThreads) model.threads
@@ -6590,6 +6888,9 @@ presetOf model =
 
         Packed "tiles" ->
             Presets.LiveTiles
+
+        Packed "home" ->
+            Presets.Home
 
         _ ->
             if List.member (layoutName model) [ "Agents", "Diff" ] then
@@ -7196,6 +7497,7 @@ paletteContext model =
         , command "workspace-classic" "Switch workspace: Classic IDE pack" "" (Workspaces (Packed "classic-ide"))
         , command "workspace-tiled" "Switch workspace: Tiling WM pack" "" (Workspaces (Packed "tiled"))
         , command "workspace-tiles" "Switch workspace: Live tiles pack" "" (Workspaces (Packed "tiles"))
+        , command "workspace-home" "Switch workspace: Home screen pack" "" (Workspaces (Packed "home"))
         , command "workspace-builtin" "Switch workspace: built-in screens" "" (Workspaces Builtin)
         , command "agents" "Show Agents" "" (Navigate OnBoard)
         , command "widgets" "Show Widgets" "" (Navigate OnWidgets)
@@ -8676,15 +8978,18 @@ workbench model =
                                                         , said
                                                         )
                                                     )
-                                                    (case pending of
-                                                        Board.Question decision ->
+                                                    (case ( pending, homeShown model ) of
+                                                        ( Board.Question _, Just Start.Home ) ->
+                                                            Nothing
+
+                                                        ( Board.Question decision, _ ) ->
                                                             Just
                                                                 ( Ui.Content.AgentMade "Asked by an agent"
                                                                 , Maybe.withDefault "An agent asks you" (Maybe.map (\agent -> agent.title ++ " asks you") (Dict.get (Protocol.agentIdToString decision.agent) model.board.agents))
                                                                 , decision.question
                                                                 )
 
-                                                        Board.Permission consent ->
+                                                        ( Board.Permission consent, _ ) ->
                                                             Just
                                                                 ( case consent.asker of
                                                                     Protocol.ForAgent _ ->
@@ -8730,19 +9035,19 @@ workbench model =
                                                                         "Use opam switch " ++ toolchain.switch ++ " for this project?"
                                                                 )
 
-                                                        Board.Review _ ->
+                                                        ( Board.Review _, _ ) ->
                                                             Nothing
 
-                                                        Board.Clash _ ->
+                                                        ( Board.Clash _, _ ) ->
                                                             Nothing
 
-                                                        Board.Proposed _ ->
+                                                        ( Board.Proposed _, _ ) ->
                                                             Nothing
 
-                                                        Board.Requested access ->
+                                                        ( Board.Requested access, _ ) ->
                                                             Just ( Ui.Content.Made, access.name ++ " asks for access", "Allow " ++ access.capability ++ "?" )
 
-                                                        Board.External _ ->
+                                                        ( Board.External _, _ ) ->
                                                             Nothing
                                                     )
                                             )
@@ -8824,10 +9129,14 @@ workbench model =
                         ]
 
                     Conversing talk ->
-                        [ Html.Split.view (Conversation.skeleton (Pressing Leave))
-                            (\( talking, shown ) -> Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talking shown)
-                            ( talk, model.thread )
-                        ]
+                        if homeShown model == Just (Start.Showing "view:threads") then
+                            []
+
+                        else
+                            [ Html.Split.view (Conversation.skeleton (Pressing Leave))
+                                (\( talking, shown ) -> Conversation.view { close = Pressing Leave, open = Cited, goal = Pursued, draft = FollowUpDrafted, send = FollowedUp, fork = ForkedAt } talking shown)
+                                ( talk, model.thread )
+                            ]
 
                     Renaming renaming ->
                         [ Html.node "cds-modal"
@@ -9292,7 +9601,20 @@ workbench model =
                 }
                 model.mobile
     in
-    case ( model.showing, model.session, model.arrangement ) of
+    case
+        ( model.showing
+        , model.session
+        , case ( model.workspace, homeShown model ) of
+            ( _, Just _ ) ->
+                Workbench
+
+            ( Packed "home", Nothing ) ->
+                Workbench
+
+            _ ->
+                model.arrangement
+        )
+    of
         ( WidgetAlone widget, _, _ ) ->
             Html.div [ class "app widget-alone" ] [ Html.node "x-surface" [ attribute "surface" (widgetIdToString widget) ] [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted widget ] ]
 

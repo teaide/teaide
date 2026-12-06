@@ -111,11 +111,11 @@ The same model on a phone, at full parity:
 **Most of it is already built.** The Live tiles pack (`packs/tiles/Tiles.elm`) is a start screen of live tiles, interpreted in the core like a widget. Pressing a tile opens its thing full screen under a thin bar back to Start (⌘Esc, `shell/src/Start.elm`), and ⌥Tab switches between recent apps. Tiles draw a widget's own faces at each size (`Widget.liveTile`). The arrangement is kept per person and device. Packs are starters the core loads (`core/bin/main.ml`: classic-ide, tiled, tiles). The home screen grows out of that pack.
 
 1. **Design round 2** on the canvas: board F (home) and board G (an app open: Chats) are approved. Still to draw: the switcher, a Store app with our card on top, and the phone.
-2. **H1, the home screen as a pack.**
-   - A `Home` centre in the desktop vocabulary (`core/widgets/lib/Desktop.elm`): a dock of pins and pages of pinned widgets. A page is built only through a function that refuses more than its cells, so an overfull page cannot exist.
-   - `packs/home/Home.elm`, a new starter beside `tiles`, and the default.
-   - The compositor draws it (`shell/src/Start.elm`): the dock at the bottom; pages right to left with dots; page 1 empty with the prompt and the decision card in the middle; agents as live activities; an agent that needs you becomes its card in place.
-   - Apps open full screen through what Start already does, with Home and ⌥Tab on the thin bar.
+2. **H1, the home screen as a pack (built, 2026-12-06).**
+   - `Desktop.Home` (`core/widgets/lib/Desktop.elm`): a dock of pins and pages of pinned widgets. A `Page` is opaque and only `Desktop.page` builds one, refusing more than its 12 cells (a 4 × 3 grid: Small 1, Medium and Wide 2, Large 4); `Desktop.paged` flows widgets over as many pages as they need. The core reads and writes it (`core/layout/frame.ml`, `Frame.Page`; an overfull page on the wire is misshaped) and Save layout as code writes it back.
+   - `packs/home/Home.elm`, a starter beside `tiles`: the dock is Chats, Editor, Review, Terminal and the IDE Store (a place now, `Store` in the vocabulary); the pages hold an agent per running goal (Wide), the tests and the branch, and the widgets the project hosts. It is selectable as the Home preset and in the palette (Switch workspace: Home screen pack). It is not yet the default: see the follow-ups.
+   - The person's changes (Edit home: a widget taken off or put on) are kept per person and device (`layout_home` in the protocol, `Arrange.Homed`).
+   - The compositor draws it (`shell/src/HomeScreen.elm`, `shell/www/home.css`, `home.js`) 1:1 to F, G and the phone at 360 to 1920 px: the first page is the prompt and the rising decision card; agents are live activities and an agent that needs you is its card in place; the dock, the dots, ← → and swipe; apps open full screen under G's bar (Home, the switcher with the key it uses, the agents at work), ⌘Esc goes home and ⌥Tab switches. Chats is the first app (`shell/src/Chats.elm`) on the real threads. `test/e2e/workspace-home.mjs` walks it and sweeps the widths.
 3. **H2, apps are widgets.**
    - The list of all apps.
    - Pin an app to the dock, or its widget to a page.

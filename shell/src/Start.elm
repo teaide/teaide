@@ -1,4 +1,4 @@
-module Start exposing (App, Awaiting(..), Drag(..), Entry, Event(..), Face, Form(..), Listing(..), Menu(..), Naming(..), Pinning(..), Section, Session, Showing(..), Switching(..), Tone(..), idle, preview, view)
+module Start exposing (App, Awaiting(..), Drag(..), Editing(..), Entry, Event(..), Face, Fold(..), Form(..), Listing(..), Menu(..), Naming(..), Pinning(..), Section, Session, Showing(..), Switching(..), Tone(..), idle, preview, view)
 
 {-| The compositor's start screen (`Desktop.Start`, the live tiles preset): groups of live tiles packed on a grid of square cells (`Mosaic`), scrolled vertically, each tile drawing the live face its thing has at its size; and the app on screen, full screen under a thin bar that goes back to Start. Pressing a tile opens its thing; dragging it moves it at frame rate inside `x-start` (`shell/www/start.js`) while the others flow out of its way, and only the drop is committed. Apps are surfaces of the surface layer (docs/os.md §4.5), so going back and forth never recreates an editor or a terminal. The compositor's session (the app on screen, the recent apps, a drag, a menu, the switcher, the All apps list, a group being renamed) is never committed; the person's groups and tiles are (`Arrange.Started`).
 -}
@@ -63,13 +63,29 @@ type Awaiting
     | AwaitingGoal Int
 
 
+{-| Whether a home screen is being arranged (Edit home: a remove button on each widget and a row to add one) or used.
+-}
+type Editing
+    = Using
+    | Editing
+
+
+{-| Whether something folded away on a home screen (the phone's pill of agents, the tray's other apps) is open.
+-}
+type Fold
+    = Folded
+    | Unfolded
+
+
+{-| The compositor's session; on a home screen also the page on show (0 is the prompt's), Edit home, the phone's pill and its tray's other apps.
+-}
 type alias Session =
-    { showing : Showing, recent : List String, drag : Drag, menu : Menu, switching : Switching, listing : Listing, naming : Naming, seen : List ( String, Int ), awaiting : Awaiting }
+    { showing : Showing, recent : List String, drag : Drag, menu : Menu, switching : Switching, listing : Listing, naming : Naming, seen : List ( String, Int ), awaiting : Awaiting, page : Int, editing : Editing, island : Fold, tray : Fold }
 
 
 idle : Session
 idle =
-    { showing = Home, recent = [], drag = Still, menu = Unmenued, switching = Resting, listing = Unlisted, naming = Unnamed, seen = [], awaiting = NoGoal }
+    { showing = Home, recent = [], drag = Still, menu = Unmenued, switching = Resting, listing = Unlisted, naming = Unnamed, seen = [], awaiting = NoGoal, page = 0, editing = Using, island = Folded, tray = Folded }
 
 
 {-| Whether a start screen is drawn on a computer (groups of six cells side by side) or a phone (one column four cells wide).
@@ -120,7 +136,7 @@ type alias Section =
     { name : String, entries : List Entry }
 
 
-{-| What the person did on the start screen.
+{-| What the person did on the start screen or the home screen: on a home screen also a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill or its tray's other apps opened or closed; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
 -}
 type Event
     = Opened String
@@ -143,6 +159,13 @@ type Event
     | Ungrouped Int
     | Listing Listing
     | PinnedShown
+    | Paged Int
+    | Prompted String
+    | Prompting
+    | Answered String String
+    | Edited Editing
+    | Islanded Fold
+    | Trayed Fold
 
 
 preview : Session -> Mosaic -> List Mosaic.Group

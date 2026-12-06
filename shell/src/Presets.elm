@@ -1,6 +1,6 @@
 module Presets exposing (Place(..), Preset(..), named, switches, view)
 
-{-| The workspace presets a person moves between, and the one small switcher every preset shows in the same words: at the start of the Tiling WM's status line, and on the bar of Live tiles. In the header of the Classic IDE (its Agents and Diff canvases included) it is the UI shell's switcher (`switches`). It names the preset on screen and lists all four; moving is the person's explicit pick in it (or the palette's Switch workspace), never a key.
+{-| The workspace presets a person moves between, and the one small switcher every preset shows in the same words: at the start of the Tiling WM's status line, and on the bar of Live tiles. In the header of the Classic IDE (its Agents and Diff canvases included) it is the UI shell's switcher (`switches`). It names the preset on screen and lists all five; moving is the person's explicit pick in it (or the palette's Switch workspace), never a key.
 -}
 
 import Html exposing (Html)
@@ -10,7 +10,8 @@ import Ui.Shell
 
 
 type Preset
-    = AgentFirst
+    = Home
+    | AgentFirst
     | ClassicIde
     | TilingWm
     | LiveTiles
@@ -26,6 +27,9 @@ type Place
 named : Preset -> String
 named preset =
     case preset of
+        Home ->
+            "Home"
+
         AgentFirst ->
             "Agents"
 
@@ -55,7 +59,7 @@ switches switcher =
                 }
                 (switcher.pick preset)
         )
-        [ AgentFirst, ClassicIde, TilingWm, LiveTiles ]
+        [ Home, AgentFirst, ClassicIde, TilingWm, LiveTiles ]
 
 
 view : { current : Preset, pick : Preset -> msg, place : Place } -> Html msg
@@ -71,6 +75,9 @@ view switcher =
 
         about preset =
             case preset of
+                Home ->
+                    "A dock and pages of widgets"
+
                 AgentFirst ->
                     "Agents and Diff: give a goal, review the change"
 
@@ -115,4 +122,4 @@ view switcher =
                     "start"
             )
         ]
-        [ Html.node "cds-menu" [ attribute "label" "Workspace preset" ] (List.map item [ AgentFirst, ClassicIde, TilingWm, LiveTiles ]) ]
+        [ Html.node "cds-menu" [ attribute "label" "Workspace preset" ] (List.map item [ Home, AgentFirst, ClassicIde, TilingWm, LiveTiles ]) ]
