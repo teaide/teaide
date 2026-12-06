@@ -281,6 +281,7 @@ for (const [width, height] of widths) {
   if (phone) {
     await tab.locator(".hs-island-line").click();
     check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow"]'), null, { timeout: 5000 }).then(() => true, () => false));
+    await tab.waitForTimeout(600);
     if (width === 390 && shots) await tab.screenshot({ path: join(shots, "F-pill-open-390.png") });
     await tab.locator(".hs-island-line").click();
   }

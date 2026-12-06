@@ -25,7 +25,7 @@
    between; the regions are 16 px apart at least. Narrower, All apps keeps its glyph (under 72 rem), the key chips go
    (under 56 rem), the field becomes its glyph and the people and the layout menu go (under 42 rem), and the workspace
    menu goes (under 30 rem), so nothing leaves the window. */
-.st-top { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); display: flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--cds-border-subtle-00); background: var(--cds-background); position: relative; z-index: 9; }
+.st-top { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); display: flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--cds-border-subtle-00); background: var(--cds-background); position: relative; z-index: 9; &:has(cds-menu[open]) { z-index: 8000; } }
 .st-startbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 32rem) minmax(max-content, 1fr); column-gap: var(--cds-spacing-05); padding-inline: var(--cds-spacing-05); }
 .st-lead, .st-trail { display: flex; align-items: center; gap: var(--cds-spacing-02); min-inline-size: 0; }
 .st-trail { justify-content: flex-end; }

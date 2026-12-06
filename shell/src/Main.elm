@@ -9073,14 +9073,17 @@ workbench model =
                                 , onClose = Hushed key
                                 }
                         )
-                        (case ( model.workspace, agentSight ) of
-                            ( Builtin, _ ) ->
+                        (case ( model.workspace, agentSight, diffShown model ) of
+                            ( Builtin, _, _ ) ->
                                 []
 
-                            ( Packed _, Just Arrange.Shown ) ->
+                            ( Packed _, Just Arrange.Shown, _ ) ->
                                 []
 
-                            ( Packed _, _ ) ->
+                            ( Packed _, _, Just _ ) ->
+                                []
+
+                            ( Packed _, _, Nothing ) ->
                                 List.take 2
                                     (List.reverse
                                         (List.filterMap
