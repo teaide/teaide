@@ -180,6 +180,7 @@ let () =
           widget_pointer = (fun ~by:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
+          chat_say = (fun ~by:_ ~text:_ ~session:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);
           auto_view = (fun ~call:_ ~value:_ -> unrouted);

@@ -1,0 +1,3 @@
+(test
+ (name pbt_chats)
+ (libraries pbt chats chat protocol qcheck-core))

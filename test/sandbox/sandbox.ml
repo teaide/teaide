@@ -220,6 +220,7 @@ let () =
                   let started = Protocol.Goal_id (fresh "g") in
                   Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
                   reply (Protocol.Info { info = Goal_started { goal = started } }));
+          chat_say = (fun ~by:_ ~text:_ ~session:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));

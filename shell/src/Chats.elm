@@ -1,77 +1,297 @@
-module Chats exposing (Event(..), view)
+module Chats exposing (Event(..), Model, Refusal(..), answered, back, changed, empty, opened, picked, refused, say, sources, started, told, trusted, view, wrote)
 
-{-| The Chats app (the mock-ups G and the phone): the Ask threads in a list on the left, each with its icon and word, and the thread picked in a column in the middle, the person's turns as bubbles, the answers as text, the steps as one line, and a composer at the bottom. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back. Drawn from the threads the core lists (`Threads`) and the one it reads (`Conversation`).
+{-| The Chats app (the mock-ups G and the phone): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), each with its icon and word, and the chat picked in a column in the middle as the core reads it (`agents.chat`): the person's turns as bubbles, the answers as text, the steps done as one line, the step being taken live, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom whose words the core routes (a question to Ask, anything else as the command line routes it). What stops a chat from starting is said in place, with the way out. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
 
-import Conversation exposing (Author(..), Body(..), Talk(..))
 import Html exposing (Html)
+import Json.Decode as Decode
+import Json.Encode as Encode
 import Markdown
-import Protocol exposing (QuestionFault(..))
-import Threads
+import Protocol exposing (ChatEntry(..), ChatRow, ChatState(..), ChatThread, ModelSetup(..), QuestionFault(..), SessionRef(..))
 import Ui.Chat
-import Ui.Os
 
 
-{-| What the person did in Chats: picked a thread, went back to the list, started a new chat, wrote in the composer, sent it.
+{-| What the person's last words did: nothing sent, sent and waiting for the core, or refused, with why.
+-}
+type Saying
+    = Writing
+    | Sending String
+    | Refused String Refusal
+
+
+{-| Why the core did not start a chat: no model it can use, a folder it has not trusted with what it would run, or its own words.
+-}
+type Refusal
+    = Unconfigured ModelSetup
+    | Untrusted (List String)
+    | Said String
+
+
+{-| What the thread column shows: no chat, a new one, or a chat the core holds and its thread once read.
+-}
+type Pane
+    = Unpicked
+    | Fresh Saying
+    | Showing { session : SessionRef, thread : Maybe ChatThread, saying : Saying }
+
+
+{-| The chats the core lists, the pane, the composer's words, and the decisions answered here that the core has not settled yet (decision and choice).
+-}
+type alias Model =
+    { rows : List ChatRow, pane : Pane, draft : String, answering : List ( String, String ) }
+
+
+{-| What the person did in Chats: picked a chat, went back to the list, started a new chat, wrote in the composer, sent it, answered a decision, pinned a widget to home or took it off, trusted the folder.
 -}
 type Event
-    = Picked String
+    = Picked SessionRef
     | Back
     | Started
     | Wrote String
     | Sent
+    | Answered String String
+    | Pinned String
+    | Unpinned String
+    | Trusted (List String)
 
 
-view : (Event -> msg) -> { rows : List Threads.Row, talk : Maybe Talk, thread : Maybe Conversation.Thread, draft : String } -> List (Html msg)
-view event drawn =
+empty : Model
+empty =
+    { rows = [], pane = Unpicked, draft = "", answering = [] }
+
+
+key : SessionRef -> String
+key session =
+    case session of
+        GoalSession goal ->
+            "goal:" ++ Protocol.goalIdToString goal.goal
+
+        ThreadSession thread ->
+            "thread:" ++ Protocol.conversationIdToString thread.conversation
+
+
+listSource : String
+listSource =
+    "mcp:agents/chats?" ++ Encode.encode 0 (Encode.object [])
+
+
+threadSource : SessionRef -> String
+threadSource session =
+    "mcp:agents/chat?"
+        ++ Encode.encode 0
+            (Encode.object
+                (case session of
+                    GoalSession goal ->
+                        [ ( "goal", Encode.string (Protocol.goalIdToString goal.goal) ) ]
+
+                    ThreadSession thread ->
+                        [ ( "thread", Encode.string (Protocol.conversationIdToString thread.conversation) ) ]
+                )
+            )
+
+
+sources : Model -> List String
+sources model =
+    case model.pane of
+        Showing shown ->
+            [ listSource, threadSource shown.session ]
+
+        Unpicked ->
+            [ listSource ]
+
+        Fresh _ ->
+            [ listSource ]
+
+
+changed : { source : String, value : Decode.Value } -> Model -> Maybe Model
+changed source model =
+    if source.source == listSource then
+        Maybe.map (\rows -> { model | rows = rows }) (Result.toMaybe (Decode.decodeValue (Decode.field "chats" (Decode.list Protocol.chatRowDecoder)) source.value))
+
+    else
+        case model.pane of
+            Showing shown ->
+                if source.source == threadSource shown.session then
+                    Maybe.map (\thread -> { model | pane = Showing { shown | thread = Just thread } }) (Result.toMaybe (Decode.decodeValue Protocol.chatThreadDecoder source.value))
+
+                else
+                    Nothing
+
+            _ ->
+                Nothing
+
+
+picked : SessionRef -> Model -> Model
+picked session model =
     let
-        picked =
-            case drawn.talk of
-                Just (Talking talking) ->
-                    Just talking.id
+        kept =
+            case model.pane of
+                Showing shown ->
+                    if shown.session == session then
+                        shown.thread
+
+                    else
+                        Nothing
+
+                _ ->
+                    Nothing
+    in
+    { model | pane = Showing { session = session, thread = kept, saying = Writing } }
+
+
+started : Model -> Model
+started model =
+    { model | pane = Fresh Writing }
+
+
+wrote : String -> Model -> Model
+wrote text model =
+    { model | draft = text }
+
+
+say : Model -> Maybe ( Model, Protocol.Command )
+say model =
+    let
+        text =
+            String.trim model.draft
+
+        sent session =
+            Protocol.ChatSay { text = text, session = session }
+    in
+    if String.isEmpty text then
+        Nothing
+
+    else
+        Just
+            (case model.pane of
+                Showing shown ->
+                    case Maybe.map .state shown.thread of
+                        Just (ChatNeedsYou asked) ->
+                            if List.isEmpty asked.options then
+                                ( { model | draft = "", answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
+
+                            else
+                                ( { model | draft = "", pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
+
+                        _ ->
+                            ( { model | draft = "", pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
+
+                Unpicked ->
+                    ( { model | draft = "", pane = Fresh (Sending text) }, sent Nothing )
+
+                Fresh _ ->
+                    ( { model | draft = "", pane = Fresh (Sending text) }, sent Nothing )
+            )
+
+
+opened : SessionRef -> Model -> Model
+opened session model =
+    case model.pane of
+        Fresh (Sending _) ->
+            picked session model
+
+        Showing shown ->
+            case shown.saying of
+                Sending _ ->
+                    if shown.session == session then
+                        { model | pane = Showing { shown | saying = Writing } }
+
+                    else
+                        picked session model
+
+                _ ->
+                    model
+
+        _ ->
+            model
+
+
+refused : Refusal -> Model -> Maybe Model
+refused refusal model =
+    case model.pane of
+        Fresh (Sending text) ->
+            Just { model | pane = Fresh (Refused text refusal) }
+
+        Showing shown ->
+            case shown.saying of
+                Sending text ->
+                    Just { model | pane = Showing { shown | saying = Refused text refusal } }
 
                 _ ->
                     Nothing
 
-        open =
-            Maybe.andThen (\id -> Maybe.andThen (\thread -> if thread.id == id then Just thread else Nothing) drawn.thread) picked
+        _ ->
+            Nothing
 
-        stateOf thread =
-            case ( thread.pending, List.head (List.reverse thread.turns) ) of
-                ( Just _, _ ) ->
-                    ( Ui.Os.Busy, "◐ working" )
 
-                ( Nothing, Just { body } ) ->
-                    case body of
-                        Unanswered _ ->
-                            ( Ui.Os.Bad, "✕ not answered" )
+back : Model -> Model
+back model =
+    { model | pane = Unpicked }
 
-                        Answered _ ->
-                            ( Ui.Os.Good, "✓ answered" )
 
-                        Said _ ->
-                            ( Ui.Os.Busy, "◐ asked" )
+told : Model -> Model
+told model =
+    case model.pane of
+        Fresh (Sending _) ->
+            { model | pane = Fresh Writing }
 
-                ( Nothing, Nothing ) ->
-                    ( Ui.Os.Quiet, "○ empty" )
+        Showing shown ->
+            case shown.saying of
+                Sending _ ->
+                    { model | pane = Showing { shown | saying = Writing } }
 
-        row found =
-            let
-                ( tone, word ) =
-                    Maybe.withDefault
-                        ( Ui.Os.Quiet
-                        , "○ "
-                            ++ String.fromInt found.turns
-                            ++ (if found.turns == 1 then
-                                    " turn"
+                _ ->
+                    model
 
-                                else
-                                    " turns"
-                               )
-                        )
-                        (Maybe.map stateOf (Maybe.andThen (\thread -> if thread.id == found.id then Just thread else Nothing) open))
-            in
-            { key = found.id, title = found.title, tone = tone, word = word }
+        _ ->
+            model
+
+
+trusted : Model -> Model
+trusted model =
+    case model.pane of
+        Fresh (Refused text _) ->
+            { model | pane = Fresh Writing, draft = text }
+
+        Showing shown ->
+            case shown.saying of
+                Refused text _ ->
+                    { model | pane = Showing { shown | saying = Writing }, draft = text }
+
+                _ ->
+                    model
+
+        _ ->
+            model
+
+
+answered : String -> String -> Model -> Model
+answered decision choice model =
+    { model | answering = ( decision, choice ) :: model.answering }
+
+
+view : (Event -> msg) -> { chats : Model, home : List String } -> List (Html msg)
+view event drawn =
+    let
+        model =
+            drawn.chats
+
+        standing state =
+            case state of
+                ChatNeedsYou _ ->
+                    Ui.Chat.NeedsYou
+
+                ChatWorking _ ->
+                    Ui.Chat.Working
+
+                ChatDone ->
+                    Ui.Chat.Done
+
+                ChatFailed ->
+                    Ui.Chat.Failed
+
+                ChatIdle ->
+                    Ui.Chat.Idle
 
         faultText fault =
             case fault of
@@ -96,50 +316,160 @@ view event drawn =
                 AskCrashed crashed ->
                     "it broke while it worked: " ++ crashed.reason
 
-        turn found =
-            case found.body of
-                Said said ->
-                    Ui.Chat.You { turn = Just found.id, text = said.text }
-                        :: (if List.isEmpty said.steps then
-                                []
+        entry found =
+            case found of
+                ChatSaid said ->
+                    Ui.Chat.You said.text
 
-                            else
-                                [ Ui.Chat.Steps { turn = Nothing, tone = Ui.Os.Good, text = String.join " · " (List.map (\step -> "✓ " ++ step) said.steps) } ]
-                           )
+                ChatAnswered answer ->
+                    Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text)
 
-                Answered answered ->
-                    [ Ui.Chat.Answer { turn = found.id, body = Markdown.view (\_ -> Nothing) answered.text } ]
+                ChatSteps steps ->
+                    Ui.Chat.Finished steps.steps
 
-                Unanswered fault ->
-                    [ Ui.Chat.Steps { turn = Just found.id, tone = Ui.Os.Bad, text = "✕ Not answered: " ++ faultText fault } ]
+                ChatUnanswered unanswered ->
+                    Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault)
 
-        working text =
-            Ui.Chat.Steps { turn = Nothing, tone = Ui.Os.Busy, text = "◐ " ++ text }
+                ChatMade made ->
+                    let
+                        name =
+                            Protocol.widgetIdToString made.widget
 
-        turns =
-            case ( drawn.talk, open ) of
-                ( Just (Talking _), Just shown ) ->
-                    List.concatMap turn shown.turns
-                        ++ Maybe.withDefault [] (Maybe.map (\pending -> [ working (Maybe.withDefault "Reading the project" (List.head (List.reverse pending.steps))) ]) shown.pending)
+                        tile =
+                            "tab:doc:widget:" ++ name
+                    in
+                    Ui.Chat.Made
+                        { name = name
+                        , pin =
+                            Maybe.withDefault (Ui.Chat.OffHome (event (Pinned tile)))
+                                (Maybe.map (\_ -> Ui.Chat.OnHome (event (Unpinned tile))) (List.head (List.filter ((==) tile) drawn.home)))
+                        }
 
-                ( Just (Talking _), Nothing ) ->
-                    [ working "Opening the thread" ]
+        stood state =
+            case state of
+                ChatNeedsYou asked ->
+                    let
+                        id =
+                            Protocol.decisionIdToString asked.decision
+                    in
+                    Maybe.withDefault
+                        [ Ui.Chat.Decision
+                            { id = id
+                            , question = asked.question
+                            , choices = List.map (\option -> { label = option, onPress = event (Answered id option) }) (List.take 3 asked.options)
+                            }
+                        ]
+                        (Maybe.map (\( _, choice ) -> [ Ui.Chat.You choice, Ui.Chat.Doing "Sending your answer" ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
 
-                ( Just (Starting question), _ ) ->
-                    [ Ui.Chat.You { turn = Nothing, text = question }, working "Starting a read-only session" ]
+                ChatWorking working ->
+                    [ Ui.Chat.Doing (Maybe.withDefault "Starting" working.step) ]
 
-                ( Nothing, _ ) ->
-                    [ Ui.Chat.Invitation "What should we look into? Ask about the project; the answer reads the code and changes nothing." ]
+                ChatDone ->
+                    []
+
+                ChatFailed ->
+                    []
+
+                ChatIdle ->
+                    []
+
+        blocked refusal =
+            case refusal of
+                Unconfigured (SetupMissing _) ->
+                    Ui.Chat.Blocked
+                        { title = "No model yet"
+                        , body = "Agents need a model before they start. Save one of these as .teaide/model.json in the project; TeaIDE reads it within seconds. Then send your words again."
+                        , snippets = [ "{\"provider\": \"anthropic\", \"model\": \"claude-opus-5-5\"}", "{\"provider\": \"command\", \"command\": \"claude\", \"args\": [\"-p\"]}" ]
+                        , way = Nothing
+                        }
+
+                Unconfigured (KeyMissing missing) ->
+                    Ui.Chat.Blocked { title = missing.variable ++ " is not set", body = "Export it in the shell you start TeaIDE from, then start TeaIDE again.", snippets = [], way = Nothing }
+
+                Unconfigured SetupUntrusted ->
+                    Ui.Chat.Blocked { title = "This folder is not trusted yet", body = "TeaIDE reads the project's model file once you trust the folder.", snippets = [], way = Nothing }
+
+                Unconfigured (SetupUnreadable unreadable) ->
+                    Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json could not be read: " ++ unreadable.report, snippets = [], way = Nothing }
+
+                Unconfigured (ProviderUnknown unknown) ->
+                    Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json names a provider TeaIDE does not know: " ++ unknown.provider ++ ".", snippets = [], way = Nothing }
+
+                Unconfigured ProviderMissing ->
+                    Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json names no provider.", snippets = [], way = Nothing }
+
+                Unconfigured CommandMissing ->
+                    Ui.Chat.Blocked { title = "The model file needs a look", body = ".teaide/model.json names the command provider but no command.", snippets = [], way = Nothing }
+
+                Untrusted runs ->
+                    Ui.Chat.Blocked
+                        { title = "This folder is not trusted yet"
+                        , body = "TeaIDE has not run anything from this folder yet. Trusting it lets these run on this computer: " ++ String.join ", " runs ++ "."
+                        , snippets = []
+                        , way = Just { label = "Trust and run", onPress = event (Trusted runs) }
+                        }
+
+                Said words ->
+                    Ui.Chat.Blocked { title = "Not started", body = words, snippets = [], way = Nothing }
+
+        sayingTurns saying =
+            case saying of
+                Writing ->
+                    []
+
+                Sending text ->
+                    [ Ui.Chat.You text, Ui.Chat.Doing "Sending" ]
+
+                Refused text refusal ->
+                    [ Ui.Chat.You text, blocked refusal ]
+
+        invitation =
+            Ui.Chat.Invitation "What should we do? Ask about the project, or tell an agent what to change or make."
+
+        ( title, turns ) =
+            case model.pane of
+                Unpicked ->
+                    ( "New chat", [ invitation ] )
+
+                Fresh Writing ->
+                    ( "New chat", [ invitation ] )
+
+                Fresh saying ->
+                    ( "New chat", sayingTurns saying )
+
+                Showing shown ->
+                    Maybe.withDefault
+                        ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows))), Ui.Chat.Doing "Opening the chat" :: sayingTurns shown.saying )
+                        (Maybe.map (\thread -> ( thread.title, List.map entry thread.entries ++ stood thread.state ++ sayingTurns shown.saying )) shown.thread)
+
+        pickedKey =
+            case model.pane of
+                Showing shown ->
+                    Just (key shown.session)
+
+                _ ->
+                    Nothing
     in
     [ Ui.Chat.view
-        (Maybe.withDefault Ui.Chat.ListShown (Maybe.map (\_ -> Ui.Chat.ThreadShown) drawn.talk))
-        { list = Ui.Chat.list { picked = picked, rows = List.map row drawn.rows, onPick = \id -> event (Picked id), onNew = event Started }
+        (case model.pane of
+            Unpicked ->
+                Ui.Chat.ListShown
+
+            _ ->
+                Ui.Chat.ThreadShown
+        )
+        { list =
+            Ui.Chat.list
+                { picked = pickedKey
+                , rows = List.map (\row -> { key = key row.session, title = row.title, standing = standing row.state, onPick = event (Picked row.session) }) model.rows
+                , onNew = event Started
+                }
         , thread =
             Ui.Chat.thread
-                { title = Maybe.withDefault "New chat" (Maybe.map .title open)
+                { title = title
                 , onBack = event Back
                 , turns = turns
-                , composer = Ui.Chat.composer { draft = drawn.draft, onInput = \text -> event (Wrote text), onSend = event Sent }
+                , composer = Ui.Chat.composer { draft = model.draft, onInput = \text -> event (Wrote text), onSend = event Sent }
                 }
         }
     ]

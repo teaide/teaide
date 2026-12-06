@@ -78,21 +78,21 @@ let kept t id events =
 
 let recall t conversation = Result.to_option (Result.map Chat.Recall.prompt (found t conversation))
 
+let resolved t context =
+  match Assist.Context.parse context with
+  | Error (`Context error) -> Lwt.return_error (Protocol.Context_refused { error = Assist.Context.json_of_error error })
+  | Ok items ->
+      Lwt.map
+        (Result.map_error (fun (`Context error) -> Protocol.Context_refused { error = Assist.Context.json_of_error error }))
+        (Assist.Context.resolve ~project:t.project ~hub:t.hub ~recall:(recall t) t.log items)
+
 let posted t ~author ~context destination text =
   let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
-  let resolved context =
-    match Assist.Context.parse context with
-    | Error (`Context error) -> Lwt.return_error (Protocol.Context_refused { error = Assist.Context.json_of_error error })
-    | Ok items ->
-        Lwt.map
-          (Result.map_error (fun (`Context error) -> Protocol.Context_refused { error = Assist.Context.json_of_error error }))
-          (Assist.Context.resolve ~project:t.project ~hub:t.hub ~recall:(recall t) t.log items)
-  in
   match String.trim text with
   | "" -> Lwt.return_error Protocol.Turn_empty
   | text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
   | text -> (
-      let* context = resolved context in
+      let* context = resolved t context in
       match context with
       | Error problem -> Lwt.return_error problem
       | Ok context -> (
@@ -488,3 +488,25 @@ let watch t ~owner =
     followed (seen + List.length events)
   in
   Lwt.join [ imported (); followed 0 ]
+
+let chats t =
+  Chats.of_events (Log.since t.log 0)
+    (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
+
+let chat_rows t = `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json (Chats.rows (chats t)))) ]
+
+let chat t (session : Protocol.session_ref) =
+  Option.to_result
+    ~none:
+      (match session with
+      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
+      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
+    (Option.map Protocol.chat_thread_to_json (Chats.shown (chats t) session))
+
+let started t ~by (Protocol.Conversation_id key as conversation) text =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok _ ->
+      Lwt.map
+        (fun context -> Result.bind context (fun context -> Agents.start t.agents ~context ~by:(Some by) text))
+        (resolved t (`List [ `Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] ]))
