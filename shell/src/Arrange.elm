@@ -1,6 +1,6 @@
-module Arrange exposing (Arrangement, Change(..), Documents, Mark(..), Visibility(..), apply, attach, commit, empty, kept, loaded, marked, maximized, named, picked, placed, placements, size, started, tiled, visibility)
+module Arrange exposing (Arrangement, Change(..), Documents, Edits, Mark(..), Visibility(..), apply, attach, commit, empty, homed, kept, loaded, marked, maximized, named, picked, placed, placements, size, started, tiled, visibility)
 
-{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces, a start screen's groups of tiles) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
+{-| The person's arrangement of a workspace pack: what the shell keeps over the program's defaults, per named layout (each split's pane sizes, which docks and panes show, which item each stack or rail shows, the files marked as viewed in each review, where the person placed views, the maximized pane, a tiled centre's workspaces, a start screen's groups of tiles, the widgets taken off a home screen and put on it) and across layouts (the open documents of this device). The core keeps it in its layout store by person, form of device and device (`core/layout/store.ml`); the shell applies a gesture's changes at once and commits them once per gesture.
 -}
 
 import Dict exposing (Dict)
@@ -34,7 +34,14 @@ type alias Sheet =
     , maximized : Maybe FramePane
     , tiled : Maybe Tiling.Saved
     , start : Maybe Mosaic.Mosaic
+    , home : Maybe Edits
     }
+
+
+{-| What the person changed on a home screen: the widgets they took off it, and the ones they put on it, in order.
+-}
+type alias Edits =
+    { hidden : List String, added : List Mosaic.Tile }
 
 
 {-| The documents open in the centre: each group's tab keys and the shown one, and the focused group.
@@ -62,6 +69,7 @@ type Change
     | Reset
     | Tiled Tiling.Saved
     | Started Mosaic.Mosaic
+    | Homed Edits
 
 
 empty : Arrangement
@@ -73,7 +81,7 @@ apply : String -> Change -> Arrangement -> Arrangement
 apply layout change arrangement =
     let
         blank =
-            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing, tiled = Nothing, start = Nothing }
+            { sizes = Dict.empty, shown = Dict.empty, picks = Dict.empty, marks = Dict.empty, placed = Dict.empty, maximized = Nothing, tiled = Nothing, start = Nothing, home = Nothing }
 
         sheet edit =
             { arrangement | sheets = Dict.insert layout (edit (Maybe.withDefault blank (Dict.get layout arrangement.sheets))) arrangement.sheets }
@@ -129,6 +137,9 @@ apply layout change arrangement =
         Started mosaic ->
             sheet (\found -> { found | start = Just mosaic })
 
+        Homed edits ->
+            sheet (\found -> { found | home = Just edits })
+
 
 kept : String -> String -> Arrangement -> Encode.Value
 kept layout split arrangement =
@@ -181,6 +192,11 @@ placed layout view arrangement =
 started : String -> Arrangement -> Maybe Mosaic.Mosaic
 started layout arrangement =
     Maybe.andThen .start (Dict.get layout arrangement.sheets)
+
+
+homed : String -> Arrangement -> Maybe Edits
+homed layout arrangement =
+    Maybe.andThen .home (Dict.get layout arrangement.sheets)
 
 
 tiled : String -> Arrangement -> Maybe Tiling.Saved
@@ -255,28 +271,15 @@ commit at changes =
                                             { name = group.name
                                             , tiles =
                                                 List.map
-                                                    (\tile ->
-                                                        { key = tile.key
-                                                        , size =
-                                                            case tile.size of
-                                                                Mosaic.Small ->
-                                                                    TileSmall
-
-                                                                Mosaic.Medium ->
-                                                                    TileMedium
-
-                                                                Mosaic.Wide ->
-                                                                    TileWide
-
-                                                                Mosaic.Large ->
-                                                                    TileLarge
-                                                        }
-                                                    )
+                                                    (\tile -> { key = tile.key, size = tileSize tile.size })
                                                     group.tiles
                                             }
                                         )
                                         (Mosaic.groups mosaic)
                                 }
+
+                        Homed edits ->
+                            LayoutHome { hidden = edits.hidden, added = List.map (\tile -> { key = tile.key, size = tileSize tile.size }) edits.added }
 
                         Tiled saved ->
                             LayoutTiled
@@ -416,23 +419,7 @@ loaded arranged =
                                                 { name = group.name
                                                 , tiles =
                                                     List.map
-                                                        (\tile ->
-                                                            { key = tile.key
-                                                            , size =
-                                                                case tile.size of
-                                                                    TileSmall ->
-                                                                        Mosaic.Small
-
-                                                                    TileMedium ->
-                                                                        Mosaic.Medium
-
-                                                                    TileWide ->
-                                                                        Mosaic.Wide
-
-                                                                    TileLarge ->
-                                                                        Mosaic.Large
-                                                            }
-                                                        )
+                                                        (\tile -> { key = tile.key, size = mosaicSize tile.size })
                                                         group.tiles
                                                 }
                                             )
@@ -440,6 +427,7 @@ loaded arranged =
                                         )
                                 )
                                 sheet.start
+                      , home = Maybe.map (\kept -> { hidden = kept.hidden, added = List.map (\tile -> { key = tile.key, size = mosaicSize tile.size }) kept.added }) sheet.home
                       }
                     )
                 )
@@ -452,3 +440,35 @@ loaded arranged =
 size : String -> String -> String -> Arrangement -> Maybe Int
 size layout split pane arrangement =
     Maybe.andThen (\found -> Maybe.andThen (Dict.get pane) (Dict.get split found.sizes)) (Dict.get layout arrangement.sheets)
+
+
+tileSize : Mosaic.Size -> TileSize
+tileSize size =
+    case size of
+        Mosaic.Small ->
+            TileSmall
+
+        Mosaic.Medium ->
+            TileMedium
+
+        Mosaic.Wide ->
+            TileWide
+
+        Mosaic.Large ->
+            TileLarge
+
+
+mosaicSize : TileSize -> Mosaic.Size
+mosaicSize size =
+    case size of
+        TileSmall ->
+            Mosaic.Small
+
+        TileMedium ->
+            Mosaic.Medium
+
+        TileWide ->
+            Mosaic.Wide
+
+        TileLarge ->
+            Mosaic.Large
