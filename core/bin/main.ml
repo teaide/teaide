@@ -142,7 +142,7 @@ let () =
                   github = None;
                 }
           in
-          let starters = [ "classic-ide"; "tiled"; "tiles" ] in
+          let starters = [ "classic-ide"; "tiled"; "tiles"; "home" ] in
           let members () =
             let owner = Team.Door.owner door in
             List.map

@@ -129,6 +129,9 @@ documentKey ref =
             Widget.ProjectsRef ->
                 Just "doc:projects"
 
+            Widget.StoreRef ->
+                Just "doc:store"
+
             Widget.NewestReviewRef ->
                 Nothing
 
@@ -155,6 +158,9 @@ reference key =
 
             "tab:doc:projects" ->
                 Just Widget.ProjectsRef
+
+            "tab:doc:store" ->
+                Just Widget.StoreRef
 
             _ ->
                 if String.startsWith "tab:" key && not (String.contains ":" (String.dropLeft 4 key)) then

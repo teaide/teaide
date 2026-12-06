@@ -351,13 +351,23 @@ startScreenDecoder =
         (\groups ->  { groups = groups })
         (Decode.field "groups" (Decode.list startGroupDecoder))
 
+type alias HomeEdits =
+    { hidden : List String, added : List StartTile }
+
+homeEditsDecoder : Decode.Decoder HomeEdits
+homeEditsDecoder =
+    Decode.map2
+        (\hidden added ->  { hidden = hidden, added = added })
+        (Decode.field "hidden" (Decode.list Decode.string))
+        (Decode.field "added" (Decode.list startTileDecoder))
+
 type alias LayoutSheet =
-    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen }
+    { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen, home : Maybe HomeEdits }
 
 layoutSheetDecoder : Decode.Decoder LayoutSheet
 layoutSheetDecoder =
     (Decode.succeed
-        (\name sizes shown picks marks placed maximized tiled start ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized, tiled = tiled, start = start })
+        (\name sizes shown picks marks placed maximized tiled start home ->  { name = name, sizes = sizes, shown = shown, picks = picks, marks = marks, placed = placed, maximized = maximized, tiled = tiled, start = start, home = home })
         |> Decode.map2 (|>) (Decode.field "name" Decode.string)
         |> Decode.map2 (|>) (Decode.field "sizes" (Decode.list splitSizesDecoder))
         |> Decode.map2 (|>) (Decode.field "shown" (Decode.list paneShownDecoder))
@@ -367,6 +377,7 @@ layoutSheetDecoder =
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "maximized" (Decode.nullable framePaneDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "tiled" (Decode.nullable tileTilingDecoder), Decode.succeed Nothing ])
         |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "start" (Decode.nullable startScreenDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "home" (Decode.nullable homeEditsDecoder), Decode.succeed Nothing ])
     )
 
 type alias TabDocuments =
@@ -3798,6 +3809,7 @@ type LayoutChange
     | LayoutMaximized { pane : FramePane }
     | LayoutTiled { spaces : List TileSpace, current : Int }
     | LayoutStart { groups : List StartGroup }
+    | LayoutHome { hidden : List String, added : List StartTile }
     | LayoutRestored
     | LayoutReset
 
@@ -3864,6 +3876,12 @@ layoutChangeDecoder =
                         Decode.map
                             (\groups -> LayoutStart { groups = groups })
                             (Decode.field "groups" (Decode.list startGroupDecoder))
+
+                    "home" ->
+                        Decode.map2
+                            (\hidden added -> LayoutHome { hidden = hidden, added = added })
+                            (Decode.field "hidden" (Decode.list Decode.string))
+                            (Decode.field "added" (Decode.list startTileDecoder))
 
                     "restored" ->
                         Decode.succeed LayoutRestored
@@ -4732,6 +4750,9 @@ encodeLayoutChange value =
 
         LayoutStart fields ->
             Encode.object [ ( "tag", Encode.string "start" ), ( "groups", (Encode.list (\item -> (encodeStartGroup item)) fields.groups) ) ]
+
+        LayoutHome fields ->
+            Encode.object [ ( "tag", Encode.string "home" ), ( "hidden", (Encode.list (\item -> Encode.string item) fields.hidden) ), ( "added", (Encode.list (\item -> (encodeStartTile item)) fields.added) ) ]
 
         LayoutRestored ->
             Encode.object [ ( "tag", Encode.string "restored" ) ]

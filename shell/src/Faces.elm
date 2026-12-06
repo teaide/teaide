@@ -183,6 +183,9 @@ face context key size =
                 Widget.ProjectsRef ->
                     Just "tab:doc:projects"
 
+                Widget.StoreRef ->
+                    Just "tab:doc:store"
+
                 Widget.HostedRef name ->
                     Just ("tab:doc:widget:" ++ name)
 
@@ -418,6 +421,9 @@ face context key size =
 
                     "tab:doc:projects" ->
                         { title = "Projects", icon = "folder", tone = Start.Gray, inner = inner "folder" Nothing [], live = [] }
+
+                    "tab:doc:store" ->
+                        { title = "Store", icon = "shopping--bag", tone = Start.Teal, inner = inner "shopping--bag" Nothing [], live = [] }
 
                     _ ->
                         let

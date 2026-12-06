@@ -5297,6 +5297,9 @@ acted act model =
                                     in
                                     revealCode ( { model | code = Code.openDocument "projects" model.code, hosts = hosts }, Cmd.batch (List.map send commands) )
 
+                                ( Widget.StoreRef, _ ) ->
+                                    storeShown (Store.opened Store.Browse model.store) model
+
                                 ( Widget.ThreadRef thread, _ ) ->
                                     update (FromThreads (Threads.Opened thread)) model
 

@@ -376,6 +376,7 @@ type Ref
     | BoardRef
     | GalleryRef
     | ProjectsRef
+    | StoreRef
     | ThreadRef String
 
 
@@ -4379,6 +4380,9 @@ refOf =
 
                         "Projects" ->
                             Decode.succeed ProjectsRef
+
+                        "Store" ->
+                            Decode.succeed StoreRef
 
                         "NewestReview" ->
                             Decode.succeed NewestReviewRef

@@ -11,6 +11,7 @@ type sheet = {
   maximized : Protocol.frame_pane option;
   tiled : Protocol.tile_tiling option;  (** A tiled centre's workspaces. *)
   start : Protocol.start_screen option;  (** A start screen's groups of tiles. *)
+  home : Protocol.home_edits option;  (** The widgets the person took off a home screen and put on it. *)
 }
 
 type sheets = sheet Names.t
@@ -19,7 +20,7 @@ type routed = Sheets of (sheets -> sheets) | Documents of documents
 
 let no_sheets = Names.empty
 let route ~layout (change : Protocol.layout_change) =
-  let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty; placed = Names.empty; maximized = None; tiled = None; start = None } in
+  let blank = { sizes = Names.empty; shown = Names.empty; picks = Names.empty; marks = Names.empty; placed = Names.empty; maximized = None; tiled = None; start = None; home = None } in
   let changed change = Sheets (Names.update layout (fun sheet -> Some (change (Option.value ~default:blank sheet)))) in
   match change with
   | Layout_resized { split; sizes } ->
@@ -81,6 +82,16 @@ let route ~layout (change : Protocol.layout_change) =
                 ([], []) groups))
       in
       changed (fun sheet -> { sheet with start = Some { groups } })
+  | Layout_home { hidden; added } ->
+      let once keys = List.rev (List.fold_left (fun kept key -> if List.mem key kept then kept else key :: kept) [] keys) in
+      let hidden = once hidden in
+      let added =
+        List.rev
+          (List.fold_left
+             (fun kept (tile : Protocol.start_tile) -> if List.mem tile.key hidden || List.exists (fun (other : Protocol.start_tile) -> other.key = tile.key) kept then kept else tile :: kept)
+             [] added)
+      in
+      changed (fun sheet -> { sheet with home = Some { hidden; added } })
   | Layout_arranged { groups; focused } ->
       let once tabs = List.rev (List.fold_left (fun kept tab -> if List.mem tab kept then kept else tab :: kept) [] tabs) in
       let groups =
@@ -110,6 +121,7 @@ let protocol_of_sheets sheets =
         maximized = sheet.maximized;
         tiled = sheet.tiled;
         start = sheet.start;
+        home = sheet.home;
       })
     (Names.bindings sheets)
 
@@ -138,6 +150,7 @@ let sheets_of_json json =
         maximized = sheet.maximized;
         tiled = sheet.tiled;
         start = sheet.start;
+        home = sheet.home;
       } )
   in
   match json with
@@ -167,7 +180,8 @@ let equal_sheets =
       && Names.equal ( = ) a.placed b.placed
       && a.maximized = b.maximized
       && a.tiled = b.tiled
-      && a.start = b.start)
+      && a.start = b.start
+      && a.home = b.home)
 
 let picks sheets ~layout = Option.fold ~none:[] ~some:(fun sheet -> Names.bindings sheet.picks) (Names.find_opt layout sheets)
 
@@ -185,7 +199,8 @@ let rebuilt sheets ~layout =
       @ List.map (fun (view, place) -> Protocol.Layout_placed { view; place }) (Names.bindings sheet.placed)
       @ Option.fold ~none:[] ~some:(fun pane -> [ Protocol.Layout_maximized { pane } ]) sheet.maximized
       @ Option.fold ~none:[] ~some:(fun (tiled : Protocol.tile_tiling) -> [ Protocol.Layout_tiled { spaces = tiled.spaces; current = tiled.current } ]) sheet.tiled
-      @ Option.fold ~none:[] ~some:(fun (start : Protocol.start_screen) -> [ Protocol.Layout_start { groups = start.groups } ]) sheet.start)
+      @ Option.fold ~none:[] ~some:(fun (start : Protocol.start_screen) -> [ Protocol.Layout_start { groups = start.groups } ]) sheet.start
+      @ Option.fold ~none:[] ~some:(fun (home : Protocol.home_edits) -> [ Protocol.Layout_home { hidden = home.hidden; added = home.added } ]) sheet.home)
     (Names.find_opt layout sheets)
 
 let restoring ~before ~after =

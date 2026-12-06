@@ -13,7 +13,7 @@ type shown = Shown | Hidden
 type dock = { grid : grid option; size : int; shown : shown }
 
 (** A document of the centre. *)
-type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects
+type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects | Store
 
 (** How a tiled layout turns the order of the tiles into splits. *)
 type tiler = Dwindle | Master | Even

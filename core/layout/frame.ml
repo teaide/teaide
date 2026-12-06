@@ -2,7 +2,7 @@ type axis = Across | Down
 type grid = Split of axis * (int * grid) * (int * grid) * (int * grid) list | Stack of string list * string * string list
 type shown = Shown | Hidden
 type dock = { grid : grid option; size : int; shown : shown }
-type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects
+type ref_ = File of string | Line of string * int | Review of string | Newest_review | Hosted of string | Agents_board | Gallery | Projects | Store
 type tiler = Dwindle | Master | Even
 type tiling = Tiled of tiler * axis | Monocle of tiler * axis
 type tile = View_tile of string | Document_tile of ref_
@@ -50,6 +50,7 @@ let ref_of_wire json =
   | `String "AgentsBoard" -> Ok Agents_board
   | `String "Gallery" -> Ok Gallery
   | `String "Projects" -> Ok Projects
+  | `String "Store" -> Ok Store
   | other -> misshaped "a document" other
 
 let of_wire json =
@@ -186,6 +187,7 @@ let to_wire t =
     | Agents_board -> `String "AgentsBoard"
     | Gallery -> `String "Gallery"
     | Projects -> `String "Projects"
+    | Store -> `String "Store"
   in
   let axis = function Across -> `String "Across" | Down -> `String "Down" in
   let tiler = function Dwindle -> `String "Dwindle" | Master -> `String "Master" | Even -> `String "Even" in
@@ -296,6 +298,7 @@ let to_elm ~pack ~name t =
     | Agents_board -> "AgentsBoard"
     | Gallery -> "Gallery"
     | Projects -> "Projects"
+    | Store -> "Store"
   in
   let listed items = match items with [] -> "[]" | items -> "[ " ^ String.concat ", " items ^ " ]" in
   let pin = function

@@ -64,3 +64,14 @@
  (action
   (run %{test} ../../../packs/classic-ide/ClassicIde.elm))
  (libraries pbt layers widgets yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_coverage_home)
+ (modules pbt_coverage_home)
+ (deps ../../../packs/home/Home.elm)
+ (action
+  (run %{test} ../../../packs/home/Home.elm))
+ (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(rule
+ (copy pbt_coverage.ml pbt_coverage_home.ml))

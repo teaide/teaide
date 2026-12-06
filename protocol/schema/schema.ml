@@ -101,6 +101,7 @@ let protocol =
         { name = "start_tile"; fields = [ field "key" String; field "size" (Variant "tile_size") ] };
         { name = "start_group"; fields = [ field "name" String; field "tiles" (List (Record "start_tile")) ] };
         { name = "start_screen"; fields = [ field "groups" (List (Record "start_group")) ] };
+        { name = "home_edits"; fields = [ field "hidden" (List String); field "added" (List (Record "start_tile")) ] };
         {
           name = "layout_sheet";
           fields =
@@ -114,6 +115,7 @@ let protocol =
               field "maximized" (Option (Variant "frame_pane"));
               field "tiled" (Option (Record "tile_tiling"));
               field "start" (Option (Record "start_screen"));
+              field "home" (Option (Record "home_edits"));
             ];
         };
         { name = "tab_documents"; fields = [ field "groups" (List (Record "tab_group")); field "focused" Int ] };
@@ -779,6 +781,7 @@ let protocol =
               named "maximized" "layout_maximized" [ field "pane" (Variant "frame_pane") ];
               named "tiled" "layout_tiled" [ field "spaces" (List (Record "tile_space")); field "current" Int ];
               named "start" "layout_start" [ field "groups" (List (Record "start_group")) ];
+              named "home" "layout_home" [ field "hidden" (List String); field "added" (List (Record "start_tile")) ];
               named "restored" "layout_restored" [];
               named "reset" "layout_reset" [];
             ];

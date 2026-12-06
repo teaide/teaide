@@ -1334,6 +1334,9 @@ saved current arrangement center =
                 Widget.ProjectsRef ->
                     Encode.string "Projects"
 
+                Widget.StoreRef ->
+                    Encode.string "Store"
+
                 Widget.NewestReviewRef ->
                     Encode.string "NewestReview"
 
