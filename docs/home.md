@@ -133,6 +133,8 @@ The same model on a phone, at full parity:
 6. **H5, the phone.** The same pack at 390: a tray, a 2-column grid, a swipe up for the switcher.
 7. **H6, the Store contract check** at install.
 
+**Next after H3: the model, in Settings (decided 2026-12-06).** Today a project's model is a hand-written `.teaide/model.json`, and the home screen has no way to pick one. Settings becomes a built-in app, an iPhone-style list of sheets: Model (Claude Code via `claude -p`, an Anthropic model with its key, Replay), keys, budgets, trust. A small model chip at the home prompt and the Chats composer shows who answers and opens that sheet. Chats' "No model yet" blocker links to it instead of showing JSON.
+
 ## 9. Open questions
 
 - **How to reach everything that is not in the dock.** Candidates, which can combine: words or ⌘K ("open the terminal"), an "Everything" icon at the end of the dock, the IDE suggesting what you often open at this time or in this project.
