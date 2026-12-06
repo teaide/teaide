@@ -256,6 +256,43 @@ const geometry = () => {
       }
     return problems;
   };
+const widgetApp = async (tab, width, height) => {
+  await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
+  await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
+  await tab.waitForTimeout(900);
+  const app = await tab.evaluate(() => {
+    const surface = document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+    if (!surface) return { missing: true };
+    const slot = document.querySelector(".hs-app-slot").getBoundingClientRect();
+    const controls = "cds-select, cds-dropdown, cds-button, cds-icon-button, cds-textarea, x-editor";
+    const shown = (element) => {
+      const box = element.getBoundingClientRect();
+      return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility !== "hidden";
+    };
+    const said = (element) => [...element.childNodes].some((node) => node.nodeType === Node.TEXT_NODE && node.textContent.trim() !== "");
+    const pieces = [];
+    const gather = (node) => {
+      for (const element of node.children) {
+        if (element.matches(controls)) {
+          if (shown(element)) pieces.push(element);
+          continue;
+        }
+        if (said(element) && shown(element)) pieces.push(element);
+        if (element.shadowRoot) gather(element.shadowRoot);
+        gather(element);
+      }
+    };
+    gather(surface);
+    const name = (element) => `${element.tagName.toLowerCase()} "${(element.getAttribute("label") ?? element.textContent).trim().slice(0, 24)}"`;
+    const boxes = pieces.map((element) => element.getBoundingClientRect());
+    const overlaps = [];
+    boxes.forEach((p, i) => boxes.forEach((q, j) => j > i && !pieces[i].contains(pieces[j]) && !pieces[j].contains(pieces[i]) && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1 && overlaps.push(`${name(pieces[i])} / ${name(pieces[j])}`)));
+    const box = surface.getBoundingClientRect();
+    return { pieces: pieces.length, gap: Math.round(boxes[0].top - slot.top), right: Math.round(Math.max(box.right, ...boxes.map((found) => found.right)) - innerWidth), wide: document.documentElement.scrollWidth - innerWidth, overlaps };
+  });
+  check(`${width}×${height}: a widget app (QueryLab: two selects in a toolbar, an editor beside a second column) starts at the top under the bar, fits the width, and no two of its controls or texts overlap`, !app.missing && app.pieces >= 8 && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
+  if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
+};
 for (const [width, height] of widths) {
   const phone = width < 768;
   const view = await browser.newContext({ viewport: { width, height }, hasTouch: phone || width <= 1180, isMobile: phone, deviceScaleFactor: 2, colorScheme: "dark" });
@@ -294,22 +331,7 @@ for (const [width, height] of widths) {
   check(`${width}: ${width < 768 ? 2 : width < 1024 ? 3 : 4} columns`, columns === (width < 768 ? 2 : width < 1024 ? 3 : 4), String(columns));
   if ([390, 820, 1440].includes(width) && shots) await tab.screenshot({ path: join(shots, `F-page2-${width}.png`) });
   if ([390, 820, 1440].includes(width)) {
-    await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
-    await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
-    await tab.waitForTimeout(900);
-    const app = await tab.evaluate(() => {
-      const surface = document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
-      if (!surface) return { missing: true };
-      const slot = document.querySelector(".hs-app-slot").getBoundingClientRect();
-      const controls = [...surface.querySelectorAll("cds-select, cds-textarea, p")].filter((element) => element.getBoundingClientRect().height > 0);
-      const boxes = controls.map((element) => element.getBoundingClientRect());
-      const overlaps = [];
-      boxes.forEach((p, i) => boxes.forEach((q, j) => j > i && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1 && overlaps.push(`${controls[i].tagName}/${controls[j].tagName}`)));
-      const box = surface.getBoundingClientRect();
-      return { gap: Math.round(boxes[0].top - slot.top), right: Math.round(Math.max(box.right, ...boxes.map((found) => found.right)) - innerWidth), wide: document.documentElement.scrollWidth - innerWidth, overlaps };
-    });
-    check(`${width}: a widget app (QueryLab) starts at the top under the bar, fits the width, and no two of its controls overlap`, !app.missing && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
-    if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
+    await widgetApp(tab, width, height);
     if (phone) await tab.locator(".hs-indicator").click();
     else await tab.locator("[data-start-home]").click();
     await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).catch(() => {});
@@ -358,6 +380,17 @@ for (const [width, height] of widths) {
     await tab.locator('.hs-banner [data-answer="Allow"]').click();
     check("Allow in the banner answers the consent in place: the banner leaves", await tab.waitForFunction(() => !document.querySelector('.hs-banner[data-held^="consent:"]'), null, { timeout: 15000 }).then(() => true, () => false));
   }
+  await view.close();
+}
+{
+  const view = await browser.newContext({ viewport: { width: 1288, height: 560 }, deviceScaleFactor: 2, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`1288: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  await tab.locator(".hs-dot").nth(1).click();
+  await tab.waitForTimeout(700);
+  await widgetApp(tab, 1288, 560);
   await view.close();
 }
 
