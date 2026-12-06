@@ -8,12 +8,14 @@ module Desktop exposing
     , Frame
     , Grid(..)
     , Group
+    , HomeScreen
     , HeaderItem(..)
     , Indicator(..)
     , Kind(..)
     , Layout
     , Mark(..)
     , Modifier(..)
+    , Page
     , Pin(..)
     , Pinned
     , Rule
@@ -31,6 +33,8 @@ module Desktop exposing
     , When(..)
     , dock
     , hidden
+    , page
+    , paged
     )
 
 {-| A workspace pack's desktop: the views it offers, the named layouts that place them (the first is the default), the status bar, the header, the palette's commands, the key bindings and the rules that place views when something happens. The shell draws it, keeps the person's arrangement (sizes, shown views, open documents) on top, and runs every resize, switch and drag itself; the program only says what exists and where it starts.
@@ -176,7 +180,7 @@ type Shown
     | Hidden
 
 
-{-| The centre: the documents it opens the first time the person comes (the last one in front), the documents with a view of the desktop filling the centre while none is open (a start surface: the start prompt, the projects, the setup), a canvas: a view that always fills the centre while the documents live in the code panel to its left (the dock `"code"`, hidden until the person summons it or goes to a definition), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, or a start screen: groups of live tiles, each opening its thing full screen.
+{-| The centre: the documents it opens the first time the person comes (the last one in front), the documents with a view of the desktop filling the centre while none is open (a start surface: the start prompt, the projects, the setup), a canvas: a view that always fills the centre while the documents live in the code panel to its left (the dock `"code"`, hidden until the person summons it or goes to a definition), tiles: the whole centre a tiling of views and documents over workspaces, as a tiling window manager has them, a start screen: groups of live tiles, each opening its thing full screen, or a home screen: a dock and pages of widgets (docs/home.md).
 -}
 type Center
     = Documents (List Ref)
@@ -184,6 +188,19 @@ type Center
     | Canvas String
     | Tiles (List Space)
     | Start (List Group)
+    | Home HomeScreen
+
+
+{-| A home screen: the dock's apps in order, and the pages of widgets after the first (the first page is the prompt, and an agent's decision card when one needs the person).
+-}
+type alias HomeScreen =
+    { dock : List Pin, pages : List Page }
+
+
+{-| A page of widgets on a grid four cells wide and three high, each widget in order in the first place it fits, read row by row: a small widget is one cell, a medium one cell wide and two high, a wide one (an agent) two wide and one high, a large one (a decision card) two by two. Built only by `page` and `paged`, so no page holds more than its cells.
+-}
+type Page
+    = Page (List Pinned)
 
 
 {-| A group of live tiles on a start screen: its header and its tiles in order (the start screen packs them on its grid in this order).
@@ -310,3 +327,55 @@ hidden : Dock -> Dock
 hidden placed =
     { placed | shown = Hidden }
 
+
+page : List Pinned -> Maybe Page
+page widgets =
+    let
+        spots =
+            List.concatMap (\y -> List.map (\x -> ( x, y )) (List.range 0 3)) (List.range 0 2)
+
+        covered ( x, y ) size =
+            let
+                ( wide, high ) =
+                    case size of
+                        Widget.Small ->
+                            ( 1, 1 )
+
+                        Widget.Medium ->
+                            ( 1, 2 )
+
+                        Widget.Wide ->
+                            ( 2, 1 )
+
+                        Widget.Large ->
+                            ( 2, 2 )
+            in
+            List.concatMap (\down -> List.map (\across -> ( x + across, y + down )) (List.range 0 (wide - 1))) (List.range 0 (high - 1))
+
+        placed pinned taken =
+            Maybe.andThen
+                (\cells ->
+                    Maybe.map (\more -> more ++ cells)
+                        (List.head
+                            (List.filter (List.all (\( x, y ) -> x < 4 && y < 3 && not (List.member ( x, y ) cells)))
+                                (List.map (\spot -> covered spot pinned.size) spots)
+                            )
+                        )
+                )
+                taken
+    in
+    Maybe.map (\_ -> Page widgets) (List.foldl placed (Just []) widgets)
+
+
+paged : List Pinned -> List Page
+paged widgets =
+    let
+        step pinned filled =
+            case filled of
+                current :: done ->
+                    Maybe.withDefault ([ pinned ] :: current :: done) (Maybe.map (\_ -> (current ++ [ pinned ]) :: done) (page (current ++ [ pinned ])))
+
+                [] ->
+                    [ [ pinned ] ]
+    in
+    List.filterMap page (List.reverse (List.foldl step [] widgets))

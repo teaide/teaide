@@ -39,10 +39,23 @@ type pinned = { pin : pin; size : size }
 (** A group of live tiles on a start screen: its name and its tiles in order. *)
 type group = { name : string; tiles : pinned list }
 
+(** A page of a home screen ([Desktop.Page]): its widgets in order, each in the first place it fits on a grid four
+    cells wide and three high (small 1×1, medium 1×2, wide 2×1, large 2×2); built only by [of_pinned], so no page holds
+    more than its cells. *)
+module Page : sig
+  type t
+
+  val of_pinned : pinned list -> t option
+  val pinned : t -> pinned list
+end
+
+(** A home screen: the dock's apps in order, and the pages of widgets after the first. *)
+type home = { dock : pin list; pages : Page.t list }
+
 (** The centre: documents opened the first time, documents with a view filling the centre while none is open (a start
     surface), a view that always fills it with the documents in the code panel beside it, a tiling of views and
-    documents over workspaces, or a start screen of groups of live tiles. *)
-type center = Documents of ref_ list | Welcome of string | Canvas of string | Tiles of space list | Start of group list
+    documents over workspaces, a start screen of groups of live tiles, or a home screen. *)
+type center = Documents of ref_ list | Welcome of string | Canvas of string | Tiles of space list | Start of group list | Home of home
 
 type t = { rail : string list; foot : string list; left : dock; right : dock; bottom : dock; center : center }
 

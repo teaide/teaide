@@ -1,0 +1,134 @@
+(* The shell's home pages (shell/src/Springboard.elm), interpreted by teagent: the same Elm the compositor compiles
+   builds a page only within its cells, agrees with the core's page (Layout.Frame.Page), flows widgets onto full pages,
+   and draws a page on two, three or four columns with every widget once, inside and apart. *)
+open QCheck2
+
+let mosaic = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
+let springboard = In_channel.with_open_bin Sys.argv.(2) In_channel.input_all
+
+let harness =
+  {elm|module Harness exposing (drawn, pageOf, pagedOf)
+
+import Mosaic
+import Springboard exposing (Columns(..))
+
+
+sized : Int -> Mosaic.Size
+sized code =
+    case modBy 4 code of
+        0 ->
+            Mosaic.Small
+
+        1 ->
+            Mosaic.Medium
+
+        2 ->
+            Mosaic.Wide
+
+        _ ->
+            Mosaic.Large
+
+
+tilesOf : List Int -> List Mosaic.Tile
+tilesOf codes =
+    List.indexedMap (\index code -> { key = String.fromInt index, size = sized code }) codes
+
+
+pageOf : List Int -> Maybe (List Mosaic.Tile)
+pageOf codes =
+    Maybe.map Springboard.tiles (Springboard.page (tilesOf codes))
+
+
+pagedOf : List Int -> List (List Mosaic.Tile)
+pagedOf codes =
+    List.map Springboard.tiles (Springboard.paged (tilesOf codes))
+
+
+drawn : Int -> List Int -> List (List Springboard.Placed)
+drawn columns codes =
+    List.map (Springboard.place (Columns columns)) (Springboard.paged (tilesOf codes))
+|elm}
+
+let program, entries =
+  let entry name = { Value.module_name = "Harness"; name } in
+  let names = [ "pageOf"; "pagedOf"; "drawn" ] in
+  match Lang.compile_modules Lang.Calls.pure [ ("Mosaic", mosaic); ("Springboard", springboard); ("Harness", harness) ] ~entries:(List.map entry names) with
+  | Error report -> failwith report
+  | Ok modules ->
+      let program = Interp.load ~budget:(Each 20_000_000) modules in
+      ( program,
+        List.map
+          (fun name -> match Interp.lookup program (entry name) with Ok (V_closure closure) -> (name, closure) | _ -> failwith ("Harness." ^ name ^ " is not a function"))
+          names )
+
+let called name arguments =
+  let rec go value = function
+    | [] -> Ok value
+    | argument :: rest -> (
+        match value with Value.V_closure closure -> Result.bind (Interp.apply program closure argument) (fun next -> go next rest) | _ -> Error (`Interp (Interp.Stuck "not a function")))
+  in
+  match go (Value.V_closure (List.assoc name entries)) arguments with Ok value -> Wire.json value | Error _ -> failwith ("Harness." ^ name ^ " stopped")
+
+let codes_value codes = Value.V_list (List.map (fun code -> Value.V_number (float_of_int code)) codes)
+let sizes = [| Layout.Frame.Small; Medium; Wide; Large |]
+let names = [| "Small"; "Medium"; "Wide"; "Large" |]
+let pinned codes = List.mapi (fun index code -> { Layout.Frame.pin = View_pin (string_of_int index); size = sizes.(code) }) codes
+let tiles_json codes = `List (List.mapi (fun index code -> `Assoc [ ("key", `String (string_of_int index)); ("size", `String names.(code)) ]) codes)
+let footprint = function "Small" -> (1, 1) | "Medium" -> (1, 2) | "Wide" -> (2, 1) | _ -> (2, 2)
+let codes = Gen.(list_size (int_range 0 16) (int_range 0 3))
+let print = Print.(list int)
+
+let () =
+  Pbt.run
+    [
+      Test.make ~name:"Springboard.page keeps and refuses exactly what the core's page does" ~count:(Pbt.count 500) ~print codes (fun codes ->
+          called "pageOf" [ codes_value codes ]
+          = Option.fold ~none:(`String "Nothing") ~some:(fun _ -> `List [ `String "Just"; tiles_json codes ]) (Layout.Frame.Page.of_pinned (pinned codes)));
+      Test.make ~name:"Springboard.paged keeps every widget once in order, on pages the core accepts, each full before the next" ~count:(Pbt.count 300) ~print codes (fun codes ->
+          match called "pagedOf" [ codes_value codes ] with
+          | `List pages ->
+              let keys page = List.map (fun tile -> int_of_string Yojson.Safe.Util.(to_string (member "key" tile))) (Yojson.Safe.Util.to_list page) in
+              let pages = List.map keys pages in
+              List.concat pages = List.init (List.length codes) Fun.id
+              && List.for_all (fun page -> page <> [] && Option.is_some (Layout.Frame.Page.of_pinned (pinned (List.map (List.nth codes) page)))) pages
+              && fst
+                   (List.fold_left
+                      (fun (fine, before) page ->
+                        ( fine && Option.fold ~none:true ~some:(fun before -> Option.is_none (Layout.Frame.Page.of_pinned (pinned (List.map (List.nth codes) (before @ [ List.hd page ]))))) before,
+                          Some page ))
+                      (true, None) pages)
+          | _ -> false);
+      Test.make ~name:"a page draws on 2, 3 and 4 columns with each widget once, in order, at its size, inside and apart; on 4 it stays within 3 rows"
+        ~count:(Pbt.count 200) ~print codes (fun codes ->
+          List.for_all
+            (fun columns ->
+              match called "drawn" [ Value.V_number (float_of_int columns); codes_value codes ] with
+              | `List pages ->
+                  let placed =
+                    List.map
+                      (fun page ->
+                        List.map
+                          (fun item ->
+                            let field name = Yojson.Safe.Util.(to_int (member name item)) in
+                            (Yojson.Safe.Util.(to_string (member "key" item)), Yojson.Safe.Util.(to_string (member "size" item)), field "x", field "y", field "width", field "height"))
+                          (Yojson.Safe.Util.to_list page))
+                      pages
+                  in
+                  let apart (_, _, ax, ay, aw, ah) (_, _, bx, by, bw, bh) = ax + aw <= bx || bx + bw <= ax || ay + ah <= by || by + bh <= ay in
+                  let rec pairwise = function [] -> true | first :: rest -> List.for_all (apart first) rest && pairwise rest in
+                  List.concat_map (List.map (fun (key, _, _, _, _, _) -> int_of_string key)) placed = List.init (List.length codes) Fun.id
+                  && List.for_all
+                       (fun page ->
+                         pairwise page
+                         && List.for_all
+                              (fun (key, size, x, y, width, height) ->
+                                size = names.(List.nth codes (int_of_string key))
+                                && (width, height) = footprint size
+                                && x >= 0 && y >= 0
+                                && x + width <= columns
+                                && (columns <> 4 || y + height <= 3))
+                              page)
+                       placed
+              | _ -> false)
+            [ 2; 3; 4 ]);
+    ]
