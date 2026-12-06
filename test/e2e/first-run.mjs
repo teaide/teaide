@@ -96,6 +96,7 @@ const opened = async (url, { theme = "g100", viewport = { width: 1440, height: 9
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const target = new URL(url);
+  target.searchParams.set("workspace", "classic-ide");
   target.searchParams.set("theme", theme);
   for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
   await page.goto(target.toString());
@@ -211,7 +212,7 @@ try {
     check("the clone tool asks for a repository's URL", await settled(page, () => /URL/.test(document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "")));
     await page.locator("#start-prompt").fill(`file://${alpha}`);
     await page.locator("#start-prompt").press("Enter");
-    check("Enter clones the repository and opens the new project in the same tab, on its own start", await settled(page, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt'), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
+    check("Enter clones the repository and opens the new project in the same tab, on its own start (the home screen, the default in a project)", await settled(page, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, .wb-home .hs-ask'), null, 120000), page.url().replace(/token=[^&]+/, "token=…"));
     check("the clone is a project of the machine's daemon", existsSync(join(work, "alpha-2", ".git")) || readFileSync(join(home, "projects.json"), "utf8").includes("alpha"), readFileSync(join(home, "projects.json"), "utf8").slice(0, 200));
     await page.context().close();
     const again = await opened(launcherUrl);
@@ -219,7 +220,7 @@ try {
     await again.keyboard.type("@beta");
     await settled(again, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "beta");
     await again.keyboard.press("Enter");
-    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail'), null, 120000));
+    check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail, .wb-home .hs-ask'), null, 120000));
     await again.context().close();
     for (const [said, typed, first, wait] of [
       ["Открой проект and a path opens that folder", `Открой проект ${work}/plain`, "plain", 120000],
@@ -234,7 +235,7 @@ try {
       if (wait === 0) check(said, offered, (await optionTitles(asked)).join());
       else {
         await asked.keyboard.press("Enter");
-        check(said, offered && (await settled(asked, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail'), null, wait)), `${(await optionTitles(asked)).join()} ${asked.url().replace(/token=[^&]+/, "token=…")}`);
+        check(said, offered && (await settled(asked, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail, .wb-home .hs-ask'), null, wait)), `${(await optionTitles(asked)).join()} ${asked.url().replace(/token=[^&]+/, "token=…")}`);
       }
       await asked.context().close();
     }

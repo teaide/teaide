@@ -125,6 +125,7 @@ const opened = async (url, viewport = { width: 1440, height: 900 }) => {
   page.on("pageerror", (error) => consoled.push(String(error)));
   page.on("websocket", (socket) => socket.on("framereceived", (frame) => received.push(String(frame.payload))));
   const target = new URL(url);
+  target.searchParams.set("workspace", "classic-ide");
   target.searchParams.set("theme", "g100");
   await page.goto(target.toString());
   return page;
@@ -226,6 +227,7 @@ try {
     const phone = await context.newPage();
     phone.on("pageerror", (error) => consoled.push(String(error)));
     const target = new URL(url);
+    target.searchParams.set("workspace", "classic-ide");
     target.searchParams.set("arrangement", "mobile");
     target.hash = "#/widgets";
     await phone.goto(target.toString());

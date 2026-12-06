@@ -171,6 +171,7 @@ const opened = async (url, { theme = "g100", width = 1440, height = 900, motion 
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const target = new URL(url);
+  target.searchParams.set("workspace", "classic-ide");
   target.searchParams.set("theme", theme);
   for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
   const began = Date.now();

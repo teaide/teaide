@@ -13,6 +13,7 @@ import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 import { probe } from "./geometry-probe.mjs";
+import { classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -74,7 +75,7 @@ const open = async (width, height) => {
   const context = await browser.newContext({ viewport: { width, height } });
   const opened = await context.newPage();
   opened.on("pageerror", (error) => errors.push(String(error)));
-  await opened.goto(url);
+  await opened.goto(classicIde(url));
   return opened;
 };
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
+import { classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -85,7 +86,7 @@ const page = await (await browser.newContext({ viewport: { width: 1440, height: 
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
 const settled = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
-await page.goto(url);
+await page.goto(classicIde(url));
 await settled(() => document.querySelector(".wb")?.dataset.layout !== undefined, null, 120000);
 await page.locator('cds-header-nav-item[data-mode="Agents"]').click();
 await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents");

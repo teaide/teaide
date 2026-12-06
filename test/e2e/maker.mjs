@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 import { probe } from "./geometry-probe.mjs";
 import { makeSqlgg } from "./fixtures/sqlgg.mjs";
+import { classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -65,7 +66,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const errors = [];
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
 page.on("pageerror", (error) => errors.push(String(error)));
-await page.goto(url);
+await page.goto(classicIde(url));
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 const until = async (probe, timeout = 30000) => {
   const deadline = Date.now() + timeout;
@@ -118,7 +119,7 @@ const made = async (words, name, first) => {
 const opened = async (name, width, height) => {
   const shown = await browser.newPage({ viewport: { width, height } });
   shown.on("pageerror", (error) => errors.push(String(error)));
-  await shown.goto(`${url}&arrangement=mobile#/screen/${name}`);
+  await shown.goto(`${classicIde(url)}&arrangement=mobile#/screen/${name}`);
   await shown.waitForTimeout(1500);
   return shown;
 };
@@ -189,9 +190,9 @@ for (const width of [1440, 390, 320]) {
   const shown = await browser.newPage({ viewport: { width, height: 900 } });
   shown.on("pageerror", (error) => errors.push(String(error)));
   if (width === 1440) {
-    await shown.goto(url);
+    await shown.goto(classicIde(url));
     await shown.locator("#queue-action").click({ timeout: 60000 });
-  } else await shown.goto(`${url}&arrangement=mobile#/item/consent:${rerun?.payload.consent}`);
+  } else await shown.goto(`${classicIde(url)}&arrangement=mobile#/item/consent:${rerun?.payload.consent}`);
   const drawn = await shown.waitForFunction(() => /RETURNING id/.test(document.querySelector(".consent-command")?.innerText ?? ""), null, { timeout: 30000 }).then(() => true, () => false);
   const box = await shown.evaluate(() => {
     const command = document.querySelector(".consent-command");

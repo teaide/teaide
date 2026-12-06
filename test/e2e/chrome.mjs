@@ -1,25 +1,34 @@
 // The chrome a suite drives: the built-in screens (side navigation, the Code screen, the header's command line) or a
 // workspace pack (the Classic IDE pack's rail, documents, agent pane and status bar; the Tiled pack's tiles and status
-// line; the Live tiles pack's start screen). TEAIDE_WORKSPACE=builtin, classic-ide, tiled or tiles asks for one in the address; unset, the shell runs its default and the suite checks that
-// the default is what it expects. Every journey goes through what a person would use in that chrome.
+// line; the Live tiles pack's start screen). TEAIDE_WORKSPACE=builtin, classic-ide, tiled or tiles asks for one; unset, a
+// suite drives the Classic IDE. The shell's own default is the home screen (packs/home), so the address always names the
+// chrome. Every journey goes through what a person would use in that chrome.
 
-const shellDefault = "classic-ide";
+const suitesDefault = "classic-ide";
 const asked = process.env.TEAIDE_WORKSPACE ?? "";
-export const workspace = asked === "" ? shellDefault : asked;
+export const workspace = asked === "" ? suitesDefault : asked;
 export const packed = workspace !== "builtin";
 // The Tiled pack (packs/tiled) has no rail and no header: its tiles and its status line are its whole chrome.
 export const tiled = workspace === "tiled";
 // The Live tiles pack (packs/tiles) is a start screen of live tiles; each opens its thing full screen under a thin bar.
 export const tiles = workspace === "tiles";
-export const mode = `${workspace}${asked === "" ? " (the default)" : ""}`;
+export const mode = `${workspace}${asked === "" ? " (the suites' default)" : ""}`;
 
 // The Classic IDE opens a project on Agents until the person picks a layout; a suite that drives the IDE asks for the
 // Code layout in the address, as a person would pick it once from the Layout menu, unless it asks for none (the
 // workspace's own first layout).
 export const address = (url, { layout = "Code" } = {}) => {
   const parsed = new URL(url);
-  if (asked !== "") parsed.searchParams.set("workspace", asked);
+  parsed.searchParams.set("workspace", workspace);
   if (workspace === "classic-ide" && layout !== "") parsed.searchParams.set("layout", layout);
+  return parsed.toString();
+};
+
+// The address of the Classic IDE pack, for the suites that drive it without the chrome helpers (the shell's default is the
+// home screen).
+export const classicIde = (url) => {
+  const parsed = new URL(url);
+  parsed.searchParams.set("workspace", "classic-ide");
   return parsed.toString();
 };
 

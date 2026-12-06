@@ -71,6 +71,11 @@ const shoot = async (name, target = page) => {
 };
 const shownPage = () => page.evaluate(() => [...document.querySelectorAll(".hs-dot")].findIndex((dot) => dot.classList.contains("hs-dot-current")));
 
+const fresh = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+await fresh.goto(url);
+check("a new person's first load is the home screen: the default workspace is Home", await fresh.waitForFunction(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, { timeout: 60000 }).then(() => true, () => false));
+await fresh.context().close();
+
 await page.goto(`${url}&workspace=home`);
 check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home .hs-prompt-top .hs-ask") && document.querySelectorAll(".hs-dot").length >= 2 && document.querySelectorAll(".hs-dock [data-dock]").length === 5, null, 30000));
 check("the first page is the prompt alone, with no decision", await page.evaluate(() => !document.querySelector(".hs-first .hs-decision") && /Tell an agent what to do/.test(document.querySelector(".hs-prompt-top .hs-ask")?.placeholder ?? "")));
@@ -233,6 +238,9 @@ for (const [width, height] of widths) {
   if (!phone && (await tab.locator(".ch-row[data-chat]").count()) > 0) {
     await tab.locator(".ch-row[data-chat]").first().dispatchEvent("click");
     await tab.waitForFunction(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0, null, { timeout: 10000 }).catch(() => {});
+    await tab.waitForTimeout(600);
+    const bubbles = await tab.evaluate(() => [...document.querySelectorAll(".ch-you")].map((bubble) => `${getComputedStyle(bubble).opacity} ${getComputedStyle(bubble).color}`));
+    check(`${width}: the person's bubbles have settled, opaque and light on dark`, bubbles.length > 0 && bubbles.every((seen) => seen === "1 rgb(244, 244, 244)"), bubbles.join(", "));
   }
   const inChats = await tab.evaluate(geometry);
   check(`${width}×${height}: Chats fits`, inChats.length === 0, inChats.join("; "));

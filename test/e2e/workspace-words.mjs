@@ -14,6 +14,7 @@ import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start, stop } from "./harness.mjs";
+import { classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -101,7 +102,7 @@ const say = async (text) => {
 const committed = (from) => logged("arrangement.committed").filter((event) => event.seq > from);
 const last = () => events().at(-1)?.seq ?? 0;
 
-await page.goto(url);
+await page.goto(classicIde(url));
 check("a project opens on Agents", await settled(() => document.querySelector(".wb")?.dataset.layout === "Agents" && !!document.querySelector('#canvas[data-view="start"] .sp-field'), null, 120000));
 
 // 1. move the explorer right, then Undo
@@ -244,7 +245,7 @@ const seeds = [
 ];
 writeFileSync(join(project, ".teaide/log/events.jsonl"), seeds.map(([kind, payload], at) => JSON.stringify({ seq: last() + at + 1, ts: Date.now() / 1000, session: "s_seed", kind, payload })).join("\n") + "\n", { flag: "a" });
 ({ child, url } = await core());
-await page.goto(url);
+await page.goto(classicIde(url));
 check("the core starts again on the journal with a session, an agent and Mira's comment", await settled(() => !!document.querySelector("#canvas .wb-composer-field, #canvas .sp-field"), null, 60000));
 const unmodelled = (said) => !received().some((turn) => turn.cue?.includes(said));
 done = await say("open the review room");

@@ -7,6 +7,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, existsSync, chmodSync, readFileS
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { classicIde } from "./chrome.mjs";
 
 // Workspace trust against a hostile repository (a fixture in a temp folder, never a real one): it commits every file
 // that could make TeaIDE run its code on open: an integration program in .teaide/integrations.json (also one that
@@ -104,7 +105,7 @@ const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
 const errors = [];
 page.on("pageerror", (error) => errors.push(String(error)));
-await page.goto(first.url.toString());
+await page.goto(classicIde(first.url.toString()));
 const modal = await until(() => page.locator("#trust-folder[open]").isVisible(), 20000);
 check("the shell shows one Carbon modal that asks to trust the folder", modal === true);
 const listed = await page.locator("#trust-folder .trust-runs li").allTextContents().catch(() => []);

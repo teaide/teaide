@@ -219,6 +219,7 @@ try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
   page.on("pageerror", (error) => errors.push(String(error)));
   const address = new URL(url);
+  address.searchParams.set("workspace", "classic-ide");
   address.searchParams.set("alone", "Particles");
   await page.goto(address.toString());
   const frames = () => page.evaluate(() => Number((/Frames (\d+)/.exec(document.body.innerText) ?? [])[1] ?? -1));

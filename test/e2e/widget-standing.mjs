@@ -84,6 +84,7 @@ const opened = async (query) => {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   page.on("pageerror", (error) => errors.push(String(error)));
   const target = new URL(url);
+  target.searchParams.set("workspace", "classic-ide");
   for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
   await page.goto(target.toString());
   return page;

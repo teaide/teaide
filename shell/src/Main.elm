@@ -1087,7 +1087,12 @@ main =
                   , workspace =
                         case flag "workspace" "" of
                             "" ->
-                                Packed "classic-ide"
+                                case flag "launcher" "" of
+                                    "1" ->
+                                        Packed "classic-ide"
+
+                                    _ ->
+                                        Packed "home"
 
                             "builtin" ->
                                 Builtin

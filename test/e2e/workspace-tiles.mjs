@@ -138,6 +138,8 @@ check("the pull request triage's tile counts the open pull requests and the chec
 check("a widget with no live tile of its own gets an automatic summary", await settled(() => (document.querySelector('.st-tile[data-tile="view:widgets"] .st-face')?.innerText ?? "").trim().length > 0, null, 60000));
 check("the terminal's tile reads the live terminal from the start, without opening it", await settled(() => !(document.querySelector('.st-tile[data-tile="view:terminal"] x-tail')?.hasAttribute("data-empty") ?? true), null, 30000));
 const flipped = () => [...document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame')].findIndex((frame) => frame.dataset.flip === "shown");
+// start.js marks a freshly drawn face's frames on its next quarter-second tick, so wait for the first mark
+await settled(() => [...document.querySelectorAll('.st-tile[data-tile="tab:doc:widget:SentryIssues"] .st-frame')].some((frame) => frame.dataset.flip === "shown"), null, 5000);
 const firstShown = await page.evaluate(flipped);
 check(
   "a live tile's frames take turns: one slides up as the next comes, in Carbon's moderate-02",

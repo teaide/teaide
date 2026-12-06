@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-import { builtinOnly } from "./chrome.mjs";
+import { builtinOnly, classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -127,7 +127,7 @@ const opened = async (address) => {
 };
 
 // 1. Source control, a built-in pack's widget: the person's own pick switches the branch at once
-const ide = await opened(url);
+const ide = await opened(classicIde(url));
 const settled = (page, fn, timeout = 15000, arg = null) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 await settled(ide, () => !!document.querySelector(".wb"), 60000);
 const scm = '.wb-view[data-view="scm"]';

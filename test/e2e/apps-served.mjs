@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
-import { builtinOnly } from "./chrome.mjs";
+import { builtinOnly, classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -173,7 +173,7 @@ check(
 await widgets.locator("#w-Cookbook cds-button, #w-Cookbook button", { hasText: "Look" }).first().click();
 check("before any approval scratch: has no plan.txt", await settled(widgets, () => /plan: missing: plan.txt/.test(document.querySelector("#w-Cookbook")?.innerText ?? "")), await card(widgets, "Cookbook"));
 
-const agents = await opened(url);
+const agents = await opened(classicIde(url));
 await settled(agents, () => document.querySelector(".wb")?.dataset.layout === "Agents", null, 120000);
 await agents.locator("#canvas .sp-field").click();
 await agents.keyboard.type("Make a kitchen plan");

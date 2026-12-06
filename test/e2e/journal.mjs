@@ -15,6 +15,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { start } from "./harness.mjs";
 import { probe } from "./geometry-probe.mjs";
+import { classicIde } from "./chrome.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
@@ -101,7 +102,7 @@ const core = () => {
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const opened = async (url, width = 1440) => {
   const page = await (await browser.newContext({ viewport: { width, height: 900 } })).newPage();
-  await page.goto(url);
+  await page.goto(classicIde(url));
   return page;
 };
 const settled = (page, fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);

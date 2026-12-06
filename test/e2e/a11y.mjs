@@ -92,6 +92,7 @@ const opened = async (query, { width = 1440, height = 900, phone = false } = {})
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
   const target = new URL(url);
+  target.searchParams.set("workspace", "classic-ide");
   target.searchParams.set("theme", "g100");
   for (const [key, value] of Object.entries(query)) target.searchParams.set(key, value);
   await page.goto(target.toString());
