@@ -108,17 +108,23 @@ The same model on a phone, at full parity:
 
 ## 8. Steps
 
-1. **Design round 2, on the canvas:**
-   - home: the empty page and a widget page;
-   - an app open: the editor, Slack, QueryLab;
-   - the app switcher;
-   - a Store app in its own style, with our decision card on top;
-   - all of it on the phone.
-2. **The engineering plan,** after the maintainer approves round 2:
-   - the home screen as a factory pack;
-   - today's places wrapped as apps;
-   - the switcher and the system layer;
-   - the Store's contract check.
+**Most of it is already built.** The Live tiles pack (`packs/tiles/Tiles.elm`) is a start screen of live tiles, interpreted in the core like a widget. Pressing a tile opens its thing full screen under a thin bar back to Start (⌘Esc, `shell/src/Start.elm`), and ⌥Tab switches between recent apps. Tiles draw a widget's own faces at each size (`Widget.liveTile`). The arrangement is kept per person and device. Packs are starters the core loads (`core/bin/main.ml`: classic-ide, tiled, tiles). The home screen grows out of that pack.
+
+1. **Design round 2** on the canvas: board F (home) and board G (an app open: Chats) are approved. Still to draw: the switcher, a Store app with our card on top, and the phone.
+2. **H1, the home screen as a pack.**
+   - A `Home` centre in the desktop vocabulary (`core/widgets/lib/Desktop.elm`): a dock of pins and pages of pinned widgets. A page is built only through a function that refuses more than its cells, so an overfull page cannot exist.
+   - `packs/home/Home.elm`, a new starter beside `tiles`, and the default.
+   - The compositor draws it (`shell/src/Start.elm`): the dock at the bottom; pages right to left with dots; page 1 empty with the prompt and the decision card in the middle; agents as live activities; an agent that needs you becomes its card in place.
+   - Apps open full screen through what Start already does, with Home and ⌥Tab on the thin bar.
+3. **H2, apps are widgets.**
+   - The list of all apps.
+   - Pin an app to the dock, or its widget to a page.
+   - The widget's small face (`Widget.liveTile`) is the home widget.
+   - Today's places (Code, Review, Agents, Store, Chats) open as built-in apps.
+4. **H3, the system layer.** Decision cards, consent cards, notifications and Stop draw above any app, from the compositor, and an app cannot cover them.
+5. **H4, the editor app.** The classic IDE with less: one file; panels on demand.
+6. **H5, the phone.** The same pack at 390: a tray, a 2-column grid, a swipe up for the switcher.
+7. **H6, the Store contract check** at install.
 
 ## 9. Open questions
 
