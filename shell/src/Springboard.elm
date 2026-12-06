@@ -1,6 +1,6 @@
-module Springboard exposing (Columns(..), Page, Placed, edited, page, paged, place, tiles)
+module Springboard exposing (Columns(..), Page, Placed, Screen(..), edited, page, paged, place, screens, tiles)
 
-{-| The home screen's pages of widgets (`Desktop.Home`, docs/home.md §1): each page holds its widgets in order, each in the first place it fits on a grid four cells wide and three high, read row by row (small 1×1, medium 1×2, wide 2×1, large 2×2). A page is built only by `page`, which refuses more than its cells, and `paged`, which flows widgets onto as many full pages as they need, so an overfull page cannot exist. A page is drawn on four columns on a computer, three on a tablet held upright and two on a phone, keeping its order. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
+{-| The home screen's pages of widgets (`Desktop.Home`, docs/home.md §1): each page holds its widgets in order, each in the first place it fits on a grid four cells wide and three high, read row by row (small 1×1, medium 1×2, wide 2×1, large 2×2). A page is built only by `page`, which refuses more than its cells, and `paged`, which flows widgets onto as many full pages as they need, so an overfull page cannot exist. A page is drawn on four columns on a computer, three on a tablet held upright and two on a phone, keeping its order; a phone shows it on as many screens of two columns and three rows as it needs, so nothing goes past the dots. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
 -}
 
 import Mosaic
@@ -16,6 +16,13 @@ type Columns
 -}
 type Page
     = Page (List Mosaic.Tile)
+
+
+{-| How much of a page one screen shows: the whole page on a computer or a tablet, or two columns of three rows on a phone.
+-}
+type Screen
+    = Whole
+    | Pocketed
 
 
 {-| A widget with its place on the drawn grid, in cells.
@@ -79,6 +86,25 @@ paged widgets =
                     [ [ tile ] ]
     in
     List.filterMap page (List.reverse (List.foldl step [] widgets))
+
+
+screens : Screen -> Page -> List Page
+screens screen (Page widgets) =
+    case screen of
+        Whole ->
+            [ Page widgets ]
+
+        Pocketed ->
+            let
+                step tile filled =
+                    case filled of
+                        current :: done ->
+                            Maybe.withDefault ([ tile ] :: current :: done) (Maybe.map (\_ -> (current ++ [ tile ]) :: done) (packed 2 3 (current ++ [ tile ])))
+
+                        [] ->
+                            [ [ tile ] ]
+            in
+            List.map Page (List.reverse (List.foldl step [] widgets))
 
 
 edited : { hidden : List String, added : List Mosaic.Tile } -> List Page -> List Page

@@ -30,6 +30,7 @@ view :
         { session : Start.Session
         , dock : List String
         , pages : List Springboard.Page
+        , screen : Springboard.Screen
         , face : String -> Mosaic.Size -> Start.Face msg
         , activity : String -> Maybe Activity
         , decisions : List Decision
@@ -55,8 +56,23 @@ view config drawn =
         session =
             drawn.session
 
+        screens =
+            List.concatMap
+                (\page ->
+                    Springboard.screens drawn.screen
+                        (Maybe.withDefault page
+                            (Springboard.page
+                                (List.map
+                                    (\tile -> Maybe.withDefault tile (Maybe.map (\_ -> { tile | size = Mosaic.Large }) (Maybe.andThen .asking (drawn.activity tile.key))))
+                                    (Springboard.tiles page)
+                                )
+                            )
+                        )
+                )
+                drawn.pages
+
         count =
-            1 + List.length drawn.pages
+            1 + List.length screens
 
         current =
             clamp 0 (count - 1) session.page
@@ -146,17 +162,8 @@ view config drawn =
                         }
             )
 
-        widgetPage index page =
+        widgetPage index shown =
             let
-                shown =
-                    Maybe.withDefault page
-                        (Springboard.page
-                            (List.map
-                                (\tile -> Maybe.withDefault tile (Maybe.map (\_ -> { tile | size = Mosaic.Large }) (Maybe.andThen .asking (drawn.activity tile.key))))
-                                (Springboard.tiles page)
-                            )
-                        )
-
                 on columns =
                     List.map
                         (\found -> ( found.key, { columns = columns, x = found.x, y = found.y, width = found.width, height = found.height } ))
@@ -189,7 +196,7 @@ view config drawn =
                                   )
                         )
                         0
-                        (Springboard.tiles page)
+                        (List.concatMap Springboard.tiles (List.take 1 (List.reverse drawn.pages)))
             in
             Ui.Os.widgets
                 { index = index
@@ -198,7 +205,7 @@ view config drawn =
                 , adding =
                     case mode of
                         Ui.Os.Editing ->
-                            if index == List.length drawn.pages - 1 then
+                            if index == List.length screens - 1 then
                                 Just
                                     { room =
                                         if cells >= 12 then
@@ -381,7 +388,7 @@ view config drawn =
                         )
                 }
                 :: [ prompt Ui.Os.OnTop
-                   , Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage drawn.pages)
+                   , Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage screens)
                    , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged index) }
                    , Ui.Os.dock tiles
                    ]

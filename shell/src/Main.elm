@@ -476,6 +476,7 @@ type alias Model =
     , questions : Dict String Ask.Question
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
+    , chats : Chats.Model
     , changes : Changes.Changes
     , incoming : Incoming.Incoming
     , notices : Notices.Notices
@@ -490,6 +491,7 @@ type alias Model =
     , form : Protocol.DeviceForm
     , arrangement : Arrangement
     , span : Chrome.Span
+    , screen : Springboard.Screen
     , showing : Showing
     , mobile : Mobile.Model
     , session : Phone.Session
@@ -1077,6 +1079,7 @@ main =
                   , questions = Ask.empty
                   , thread = Nothing
                   , threads = Threads.empty
+                  , chats = Chats.empty
                   , changes = Changes.empty
                   , incoming = Incoming.empty
                   , notices = Notices.empty
@@ -1118,6 +1121,12 @@ main =
 
                         else
                             Workbench
+                  , screen =
+                        if flag "pages" "whole" == "pocketed" then
+                            Springboard.Pocketed
+
+                        else
+                            Springboard.Whole
                   , span =
                         if flag "span" "wide" == "narrow" then
                             Chrome.Narrow Protocol.EditorsPane
@@ -1216,33 +1225,44 @@ update msg model =
             startEvent event model
 
         FromChats event ->
-            case ( event, model.overlay ) of
-                ( Chats.Picked id, _ ) ->
-                    update (FromThreads (Threads.Opened id)) model
+            case event of
+                Chats.Picked session ->
+                    ( { model | chats = Chats.picked session model.chats }, Cmd.none )
 
-                ( Chats.Back, _ ) ->
-                    ( { model | overlay = Bare, thread = Nothing }, Cmd.none )
+                Chats.Back ->
+                    ( { model | chats = Chats.back model.chats }, Cmd.none )
 
-                ( Chats.Started, _ ) ->
-                    ( { model | overlay = Bare, thread = Nothing }, focus "ch-say" )
+                Chats.Started ->
+                    ( { model | chats = Chats.started model.chats }, focus "ch-say" )
 
-                ( Chats.Wrote text, Conversing (Conversation.Talking _) ) ->
-                    update (FollowUpDrafted text) model
+                Chats.Wrote text ->
+                    ( { model | chats = Chats.wrote text model.chats }, Cmd.none )
 
-                ( Chats.Wrote text, _ ) ->
-                    ( { model | draft = text }, Cmd.none )
+                Chats.Sent ->
+                    case ( Chats.say model.chats, model.connection ) of
+                        ( Nothing, _ ) ->
+                            ( model, Cmd.none )
 
-                ( Chats.Sent, Conversing (Conversation.Talking _) ) ->
-                    update FollowedUp model
+                        ( Just _, Lost ) ->
+                            ( notice Fault "Not sent: the core is not connected. Your words stay in the field; send them again once it is back." model, Cmd.none )
 
-                ( Chats.Sent, _ ) ->
-                    if String.isEmpty (String.trim model.draft) then
-                        ( model, Cmd.none )
+                        ( Just _, Connecting ) ->
+                            ( notice Fault "Not sent yet: the core is still connecting. Your words stay in the field." model, Cmd.none )
 
-                    else
-                        ( { model | draft = "", overlay = Conversing (Conversation.Starting (String.trim model.draft)), thread = Nothing }
-                        , feed (ConversationAsk { question = String.trim model.draft, context = Encode.list identity [] })
-                        )
+                        ( Just ( chats, command ), _ ) ->
+                            ( { model | chats = chats }, send command )
+
+                Chats.Answered decision choice ->
+                    update (Answer (Protocol.DecisionId decision) choice) { model | chats = Chats.answered decision choice model.chats }
+
+                Chats.Pinned tile ->
+                    startEvent (Start.PinnedKey tile) model
+
+                Chats.Unpinned tile ->
+                    startEvent (Start.UnpinnedKey tile) model
+
+                Chats.Trusted runs ->
+                    ( { model | chats = Chats.trusted model.chats }, send (TrustGrant { runs = runs }) )
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
@@ -1381,7 +1401,10 @@ update msg model =
             ( notice News ("Saved the layout " ++ layout.name ++ " as code in " ++ layout.path ++ ". Edit it like any Elm; it replaces the pack's " ++ layout.name ++ " for you.") model, Cmd.none )
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
-            if changed.source == Changes.source then
+            if List.member changed.source (Chats.sources model.chats) then
+                ( { model | chats = Maybe.withDefault model.chats (Chats.changed changed model.chats) }, Cmd.none )
+
+            else if changed.source == Changes.source then
                 ( { model | changes = Changes.received changed.value model.changes }, Cmd.none )
 
             else if String.startsWith "mcp:git/git_incoming?" changed.source then
@@ -1674,71 +1697,86 @@ update msg model =
             )
 
         FromSocket (Received (Replied (Problem reply))) ->
-            let
-                unopened =
-                    case reply.problem of
-                        Protocol.FileMissing p ->
-                            Just p.path
+            case
+                Chats.refused
+                    (case reply.problem of
+                        Protocol.ModelNotConfigured unconfigured ->
+                            Chats.Unconfigured unconfigured.setup
 
-                        Protocol.FileBinary p ->
-                            Just p.path
+                        other ->
+                            Chats.Said (problemText other)
+                    )
+                    model.chats
+            of
+                Just chats ->
+                    ( { model | chats = chats }, Cmd.none )
 
-                        Protocol.FileTooLarge p ->
-                            Just p.path
+                Nothing ->
+                    let
+                        unopened =
+                            case reply.problem of
+                                Protocol.FileMissing p ->
+                                    Just p.path
 
-                        Protocol.PathOutside p ->
-                            Just p.path
+                                Protocol.FileBinary p ->
+                                    Just p.path
 
-                        _ ->
-                            Nothing
+                                Protocol.FileTooLarge p ->
+                                    Just p.path
 
-                code =
-                    Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText reply.problem) model.code) unopened)
+                                Protocol.PathOutside p ->
+                                    Just p.path
 
-                pins =
-                    case reply.problem of
-                        Protocol.ViewFailed failed ->
-                            Pin.undrawn failed.call model.pins
+                                _ ->
+                                    Nothing
 
-                        _ ->
-                            model.pins
-            in
-            Tuple.mapFirst (\next -> { next | code = code, pins = pins }) <|
-            case model.overlay of
-                Viewing portal ->
-                    case portal.file of
-                        Loading ->
-                            ( notice (severity reply.problem) (problemText reply.problem)
-                                { model
-                                    | overlay =
-                                        Viewing
-                                            { portal
-                                                | file =
-                                                    Missing
-                                                        { reason = problemText reply.problem
-                                                        , staged =
-                                                            List.head
-                                                                (List.filterMap
-                                                                    (\hunk ->
-                                                                        if hunk.file == portal.path then
-                                                                            Just hunk.after
+                        code =
+                            Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText reply.problem) model.code) unopened)
 
-                                                                        else
-                                                                            Nothing
-                                                                    )
-                                                                    (List.concatMap .hunks (Dict.values model.board.diffs))
-                                                                )
-                                                        }
-                                            }
-                                }
-                            , Cmd.none
-                            )
+                        pins =
+                            case reply.problem of
+                                Protocol.ViewFailed failed ->
+                                    Pin.undrawn failed.call model.pins
+
+                                _ ->
+                                    model.pins
+                    in
+                    Tuple.mapFirst (\next -> { next | code = code, pins = pins }) <|
+                    case model.overlay of
+                        Viewing portal ->
+                            case portal.file of
+                                Loading ->
+                                    ( notice (severity reply.problem) (problemText reply.problem)
+                                        { model
+                                            | overlay =
+                                                Viewing
+                                                    { portal
+                                                        | file =
+                                                            Missing
+                                                                { reason = problemText reply.problem
+                                                                , staged =
+                                                                    List.head
+                                                                        (List.filterMap
+                                                                            (\hunk ->
+                                                                                if hunk.file == portal.path then
+                                                                                    Just hunk.after
+
+                                                                                else
+                                                                                    Nothing
+                                                                            )
+                                                                            (List.concatMap .hunks (Dict.values model.board.diffs))
+                                                                        )
+                                                                }
+                                                    }
+                                        }
+                                    , Cmd.none
+                                    )
+
+                                _ ->
+                                    ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
 
                         _ ->
                             ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
-
-                _ ->
-                    ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
 
         FromSocket (Received (Replied (ConversationStarted started))) ->
             case model.overlay of
@@ -1752,6 +1790,7 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (Info reply))) ->
+            Tuple.mapFirst (\next -> { next | chats = Chats.told next.chats }) <|
             case reply.info of
                 Protocol.FolderTrusted ->
                     ( notice News (infoText reply.info)
@@ -2025,7 +2064,11 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (TrustAsked asked))) ->
-            ( { model | overlay = Trusting asked.runs }, Cmd.none )
+            Maybe.withDefault ( { model | overlay = Trusting asked.runs }, Cmd.none )
+                (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.refused (Chats.Untrusted asked.runs) model.chats))
+
+        FromSocket (Received (Replied (Protocol.ChatOpened chat))) ->
+            ( { model | chats = Chats.opened chat.session model.chats }, Cmd.none )
 
         TrustGranted runs ->
             ( model, send (TrustGrant { runs = runs }) )
@@ -2585,6 +2628,9 @@ update msg model =
 
         Heard Phone.Widened ->
             ( { model | span = Chrome.Wide }, Cmd.none )
+
+        Heard (Phone.Screened screen) ->
+            ( { model | screen = screen }, Cmd.none )
 
         Fronted pane ->
             ( fronted pane model, Cmd.none )
@@ -6500,25 +6546,12 @@ packView model name toasting =
                                                             , surface = surfaceOf key
                                                             , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
                                                             }
+                                            , screen = model.screen
                                             , chats =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
-                                                        { rows = model.threads.rows
-                                                        , talk =
-                                                            case model.overlay of
-                                                                Conversing talk ->
-                                                                    Just talk
-
-                                                                _ ->
-                                                                    Nothing
-                                                        , thread = model.thread
-                                                        , draft =
-                                                            case model.overlay of
-                                                                Conversing (Conversation.Talking talking) ->
-                                                                    talking.draft
-
-                                                                _ ->
-                                                                    model.draft
+                                                        { chats = model.chats
+                                                        , home = Maybe.withDefault [] (Maybe.map (\placed -> List.concatMap (Springboard.tiles >> List.map .key) placed.pages) (Chrome.home current model.arranged))
                                                         }
 
                                                 else
@@ -6997,6 +7030,12 @@ sources model =
 
                 Packed _ ->
                     [ Threads.source model.threads ]
+           )
+        ++ (if homeShown model == Just (Start.Showing "view:threads") then
+                Chats.sources model.chats
+
+            else
+                []
            )
 
 

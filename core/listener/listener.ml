@@ -631,11 +631,11 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                             (( "caller", Protocol.steerer_to_json speaker )
                             :: List.remove_assoc "caller" fields);
                       }))
-          | Protocol.Input_submit _, _, _ ->
+          | (Protocol.Input_submit _ | Chat_say _), _, _ ->
               Some
                 (commands.handle ~by:speaker command ~reply:(fun reply ->
                      (match reply with
-                     | Protocol.Info { info = Goal_started { goal } } ->
+                     | Protocol.Info { info = Goal_started { goal } } | Chat_opened { session = Goal_session { goal } } ->
                          Team.Door.asked commands.team.door member goal
                      | _ -> ());
                      say reply))

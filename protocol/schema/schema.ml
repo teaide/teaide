@@ -102,6 +102,12 @@ let protocol =
         { name = "start_group"; fields = [ field "name" String; field "tiles" (List (Record "start_tile")) ] };
         { name = "start_screen"; fields = [ field "groups" (List (Record "start_group")) ] };
         { name = "home_edits"; fields = [ field "hidden" (List String); field "added" (List (Record "start_tile")) ] };
+        { name = "chat_row"; fields = [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state") ] };
+        {
+          name = "chat_thread";
+          fields =
+            [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry")) ];
+        };
         {
           name = "layout_sheet";
           fields =
@@ -472,6 +478,28 @@ let protocol =
           cases = [ named "goal" "goal_session" [ field "goal" (Id "goal") ]; named "thread" "thread_session" [ field "conversation" (Id "conversation") ] ];
         };
         { name = "session_pin"; cases = [ named "pinned" "pinned_session" []; named "unpinned" "unpinned_session" [] ] };
+        {
+          name = "chat_state";
+          cases =
+            [
+              named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
+              named "working" "chat_working" [ field "step" (Option String) ];
+              named "done" "chat_done" [];
+              named "failed" "chat_failed" [];
+              named "idle" "chat_idle" [];
+            ];
+        };
+        {
+          name = "chat_entry";
+          cases =
+            [
+              named "said" "chat_said" [ field "text" String ];
+              named "answered" "chat_answered" [ field "text" String ];
+              named "steps" "chat_steps" [ field "steps" (List String) ];
+              named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
+              named "made" "chat_made" [ field "widget" (Id "widget") ];
+            ];
+        };
         {
           name = "dock_side";
           cases = [ named "left" "left_dock" []; named "right" "right_dock" []; named "bottom" "bottom_dock" []; named "code" "code_dock" [] ];
@@ -1413,6 +1441,7 @@ let protocol =
           fields = [ field "conversation" (Id "conversation"); field "text" String; field "context" Json ];
         };
         { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        { kind = "chat.say"; fields = [ field "text" String; field "session" (Option (Variant "session_ref")) ] };
         { kind = "display.attach"; fields = [ field "surfaces" (List (Record "held")) ] };
         { kind = "display.acks"; fields = [ field "acks" (List (Record "painted")) ] };
         { kind = "surface.visibility"; fields = [ field "surface" (Id "widget"); field "visibility" (Variant "visibility") ] };
@@ -1491,6 +1520,7 @@ let protocol =
           fields = [ field "surface" (Id "widget"); field "version" Int; field "base" Int; field "edits" Json ];
         };
         { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
+        { kind = "chat.opened"; fields = [ field "session" (Variant "session_ref") ] };
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };

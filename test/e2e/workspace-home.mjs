@@ -11,7 +11,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
-import { mkdtempSync, mkdirSync, copyFileSync, existsSync, writeFileSync, rmdirSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, existsSync, writeFileSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -198,6 +198,54 @@ await page.locator(".hs-appbar-live").click();
 check("folding them brings the banner back", await settled(() => !document.querySelector(".hs-agents") && !!document.querySelector(".hs-banner"), null, 5000));
 await page.locator(".hs-banner .hs-aside").click();
 check("Not now puts the consent aside: the banner leaves and nothing replaces it", await settled(() => !document.querySelector(".hs-banner"), null, 5000));
+
+// G's chats on the replay agents: every row's state, the goal from the home screen as a chat, a new chat routed as the
+// command line routes words (a goal), its finished steps, the step it takes live and its decision inline, answered in
+// place; then a widget made in a chat with Pin to home
+const standing = /^(▲ needs you|◐ working|✓ done|✕ failed|○ idle)$/;
+const words = await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => row.dataset.standing));
+check("every chat says how it stands: ▲ needs you, ◐ working, ✓ done, ✕ failed or ○ idle", words.length > 0 && words.every((word) => standing.test(word)), words.join(", "));
+check("the goal written on the home screen is a chat of its own", await settled(() => [...document.querySelectorAll('.ch-row[data-chat^="goal:"] .ch-row-title')].some((title) => /posts API crash/.test(title.textContent)), null, 15000));
+await page.locator('.ch-row[data-chat^="goal:"]').filter({ hasText: "posts API crash" }).first().dispatchEvent("click");
+check(
+  "its thread shows the goal, the answer given on the home screen as the person's words, and the steps done in one line",
+  await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !!document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
+  await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
+);
+await page.evaluate(() => {
+  window.teaideDoing = [];
+  new MutationObserver(() => {
+    for (const line of document.querySelectorAll('.ch-thread [data-steps="doing"]')) window.teaideDoing.push(line.textContent);
+  }).observe(document.body, { subtree: true, childList: true, characterData: true });
+});
+await page.locator("[data-chat-new]").dispatchEvent("click");
+await page.locator("input.ch-wide").fill("Fix the posts API crash again: the Prisma migration broke it");
+await page.locator("input.ch-wide").press("Enter");
+check("a new chat's words to change something start a goal, which opens as the chat picked", await settled(() => !!document.querySelector('.ch-row.ch-on[data-chat^="goal:"]') && /again/.test(document.querySelector(".ch-thread")?.innerText ?? ""), null, 30000));
+check("its agent's decision shows inline as G's card, once", await settled(() => document.querySelectorAll(".ch-thread .ch-decision").length === 1 && /Needs you/.test(document.querySelector(".ch-decision")?.innerText ?? ""), null, 90000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
+check("and the chat's row says it needs you", await page.evaluate(() => document.querySelector(".ch-row.ch-on")?.dataset.standing === "▲ needs you"));
+check("the steps it took before asking show done, in one line", await page.evaluate(() => /✓ .+/.test(document.querySelector('.ch-thread [data-steps="done"]')?.textContent ?? "")));
+const inlineCard = await page.evaluate(() => {
+  const box = document.querySelector(".ch-decision").getBoundingClientRect();
+  return [Math.round(box.width), getComputedStyle(document.querySelector(".ch-decision")).borderTopColor, getComputedStyle(document.querySelector(".ch-decision .hs-primary")).height];
+});
+check("G's inline card: the thread's 720 px, a magenta top, 36 px answers", JSON.stringify(inlineCard) === JSON.stringify([720, "rgb(255, 126, 182)", "36px"]), JSON.stringify(inlineCard));
+await shoot("chats-decision-1440");
+const choice = await page.evaluate(() => document.querySelector(".ch-decision .hs-primary").textContent);
+await page.locator(".ch-decision .hs-primary").click();
+check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
+check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "▲ needs you", null, 20000));
+check("the agent's live step showed as one ◐ line", await settled(() => window.teaideDoing.some((line) => /^◐ \S/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
+await page.locator("[data-chat-new]").dispatchEvent("click");
+await page.locator("input.ch-wide").fill("make a 2048 widget for the IDE");
+await page.locator("input.ch-wide").press("Enter");
+check("a widget asked for in a chat is made there: G's widget card with Pin to home", await settled(() => /Pin to home/.test(document.querySelector('.ch-thread .ch-made[data-made="Game2048"] .ch-pin')?.textContent ?? ""), null, 120000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
+await shoot("chats-widget-1440");
+await page.locator(".ch-made .ch-pin").dispatchEvent("click");
+check("Pin to home puts it on the home screen through the home edits", await settled(() => /On home/.test(document.querySelector(".ch-made .ch-pin")?.textContent ?? ""), null, 10000));
+check("the maker's review shows inline in the same chat", await settled(() => /Keep it\?/.test(document.querySelector(".ch-thread .ch-decision")?.innerText ?? ""), null, 20000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-200) ?? "none"));
+await page.locator(".ch-thread .ch-decision .hs-primary").dispatchEvent("click");
+check("keeping it there answers the maker, and no chat needs you any more", await settled(() => !document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".ch-row[data-chat]")].some((row) => row.dataset.standing === "▲ needs you"), null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
 await page.keyboard.down("Alt");
 await page.keyboard.press("Tab");
 check("⌥Tab shows the switcher", await settled(() => !!document.querySelector(".hs-switcher .hs-card"), null, 5000));
@@ -342,6 +390,7 @@ for (const [width, height] of widths) {
     await tab.locator(".ch-row[data-chat]").first().dispatchEvent("click");
     await tab.waitForFunction(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0, null, { timeout: 10000 }).catch(() => {});
     await tab.waitForTimeout(600);
+    await tab.evaluate(() => Promise.all([...document.querySelectorAll(".ch-thread *")].flatMap((element) => element.getAnimations()).map((animation) => animation.finished)));
     const bubbles = await tab.evaluate(() => [...document.querySelectorAll(".ch-you")].map((bubble) => `${getComputedStyle(bubble).opacity} ${getComputedStyle(bubble).color}`));
     check(`${width}: the person's bubbles have settled, opaque and light on dark`, bubbles.length > 0 && bubbles.every((seen) => seen === "1 rgb(244, 244, 244)"), bubbles.join(", "));
   }
@@ -377,8 +426,24 @@ for (const [width, height] of widths) {
     check(`${width}: the home indicator goes home`, await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).then(() => true, () => false));
   }
   if (width === 1920) {
+    const held = await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`));
     await tab.locator('.hs-banner [data-answer="Allow"]').click();
-    check("Allow in the banner answers the consent in place: the banner leaves", await tab.waitForFunction(() => !document.querySelector('.hs-banner[data-held^="consent:"]'), null, { timeout: 15000 }).then(() => true, () => false));
+    const answered = await tab.evaluate(() => document.querySelector('.hs-banner[data-held^="consent:"]')?.dataset.held ?? "none");
+    const queued = await tab.evaluate(() => /\+\d+ more/.test(document.querySelector(".hs-banner")?.innerText ?? ""));
+    check(
+      "Allow in the banner answers the consent in place: it leaves the banner, and only the next one waiting takes its place",
+      await tab
+        .waitForFunction(
+          ([held, more]) => {
+            const front = document.querySelector('.hs-banner[data-held^="consent:"]');
+            return front?.dataset.held !== held && (more || !front);
+          },
+          [answered, queued],
+          { timeout: 15000 },
+        )
+        .then(() => true, () => false),
+      `before: ${held.join(" | ")}; after: ${(await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`))).join(" | ")}`,
+    );
   }
   await view.close();
 }
@@ -393,6 +458,21 @@ for (const [width, height] of widths) {
   await widgetApp(tab, 1288, 560);
   await view.close();
 }
+
+// a new chat in a project with no model says so in place, with the way out, and never spins
+unlinkSync(join(project, ".teaide/model.json"));
+await page.bringToFront();
+await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});
+await page.waitForSelector("[data-chat-new]", { timeout: 10000 });
+await page.locator("[data-chat-new]").dispatchEvent("click");
+await page.locator("input.ch-wide").fill("Fix the posts API crash once more");
+await page.locator("input.ch-wide").press("Enter");
+check(
+  "a new chat with no model set shows the plain blocker and the model file to write, not a spinner",
+  await settled(() => /No model yet/.test(document.querySelector(".ch-thread .ch-blocked")?.innerText ?? "") && /model\.json/.test(document.querySelector(".ch-thread .ch-blocked")?.innerText ?? "") && !document.querySelector('.ch-thread [data-steps="doing"]'), null, 15000),
+  await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"),
+);
+if (shots) await page.screenshot({ path: join(shots, "chats-blocked-1440.png") });
 
 check("no page errors", errors.length === 0, errors.join("\n").slice(0, 2000));
 await browser.close();
