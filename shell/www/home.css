@@ -263,7 +263,7 @@
   .hs-calm { inset-block-start: 360px; }
 
   .hs-widgets { padding-block-start: calc(var(--hs-top) + 18px); block-size: calc(100% - 154px - var(--hs-safe-bottom)); }
-  .hs-grid { --hs-cols: 2; grid-auto-rows: 163px; inline-size: calc(100% - 40px); }
+  .hs-grid { --hs-cols: 2; grid-auto-rows: min(163px, max(96px, calc((100dvh - 154px - var(--hs-safe-bottom) - var(--hs-top) - 18px - 32px) / 3))); inline-size: calc(100% - 40px); }
   .hs-cell { grid-column: var(--x2) / span var(--w2); grid-row: var(--y2) / span var(--h2); }
   .hs-widget { border-radius: 20px; padding: 14px; }
   .hs-agent-name { font-size: 19px; line-height: 25px; }

@@ -9,6 +9,7 @@ import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Problem(..))
+import Springboard
 import Ui.Notification
 
 
@@ -51,6 +52,7 @@ type Heard
     | Narrowed
     | Widened
     | Navigated String
+    | Screened Springboard.Screen
 
 
 type Msg
@@ -147,6 +149,21 @@ heard =
 
                     "screen" ->
                         Decode.map Navigated (Decode.field "path" Decode.string)
+
+                    "pages" ->
+                        Decode.field "value" Decode.string
+                            |> Decode.andThen
+                                (\pages ->
+                                    case pages of
+                                        "pocketed" ->
+                                            Decode.succeed (Screened Springboard.Pocketed)
+
+                                        "whole" ->
+                                            Decode.succeed (Screened Springboard.Whole)
+
+                                        _ ->
+                                            Decode.fail pages
+                                )
 
                     other ->
                         Decode.fail other

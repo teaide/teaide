@@ -1,17 +1,18 @@
 (* The shell's home pages (shell/src/Springboard.elm), interpreted by teagent: the same Elm the compositor compiles
    builds a page only within its cells, agrees with the core's page (Layout.Frame.Page), flows widgets onto full pages,
-   draws a page on two, three or four columns with every widget once, inside and apart, and applies a person's home
-   edits (Chrome.home): the widgets taken off are gone, the ones put on are there once, and no page goes over its cells. *)
+   draws a page on two, three or four columns with every widget once, inside and apart, shows a page on a phone on
+   screens of two columns that never go past three rows, and applies a person's home edits (Chrome.home): the widgets
+   taken off are gone, the ones put on are there once, and no page goes over its cells. *)
 open QCheck2
 
 let mosaic = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let springboard = In_channel.with_open_bin Sys.argv.(2) In_channel.input_all
 
 let harness =
-  {elm|module Harness exposing (drawn, editedOf, pageOf, pagedOf)
+  {elm|module Harness exposing (drawn, editedOf, pageOf, pagedOf, pocketedOf, wholeOf)
 
 import Mosaic
-import Springboard exposing (Columns(..))
+import Springboard exposing (Columns(..), Screen(..))
 
 
 sized : Int -> Mosaic.Size
@@ -57,11 +58,21 @@ editedOf codes hidden added =
 drawn : Int -> List Int -> List (List Springboard.Placed)
 drawn columns codes =
     List.map (Springboard.place (Columns columns)) (Springboard.paged (tilesOf codes))
+
+
+pocketedOf : List Int -> List (List Springboard.Placed)
+pocketedOf codes =
+    List.map (Springboard.place (Columns 2)) (List.concatMap (Springboard.screens Pocketed) (Springboard.paged (tilesOf codes)))
+
+
+wholeOf : List Int -> List (List Springboard.Placed)
+wholeOf codes =
+    List.map (Springboard.place (Columns 4)) (List.concatMap (Springboard.screens Whole) (Springboard.paged (tilesOf codes)))
 |elm}
 
 let program, entries =
   let entry name = { Value.module_name = "Harness"; name } in
-  let names = [ "pageOf"; "pagedOf"; "editedOf"; "drawn" ] in
+  let names = [ "pageOf"; "pagedOf"; "editedOf"; "drawn"; "pocketedOf"; "wholeOf" ] in
   match Lang.compile_modules Lang.Calls.pure [ ("Mosaic", mosaic); ("Springboard", springboard); ("Harness", harness) ] ~entries:(List.map entry names) with
   | Error report -> failwith report
   | Ok modules ->
@@ -177,4 +188,25 @@ let () =
                        placed
               | _ -> false)
             [ 2; 3; 4 ]);
+      Test.make ~name:"a phone shows each page on screens of two columns within three rows, every widget once and in order; a computer shows the pages whole"
+        ~count:(Pbt.count 200) ~print codes (fun codes ->
+          let screens shown =
+            match called shown [ codes_value codes ] with
+            | `List screens ->
+                List.map
+                  (fun screen ->
+                    List.map
+                      (fun item ->
+                        let field name = Yojson.Safe.Util.(to_int (member name item)) in
+                        (int_of_string Yojson.Safe.Util.(to_string (member "key" item)), field "x", field "y", field "width", field "height"))
+                      (Yojson.Safe.Util.to_list screen))
+                  screens
+            | _ -> []
+          in
+          let pages = match called "pagedOf" [ codes_value codes ] with `List pages -> List.length pages | _ -> -1 in
+          let pocketed = screens "pocketedOf" in
+          List.concat_map (List.map (fun (key, _, _, _, _) -> key)) pocketed = List.init (List.length codes) Fun.id
+          && List.for_all (fun screen -> screen <> [] && List.for_all (fun (_, x, y, width, height) -> x >= 0 && y >= 0 && x + width <= 2 && y + height <= 3) screen) pocketed
+          && List.length pocketed >= pages
+          && List.length (screens "wholeOf") = pages);
     ]

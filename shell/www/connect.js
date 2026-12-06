@@ -29,6 +29,7 @@ const narrow = matchMedia("(max-width: 41.98rem)");
 // Under 770 px the workbench's rail, docks and editor area no longer fit at their least widths (48 + 160 + 320 + 240 and
 // two 1 px sashes): one region at a time.
 const cramped = matchMedia("(max-width: 48.12rem)");
+const pocketed = matchMedia("(max-width: 767.98px)");
 const light = matchMedia("(prefers-color-scheme: light)");
 const arrangement = () => {
   const asked = params.get("arrangement");
@@ -69,7 +70,7 @@ TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { viewer, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -82,6 +83,7 @@ const rearranged = () => {
 };
 for (const query of [coarse, narrow]) query.addEventListener("change", rearranged);
 cramped.addEventListener("change", () => tell({ tag: "span", value: cramped.matches ? "narrow" : "wide" }));
+pocketed.addEventListener("change", () => tell({ tag: "pages", value: pocketed.matches ? "pocketed" : "whole" }));
 light.addEventListener("change", dress);
 window.addEventListener("popstate", () => tell({ tag: "screen", path: location.hash }));
 window.addEventListener("hashchange", () => {

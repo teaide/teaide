@@ -491,6 +491,7 @@ type alias Model =
     , form : Protocol.DeviceForm
     , arrangement : Arrangement
     , span : Chrome.Span
+    , screen : Springboard.Screen
     , showing : Showing
     , mobile : Mobile.Model
     , session : Phone.Session
@@ -1120,6 +1121,12 @@ main =
 
                         else
                             Workbench
+                  , screen =
+                        if flag "pages" "whole" == "pocketed" then
+                            Springboard.Pocketed
+
+                        else
+                            Springboard.Whole
                   , span =
                         if flag "span" "wide" == "narrow" then
                             Chrome.Narrow Protocol.EditorsPane
@@ -2621,6 +2628,9 @@ update msg model =
 
         Heard Phone.Widened ->
             ( { model | span = Chrome.Wide }, Cmd.none )
+
+        Heard (Phone.Screened screen) ->
+            ( { model | screen = screen }, Cmd.none )
 
         Fronted pane ->
             ( fronted pane model, Cmd.none )
@@ -6536,6 +6546,7 @@ packView model name toasting =
                                                             , surface = surfaceOf key
                                                             , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
                                                             }
+                                            , screen = model.screen
                                             , chats =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
