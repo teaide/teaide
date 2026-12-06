@@ -60,6 +60,15 @@ They are built in our style (Carbon g100, IBM Plex) and set the standard.
 
 **The editor is the classic IDE with less** (decided 2026-12-06). It opens with one file and nothing else around it. The file tree, problems, the terminal panel and the status line appear when asked for, by words or a key, and go away again. Today's header, side nav and status bar do not come along.
 
+**Rule 0: the agent always talks** (decided 2026-12-06). All agent work happens as replies to the person in a chat thread, the way Cursor and Claude Code do it. Mock-up: board G, "An app open: Chats", and its phone board.
+- The agent starts by saying what it is doing. It asks by a message with options, and it always ends with an answer: what was done, what changed, what comes next.
+- A question stays a question. The agent answers it and offers "Do it"; nothing changes without that. When it is unclear whether something is a question or an order, it is a question.
+- A goal starts with the plan, written as a reply. A live line with Stop shows the current step. At the end comes a changes card with Review and Discard.
+- The person can write while the agent works, and the agent hears it at its next step.
+- Steps fold under the reply ("▸ Read 3 files · 9 s · Show steps"), one line per step, with colour only on the glyph. The model, turns, tokens and branch sit behind ⓘ.
+- The planner is not a separate agent on screen. Its plan is a reply in the thread, never raw JSON.
+- The old goal and agent pages are not reachable from Home. "N agents working" opens the thread.
+
 **Our components are our UIKit.** An iPhone developer uses Apple's buttons. In the same way, a TeaIDE app author uses our buttons, tables, editor and diff from the `Widget` library. An app built from it looks native at once. Our editor and diff can be embedded in any app.
 
 ## 4. Store apps: any style, one contract
