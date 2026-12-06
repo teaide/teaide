@@ -14,6 +14,7 @@ import Presets
 import Start
 import Rules
 import Springboard
+import System
 import Protocol exposing (FramePane(..))
 import Tiles
 import Tiling
@@ -270,7 +271,7 @@ type alias StartParts msg =
     }
 
 
-{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, the agents at work, what waits for review, and what Edit home offers to add.
+{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, the agents at work, what Edit home offers to add, and the system layer's queue with Stop for an agent and the review queue for the rest.
 -}
 type alias HomeParts msg =
     { session : Start.Session
@@ -283,6 +284,9 @@ type alias HomeParts msg =
     , chats : List (Html msg)
     , working : Int
     , offered : List Start.Entry
+    , held : System.Queue (Ui.Os.Notice msg)
+    , stop : String -> msg
+    , more : msg
     }
 
 
@@ -3153,18 +3157,8 @@ view handlers parts arrangement current desktop =
 
                 shownSurface =
                     Maybe.andThen .surface found.app
-            in
-            Ui.Os.root
-                { layout = layout.name
-                , showing =
-                    case found.session.showing of
-                        Start.Home ->
-                            "start"
 
-                        Start.Showing key ->
-                            key
-                }
-                { screen =
+                drawnHome =
                     HomeScreen.view { event = handlers.start }
                         { session = found.session
                         , dock = placed.dock
@@ -3220,9 +3214,24 @@ view handlers parts arrangement current desktop =
                                         desktop.launchers
                                     )
                                 )
+                        , held = found.held
+                        , stop = found.stop
+                        , more = found.more
                         }
+            in
+            Ui.Os.root
+                { layout = layout.name
+                , showing =
+                    case found.session.showing of
+                        Start.Home ->
+                            "start"
+
+                        Start.Showing key ->
+                            key
+                }
+                { screen = drawnHome.screen
                 , layer = List.sortBy Tuple.first (surfacesKept shownSurface found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces)
-                , toasts = parts.toasts
+                , system = drawnHome.system
                 }
 
         startRoot found =

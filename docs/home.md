@@ -121,7 +121,13 @@ The same model on a phone, at full parity:
    - Pin an app to the dock, or its widget to a page.
    - The widget's small face (`Widget.liveTile`) is the home widget.
    - Today's places (Code, Review, Agents, Store, Chats) open as built-in apps.
-4. **H3, the system layer.** Decision cards, consent cards, notifications and Stop draw above any app, from the compositor, and an app cannot cover them.
+4. **H3, the system layer (built, 2026-12-06).** Decision cards, consent cards, notifications and Stop draw above any app, from the compositor, and an app cannot cover them.
+   - One layer over the home screen and every app (`Ui.Os.system`, drawn after the surface layer, so no app surface paints over it). It holds one queue (`shell/src/System.elm`): what waits on the person, oldest first, each item once by its key, the ones put aside left out. Its property tests: `test/e2e/system.mjs`.
+   - On a desktop the front item drops in as G's banner at the top right (380 px, 12 px under the app bar; under the prompt on the home screen below 1360 px), one at a time with "+N more" (the review queue), answerable in place (Allow, Deny, Review; an agent's options and Open chat) and put aside with ✕. Nothing that needs an answer goes away by itself. On a phone everything folds into the agents pill: it shows the count and turns magenta, and a tap opens it to the front card and the agents, each working one with Stop.
+   - An agent's question keeps its H1 places on the home screen (the first page's card, its widget's cell) and is left out of the banner there; inside an app it is in the banner or the pill too.
+   - The app bar's "N agents working" opens the agents with Stop in the banner's place.
+   - In the Home workspace nothing goes to the toast host (`#notices`); in every workspace the host takes the pointer only on its toasts, never across its empty box.
+   - A widget opened as an app is placed where its slot lands: the surface layer places surfaces again when an animation or transition ends (an app zooming open used to leave its surface at the zoom's first, shrunken frame, at the bottom of the screen), and an app with a surface fades in rather than zooming. No rule of `home.css` reaches into the surface layer.
 5. **H4, the editor app.** The classic IDE with less: one file; panels on demand.
 6. **H5, the phone.** The same pack at 390: a tray, a 2-column grid, a swipe up for the switcher.
 7. **H6, the Store contract check** at install.

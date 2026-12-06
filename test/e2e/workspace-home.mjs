@@ -41,7 +41,9 @@ const project = mkdtempSync(join(tmpdir(), "teaide-home-"));
 rmdirSync(project);
 execFileSync("git", ["clone", "-q", source, project]);
 symlinkSync(join(modules, "node_modules"), join(project, "node_modules"));
-writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nnode_modules\n", { flag: "a" });
+writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modules\n", { flag: "a" });
+mkdirSync(join(project, "widgets"));
+copyFileSync(join(here, "fixtures/QueryLab.elm"), join(project, "widgets/QueryLab.elm"));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
 execFileSync("node", [join(root, "demo/agents/threads.mjs"), join(root, "demo/agents/taxonomy.json"), project], { env: { ...process.env, TEAIDE_NAME: "Owen" } });
@@ -142,6 +144,34 @@ await page.waitForTimeout(500);
 await page.locator(".hs-rising .hs-primary").click();
 check("answering from the card takes it away", await settled(() => !document.querySelector(".hs-rising"), null, 20000));
 
+// the system layer: the agent's consent drops in as G's banner at the top right, one at a time, over the home screen
+check("the agent's consent arrives as G's banner, answerable in place: Allow, Deny, Review", await settled(() => {
+  const banner = document.querySelector('.hs-system .hs-banner[data-held^="consent:"]');
+  return !!banner && /▲ Needs you · .+ · system/.test(banner.querySelector(".hs-held-about")?.textContent ?? "") && ["Allow", "Deny", "Review"].every((label) => !!banner.querySelector(`[data-answer="${label}"]`));
+}, null, 120000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
+await page.waitForTimeout(400);
+const banner = await page.evaluate(() => {
+  const element = document.querySelector(".hs-banner");
+  const box = element.getBoundingClientRect();
+  const style = getComputedStyle(element);
+  return [Math.round(box.width), Math.round(box.top), Math.round(innerWidth - box.right), style.borderRadius, style.backgroundColor, document.querySelectorAll(".hs-banner").length];
+});
+check("G's banner: 380 wide, 64 down and 16 in at the right, rounded 14, #393939, and only one", JSON.stringify(banner) === JSON.stringify([380, 64, 16, "14px", "rgb(57, 57, 57)", 1]), JSON.stringify(banner));
+check("no toast stack: nothing in #notices in the Home workspace", await page.evaluate(() => !document.querySelector("#notices > *")));
+const intercepted = (target = page) =>
+  target.evaluate(() => {
+    const caught = [];
+    for (let x = 4; x < innerWidth; x += 37)
+      for (let y = 4; y < innerHeight; y += 37) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && (hit.matches(".hs-system, #notices") || (hit.closest(".hs-system") && !hit.closest(".hs-banner, .hs-agents, .hs-island")))) caught.push(`${x},${y} ${hit.className || hit.id}`);
+      }
+    return caught;
+  });
+const caught = await intercepted();
+check("the system layer takes the pointer only inside its cards", caught.length === 0, caught.slice(0, 6).join("; "));
+await shoot("home-consent-1440");
+
 // Chats from the dock: G's bar, the threads at the left, the composer under the thread
 await page.locator('.hs-dock [data-dock="view:threads"]').click();
 await page.waitForTimeout(600);
@@ -154,6 +184,20 @@ check("the threads list with a word for each", await settled(() => document.quer
 await page.locator(".ch-row[data-chat]").first().dispatchEvent("click");
 check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 200) ?? "none"));
 await shoot("chats-1440");
+const overApp = await page.evaluate(() => {
+  const banner = document.querySelector(".hs-banner")?.getBoundingClientRect();
+  const bar = document.querySelector(".hs-appbar").getBoundingClientRect();
+  return banner ? [Math.round(banner.top - bar.bottom), Math.round(innerWidth - banner.right)] : null;
+});
+check("inside an app the consent stays in the banner, under the app bar, never over its controls", JSON.stringify(overApp) === JSON.stringify([12, 16]), JSON.stringify(overApp));
+const caughtInApp = await intercepted();
+check("inside an app the system layer takes the pointer only inside its cards", caughtInApp.length === 0, caughtInApp.slice(0, 6).join("; "));
+await page.locator(".hs-appbar-live").click();
+check("the agents at work open from the app bar with Stop, in the banner's place", await settled(() => !!document.querySelector(".hs-agents .hs-stop") && !document.querySelector(".hs-banner"), null, 5000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
+await page.locator(".hs-appbar-live").click();
+check("folding them brings the banner back", await settled(() => !document.querySelector(".hs-agents") && !!document.querySelector(".hs-banner"), null, 5000));
+await page.locator(".hs-banner .hs-aside").click();
+check("Not now puts the consent aside: the banner leaves and nothing replaces it", await settled(() => !document.querySelector(".hs-banner"), null, 5000));
 await page.keyboard.down("Alt");
 await page.keyboard.press("Tab");
 check("⌥Tab shows the switcher", await settled(() => !!document.querySelector(".hs-switcher .hs-card"), null, 5000));
@@ -182,7 +226,7 @@ const geometry = () => {
       return style.display !== "none" && style.visibility !== "hidden" && box.width > 0 && box.height > 0 && box.right > 0 && box.left < innerWidth;
     };
     if (document.documentElement.scrollWidth > innerWidth + 1) problems.push(`page wider than the window: ${document.documentElement.scrollWidth}`);
-    const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
+    const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-banner", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
       .flatMap((selector) => [...document.querySelectorAll(selector)])
       .filter(visible);
     const cells = [...document.querySelectorAll(".hs-cell")].filter(visible);
@@ -198,8 +242,8 @@ const geometry = () => {
     const all = [...pieces, ...cells];
     for (let i = 0; i < all.length; i += 1)
       for (let j = i + 1; j < all.length; j += 1)
-        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
-    for (const text of [...document.querySelectorAll(".wb-home :is(.hs-word, .hs-agent-name, .hs-agent-step, .hs-widget-title, .hs-decision-question, .hs-decision-about, .hs-place, .hs-edit, .hs-primary, .hs-secondary, .ch-row-title, .ch-row-word, .hs-appbar-title, .hs-appbar-live, .hs-bar-button, .hs-calm)")].filter(visible)) {
+        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && !(cells.includes(all[j]) && all[i].matches(".hs-banner")) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
+    for (const text of [...document.querySelectorAll(".wb-home :is(.hs-word, .hs-agent-name, .hs-agent-step, .hs-widget-title, .hs-decision-question, .hs-decision-about, .hs-place, .hs-edit, .hs-primary, .hs-secondary, .ch-row-title, .ch-row-word, .hs-appbar-title, .hs-appbar-live, .hs-bar-button, .hs-calm, .hs-held-about, .hs-held-text)")].filter(visible)) {
       const ellipsis = getComputedStyle(text).textOverflow === "ellipsis";
       if (!ellipsis && (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 2)) problems.push(`text cut: ${text.className} "${text.textContent.slice(0, 30)}"`);
     }
@@ -225,6 +269,21 @@ for (const [width, height] of widths) {
   const firstPage = await tab.evaluate(geometry);
   check(`${width}×${height}: the home screen fits — nothing out, nothing overlapping, no text cut, targets big enough`, ready && firstPage.length === 0, firstPage.join("; "));
   if ([390, 820, 1440].includes(width) && shots) await tab.screenshot({ path: join(shots, `F-page1-${width}.png`) });
+  const pending = phone
+    ? await tab.evaluate(() => {
+        const pill = document.querySelector(".hs-island");
+        return !!pill && pill.classList.contains("hs-island-needs") && /needs you/.test(pill.innerText) && getComputedStyle(document.querySelector(".hs-banner") ?? document.body).display !== "block";
+      })
+    : await tab.evaluate(() => !!document.querySelector('.hs-banner[data-held^="consent:"]'));
+  check(`${width}: the consent waits in the ${phone ? "pill, magenta with its count" : "banner"}`, pending);
+  const caughtHere = await intercepted(tab);
+  check(`${width}: the system layer takes the pointer only inside its cards`, caughtHere.length === 0, caughtHere.slice(0, 6).join("; "));
+  if (phone) {
+    await tab.locator(".hs-island-line").click();
+    check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow"]'), null, { timeout: 5000 }).then(() => true, () => false));
+    if (width === 390 && shots) await tab.screenshot({ path: join(shots, "F-pill-open-390.png") });
+    await tab.locator(".hs-island-line").click();
+  }
   await tab.locator(".hs-dot").nth(1).click();
   await tab.waitForFunction(() => document.querySelector(".hs-dot-current") === document.querySelectorAll(".hs-dot")[1], null, { timeout: 5000 }).catch(() => {});
   await tab.waitForTimeout(700);
@@ -233,6 +292,27 @@ for (const [width, height] of widths) {
   const columns = await tab.evaluate(() => getComputedStyle(document.querySelector(".hs-grid")).gridTemplateColumns.split(" ").length);
   check(`${width}: ${width < 768 ? 2 : width < 1024 ? 3 : 4} columns`, columns === (width < 768 ? 2 : width < 1024 ? 3 : 4), String(columns));
   if ([390, 820, 1440].includes(width) && shots) await tab.screenshot({ path: join(shots, `F-page2-${width}.png`) });
+  if ([390, 820, 1440].includes(width)) {
+    await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
+    await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
+    await tab.waitForTimeout(900);
+    const app = await tab.evaluate(() => {
+      const surface = document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+      if (!surface) return { missing: true };
+      const slot = document.querySelector(".hs-app-slot").getBoundingClientRect();
+      const controls = [...surface.querySelectorAll("cds-select, cds-textarea, p")].filter((element) => element.getBoundingClientRect().height > 0);
+      const boxes = controls.map((element) => element.getBoundingClientRect());
+      const overlaps = [];
+      boxes.forEach((p, i) => boxes.forEach((q, j) => j > i && Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1 && overlaps.push(`${controls[i].tagName}/${controls[j].tagName}`)));
+      const box = surface.getBoundingClientRect();
+      return { gap: Math.round(boxes[0].top - slot.top), right: Math.round(Math.max(box.right, ...boxes.map((found) => found.right)) - innerWidth), wide: document.documentElement.scrollWidth - innerWidth, overlaps };
+    });
+    check(`${width}: a widget app (QueryLab) starts at the top under the bar, fits the width, and no two of its controls overlap`, !app.missing && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
+    if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
+    if (phone) await tab.locator(".hs-indicator").click();
+    else await tab.locator("[data-start-home]").click();
+    await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).catch(() => {});
+  }
   await tab.locator('[data-dock="view:threads"]:visible').click();
   await tab.waitForTimeout(700);
   if (!phone && (await tab.locator(".ch-row[data-chat]").count()) > 0) {
@@ -245,17 +325,37 @@ for (const [width, height] of widths) {
   const inChats = await tab.evaluate(geometry);
   check(`${width}×${height}: Chats fits`, inChats.length === 0, inChats.join("; "));
   if ([390, 820, 1440].includes(width) && shots) await tab.screenshot({ path: join(shots, `G-${width}.png`) });
+  if (!phone) {
+    const below = await tab.evaluate(() => {
+      const banner = document.querySelector(".hs-banner")?.getBoundingClientRect();
+      return banner ? Math.round(banner.top - document.querySelector(".hs-appbar").getBoundingClientRect().bottom) : null;
+    });
+    check(`${width}: inside an app the banner sits under the app bar`, below !== null && below >= 8, String(below));
+  }
   if (phone) {
     const rows = await tab.locator(".ch-row[data-chat]").count();
     if (rows > 0) {
       await tab.locator(".ch-row[data-chat]").first().dispatchEvent("click");
       check(`${width}: a thread pushes in over the list, with a way back`, await tab.waitForFunction(() => getComputedStyle(document.querySelector(".ch-list")).display === "none" && !!document.querySelector(".ch-back"), null, { timeout: 5000 }).then(() => true, () => false));
       await tab.waitForTimeout(500);
+      const clear = await tab.evaluate(() => {
+        const pill = document.querySelector(".hs-island")?.getBoundingClientRect();
+        const covered = [...document.querySelectorAll(".ch-head, .ch-composer")].filter((element) => {
+          const box = element.getBoundingClientRect();
+          return pill && Math.min(pill.right, box.right) - Math.max(pill.left, box.left) > 0 && Math.min(pill.bottom, box.bottom) - Math.max(pill.top, box.top) > 0;
+        });
+        return pill ? covered.map((element) => element.className) : ["no pill"];
+      });
+      check(`${width}: inside an app the pill waits above the thread's header and never covers it or the composer`, clear.length === 0, clear.join(", "));
       if (width === 390 && shots) await tab.screenshot({ path: join(shots, "G-thread-390.png") });
       await tab.locator(".ch-back").dispatchEvent("click");
     }
     await tab.locator(".hs-indicator").click();
     check(`${width}: the home indicator goes home`, await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).then(() => true, () => false));
+  }
+  if (width === 1920) {
+    await tab.locator('.hs-banner [data-answer="Allow"]').click();
+    check("Allow in the banner answers the consent in place: the banner leaves", await tab.waitForFunction(() => !document.querySelector('.hs-banner[data-held^="consent:"]'), null, { timeout: 15000 }).then(() => true, () => false));
   }
   await view.close();
 }

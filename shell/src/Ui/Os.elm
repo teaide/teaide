@@ -2,11 +2,14 @@ module Ui.Os exposing
     ( Action
     , Agent
     , Body(..)
+    , Behind
     , Card
     , Cell(..)
+    , Held(..)
     , Here(..)
     , Mode(..)
     , More(..)
+    , Notice
     , Offer
     , Pill(..)
     , Place
@@ -15,12 +18,15 @@ module Ui.Os exposing
     , Screen(..)
     , Size(..)
     , State(..)
+    , Steered
     , Tile
     , Tone(..)
     , Where(..)
     , agent
+    , agents
     , app
     , appBar
+    , banner
     , calm
     , decision
     , dock
@@ -33,6 +39,7 @@ module Ui.Os exposing
     , root
     , screen
     , switcher
+    , system
     , top
     , tray
     , widget
@@ -40,7 +47,7 @@ module Ui.Os exposing
     , word
     )
 
-{-| The OS layer's components (docs/design/DESIGN.md §7 "Home screen", the mock-ups F, G and the phone): the rounded cards, the decision card, the dock and its tiles, the agents pill, the app bar, the page strip with its dots and grid, and the home indicator. Their one stylesheet is `home.css`, admitted to Law 0 as the OS layer's closed set (§14).
+{-| The OS layer's components (docs/design/DESIGN.md §7 "Home screen", the mock-ups F, G and the phone): the rounded cards, the decision card, the dock and its tiles, the agents pill, the app bar, the page strip with its dots and grid, the home indicator, and the system layer over every app (the banner, the pill's cards, the agents with Stop). Their one stylesheet is `home.css`, admitted to Law 0 as the OS layer's closed set (§14).
 -}
 
 import Html exposing (Html)
@@ -90,11 +97,38 @@ type alias Agent =
     { name : String, step : String, state : State, spent : Int, tokens : String }
 
 
-{-| The agents pill: one line of counts, or unfolded into the agents.
+{-| The agents pill: folded to its line of counts, or unfolded into what waits first and the agents.
 -}
-type Pill
-    = Line { agents : Int, needing : Int }
-    | Listed (List Agent)
+type Pill msg
+    = Folded
+    | Unfolded { front : Maybe ( Notice msg, Behind msg ), agents : List (Steered msg) }
+
+
+{-| An agent in the system layer, with Stop while it works.
+-}
+type alias Steered msg =
+    { agent : Agent, stop : Maybe (Action msg) }
+
+
+{-| What the system layer holds for the person: an agent's question, a consent the system asks, a failure, or news.
+-}
+type Held
+    = Question
+    | Consent
+    | Fault
+    | News
+
+
+{-| One held item: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
+-}
+type alias Notice msg =
+    { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
+
+
+{-| How many more wait behind the item shown, and what showing them does.
+-}
+type alias Behind msg =
+    { count : Int, onMore : msg }
 
 
 {-| Where a prompt stands: in the top bar (wide) or on the first page (phone).
@@ -165,7 +199,7 @@ type alias Tile msg =
     { key : String, title : String, glyph : String, here : Here, needs : Maybe Int, onOpen : msg }
 
 
-{-| Whether the phone tray's tucked apps are shown.
+{-| Whether what is tucked away is shown: the phone tray's other apps, the agents under the app bar.
 -}
 type More
     = Tucked
@@ -185,7 +219,7 @@ type Body msg
     | Drawn (List (Html msg))
 
 
-root : { layout : String, showing : String } -> { screen : List (Html msg), layer : List ( String, Html msg ), toasts : Html msg } -> Html msg
+root : { layout : String, showing : String } -> { screen : List (Html msg), layer : List ( String, Html msg ), system : Html msg } -> Html msg
 root named drawn =
     Html.div
         [ class "wb wb-home cds--layout--size-sm cds--layout--density-condensed"
@@ -193,7 +227,120 @@ root named drawn =
         , attribute "data-layout" named.layout
         , attribute "data-showing" named.showing
         ]
-        (drawn.screen ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] drawn.layer, drawn.toasts ])
+        (drawn.screen ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] drawn.layer, drawn.system ])
+
+
+system : Screen -> List (Html msg) -> Html msg
+system shown children =
+    Html.div
+        [ class
+            (case shown of
+                InApp _ ->
+                    "hs-system hs-system-app"
+
+                AtHome _ ->
+                    "hs-system hs-system-home"
+            )
+        , attribute "aria-live" "polite"
+        , attribute "data-system" ""
+        ]
+        children
+
+
+held : Notice msg -> Behind msg -> List (Html msg)
+held notice behind =
+    let
+        ( tone, label ) =
+            case notice.held of
+                Question ->
+                    ( Asking, "▲ Needs you · " ++ notice.about )
+
+                Consent ->
+                    ( Asking, "▲ Needs you · " ++ notice.about ++ " · system" )
+
+                Fault ->
+                    ( Bad, "✕ " ++ notice.about )
+
+                News ->
+                    ( Quiet, notice.about )
+
+        answer index action =
+            Html.button
+                [ class
+                    (case index of
+                        0 ->
+                            "hs-primary"
+
+                        1 ->
+                            "hs-secondary"
+
+                        _ ->
+                            "hs-ghost"
+                    )
+                , attribute "type" "button"
+                , attribute "data-answer" action.label
+                , tapped action.onPress
+                ]
+                [ Html.text action.label ]
+    in
+    [ Html.p [ class "hs-held-about" ] [ word tone label ]
+    , Html.p [ class "hs-held-text" ] [ Html.text notice.text ]
+    , Html.div [ class "hs-held-actions" ]
+        (List.indexedMap answer notice.answers
+            ++ (if behind.count > 0 then
+                    [ Html.button [ class "hs-ghost hs-more", attribute "type" "button", attribute "data-more" "", tapped behind.onMore ] [ Html.text ("+" ++ String.fromInt behind.count ++ " more") ] ]
+
+                else
+                    []
+               )
+        )
+    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (notice.aside.label ++ ": " ++ notice.about), attribute "data-aside" notice.key, tapped notice.aside.onPress ] [ Html.text "✕" ]
+    ]
+
+
+banner : Notice msg -> Behind msg -> Html msg
+banner notice behind =
+    Html.section
+        [ class "hs-banner"
+        , attribute "aria-label"
+            (case notice.held of
+                Question ->
+                    "An agent needs you"
+
+                Consent ->
+                    "System decision"
+
+                Fault ->
+                    "System failure"
+
+                News ->
+                    "System notice"
+            )
+        , attribute "data-held" notice.key
+        ]
+        (held notice behind)
+
+
+agents : List (Steered msg) -> Html msg
+agents steered =
+    Html.section [ class "hs-agents", attribute "aria-label" "Agents at work" ] (List.map steering steered)
+
+
+steering : Steered msg -> Html msg
+steering each =
+    let
+        ( tone, said ) =
+            stated each.agent.state
+    in
+    Html.div [ class "hs-island-agent" ]
+        [ Html.span [ class "hs-island-head" ] [ Html.span [] [ Html.text each.agent.name ], word tone said ]
+        , Html.span [ class "hs-island-step" ] [ Html.text each.agent.step ]
+        , Html.span [ class "hs-island-foot" ]
+            (Html.span [ class "hs-island-track" ] [ Html.span [ class ("hs-island-bar " ++ toneClass tone), attribute "style" ("width:" ++ String.fromInt each.agent.spent ++ "%") ] [] ]
+                :: Maybe.withDefault []
+                    (Maybe.map (\stop -> [ Html.button [ class "hs-stop", attribute "type" "button", attribute "aria-label" (stop.label ++ ": " ++ each.agent.name), tapped stop.onPress ] [ Html.text stop.label ] ]) each.stop)
+            )
+        ]
 
 
 screen : { screen : Screen, chords : Json.Encode.Value, home : msg, next : msg, previous : msg, switched : msg } -> List (Html msg) -> Html msg
@@ -305,8 +452,8 @@ top bar =
         ]
 
 
-pill : msg -> Pill -> Html msg
-pill onToggle shown =
+pill : { toggle : msg, agents : Int, needing : Int } -> Pill msg -> Html msg
+pill line shown =
     let
         counted many =
             if many == 1 then
@@ -314,56 +461,74 @@ pill onToggle shown =
 
             else
                 String.fromInt many ++ " agents"
+
+        needs =
+            if line.needing > 0 then
+                [ word Asking ("▲ " ++ String.fromInt line.needing ++ " needs you") ]
+
+            else
+                [ word Busy "◐ working" ]
     in
-    Html.button
+    Html.div
         [ class
-            (case shown of
-                Line _ ->
-                    "hs-island"
+            ("hs-island"
+                ++ (case shown of
+                        Folded ->
+                            ""
 
-                Listed _ ->
-                    "hs-island hs-island-open"
+                        Unfolded _ ->
+                            " hs-island-open"
+                   )
+                ++ (if line.needing > 0 then
+                        " hs-island-needs"
+
+                    else
+                        ""
+                   )
             )
-        , attribute "type" "button"
-        , attribute "aria-label" "Agents at work"
-        , attribute "aria-expanded"
-            (case shown of
-                Line _ ->
-                    "false"
+        ]
+        (Html.button
+            [ class "hs-island-line"
+            , attribute "type" "button"
+            , attribute "aria-label"
+                ("Agents at work"
+                    ++ (if line.needing > 0 then
+                            ", " ++ String.fromInt line.needing ++ " needs you"
 
-                Listed _ ->
-                    "true"
+                        else
+                            ""
+                       )
+                )
+            , attribute "aria-expanded"
+                (case shown of
+                    Folded ->
+                        "false"
+
+                    Unfolded _ ->
+                        "true"
+                )
+            , Html.Events.onClick line.toggle
+            ]
+            ((if line.agents > 0 then
+                [ Html.span [ class "hs-island-count" ] [ Html.span [ class "hs-blue-dot" ] [], Html.text (counted line.agents) ] ]
+
+              else
+                []
+             )
+                ++ needs
             )
-        , Html.Events.onClick onToggle
-        ]
-        [ case shown of
-            Line line ->
-                Html.span [ class "hs-island-line" ]
-                    [ Html.span [ class "hs-island-count" ] [ Html.span [ class "hs-blue-dot" ] [], Html.text (counted line.agents) ]
-                    , if line.needing > 0 then
-                        word Asking ("▲ " ++ String.fromInt line.needing ++ " needs you")
+            :: (case shown of
+                    Folded ->
+                        []
 
-                      else
-                        word Busy "◐ working"
-                    ]
-
-            Listed agents ->
-                Html.span [ class "hs-island-list" ]
-                    (List.map
-                        (\each ->
-                            let
-                                ( tone, said ) =
-                                    stated each.state
-                            in
-                            Html.span [ class "hs-island-agent" ]
-                                [ Html.span [ class "hs-island-head" ] [ Html.span [] [ Html.text each.name ], word tone said ]
-                                , Html.span [ class "hs-island-step" ] [ Html.text each.step ]
-                                , Html.span [ class "hs-island-track" ] [ Html.span [ class ("hs-island-bar " ++ toneClass tone), attribute "style" ("width:" ++ String.fromInt each.spent ++ "%") ] [] ]
-                                ]
-                        )
-                        agents
-                    )
-        ]
+                    Unfolded open ->
+                        [ Html.div [ class "hs-island-list" ]
+                            (Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" notice.key ] (held notice behind) ]) open.front)
+                                ++ List.map steering open.agents
+                            )
+                        ]
+               )
+        )
 
 
 prompt : Where -> { draft : String, onInput : String -> msg, onEnter : msg } -> Html msg
@@ -716,7 +881,7 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, working : String, onHome : msg, onSwitch : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, working : String, agents : More, onHome : msg, onSwitch : msg, onAgents : msg } -> Html msg
 appBar bar =
     Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
         [ Html.span [ class "hs-appbar-lead" ]
@@ -727,7 +892,20 @@ appBar bar =
             , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
             ]
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
-        , Html.span [ class "hs-appbar-live", attribute "role" "status" ] [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
+        , Html.button
+            [ class "hs-appbar-live"
+            , attribute "type" "button"
+            , attribute "aria-expanded"
+                (case bar.agents of
+                    Shown ->
+                        "true"
+
+                    Tucked ->
+                        "false"
+                )
+            , Html.Events.onClick bar.onAgents
+            ]
+            [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
         ]
 
 

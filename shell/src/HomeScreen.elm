@@ -1,6 +1,6 @@
 module HomeScreen exposing (Activity, Decision, view)
 
-{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
+{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
 -}
 
 import Html exposing (Html)
@@ -8,6 +8,7 @@ import Json.Encode as Encode
 import Mosaic
 import Springboard
 import Start
+import System
 import Ui.Os
 
 
@@ -41,8 +42,11 @@ view :
         , offered : List { key : String, title : String }
         , chords : Encode.Value
         , switchKey : String
+        , held : System.Queue (Ui.Os.Notice msg)
+        , stop : String -> msg
+        , more : msg
         }
-    -> List (Html msg)
+    -> { screen : List (Html msg), system : Html msg }
 view config drawn =
     let
         event =
@@ -275,19 +279,90 @@ view config drawn =
                 drawn.dock
 
         needing =
-            List.length (List.filter (\( _, activity ) -> activity.state == Ui.Os.NeedsYou) agentsHere) + List.length (List.filter (\decision -> not (List.any (\( key, _ ) -> key == decision.key) agentsHere)) drawn.decisions)
+            System.waiting drawn.held
+
+        shown =
+            Maybe.withDefault (Ui.Os.AtHome mode) (Maybe.map (\app -> Ui.Os.InApp app.title) drawn.app)
+
+        front =
+            case
+                System.front
+                    (Maybe.withDefault
+                        (System.keep
+                            (\notice ->
+                                case notice.held of
+                                    Ui.Os.Question ->
+                                        Nothing
+
+                                    _ ->
+                                        Just notice
+                            )
+                            drawn.held
+                        )
+                        (Maybe.map (\_ -> drawn.held) drawn.app)
+                    )
+            of
+                System.Showing notice more ->
+                    Just ( notice, { count = more, onMore = drawn.more } )
+
+                System.Calm ->
+                    Nothing
+
+        steered =
+            List.map
+                (\( key, activity ) ->
+                    { agent = agentOf activity
+                    , stop =
+                        case activity.state of
+                            Ui.Os.Working ->
+                                Just { label = "Stop", onPress = drawn.stop key }
+
+                            _ ->
+                                Nothing
+                    }
+                )
+                agentsHere
 
         island =
-            if List.isEmpty agentsHere && List.isEmpty drawn.decisions then
+            if List.isEmpty agentsHere && needing == 0 then
                 []
 
             else
-                case session.island of
-                    Start.Folded ->
-                        [ Ui.Os.pill (event (Start.Islanded Start.Unfolded)) (Ui.Os.Line { agents = List.length agentsHere, needing = needing }) ]
+                [ Ui.Os.pill
+                    { toggle =
+                        event
+                            (Start.Islanded
+                                (case session.island of
+                                    Start.Folded ->
+                                        Start.Unfolded
 
-                    Start.Unfolded ->
-                        [ Ui.Os.pill (event (Start.Islanded Start.Folded)) (Ui.Os.Listed (List.map (\( _, activity ) -> agentOf activity) agentsHere)) ]
+                                    Start.Unfolded ->
+                                        Start.Folded
+                                )
+                            )
+                    , agents = List.length agentsHere
+                    , needing = needing
+                    }
+                    (case session.island of
+                        Start.Folded ->
+                            Ui.Os.Folded
+
+                        Start.Unfolded ->
+                            Ui.Os.Unfolded { front = front, agents = steered }
+                    )
+                ]
+
+        system =
+            Ui.Os.system shown
+                (island
+                    ++ (case ( drawn.app, session.island ) of
+                            ( Just _, Start.Unfolded ) ->
+                                [ Ui.Os.agents steered ]
+
+                            _ ->
+                                Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Ui.Os.banner notice behind ]) front)
+                       )
+                )
 
         home =
             Ui.Os.top
@@ -305,8 +380,7 @@ view config drawn =
                             )
                         )
                 }
-                :: island
-                ++ [ prompt Ui.Os.OnTop
+                :: [ prompt Ui.Os.OnTop
                    , Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage drawn.pages)
                    , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged index) }
                    , Ui.Os.dock tiles
@@ -377,14 +451,33 @@ view config drawn =
                         String.fromInt drawn.working ++ " agents"
                     )
                         ++ " working"
+                , agents =
+                    case session.island of
+                        Start.Folded ->
+                            Ui.Os.Tucked
+
+                        Start.Unfolded ->
+                            Ui.Os.Shown
                 , onHome = event Start.WentHome
                 , onSwitch = event (Start.Switched 1)
+                , onAgents =
+                    event
+                        (Start.Islanded
+                            (case session.island of
+                                Start.Folded ->
+                                    Start.Unfolded
+
+                                Start.Unfolded ->
+                                    Start.Folded
+                            )
+                        )
                 }
             , Ui.Os.app (Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface))
             ]
     in
+    { screen =
     Ui.Os.screen
-        { screen = Maybe.withDefault (Ui.Os.AtHome mode) (Maybe.map (\app -> Ui.Os.InApp app.title) drawn.app)
+        { screen = shown
         , chords = drawn.chords
         , home = event Start.WentHome
         , next = event (Start.Switched 1)
@@ -407,3 +500,5 @@ view config drawn =
                 , onHold = event (Start.Switched 1)
                 }
            ]
+    , system = system
+    }

@@ -52,6 +52,7 @@ import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationI
 import Queue
 import Review
 import Springboard
+import System
 import Start
 import Task
 import Time
@@ -6536,6 +6537,119 @@ packView model name toasting =
                                                         (Dict.values model.board.agents)
                                                     )
                                             , offered = List.concatMap .entries (Faces.sections faced)
+                                            , held =
+                                                let
+                                                    review position =
+                                                        { label = "Review", onPress = OpenQueue position }
+
+                                                    asked position pending =
+                                                        case pending of
+                                                            Board.Question decision ->
+                                                                let
+                                                                    asker =
+                                                                        Dict.get (Protocol.agentIdToString decision.agent) model.board.agents
+                                                                in
+                                                                Just
+                                                                    { key = pendingKey pending
+                                                                    , held = Ui.Os.Question
+                                                                    , about = Maybe.withDefault "An agent" (Maybe.map .title asker)
+                                                                    , text = decision.question
+                                                                    , answers =
+                                                                        List.map (\option -> { label = option, onPress = Answer decision.id option }) (List.take 2 decision.options)
+                                                                            ++ [ Maybe.withDefault (review position) (Maybe.map (\agent -> { label = "Open chat", onPress = ChatOpened (Protocol.goalIdToString agent.goal) }) asker) ]
+                                                                    , aside = { label = "Not now", onPress = Hushed (pendingKey pending) }
+                                                                    }
+
+                                                            Board.Permission consent ->
+                                                                Just
+                                                                    { key = pendingKey pending
+                                                                    , held = Ui.Os.Consent
+                                                                    , about =
+                                                                        case consent.asker of
+                                                                            Protocol.ForAgent agent ->
+                                                                                Maybe.withDefault "An agent" (Maybe.map .title (Dict.get (Protocol.agentIdToString agent) model.board.agents))
+
+                                                                            Protocol.ForWidget widget ->
+                                                                                widgetIdToString widget
+
+                                                                            Protocol.ForReview _ ->
+                                                                                "A review"
+
+                                                                            Protocol.ForTeaide ->
+                                                                                "TeaIDE"
+                                                                    , text =
+                                                                        Maybe.withDefault
+                                                                            (case consent.call of
+                                                                                Protocol.IntegrationCall call ->
+                                                                                    "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+                                                                                Protocol.TeagentQuestion question ->
+                                                                                    question.question
+
+                                                                                Protocol.AppRights app ->
+                                                                                    "Allow " ++ app.title ++ " its rights?"
+
+                                                                                Protocol.AppInstall app ->
+                                                                                    Board.installTitle app
+
+                                                                                Protocol.ToolchainSwitch toolchain ->
+                                                                                    "Use opam switch " ++ toolchain.switch ++ " for this project?"
+                                                                            )
+                                                                            consent.said
+                                                                    , answers = [ { label = "Allow", onPress = Consent consent.id Once }, { label = "Deny", onPress = Consent consent.id Deny }, review position ]
+                                                                    , aside = { label = "Not now", onPress = Hushed (pendingKey pending) }
+                                                                    }
+
+                                                            Board.Requested access ->
+                                                                Just
+                                                                    { key = pendingKey pending
+                                                                    , held = Ui.Os.Consent
+                                                                    , about = access.name
+                                                                    , text = access.name ++ " asks for access: allow " ++ access.capability ++ "?"
+                                                                    , answers = [ { label = "Allow", onPress = AnswerAccess access.id Protocol.AllowAccess }, { label = "Deny", onPress = AnswerAccess access.id Protocol.DenyAccess }, review position ]
+                                                                    , aside = { label = "Not now", onPress = Hushed (pendingKey pending) }
+                                                                    }
+
+                                                            _ ->
+                                                                Nothing
+
+                                                    told =
+                                                        List.filterMap
+                                                            (\toast ->
+                                                                case toast.severity of
+                                                                    Fault ->
+                                                                        Just { key = "notice:" ++ String.fromInt toast.number, held = Ui.Os.Fault, about = "TeaIDE", text = toast.text, answers = [], aside = { label = "Dismiss", onPress = Dismissed toast.number } }
+
+                                                                    _ ->
+                                                                        Nothing
+                                                            )
+                                                            model.toasts
+
+                                                    setAside =
+                                                        case List.filter (\aside -> aside.seq > Maybe.withDefault 0 (Maybe.andThen String.toInt (Arrange.picked "" "set-aside" model.arranged))) model.asides of
+                                                            [] ->
+                                                                []
+
+                                                            newest :: older ->
+                                                                [ { key = "aside:" ++ String.fromInt newest.seq
+                                                                  , held = Ui.Os.News
+                                                                  , about =
+                                                                        case older of
+                                                                            [] ->
+                                                                                "A log line was set aside"
+
+                                                                            _ :: _ ->
+                                                                                String.fromInt (List.length older + 1) ++ " log lines were set aside"
+                                                                  , text = "Seq " ++ String.fromInt newest.seq ++ ", " ++ newest.why ++ ". The rest of the log goes on."
+                                                                  , answers = [ { label = "Open", onPress = AsideOpened newest } ]
+                                                                  , aside = { label = "Dismiss", onPress = AsideSeen newest.seq }
+                                                                  }
+                                                                ]
+                                                in
+                                                System.queue { key = .key, aside = model.hushed }
+                                                    (List.filterMap identity (List.indexedMap asked (Board.queue model.board)) ++ told ++ setAside)
+                                            , stop = \key -> Ruled (Widget.StopGoal (String.dropLeft 6 key))
+                                            , more = OpenQueue 0
                                             }
                                         )
                                         (homeShown model)
