@@ -22,7 +22,7 @@ cds-select { box-sizing: border-box; }
 .board-empty { flex: 1; padding: var(--cds-spacing-05); }
 /* The one toast host (Ui.Notification.toasts): top right under the 48 px header, 16 px in (C-P-NOTIF-4), under menus and
    dialogs; a phone's toasts span its width */
-#notices { position: fixed; inset-block-start: var(--cds-spacing-10); inset-inline-end: var(--cds-spacing-05); inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); z-index: 7000; display: flex; flex-direction: column; align-items: flex-end; gap: var(--cds-spacing-03); & > * { max-inline-size: 100%; } & [slot="title"] > cds-ai-label { display: inline-flex; vertical-align: text-bottom; } }
+#notices { position: fixed; inset-block-start: var(--cds-spacing-10); inset-inline-end: var(--cds-spacing-05); inline-size: min(28rem, 100vw - 2 * var(--cds-spacing-05)); z-index: 7000; display: flex; flex-direction: column; align-items: flex-end; gap: var(--cds-spacing-03); pointer-events: none; & > * { max-inline-size: 100%; pointer-events: auto; } & [slot="title"] > cds-ai-label { display: inline-flex; vertical-align: text-bottom; } }
 
 /* Page: the page header, then the body, both on the narrow 2x grid: titles, type and container edges share one
    left edge, 16 px in from the place. A full-height surface (canvas, terminal, preview, editor) ends the page
