@@ -24,13 +24,24 @@ let journaled t body =
   ignore (Log.append t.log ~session:t.session body);
   t.changed ()
 
+let served t (installed : Installed.t) =
+  match (installed.grant, installed.app.server, t.hub) with
+  | Consented _, Some server, Some hub ->
+      let folder = Filename.concat (Storage.folder (Storage.of_app ~config:t.config installed.app.name)) "server" in
+      let rec made path = match Sys.file_exists path with true -> () | false -> made (Filename.dirname path); Unix.mkdir path 0o755 in
+      made folder;
+      let command, args = Apps.App.Server.command server in
+      Integration.Hub.bring hub { name = Apps.App.Name.to_string server.name; title = installed.app.title; command; args; folder }
+  | (Consented _ | Unasked), _, _ -> ()
+
 let proposed t (proposal : Proposal.t) =
   let app = Package.app proposal.package in
   match Proposal.card proposal with
   | None -> (
       match Proposal.carried ~config:t.config proposal Not_asked with
-      | Ok (_, body) ->
+      | Ok (installed, body) ->
           journaled t body;
+          served t installed;
           `Done (app.title ^ " " ^ Apps.App.Version.to_string app.version ^ " is installed; its rights did not grow.")
       | Error (`Installed error) -> `Failed (Installed.explained error))
   | Some call ->
@@ -39,7 +50,9 @@ let proposed t (proposal : Proposal.t) =
             (function
               | Device.Agrees -> (
                   match Proposal.carried ~config:t.config proposal Agreed with
-                  | Ok (_, body) -> journaled t body
+                  | Ok (installed, body) ->
+                      journaled t body;
+                      served t installed
                   | Error (`Installed error) -> Option.iter (fun hub -> Integration.Hub.noted hub ~integration:"store" [ Installed.explained error ]) t.hub)
               | Declines -> ())
             (Consent.ask t.log ~session:t.session For_teaide (Plain call)));
@@ -109,52 +122,62 @@ let listed t =
 
 let host t hub =
   t.hub <- Some hub;
+  List.iter (served t) (Installed.all ~config:t.config);
   let text arguments key = match arguments with `Assoc fields -> (match List.assoc_opt key fields with Some (`String text) -> Some text | _ -> None) | _ -> None in
+  let pictured (source : Sources.t) path =
+    let kind = match Filename.extension path with ".svg" -> "image/svg+xml" | ".jpg" | ".jpeg" -> "image/jpeg" | _ -> "image/png" in
+    Lwt.map (Result.fold ~error:(fun _ -> None) ~ok:(fun bytes -> Some (`String ("data:" ^ kind ^ ";base64," ^ Base64.encode_string bytes)))) (Sources.fetched source path)
+  in
   let entry_json (source : Sources.t) (entry : Index.entry) =
     let latest = Index.latest entry in
     let installed = Installed.find ~config:t.config entry.name in
-    [
-      ("name", `String (Apps.App.Name.to_string entry.name));
-      ("title", `String entry.title);
-      ("summary", `String entry.summary);
-      ("author", `String entry.author);
-      ("store", `String source.name);
-      ("kinds", strings (List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds)));
-      ("tags", strings entry.tags);
-      ("licence", `String entry.licence);
-      ("version", `String (Apps.App.Version.to_string latest.version));
-      ("size", `Int latest.size);
-      ("installed", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (Apps.App.Version.to_string installed.app.version)) installed);
-      ("opens", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (fst installed.app.entries)) installed);
-      ( "update",
-        match installed with
-        | Some installed when compare (ordered latest.version) (ordered installed.app.version) > 0 -> `String (Apps.App.Version.to_string latest.version)
-        | Some _ | None -> `Null );
-    ]
+    Lwt.map
+      (fun icon ->
+        [
+          ("icon", Option.value ~default:`Null icon);
+          ("category", `String (Index.Category.to_string entry.category));
+          ("name", `String (Apps.App.Name.to_string entry.name));
+          ("title", `String entry.title);
+          ("summary", `String entry.summary);
+          ("author", `String entry.author);
+          ("store", `String source.name);
+          ("kinds", strings (List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds)));
+          ("tags", strings entry.tags);
+          ("licence", `String entry.licence);
+          ("version", `String (Apps.App.Version.to_string latest.version));
+          ("size", `Int latest.size);
+          ("installed", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (Apps.App.Version.to_string installed.app.version)) installed);
+          ("opens", Option.fold ~none:`Null ~some:(fun (installed : Installed.t) -> `String (fst installed.app.entries)) installed);
+          ( "update",
+            match installed with
+            | Some installed when compare (ordered latest.version) (ordered installed.app.version) > 0 -> `String (Apps.App.Version.to_string latest.version)
+            | Some _ | None -> `Null );
+        ])
+      (Option.fold ~none:Lwt.return_none ~some:(pictured source) entry.icon)
   in
   let search arguments =
-    Lwt.map
+    Lwt.bind (catalog t)
       (function
-        | Error (`Sources error) -> Error (failed "sources_unread" (Sources.explained error))
+        | Error (`Sources error) -> Lwt.return_error (failed "sources_unread" (Sources.explained error))
         | Ok (catalog : Catalog.t) ->
-            Ok
-              (`Assoc
-                 [
-                   ( "stores",
-                     `List
-                       (List.map
-                          (fun (listed : Catalog.listed) -> `Assoc [ ("name", `String listed.source.name); ("title", `String listed.index.store); ("apps", `Int (List.length listed.index.entries)) ])
-                          catalog.listed) );
-                   ("pinned", `Bool (match catalog.policy with Pinned _ -> true | Open _ -> false));
-                   ("unread", `List (List.map (fun (store, why) -> `Assoc [ ("store", `String store); ("why", `String why) ]) catalog.unread));
-                   ( "apps",
-                     `List
-                       (List.map
-                          (fun (source, entry) -> `Assoc (entry_json source entry))
-                          (Catalog.search catalog ~words:(Option.value ~default:"" (text arguments "words"))
-                             ~kind:(Option.bind (text arguments "kind") Apps.App.Kind.of_string))) );
-                 ]))
-      (catalog t)
+            Lwt.map
+              (fun apps ->
+                Ok
+                  (`Assoc
+                     [
+                       ( "stores",
+                         `List
+                           (List.map
+                              (fun (listed : Catalog.listed) -> `Assoc [ ("name", `String listed.source.name); ("title", `String listed.index.store); ("apps", `Int (List.length listed.index.entries)) ])
+                              catalog.listed) );
+                       ("pinned", `Bool (match catalog.policy with Pinned _ -> true | Open _ -> false));
+                       ("unread", `List (List.map (fun (store, why) -> `Assoc [ ("store", `String store); ("why", `String why) ]) catalog.unread));
+                       ("apps", `List apps);
+                     ]))
+              (Lwt_list.map_p
+                 (fun (source, entry) -> Lwt.map (fun fields -> `Assoc fields) (entry_json source entry))
+                 (Catalog.search catalog ~words:(Option.value ~default:"" (text arguments "words"))
+                    ~kind:(Option.bind (text arguments "kind") Apps.App.Kind.of_string))))
   in
   let page arguments =
     match text arguments "name" with
@@ -166,13 +189,8 @@ let host t hub =
               match Catalog.entry catalog name with
               | None -> Lwt.return_error (failed "not_listed" ("No store in your settings lists " ^ name ^ "."))
               | Some (source, entry) ->
-                  let shot path =
-                    Lwt.map
-                      (Result.fold ~error:(fun _ -> None) ~ok:(fun bytes -> Some (`String ("data:image/png;base64," ^ Base64.encode_string bytes))))
-                      (Sources.fetched source path)
-                  in
                   Lwt.map
-                    (fun (shots, package) ->
+                    (fun ((shots, fields), package) ->
                       let verdict =
                         Result.fold
                           ~error:(fun _ -> `Assoc [ ("seal", `String "unsigned"); ("said", `String "The package could not be fetched from its store.") ])
@@ -187,8 +205,9 @@ let host t hub =
                       let installed = Installed.find ~config:t.config entry.name in
                       Ok
                         (`Assoc
-                           (entry_json source entry
+                           (fields
                            @ [
+                               ("server", Option.fold ~none:`Null ~some:(fun (server : Apps.App.Server.t) -> `String (server.package ^ " " ^ Apps.App.Version.to_string server.version)) (Option.bind (Result.to_option package) (fun package -> (Package.app package).server)));
                                ("rights", strings entry.rights);
                                ("key", `String (Key.Public.to_string entry.key));
                                ("seal", verdict);
@@ -209,7 +228,7 @@ let host t hub =
                                    ~some:(fun (installed : Installed.t) -> `Int (Storage.used (Storage.of_app ~config:t.config installed.app.name)))
                                    installed );
                              ])))
-                    (Lwt.both (Lwt_list.map_s shot entry.screenshots) (Catalog.package source entry))))
+                    (Lwt.both (Lwt.both (Lwt_list.map_s (pictured source) entry.screenshots) (entry_json source entry)) (Catalog.package source entry))))
   in
   let installed _ =
     Lwt.map
@@ -290,6 +309,9 @@ let host t hub =
               match Installed.remove ~config:t.config installed data with
               | Ok () ->
                   journaled t (Installed.removed installed data);
+                  Option.iter
+                    (fun (server : Apps.App.Server.t) -> Option.iter (fun hub -> Integration.Hub.withdraw hub (Apps.App.Name.to_string server.name)) t.hub)
+                    installed.app.server;
                   Ok (`Assoc [ ("said", `String (installed.app.title ^ " is removed" ^ match data with Keep_data -> "; its data is kept." | Delete_data -> ", with its data.")) ])
               | Error (`Installed error) -> Error (failed "not_removed" (Installed.explained error)))))
   in

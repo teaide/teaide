@@ -1,0 +1,15 @@
+{
+  "summary": "Read any web page as clean Markdown, without the page's scripts or ads. Built on the reference Fetch MCP server; agents can fetch pages through it too.",
+  "category": "browser",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "web",
+    "reader",
+    "markdown",
+    "mcp"
+  ],
+  "screenshots": [
+    "shots/start.jpg"
+  ]
+}

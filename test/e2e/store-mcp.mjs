@@ -1,0 +1,256 @@
+// MCP apps from the IDE Store (docs/store.md, "MCP apps") on a scratch clone of demo/projects/taxonomy, in the Home
+// workspace, with a scratch config folder and a copy of the example store. At 1440 and at 390: the Store lists the MCP
+// apps with their category, icon and summary; Playwright's page lists the server it brings; Install raises its consent
+// card with exactly its rights (the pinned @playwright/mcp, any site, a headless browser, its own data folder); Allow
+// installs it and starts its server as the playwright integration; Open shows the app full screen; a check written in
+// it (open the local page, click Sign in, see Welcome back) runs against a static page this test serves on 127.0.0.1
+// and passes with its screenshot and accessibility snapshot, with no card for the person's own run; a check that looks
+// for missing text fails at its step. At 1440 the other MCP apps (Library docs, Web reader, World clock) install and
+// open; World clock shows the times its offline server tells. No internet: the page is local, @playwright/mcp comes from npx's cache, and no other server is asked anything.
+// Usage: node store-mcp.mjs [build dir] [shots dir]; MCP_WIDTHS=1440 runs one width.
+import { chromium } from "playwright-core";
+import { execFileSync } from "node:child_process";
+import { createServer } from "node:http";
+import { createInterface } from "node:readline";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { start, stop } from "./harness.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "../..");
+const build = resolve(process.argv[2] ?? join(root, "_build/default"));
+const shots = process.argv[3] ? resolve(process.argv[3]) : null;
+if (shots) mkdirSync(shots, { recursive: true });
+const teaide = join(build, "core/bin/main.exe");
+const publicKey = "ed25519:JyZrqD5aPk5J3uDj_6msy-yIv0B-XYOGtxCD0PL8794";
+const source = join(root, "demo/projects/taxonomy");
+if (!existsSync(join(source, "package.json"))) {
+  console.error("demo/projects/taxonomy is empty: run git submodule update --init demo/projects/taxonomy");
+  process.exit(2);
+}
+const results = [];
+const check = (name, ok, detail = "") => {
+  results.push({ name, ok, detail });
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail && !ok ? " — " + detail : ""}`);
+};
+process.on("uncaughtException", (error) => {
+  console.error(error);
+  process.exit(1);
+});
+const until = async (probeOnce, timeout = 30000, every = 250) => {
+  const end = Date.now() + timeout;
+  while (Date.now() < end) {
+    const value = await Promise.resolve(probeOnce()).catch(() => null);
+    if (value) return value;
+    await new Promise((done) => setTimeout(done, every));
+  }
+  return null;
+};
+
+const site = createServer((request, response) => {
+  response.writeHead(200, { "content-type": "text/html; charset=utf-8" });
+  response.end(`<!doctype html><html lang="en"><head><title>Taxonomy sign-in</title></head><body>
+<h1>Taxonomy</h1><p>Sign in to see your posts.</p>
+<button id="sign-in" onclick="document.querySelector('#welcome').hidden = false">Sign in</button>
+<p id="welcome" hidden>Welcome back, Dev</p></body></html>`);
+});
+await new Promise((ready) => site.listen(0, "127.0.0.1", ready));
+const local = `http://127.0.0.1:${site.address().port}/`;
+
+const browser = await chromium.launch({ channel: "chrome", headless: true });
+
+const journey = async (width) => {
+  const phone = width < 600;
+  const at = `at ${width}`;
+  const scratch = mkdtempSync(join(tmpdir(), `teaide-store-mcp-${width}-`));
+  const project = join(scratch, "taxonomy");
+  const config = join(scratch, "config");
+  const store = join(scratch, "store");
+  execFileSync("git", ["clone", "-q", source, project]);
+  writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
+  mkdirSync(join(config, "workspace"), { recursive: true });
+  cpSync(join(root, "examples/store"), store, { recursive: true });
+  writeFileSync(join(config, "workspace/settings.json"), JSON.stringify({ "store.sources": [{ name: "examples", at: store, key: publicKey }] }));
+  const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev", TEAIDE_KEY_STORE: "file", TEAIDE_DEMO_WORLD: "taxonomy" };
+  const child = start(teaide, [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], { stdio: ["ignore", "pipe", "inherit"], env });
+  const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
+  const events = () => {
+    const log = join(project, ".teaide/log/events.jsonl");
+    return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : [];
+  };
+  const errors = [];
+  const page = await (await browser.newContext({ viewport: { width, height: phone ? 844 : 900 }, hasTouch: phone, isMobile: phone, deviceScaleFactor: phone ? 2 : 1 })).newPage();
+  page.on("pageerror", (error) => errors.push(String(error)));
+  const settled = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+  const shoot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}-${width}.png`) }));
+  if (phone) {
+    await page.goto(`${url}&workspace=classic-ide`, { timeout: 120000 });
+    check(`${at} the phone's chrome draws`, await settled(() => !!document.querySelector("cds-header-menu-button"), null, 90000));
+  } else {
+    await page.goto(`${url}&workspace=home`, { timeout: 120000 });
+    check(`${at} the home screen draws with the Store in the dock`, await settled(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, 90000));
+  }
+
+  const storeOpen = async () => {
+    if (phone) {
+      await page.locator("cds-header-menu-button").first().click();
+      await page.locator("#mobile-nav cds-side-nav-link", { hasText: "IDE Store" }).click();
+    } else {
+      if (await page.locator("[data-start-home]:visible").count()) await page.locator("[data-start-home]:visible").first().click();
+      await page.locator('[data-dock][aria-label^="Store"]:visible').first().click();
+    }
+    return settled(() => !!document.querySelector("#store"), null, 15000);
+  };
+  check(`${at} the Store opens from ${phone ? "the menu" : "the dock"}`, await storeOpen());
+  const listed = await settled(() => ["playwright", "library-docs", "web-reader", "world-clock"].every((name) => document.querySelector(`#store .store-row[data-app="${name}"]`)), null, 30000);
+  const row = await page.evaluate(() => {
+    const element = document.querySelector('#store .store-row[data-app="playwright"]');
+    return {
+      icon: element?.querySelector(".store-glyph img")?.getAttribute("src")?.slice(0, 26) ?? "",
+      text: element?.innerText.replace(/\s+/g, " ") ?? "",
+      install: !!element?.querySelector('[data-store^="install"]'),
+    };
+  });
+  check(
+    `${at} the Store lists the four MCP apps; Playwright's row has its icon, its category, a short description and Install`,
+    listed && row.icon.startsWith("data:image/svg+xml") && /Developer tools/.test(row.text) && /headless browser/.test(row.text) && row.install,
+    JSON.stringify(row),
+  );
+  await page.evaluate(() => document.querySelector('#store .store-row[data-app="library-docs"]')?.scrollIntoView({ block: "center" }));
+  await page.waitForTimeout(700);
+  await shoot("mcp-store");
+
+  await page.locator('#store .store-row[data-app="playwright"] .store-row-main').click();
+  const paged = await settled(() => document.querySelector('#store-page[data-app="playwright"] .store-rights') !== null);
+  const facts = await page.evaluate(() => ({
+    rights: [...document.querySelectorAll("#store-page .store-rights li")].map((item) => item.innerText.trim()),
+    text: document.querySelector("#store-page")?.innerText.replace(/\s+/g, " ") ?? "",
+  }));
+  check(`${at} Playwright's page lists the server it brings and its rights`, paged && /@playwright\/mcp 0\.0\.86/.test(facts.text) && facts.rights.some((line) => /any site/.test(line)), JSON.stringify(facts).slice(0, 600));
+  await shoot("mcp-page");
+
+  await page.locator('#store-page [data-store="install"]').click();
+  const asked = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call.tag === "app_install" && event.payload.call.app === "playwright"));
+  const wanted = [
+    "Runs @playwright/mcp 0.0.86 from npm on this machine, as you: TeaIDE does not sandbox it yet",
+    "Its server's network: any site",
+    "Its server drives a headless browser with a fresh profile",
+    "Its server keeps files in the app's own data folder",
+  ];
+  check(
+    `${at} Install raises the consent card with exactly Playwright's rights, and installs nothing yet`,
+    !!asked && wanted.every((line) => asked.payload.call.rights.includes(line)) && !existsSync(join(config, "apps/playwright/app")),
+    JSON.stringify(asked?.payload?.call ?? null).slice(0, 800),
+  );
+  const consentKey = `consent:${asked?.payload?.consent}`;
+  if (phone) {
+    await page.locator("#mobile-inbox").first().click();
+    await page.locator(`.mobile-row[data-key="${consentKey}"]`).click();
+    await page.locator("#mobile-allow").waitFor({ timeout: 10000 });
+  } else {
+    await settled((key) => !!document.querySelector(`.hs-banner[data-held="${key}"]`), consentKey, 15000);
+    await page.locator(`.hs-banner[data-held="${consentKey}"] [data-answer="Review"]`).click();
+  }
+  const card = await until(
+    () =>
+      page.evaluate(() => {
+        const items = [...document.querySelectorAll(".consent-rights li")].map((item) => item.innerText.trim());
+        return items.length ? { rights: items, text: document.querySelector(".consent-rights")?.closest("cds-modal, #mobile-place, .hs-banner, .hs-island")?.innerText.replace(/\s+/g, " ").slice(0, 400) ?? "" } : null;
+      }),
+    15000,
+  );
+  check(`${at} the card shows those rights`, !!card && wanted.every((line) => card.rights.includes(line)), JSON.stringify(card ?? (await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? ""))).slice(0, 600));
+  await page.waitForTimeout(400);
+  await shoot("mcp-consent");
+  await page.locator("#queue cds-modal-footer-button:visible, #mobile-allow:visible", { hasText: /^\s*(Install|Allow)\s*$/ }).first().click();
+  const installed = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === "playwright"));
+  check(`${at} allowing installs Playwright and journals app.installed with its rights`, !!installed && installed.payload.rights.includes(wanted[0]), JSON.stringify(installed?.payload ?? null).slice(0, 400));
+  if (await page.locator("#queue").count()) await page.keyboard.press("Escape");
+
+  if (phone) await storeOpen();
+  if (!(await page.locator('#store-page[data-app="playwright"]').count())) {
+    await page.locator('#store .store-row[data-app="playwright"] .store-row-main').click().catch(() => {});
+  }
+  const openable = await settled(() => document.querySelector('#store-page [data-store="open"]') !== null, null, 30000);
+  check(`${at} its page offers Open once installed`, openable);
+  await page.locator('#store-page [data-store="open"]').click();
+  const opened = await settled(() => [...document.querySelectorAll("cds-textarea")].some((area) => /one a line/.test(area.getAttribute("placeholder") ?? "")), null, 120000);
+  check(`${at} Playwright opens full screen once its server is up`, opened, await page.evaluate(() => document.body.innerText.slice(0, 500)));
+  await shoot("mcp-app");
+
+  const area = page.locator("cds-textarea").filter({ has: page.locator("textarea") }).first();
+  const write = async (script) => {
+    await page.evaluate(() => {
+      const element = [...document.querySelectorAll("cds-textarea")].find((area) => /one a line/.test(area.getAttribute("placeholder") ?? ""));
+      element.scrollIntoView({ block: "center" });
+    });
+    const field = page.locator("cds-textarea textarea").first();
+    await field.click().catch(() => area.click());
+    await field.fill(script);
+    await field.press(process.platform === "darwin" ? "Meta+Enter" : "Control+Enter");
+  };
+  const cardsBefore = events().filter((event) => event.kind === "consent.asked").length;
+  await write(`open ${local}\nclick Sign in\nsee Welcome back`);
+  const passed = await settled(() => /Check passed/.test(document.body.innerText) && /Taxonomy sign-in/.test(document.body.innerText), null, 120000);
+  check(
+    `${at} a check against the local page (open, click Sign in, see Welcome back) passes and shows the page`,
+    passed,
+    await page.evaluate(() => document.body.innerText.slice(0, 900)),
+  );
+  const drawn = await settled(
+    () => [...document.querySelectorAll("x-drawing")].some((drawing) => (drawing.held?.picture?.shapes ?? []).some((shape) => /^data:image\/jpeg;base64,/.test(shape.image?.source ?? ""))),
+    null,
+    15000,
+  );
+  check(`${at} its screenshot is drawn from the browser's JPEG`, drawn);
+  check(`${at} the person's own check ran with no consent card`, events().filter((event) => event.kind === "consent.asked").length === cardsBefore, JSON.stringify(events().filter((event) => event.kind === "consent.asked").slice(cardsBefore).map((event) => event.payload.call)).slice(0, 400));
+  check(
+    `${at} the calls ran as the person, journaled`,
+    ["browser_navigate", "browser_click"].every((tool) => events().some((event) => event.kind === "integration.called" && event.payload.call?.tool === tool)),
+    JSON.stringify(events().filter((event) => event.kind === "integration.called").map((event) => event.payload).slice(-3)).slice(0, 400),
+  );
+  await shoot("mcp-check");
+  await page.locator('[role="tab"], cds-tab', { hasText: "Accessibility snapshot" }).first().click().catch(() => {});
+  check(`${at} the accessibility snapshot shows the page's button`, await settled(() => /button "Sign in"/.test(document.body.innerText), null, 10000), await page.evaluate(() => document.body.innerText.slice(0, 600)));
+
+  await write(`open ${local}\nsee Goodbye`);
+  const failed = await settled(() => /Check failed at step 2/.test(document.body.innerText), null, 120000);
+  check(`${at} a check for text the page does not hold fails at its step`, failed, await page.evaluate(() => document.body.innerText.slice(0, 600)));
+
+  if (!phone) {
+    for (const [name, entry, drawn] of [
+      ["library-docs", "LibraryDocs", "Library docs"],
+      ["web-reader", "WebReader", "Web reader"],
+      ["world-clock", "WorldClock", "Europe/London\\s+20\\d\\d-\\d\\d-\\d\\d \\d\\d:\\d\\d"],
+    ]) {
+      await storeOpen();
+      await page.locator(`#store .store-row[data-app="${name}"] .store-row-main`).click();
+      await settled((app) => !!document.querySelector(`#store-page[data-app="${app}"] [data-store="install"]`), name, 15000);
+      await page.locator('#store-page [data-store="install"]').click();
+      const card = await until(() => events().find((event) => event.kind === "consent.asked" && event.payload.call.tag === "app_install" && event.payload.call.app === name));
+      check(`${at} ${name}: Install asks with its server's rights`, !!card && card.payload.call.rights.some((line) => /^Runs .* on this machine/.test(line)), JSON.stringify(card?.payload?.call?.rights ?? null));
+      await settled((key) => !!document.querySelector(`.hs-banner[data-held="${key}"] [data-answer="Allow"]`), `consent:${card?.payload?.consent}`, 15000);
+      await page.locator(`.hs-banner[data-held="consent:${card?.payload?.consent}"] [data-answer="Allow"]`).click();
+      const done = await until(() => events().find((event) => event.kind === "app.installed" && event.payload.app === name));
+      check(`${at} ${name}: Allow installs it`, !!done);
+      await settled(() => document.querySelector('#store-page [data-store="open"]') !== null, null, 30000);
+      await page.locator('#store-page [data-store="open"]').click();
+      const shown = await settled(([app, words]) => (document.querySelector(".hs-appbar")?.innerText ?? "").includes(app) && new RegExp(words).test(document.body.innerText), [entry, drawn], 90000);
+      await page.waitForTimeout(600);
+      await shoot(`mcp-${name}`);
+      check(`${at} ${name}: it opens full screen and draws${name === "world-clock" ? ", the times told by its server" : ""}`, shown, await page.evaluate(() => document.body.innerText.slice(0, 300)));
+    }
+  }
+  check(`${at} no page errors`, errors.length === 0, errors.join("; "));
+  await page.context().close();
+  stop(child);
+};
+
+for (const width of (process.env.MCP_WIDTHS ?? "1440,390").split(",").map(Number)) await journey(width);
+await browser.close();
+site.close();
+const failed = results.filter((result) => !result.ok);
+console.log(`${results.length - failed.length}/${results.length} passed`);
+process.exit(failed.length === 0 ? 0 : 1);

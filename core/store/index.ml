@@ -1,3 +1,19 @@
+module Category = struct
+  type t = Developer_tools | Browser | Docs | Productivity | Games | Utilities
+
+  let all = [ Developer_tools; Browser; Docs; Productivity; Games; Utilities ]
+
+  let to_string = function
+    | Developer_tools -> "developer-tools"
+    | Browser -> "browser"
+    | Docs -> "docs"
+    | Productivity -> "productivity"
+    | Games -> "games"
+    | Utilities -> "utilities"
+
+  let of_string text = List.find_opt (fun category -> to_string category = text) all
+end
+
 type release = { version : Apps.App.Version.t; hash : Package.Hash.t; file : string; size : int }
 
 type entry = {
@@ -7,16 +23,18 @@ type entry = {
   author : string;
   key : Key.Public.t;
   kinds : Apps.App.Kind.t * Apps.App.Kind.t list;
+  category : Category.t;
   rights : string list;
   tags : string list;
   licence : string;
+  icon : string option;
   screenshots : string list;
   releases : release * release list;
   chain : string;
 }
 
 type t = { store : string; key : Key.Public.t; entries : entry list; head : string; signature : Key.Signature.t }
-type listing = { summary : string; tags : string list; licence : string; screenshots : string list }
+type listing = { summary : string; category : Category.t; tags : string list; licence : string; icon : string option; screenshots : string list }
 
 type error =
   | Not_json of string
@@ -49,9 +67,11 @@ let core_json (entry : entry) =
     ("author", `String entry.author);
     ("key", `String (Key.Public.to_string entry.key));
     ("kinds", strings (List.map Apps.App.Kind.to_string (fst entry.kinds :: snd entry.kinds)));
+    ("category", `String (Category.to_string entry.category));
     ("rights", strings entry.rights);
     ("tags", strings entry.tags);
     ("licence", `String entry.licence);
+    ("icon", Option.fold ~none:`Null ~some:(fun icon -> `String icon) entry.icon);
     ("screenshots", strings entry.screenshots);
   ]
 
@@ -117,9 +137,11 @@ let read ~trusted text =
                 (List.fold_right (fun kind rest -> Result.bind rest (fun rest -> Option.fold ~none:(misshaped "kinds") ~some:(fun kind -> Ok (kind :: rest)) (Apps.App.Kind.of_string kind))) kinds (Ok []))
                 (nonempty "kinds"))
         in
+        let* category = parsed "category" Category.of_string fields in
         let* rights = texts "rights" fields in
         let* tags = texts "tags" fields in
         let* licence = text_of "licence" fields in
+        let* icon = Result.bind (field "icon" fields) (function `Null -> Ok None | `String icon -> Ok (Some icon) | _ -> misshaped "icon") in
         let* screenshots = texts "screenshots" fields in
         let* releases =
           Result.bind (field "releases" fields) (function
@@ -127,7 +149,7 @@ let read ~trusted text =
             | _ -> misshaped "releases")
         in
         let* chain = text_of "chain" fields in
-        let entry = { name; title; summary; author; key; kinds; rights; tags; licence; screenshots; releases; chain } in
+        let entry = { name; title; summary; author; key; kinds; category; rights; tags; licence; icon; screenshots; releases; chain } in
         if String.equal (chained entry) chain then Ok entry else Error (`Index (Chain_broken (Apps.App.Name.to_string name)))
     | _ -> misshaped "entries"
   in
@@ -158,17 +180,25 @@ let listing package =
       match Yojson.Safe.from_string text with
       | `Assoc fields -> (
           match (List.assoc_opt "summary" fields, List.assoc_opt "licence" fields) with
-          | Some (`String summary), Some (`String licence) ->
+          | Some (`String summary), Some (`String licence) -> (
               let screenshots = texts (Option.value ~default:(`List []) (List.assoc_opt "screenshots" fields)) in
-              Option.fold
-                ~none:(Ok { summary; licence; tags = texts (Option.value ~default:(`List []) (List.assoc_opt "tags" fields)); screenshots })
-                ~some:(fun shot -> unlisted ("store.json names " ^ shot ^ ", which the package does not hold"))
-                (List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) screenshots)
+              let icon = match List.assoc_opt "icon" fields with Some (`String icon) -> Some icon | _ -> None in
+              let kinds = (Package.app package).kinds in
+              let category =
+                match List.assoc_opt "category" fields with
+                | None -> Ok (match List.mem Apps.App.Kind.Game (fst kinds :: snd kinds) with true -> Category.Games | false -> Utilities)
+                | Some (`String text) -> Option.to_result ~none:(`Index (Unlisted ("store.json's category " ^ text ^ " is not one of " ^ String.concat ", " (List.map Category.to_string Category.all)))) (Category.of_string text)
+                | Some _ -> unlisted "store.json's category is not text"
+              in
+              match (category, List.find_opt (fun shot -> not (List.mem_assoc shot (Package.files package))) (Option.to_list icon @ screenshots)) with
+              | Error error, _ -> Error error
+              | Ok _, Some missing -> unlisted ("store.json names " ^ missing ^ ", which the package does not hold")
+              | Ok category, None -> Ok { summary; category; licence; tags = texts (Option.value ~default:(`List []) (List.assoc_opt "tags" fields)); icon; screenshots })
           | _ -> unlisted "store.json needs a summary and a licence")
       | _ -> unlisted "store.json is not an object"
       | exception Yojson.Json_error report -> unlisted ("store.json is not JSON: " ^ report))
 
-let published secret ~store existing package ~file ~screenshots =
+let published secret ~store existing package ~file ~icon ~screenshots =
   let ( let* ) = Result.bind in
   let key = Key.Secret.public secret in
   let* () = Option.fold ~none:(Ok ()) ~some:(fun (index : t) -> if Key.Public.equal index.key key then Ok () else Error (`Index Another_key)) existing in
@@ -194,9 +224,11 @@ let published secret ~store existing package ~file ~screenshots =
       author = app.author;
       key = author.key;
       kinds = app.kinds;
-      rights = Apps.App.lines app.rights;
+      category = listed.category;
+      rights = Apps.App.lines app;
       tags = listed.tags;
       licence = listed.licence;
+      icon;
       screenshots;
       releases;
       chain = "";

@@ -86,8 +86,9 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
 - **The index** is `index.json`, printed as compact JSON with a newline. It holds the store's title, its key, its
   entries, a head and a signature. Each entry holds:
   - `name`, `title`, `summary`, `author` and `key`;
-  - `kinds` and `rights` (the lines the consent card shows);
-  - `tags`, `licence` and `screenshots` (paths in the store);
+  - `kinds`, `category` (developer-tools, browser, docs, productivity, games or utilities; `store.json` may name
+    it, else games for a game and utilities otherwise) and `rights` (the lines the consent card shows);
+  - `tags`, `licence`, `icon` (a path in the store, or null) and `screenshots` (paths in the store);
   - `releases`, newest first, each with `version`, `hash`, `file` and `size`;
   - `chain`.
 - **The hash chain** follows the evidence pack's:
@@ -105,11 +106,74 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   Then only those stores are read, the person's list is ignored, and the Store screen says "Pinned by your
   organisation". This is how an organisation keeps a private store and blocks the public one.
 - **The example store** is `examples/store/`:
-  - the five example apps and Snake (`examples/store/apps/snake`), packed, signed and published with the test key
-    `examples/store/keys/example.key`;
+  - the five example apps, Snake (`examples/store/apps/snake`) and the four MCP apps below, packed, signed and
+    published with the test key `examples/store/keys/example.key`;
   - `index.json` and `packages/`, built by `examples/store/build.sh`.
 
   The test key is public and for tests only. `test/pbt/store` fails when the store is stale.
+
+## MCP apps
+
+An app may bring one MCP server, declared in `app.json` as `server`. The consent card lists the server with the
+app's other rights. Once the person allows it, the hub runs the server as the app's integration.
+
+```json
+"server": {
+  "name": "playwright",
+  "npm": "@playwright/mcp", "version": "0.0.86",
+  "args": [ "--headless", "--isolated", "--output-dir", "output" ],
+  "network": "any", "browser": "headless", "files": "data"
+}
+```
+
+- **The manifest.** `Apps.App.Server` parses it once:
+  - exactly one of `npm` or `pypi`, with a valid package name;
+  - an exact `x.y.z` version, so no ranges, tags or `latest`;
+  - `args` as non-empty strings;
+  - `network` as `"none"`, `"any"` or `{"hosts": [...]}`;
+  - `browser` as `"none"` or `"headless"`;
+  - `files` as `"none"` or `"data"`.
+
+  Unknown keys are refused. The server's `name` is the integration it serves as. Its Elm module is the name in
+  CamelCase, such as `Playwright`, `Context7`, `Web` or `Timezones`. The app's `rights.modules` names that
+  integration too.
+- **How it runs.** It runs as `npx -y package@version …` or `uvx package==version …`, from the app's data folder
+  `<config>/apps/<name>/data/server`. Nothing is vendored.
+  - It starts when the install is allowed, and at start for every installed app whose grant is consented.
+  - `Integration.Hub.bring` adds it as an entry of origin `Brought`. `withdraw` stops it on Remove and puts back a
+    project integration of the same name, if there is one.
+  - TeaIDE does not sandbox the program yet, and the card says so.
+- **The card.** `Apps.App.lines` adds these lines:
+  - "Use NAME, the server it brings: what you do in the app runs it without asking again";
+  - "Runs PACKAGE VERSION from REGISTRY on this machine, as you: TeaIDE does not sandbox it yet";
+  - the server's network, browser and files;
+  - "Agents may call its NAME tools too; their changes still ask you".
+- **Growth.** `Store.Growth` counts these as rights:
+  - a new program (registry and package);
+  - a host or any site;
+  - a browser;
+  - the data folder.
+
+  A version bump of the same package is not growth. A host the old version could already reach as "any site" is not
+  growth either. The property in `test/pbt/store` covers both.
+- **Consent for its calls.** An installed app whose card named its server has the provenance
+  `Consent.Serving name`.
+  - A call to that integration, made from the person's own input with a plain question, answers as the person. The
+    install card already covered it.
+  - Every other call asks like a foreign app's: an unattended call, a steered one, or a call to another integration.
+  - Agents reach the same tools through the normal integration path, and their changing calls ask.
+- **Images.** A tool's image content comes back to a widget as `images: [{mimeType, data}]`, so a widget can draw it
+  with `Canvas.Image`. Agents get only the sizes.
+- **The four in the example store:**
+  - **Playwright** (`@playwright/mcp` 0.0.86, developer tools, network any, a headless browser, its data folder):
+    - opens an address and shows its screenshot and accessibility snapshot;
+    - runs a check of `open`, `click`, `fill` and `see` lines, and shows the step that failed;
+    - its home widget is a live tile with the last check and a thumbnail.
+  - **Library docs** (`@upstash/context7-mcp` 4.9.6, docs, network context7.com): finds a library and answers
+    questions from its current docs. It needs no key.
+  - **Web reader** (`mcp-server-fetch` 2026.12.5, browser, network any): reads a page as Markdown.
+  - **World clock** (`mcp-server-time` 2026.12.5, productivity, no network): the time in kept zones, and a time
+    carried between them.
 
 ## The Store screen
 
@@ -119,7 +183,8 @@ Built 2026-12-05 (`core/store`, `shell/src/Store.elm`, `examples/store`). Rating
   - The phone's "IDE Store" screen (`#/store`).
 - **What it shows.**
   - **Browse:** a search over names, titles, summaries, authors and tags, and the kinds as filter tags (views,
-    canvas, games, servers, filesystems, agents, layers).
+    canvas, games, servers, filesystems, agents, layers). Each row has the app's icon (or its kind's glyph), its
+    category and kinds, and Install.
   - **An app's page:** its screenshots, its rights as the consent card lists them, its seal with what the check said,
     its key, store, versions with size and hash, licence, and its data size once installed. It has Install, or
     Open, Update and Remove.

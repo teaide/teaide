@@ -25,6 +25,9 @@ type provenance =
   | Shipped  (** A workspace pack TeaIDE was started with. *)
   | Made  (** The person's config folder, where the maker saves an LLM's widgets too: it asks like [Foreign]. *)
   | Foreign  (** The project's folders, a store app, or an app by someone else. *)
+  | Serving of string
+      (** A store app whose install card named the MCP server it brings, the integration [name]: the person's own input
+          runs that server's calls as them, as in a [Shipped] widget; every other call asks like [Foreign]. *)
 
 (** Whether a person's role lets them run changing tools directly, as [tool.call] needs (the Steer right). *)
 type hand = Steers | Looks

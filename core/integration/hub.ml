@@ -42,9 +42,24 @@ type link =
   | Restarting of { error : error; tries : int; retry_in : float }
       (** Its server ended; it starts again in [retry_in] s, the [tries]th time in a row. *)
 
-(** One integration: its configuration, its link, the attempt that may change it, its restarts in a row, and what the
-    core says on its card. *)
-type entry = { mutable config : Config.t; mutable link : link; mutable attempt : int; mutable tries : int; mutable notes : string list }
+(** Where an integration comes from: the project's integrations file (or the core itself), or an installed app that
+    brings its server, which starts in the app's own folder. *)
+type origin = Configured | Brought of string
+
+(** One integration: its configuration, where it comes from, its link, the attempt that may change it, its restarts in
+    a row, and what the core says on its card. *)
+type entry = {
+  mutable config : Config.t;
+  origin : origin;
+  mutable link : link;
+  mutable attempt : int;
+  mutable tries : int;
+  mutable notes : string list;
+}
+
+(** A server an installed app brings: the integration it serves as, its title, its program and arguments, and the
+    folder it starts in. *)
+type brought = { name : string; title : string; command : string; args : string list; folder : string }
 
 type absent = Connecting of string | Switched_off of string | Unlinked of { title : string; report : string }
 
@@ -460,7 +475,9 @@ let rec connect t entry =
                 (function
                   | Error (`Client (Client.Closed | Client.Silent | Client.Exited _) as error) -> Ok (restarting error)
                   | other -> other)
-                (opened (Client.Process { command; args; env; withheld = withheld t; cwd = t.project; path = t.path })))
+                (opened
+                   (Client.Process
+                      { command; args; env; withheld = withheld t; cwd = (match entry.origin with Configured -> t.project | Brought folder -> folder); path = t.path })))
     | Http { url; credential } -> remote (fun bearer -> Client.Streamable { url; bearer }) url credential
     | Sse { url; credential } -> remote (fun bearer -> Client.Events { url; bearer }) url credential
     | Openapi { spec; base; token } ->
@@ -517,7 +534,9 @@ let reload t =
                 entry.config <- config;
                 restart t entry
               end)
-            (List.find_opt (fun (config : Config.t) -> config.name = entry.config.name) configs))
+            (match entry.origin with
+            | Configured -> List.find_opt (fun (config : Config.t) -> config.name = entry.config.name) configs
+            | Brought _ -> None))
         t.entries)
     (configured t)
 
@@ -629,7 +648,9 @@ let start ~project ~path =
       path;
       file;
       entries =
-        List.map (fun (config : Config.t) -> { config; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] }) configs;
+        List.map
+          (fun (config : Config.t) -> { config; origin = Configured; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] })
+          configs;
       control =
         Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> [])
           (Device.hosted ~name:"Integration"
@@ -985,7 +1006,17 @@ let bound t ~name argument =
                               (fun () ->
                                 Lwt.map
                                   (function
-                                    | Ok json -> Ok (Value.V_string (Yojson.Safe.to_string json))
+                                    | Ok json ->
+                                        let sized = function
+                                          | `Assoc image -> `Assoc (List.map (function "data", `String data -> ("bytes", `Int (String.length data * 3 / 4)) | other -> other) image)
+                                          | other -> other
+                                        in
+                                        Ok
+                                          (Value.V_string
+                                             (Yojson.Safe.to_string
+                                                (match json with
+                                                | `Assoc fields -> `Assoc (List.map (function "images", `List images -> ("images", `List (List.map sized images)) | other -> other) fields)
+                                                | other -> other)))
                                     | Error (`Client (Client.Tool_failed { text; _ })) -> Error (failed "Failed" [ V_number 422.; V_string text ])
                                     | Error error -> Error (failed "Unreachable" [ refused error ]))
                                   (call t ~integration:entry.config.name ~tool arguments));
@@ -1051,12 +1082,58 @@ let host t ~name ~title ~category ~changed tools =
     (fun device ->
       t.entries <-
         List.filter (fun entry -> entry.config.name <> name) t.entries
-        @ [ { config; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0; notes = [] } ];
+        @ [ { config; origin = Configured; link = Ready { service = Core { tools = offered; serve }; device }; attempt = 0; tries = 0; notes = [] } ];
       incr t.generation;
       Lwt_condition.broadcast t.signal ();
       let rec follow () = Lwt.bind (changed ()) (fun () -> stirred t name; follow ()) in
       Lwt.async follow)
     (Result.map_error (fun reason -> `Hub (Not_built reason)) (generated config (List.map (fun tool -> (tool, None)) offered)))
+
+let stopped entry =
+  entry.attempt <- entry.attempt + 1;
+  match entry.link with
+  | Ready { service = Mcp { client; _ }; _ } -> Lwt.async (fun () -> Client.close client)
+  | Ready { service = Rest _ | Core _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> ()
+
+let bring t (brought : brought) =
+  let config : Config.t =
+    {
+      name = brought.name;
+      title = brought.title;
+      category = "Apps";
+      use = Live (Ok (Stdio { command = brought.command; args = brought.args; env = [] }));
+      sides = [ `Live ];
+      live = { needs = []; reach = "Brought by the app " ^ brought.title ^ ": " ^ String.concat " " (brought.command :: brought.args); docs = "" };
+    }
+  in
+  match List.find_opt (fun entry -> entry.config.name = brought.name) t.entries with
+  | Some ({ origin = Brought folder; _ } as entry) when entry.config = config && folder = brought.folder -> ()
+  | found ->
+      Option.iter stopped found;
+      let entry = { config; origin = Brought brought.folder; link = Starting; attempt = 0; tries = 0; notes = [] } in
+      t.entries <- List.filter (fun entry -> entry.config.name <> brought.name) t.entries @ [ entry ];
+      relinked t entry Starting;
+      Lwt.async (fun () -> connect t entry)
+
+let withdraw t name =
+  match List.find_opt (fun entry -> entry.config.name = name) t.entries with
+  | Some ({ origin = Brought _; _ } as entry) ->
+      stopped entry;
+      t.entries <- List.filter (fun entry -> entry.config.name <> name) t.entries;
+      incr t.generation;
+      Lwt_condition.broadcast t.signal ();
+      Lwt.async (fun () ->
+          Lwt.map
+            (fun configs ->
+              Option.iter
+                (fun (config : Config.t) ->
+                  let entry = { config; origin = Configured; link = (match config.use with Off -> Off | Demo _ | Live _ -> Starting); attempt = 0; tries = 0; notes = [] } in
+                  t.entries <- t.entries @ [ entry ];
+                  relinked t entry entry.link;
+                  match config.use with Off -> () | Demo _ | Live _ -> Lwt.async (fun () -> connect t entry))
+                (List.find_opt (fun (config : Config.t) -> config.name = name && not (List.exists (fun entry -> entry.config.name = name) t.entries)) configs))
+            (configured t))
+  | Some { origin = Configured; _ } | None -> ()
 
 let changed t = Lwt_condition.wait t.signal
 

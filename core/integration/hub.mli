@@ -93,6 +93,12 @@ val host :
   served list ->
   (unit, [> `Hub of problem ]) result
 
+(** A server an installed app brings: the integration it serves as, its title, its program and arguments, and the
+    folder it starts in. *)
+type brought = { name : string; title : string; command : string; args : string list; folder : string }
+
+val bring : t -> brought -> unit
+val withdraw : t -> string -> unit
 val choose : t -> integration:string -> [ `Demo | `Live | `Off ] -> (unit, error) result Lwt.t
 
 val keep_secret : t -> integration:string -> variable:string -> string -> (unit, error) result Lwt.t

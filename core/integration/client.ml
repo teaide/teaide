@@ -394,13 +394,22 @@ let call t tool arguments =
             | _ -> None)
           (match field "content" result with Some (`List parts) -> parts | _ -> [])
       in
-      let with_resources answer =
-        match (resources, answer) with
-        | [], answer -> answer
-        | _, `Assoc fields -> `Assoc (List.remove_assoc "resources" fields @ [ ("resources", `List resources) ])
-        | _, `String said -> `Assoc [ ("text", `String said); ("resources", `List resources) ]
-        | _, other -> `Assoc [ ("answer", other); ("resources", `List resources) ]
+      let images =
+        List.filter_map
+          (fun part ->
+            match (field "type" part, field "data" part, field "mimeType" part) with
+            | Some (`String "image"), Some (`String data), Some (`String kind) -> Some (`Assoc [ ("mimeType", `String kind); ("data", `String data) ])
+            | _ -> None)
+          (match field "content" result with Some (`List parts) -> parts | _ -> [])
       in
+      let attached key items answer =
+        match (items, answer) with
+        | [], answer -> answer
+        | _, `Assoc fields -> `Assoc (List.remove_assoc key fields @ [ (key, `List items) ])
+        | _, `String said -> `Assoc [ ("text", `String said); (key, `List items) ]
+        | _, other -> `Assoc [ ("answer", other); (key, `List items) ]
+      in
+      let with_resources answer = attached "images" images (attached "resources" resources answer) in
       Lwt.return
         (match (field "isError" result, field "structuredContent" result) with
         | Some (`Bool true), structured ->

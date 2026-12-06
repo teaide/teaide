@@ -1,0 +1,15 @@
+{
+  "summary": "Open any page in a headless browser, see its screenshot and accessibility snapshot, and run short checks: open, click, fill, see. Built on Microsoft's Playwright MCP server, which agents can use too.",
+  "category": "developer-tools",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "browser",
+    "testing",
+    "mcp",
+    "playwright"
+  ],
+  "screenshots": [
+    "shots/check.jpg"
+  ]
+}

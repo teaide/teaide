@@ -28,7 +28,7 @@ let judged ~config catalog ~listed ~source step package =
   | (Verified _ | Unknown_author _ | Unsigned) as verdict -> Ok { package; verdict; source; step = step (Package.app package) }
 
 let install ~config catalog target =
-  let fresh (app : Apps.App.t) = match Apps.App.lines app.rights with first :: rest -> Fresh (first, rest) | [] -> Fresh ("Nothing", []) in
+  let fresh (app : Apps.App.t) = match Apps.App.lines app with first :: rest -> Fresh (first, rest) | [] -> Fresh ("Nothing", []) in
   let fresh_only = function
     | Ok proposal -> (
         let app = Package.app proposal.package in
@@ -94,8 +94,8 @@ let carried ~config t answer =
   let app = Package.app t.package in
   let grant =
     match (answer, t.step) with
-    | Agreed, (Fresh _ | Grown _) -> Installed.Consented (Apps.App.lines app.rights)
-    | _, Narrowed { grant = Consented _; _ } -> Consented (Apps.App.lines app.rights)
+    | Agreed, (Fresh _ | Grown _) -> Installed.Consented (Apps.App.lines app)
+    | _, Narrowed { grant = Consented _; _ } -> Consented (Apps.App.lines app)
     | Not_asked, (Fresh _ | Grown _) | _, Narrowed { grant = Unasked; _ } -> Unasked
   in
   match t.step with

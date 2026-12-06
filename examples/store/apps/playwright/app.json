@@ -1,0 +1,24 @@
+{
+  "name": "playwright",
+  "title": "Playwright",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": { "playwright": "acts" },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "playwright",
+    "npm": "@playwright/mcp",
+    "version": "0.0.86",
+    "args": [ "--headless", "--isolated", "--viewport-size", "1280x800", "--output-dir", "output", "--output-max-size", "20000000" ],
+    "network": "any",
+    "browser": "headless",
+    "files": "data"
+  },
+  "entries": [ "BrowserChecks" ]
+}

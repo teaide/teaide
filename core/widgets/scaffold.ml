@@ -37,7 +37,7 @@ let write order ~within =
   let* app =
     Result.map_error
       (fun (`App error) -> unmade (Apps.App.explained error))
-      (Apps.App.make ~name:order.name ~title ~version:base.version ~author:order.author ~kinds:base.kinds ~scheme ~rights:base.rights ~entries:(module_name, []))
+      (Apps.App.make ~name:order.name ~title ~version:base.version ~author:order.author ~kinds:base.kinds ~scheme ~rights:base.rights ~server:base.server ~entries:(module_name, []))
   in
   let* replay =
     match Yojson.Safe.from_string example.replay with

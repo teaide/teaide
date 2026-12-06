@@ -39,6 +39,36 @@ module Scheme_name : sig
   val to_string : t -> string
 end
 
+(** The MCP server an app brings (docs/store.md, "MCP apps"): a package pinned to one version, started like a
+    project's integration from the app's own data folder, and what that program reaches, as its consent card says. *)
+module Server : sig
+  type registry = Npm | Pypi
+
+  (** Where the server's program reaches on the network. *)
+  type reach = Nowhere | Anywhere | Only of string * string list
+
+  type browser = No_browser | Headless_browser
+
+  (** Where the server's program keeps files: nowhere, or the app's own data folder. *)
+  type files = No_server_files | Own_data
+
+  type t = private {
+    name : Name.t;  (** The integration it serves as; its module is the name in CamelCase. *)
+    registry : registry;
+    package : string;  (** Such as [@playwright/mcp] or [mcp-server-time]. *)
+    version : Version.t;  (** The one version it runs. *)
+    args : string list;
+    network : reach;
+    browser : browser;
+    files : files;
+  }
+
+  val registry_name : registry -> string
+
+  (** The program and its arguments: [npx -y package@version …] or [uvx package==version …]. *)
+  val command : t -> string * string list
+end
+
 (** Whether an app may reach the network, and where. *)
 type network = No_network | Hosts of string * string list
 
@@ -65,6 +95,7 @@ type t = private {
   kinds : Kind.t * Kind.t list;
   scheme : Scheme_name.t option;  (** Present exactly when [kinds] holds [server] or [filesystem]. *)
   rights : rights;
+  server : Server.t option;
   entries : string * string list;  (** The modules whose [main] runs, each a program of its own. *)
 }
 
@@ -92,6 +123,7 @@ val make :
   kinds:Kind.t * Kind.t list ->
   scheme:Scheme_name.t option ->
   rights:rights ->
+  server:Server.t option ->
   entries:string * string list ->
   (t, [> `App of error ]) result
 
@@ -102,6 +134,7 @@ val print : t -> string
 
 val grants : rights -> Handler.Ceiling.grant list
 
-val lines : rights -> string list
+(** Every right as the consent card lists it, the server's too. *)
+val lines : t -> string list
 
 val explained : error -> string

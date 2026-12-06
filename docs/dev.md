@@ -267,6 +267,12 @@ for the push service.
   exactly when its rights grow, storage never reaches another app's, the words with no model), and
   `cd test/e2e && node store.mjs [build] [shots]`. The e2e runs the whole journey at 1440 (Classic IDE) and at 390
   (the phone), and probes the Store at 320, 390, 768, 1024 and 1440. `STORE_WIDTHS=390` runs one width.
+  `cd test/e2e && node store-mcp.mjs [build] [shots]` installs the MCP apps (docs/store.md, "MCP apps"):
+  - At 1440 (Home) and at 390 (the phone) it installs Playwright through its consent card and opens it.
+  - It runs a check against a static page served on 127.0.0.1, which passes, then one that fails at its step.
+  - At 1440 it also installs and opens Library docs, Web reader and World clock.
+  - Its checks ask no site anything: the page is local, and npx and uvx fetch the pinned servers once, then run them
+    from their caches. `MCP_WIDTHS=1440` runs one width.
 
 ## Build order
 `shell/kit/kit.js` bundles the Melange elements from `_build/default/elements`, so build in this order:

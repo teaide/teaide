@@ -9,6 +9,11 @@ type right =
   | Commands
   | Host of string
   | Kind of Apps.App.Kind.t  (** A kind it was not, such as a filesystem agents may write to. *)
+  | Program of string * string  (** A server program it did not run: its registry and package. *)
+  | Reach of string  (** A host its server did not reach. *)
+  | Reach_anywhere
+  | Browser
+  | Server_files
 
 type t = Kept_or_narrowed | Grown of right * right list
 

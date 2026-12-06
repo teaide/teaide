@@ -96,7 +96,7 @@ let reach = function
       | Some false | None -> Call_changes)
   | Integration_call _ | Teagent_question _ | App_rights _ | Toolchain_switch _ | App_install _ -> Call_changes
 
-type provenance = Shipped | Made | Foreign
+type provenance = Shipped | Made | Foreign | Serving of string
 type hand = Steers | Looks
 type cause = Input of { by : Protocol.steerer; control : Yojson.Safe.t; hand : hand } | Unattended
 type answerer = Person of Protocol.steerer | Card
@@ -104,7 +104,13 @@ type answerer = Person of Protocol.steerer | Card
 let answerer provenance cause question =
   match (provenance, cause, question) with
   | Shipped, Input { by; hand = Steers; _ }, Plain _ -> Person by
-  | Shipped, Input { hand = Looks; _ }, Plain _ | Shipped, Input _, Steered _ | Shipped, Unattended, _ | (Made | Foreign), _, _ -> Card
+  | Serving served, Input { by; hand = Steers; _ }, Plain (Integration_call { integration; _ }) when String.equal served integration -> Person by
+  | (Shipped | Serving _), Input { hand = Looks; _ }, Plain _
+  | (Shipped | Serving _), Input _, Steered _
+  | (Shipped | Serving _), Unattended, _
+  | Serving _, Input _, Plain _
+  | (Made | Foreign), _, _ ->
+      Card
 
 type widget = { widget : Protocol.widget_id; title : string; provenance : provenance; cause : cause }
 

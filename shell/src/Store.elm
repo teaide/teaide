@@ -65,6 +65,17 @@ type Notice
     | Failed String
 
 
+{-| The shelf a store files an app on (docs/store.md).
+-}
+type Category
+    = DeveloperTools
+    | Browsing
+    | Docs
+    | Productivity
+    | Games
+    | Utilities
+
+
 type alias Listing =
     { name : String
     , title : String
@@ -72,6 +83,8 @@ type alias Listing =
     , author : String
     , store : String
     , kinds : List String
+    , category : Maybe Category
+    , icon : Maybe String
     , tags : List String
     , version : String
     , size : Int
@@ -323,7 +336,7 @@ texts key =
 
 listingDecoder : Decode.Decoder Listing
 listingDecoder =
-    Decode.map8 (\name title summary author store kindsOf tags version -> { name = name, title = title, summary = summary, author = author, store = store, kinds = kindsOf, tags = tags, version = version, size = 0, installed = Nothing, update = Nothing, opens = Nothing })
+    Decode.map8 (\name title summary author store kindsOf tags version -> { name = name, title = title, summary = summary, author = author, store = store, kinds = kindsOf, category = Nothing, icon = Nothing, tags = tags, version = version, size = 0, installed = Nothing, update = Nothing, opens = Nothing })
         (text "name")
         (text "title")
         (text "summary")
@@ -334,11 +347,38 @@ listingDecoder =
         (text "version")
         |> Decode.andThen
             (\listing ->
-                Decode.map4 (\size installed newer opens -> { listing | size = size, installed = installed, update = newer, opens = opens })
+                Decode.map6 (\size installed newer opens category icon -> { listing | size = size, installed = installed, update = newer, opens = opens, category = category, icon = icon })
                     (Decode.oneOf [ Decode.field "size" Decode.int, Decode.succeed 0 ])
                     (maybeText "installed")
                     (maybeText "update")
                     (maybeText "opens")
+                    (Decode.map
+                        (\slug ->
+                            case slug of
+                                "developer-tools" ->
+                                    Just DeveloperTools
+
+                                "browser" ->
+                                    Just Browsing
+
+                                "docs" ->
+                                    Just Docs
+
+                                "productivity" ->
+                                    Just Productivity
+
+                                "games" ->
+                                    Just Games
+
+                                "utilities" ->
+                                    Just Utilities
+
+                                _ ->
+                                    Nothing
+                        )
+                        (text "category")
+                    )
+                    (maybeText "icon")
             )
 
 
@@ -597,10 +637,42 @@ rows items =
     Html.ul [ class "store-rows" ] items
 
 
+glyph : Int -> Listing -> Html Msg
+glyph size listing =
+    Maybe.withDefault (Widget.icon (kindIcon (Maybe.withDefault "view" (List.head listing.kinds))) [])
+        (Maybe.map (\source -> Html.img [ src source, attribute "alt" "", Html.Attributes.width size, Html.Attributes.height size ] []) listing.icon)
+
+
+labels : Listing -> List String
+labels listing =
+    let
+        word category =
+            case category of
+                DeveloperTools ->
+                    "Developer tools"
+
+                Browsing ->
+                    "Browser"
+
+                Docs ->
+                    "Docs"
+
+                Productivity ->
+                    "Productivity"
+
+                Games ->
+                    "Games"
+
+                Utilities ->
+                    "Utilities"
+    in
+    List.foldr (\label kept -> if List.member label kept then kept else label :: kept) [] (List.map word (List.filterMap identity [ listing.category ]) ++ List.map kindWord listing.kinds)
+
+
 row : Listing -> Html Msg
 row listing =
     Html.li [ class "store-row", attribute "data-app" listing.name ]
-        [ Html.div [ class "store-glyph" ] [ Widget.icon (kindIcon (Maybe.withDefault "view" (List.head listing.kinds))) [] ]
+        [ Html.div [ class "store-glyph" ] [ glyph 32 listing ]
         , Html.a
             [ class "store-row-main"
             , attribute "href" "#"
@@ -611,7 +683,7 @@ row listing =
             , Html.span [ class "store-row-meta cds--type-label-01" ]
                 (Html.span [] [ Html.text listing.author ]
                     :: Html.span [ class "store-mono" ] [ Html.text listing.version ]
-                    :: List.map (\kind -> Html.span [] [ Html.text (kindWord kind) ]) listing.kinds
+                    :: List.map (\word -> Html.span [] [ Html.text word ]) (labels listing)
                 )
             ]
         , Html.div [ class "store-row-action" ] [ action listing ]
@@ -784,11 +856,11 @@ page model name =
             Html.div [ class "store-page", id "store-page", attribute "data-app" listing.name ]
                 ([ back
                  , Html.div [ class "store-page-head" ]
-                    [ Html.div [ class "store-glyph store-glyph-large" ] [ Widget.icon (kindIcon (Maybe.withDefault "view" (List.head listing.kinds))) [] ]
+                    [ Html.div [ class "store-glyph store-glyph-large" ] [ glyph 48 listing ]
                     , Html.div [ class "store-page-title" ]
                         [ Html.h2 [ class "cds--type-heading-03" ] [ Html.text listing.title ]
                         , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text listing.summary ]
-                        , Html.div [ class "store-page-tags" ] (sealLine detail.seal :: List.map (\kind -> tag "outline" (kindWord kind)) listing.kinds ++ List.map (tag "gray") listing.tags)
+                        , Html.div [ class "store-page-tags" ] (sealLine detail.seal :: List.map (tag "outline") (labels listing) ++ List.map (tag "gray") listing.tags)
                         ]
                     , Html.div [ class "store-pair store-page-actions" ] decisions
                     ]

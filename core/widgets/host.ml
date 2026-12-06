@@ -926,7 +926,7 @@ let run (t : t) =
       match Hashtbl.find_opt standings (Apps.App.Name.to_string app.name) with
       | Some standing -> standing
       | None ->
-          let rights = Apps.App.lines app.rights in
+          let rights = Apps.App.lines app in
           let installed =
             Option.bind (Store.Installed.find ~config:t.workspace.config app.name) (fun (installed : Store.Installed.t) ->
                 match installed.app = app with true -> Some installed | false -> None)
@@ -997,6 +997,10 @@ let run (t : t) =
           | Pack { folder = Shipped_packs; _ }, _ -> Consent.Shipped
           | Personal, Alone _ -> Made
           | Personal, Entry { app; _ } when List.mem app.author own_authors -> Made
+          | Installed, Entry { app = { server = Some server; _ } as app; _ } -> (
+              match Store.Installed.find ~config:t.workspace.config app.name with
+              | Some { grant = Consented _; app = installed; _ } when installed = app -> Serving (Apps.App.Name.to_string server.name)
+              | Some _ | None -> Foreign)
           | Personal, (Entry _ | Unreadable _) | Installed, _ | Project, _ | Pack { folder = Project_packs; _ }, _ -> Foreign))
       found;
     let integrations =

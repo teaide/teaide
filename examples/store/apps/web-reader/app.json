@@ -1,0 +1,30 @@
+{
+  "name": "web-reader",
+  "title": "Web reader",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "web": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "web",
+    "pypi": "mcp-server-fetch",
+    "version": "2026.12.5",
+    "args": [],
+    "network": "any",
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "WebReader"
+  ]
+}

@@ -1,0 +1,34 @@
+{
+  "name": "library-docs",
+  "title": "Library docs",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "context7": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "context7",
+    "npm": "@upstash/context7-mcp",
+    "version": "4.9.6",
+    "args": [],
+    "network": {
+      "hosts": [
+        "context7.com"
+      ]
+    },
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "LibraryDocs"
+  ]
+}

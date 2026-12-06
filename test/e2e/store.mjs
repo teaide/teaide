@@ -119,8 +119,8 @@ const journey = async (width) => {
     await page.locator("cds-header-menu-button").first().click();
     await page.locator("#mobile-nav cds-side-nav-link", { hasText: "IDE Store" }).click();
   } else await chrome.command(page, "Open the IDE Store");
-  const browsed = await settled(() => document.querySelectorAll('#store .store-row[data-app]').length === 6);
-  check(`${at} the Store lists the example store's six apps`, browsed, await page.evaluate(() => document.querySelector("#store")?.innerText.slice(0, 300) ?? "no store"));
+  const browsed = await settled(() => document.querySelectorAll('#store .store-row[data-app]').length === 10);
+  check(`${at} the Store lists the example store's ten apps`, browsed, await page.evaluate(() => document.querySelector("#store")?.innerText.slice(0, 300) ?? "no store"));
   await shoot("browse");
   await page.locator('#store .store-kind[data-kind="game"]').click();
   const games = await settled(() => [...document.querySelectorAll("#store .store-row[data-app]")].map((row) => row.dataset.app).sort().join(",") === "catch,snake");

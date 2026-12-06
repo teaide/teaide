@@ -559,7 +559,7 @@ let () =
       | Ok { app; folder } ->
           Printf.printf "%s: %s, a %s app; TeaIDE loads it live from there, and asks you once for its rights:\n%s\n" folder app.title
             (Apps.Starter.to_string starter)
-            (String.concat "\n" (List.map (fun line -> "  " ^ line) (Apps.App.lines app.rights)));
+            (String.concat "\n" (List.map (fun line -> "  " ^ line) (Apps.App.lines app)));
           exit 0
       | Error (`Scaffold refusal) ->
           prerr_endline ("teaide: " ^ Widgets.Scaffold.explained refusal);

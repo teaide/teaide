@@ -1,0 +1,15 @@
+{
+  "summary": "Up-to-date documentation and code examples for any library, by name and question. Built on Upstash's Context7 MCP server, keyless; agents can read the same docs.",
+  "category": "docs",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "docs",
+    "libraries",
+    "mcp",
+    "context7"
+  ],
+  "screenshots": [
+    "shots/start.jpg"
+  ]
+}

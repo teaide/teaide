@@ -79,7 +79,7 @@ let () =
                   (match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with
                   | true -> Apps.App.Scheme_name.of_string (String.concat "" (String.split_on_char '-' (Apps.App.Name.to_string name)))
                   | false -> None)
-                ~rights ~entries:(List.hd entries, List.tl entries)))
+                ~rights ~server:None ~entries:(List.hd entries, List.tl entries)))
         (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries rights))) in
   Pbt.run
     [
@@ -140,6 +140,72 @@ let () =
                   match Lwt_main.run (Device.fetched ~hosts ~name argument) with
                   | Error (Value.V_constr { constructor = { name = "NotGranted"; _ }; _ }) -> true
                   | Ok _ | Error _ -> Test.fail_reportf "the fetch device did not refuse %s with hosts %s" url (String.concat ", " hosts))));
+      Test.make
+        ~name:
+          "an app.json server reads only from one registry, pinned to an exact version, and its command starts that \
+           version; it prints and parses back the same"
+        ~count:(Pbt.count 500)
+        ~print:(fun (registries, version, args, network, browser, files) ->
+          Printf.sprintf "%s %s args [%s] %s %s %s" (String.concat "+" (List.map fst registries)) version (String.concat " " args)
+            (Yojson.Safe.to_string network) browser files)
+        Gen.(
+          map
+            (fun ((registries, version, args), (network, browser, files)) -> (registries, version, args, network, browser, files))
+            (pair
+               (triple
+                  (map (List.sort_uniq compare) (list_size (int_range 0 2) (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time"); ("npm", "Bad Name") ])))
+                  (oneof_list [ "0.0.86"; "2026.12.5"; "1.2"; "latest"; "^1.0.0"; "1.0.0-beta"; "1.0" ])
+                  (list_size (int_range 0 3) (oneof_list [ "--headless"; "--output-dir"; "output"; ""; "a\000b" ])))
+               (triple
+                  (oneof_list [ `String "none"; `String "any"; `Assoc [ ("hosts", `List [ `String "context7.com" ]) ]; `Assoc [ ("hosts", `List []) ]; `String "some" ])
+                  (oneof_list [ "none"; "headless"; "headed" ])
+                  (oneof_list [ "none"; "data"; "home" ]))))
+        (fun (registries, version, args, network, browser, files) ->
+          let manifest =
+            `Assoc
+              [
+                ("name", `String "probe");
+                ("title", `String "Probe");
+                ("version", `String "1.0.0");
+                ("author", `String "teaide");
+                ("kinds", `List [ `String "view" ]);
+                ("rights", `Assoc [ ("modules", `Assoc [ ("probe", `String "reads") ]); ("calls", `List []); ("files", `String "none"); ("commands", `String "none"); ("network", `String "none") ]);
+                ( "server",
+                  `Assoc
+                    ((("name", `String "probe") :: List.map (fun (registry, package) -> (registry, `String package)) registries)
+                    @ [ ("version", `String version); ("args", `List (List.map (fun arg -> `String arg) args)); ("network", network); ("browser", `String browser); ("files", `String files) ]) );
+                ("entries", `List [ `String "Probe" ]);
+              ]
+          in
+          let pinned =
+            match String.split_on_char '.' version with
+            | [ _; _; _ ] as parts -> List.for_all (fun part -> part <> "" && String.for_all (function '0' .. '9' -> true | _ -> false) part) parts
+            | _ -> false
+          in
+          let sound =
+            (match registries with [ (_, package) ] -> package <> "Bad Name" | _ -> false)
+            && pinned
+            && List.for_all (fun arg -> arg <> "" && not (String.contains arg '\000')) args
+            && (match network with `String ("none" | "any") -> true | `Assoc [ ("hosts", `List (_ :: _)) ] -> true | _ -> false)
+            && browser <> "headed" && files <> "home"
+          in
+          match (Apps.App.parse (Yojson.Safe.to_string manifest), sound) with
+          | Error _, false -> true
+          | Ok _, false -> Test.fail_report "an unpinned or misshaped server was read"
+          | Error (`App error), true -> Test.fail_reportf "a sound server was refused: %s" (Apps.App.explained error)
+          | Ok app, true -> (
+              match (app.server, registries) with
+              | None, _ -> Test.fail_report "the server was dropped"
+              | Some server, [ (registry, package) ] -> (
+                  let program, started = Apps.App.Server.command server in
+                  let wanted = match registry with "npm" -> ("npx", [ "-y"; package ^ "@" ^ version ] @ args) | _ -> ("uvx", [ package ^ "==" ^ version ] @ args) in
+                  (program, started) = wanted
+                  || Test.fail_reportf "it starts %s %s" program (String.concat " " started)
+                  &&
+                  match Apps.App.parse (Apps.App.print app) with
+                  | Ok again -> again = app || Test.fail_reportf "it parsed back as %s" (Apps.App.print again)
+                  | Error (`App error) -> Test.fail_reportf "its print does not parse: %s" (Apps.App.explained error))
+              | Some _, _ -> Test.fail_report "two registries were read"));
       Test.make ~name:"app.json prints and parses back to the same manifest" ~count:(Pbt.count 500)
         ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
         app

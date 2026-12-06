@@ -56,7 +56,7 @@ let index_of packages =
       match
         Store.Index.published secret ~store:"Test store" index package
           ~file:("packages/" ^ Apps.App.Name.to_string app.name ^ ".teaapp")
-          ~screenshots:[]
+          ~icon:None ~screenshots:[]
       with
       | Ok index -> Some index
       | Error (`Index error) -> failwith (Store.Index.explained error))
@@ -76,7 +76,7 @@ let listed name version extra =
     ];
   match Store.Package.pack folder with Ok package -> Result.fold ~ok:Fun.id ~error:(fun (`Package error) -> failwith (Store.Package.explained error)) (Store.Package.signed secret package) | Error (`Package error) -> failwith (Store.Package.explained error)
 
-let app_of (kinds, modules, calls, files, commands, hosts) =
+let app_of ((kinds, modules, calls, files, commands, hosts), server) =
   let scheme = match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with true -> Apps.App.Scheme_name.of_string "notes" | false -> None in
   let rights =
     Result.get_ok
@@ -86,10 +86,28 @@ let app_of (kinds, modules, calls, files, commands, hosts) =
   match
     Apps.App.make ~name:(Option.get (Apps.App.Name.of_string "grower")) ~title:"Grower"
       ~version:(Option.get (Apps.App.Version.of_string "1.0.0"))
-      ~author:"teaide" ~kinds:(List.hd kinds, List.tl kinds) ~scheme ~rights ~entries:("Grower", [])
+      ~author:"teaide" ~kinds:(List.hd kinds, List.tl kinds) ~scheme ~rights ~server:None ~entries:("Grower", [])
   with
-  | Ok app -> app
   | Error (`App error) -> failwith (Apps.App.explained error)
+  | Ok app -> (
+      match server with
+      | None -> app
+      | Some ((registry, package), version, reach, browser, files) -> (
+          let declared =
+            `Assoc
+              [
+                ("name", `String "probe");
+                (registry, `String package);
+                ("version", `String version);
+                ("args", `List []);
+                ("network", match reach with `Nowhere -> `String "none" | `Anywhere -> `String "any" | `Only hosts -> `Assoc [ ("hosts", `List (List.map (fun host -> `String host) hosts)) ]);
+                ("browser", `String (match browser with `Browser -> "headless" | `No_browser -> "none"));
+                ("files", `String (match files with `Data -> "data" | `No_files -> "none"));
+              ]
+          in
+          match Yojson.Safe.from_string (Apps.App.print app) with
+          | `Assoc fields -> Result.fold ~ok:Fun.id ~error:(fun (`App error) -> failwith (Apps.App.explained error)) (Apps.App.parse (Yojson.Safe.to_string (`Assoc (fields @ [ ("server", declared) ]))))
+          | _ -> failwith "app.json did not print as an object"))
 
 let rights_gen =
   let subset items = Gen.(map (fun picks -> List.filteri (fun index _ -> List.nth picks index) items) (list_size (return (List.length items)) bool)) in
@@ -113,16 +131,23 @@ let rights_gen =
             (oneof_list [ Apps.App.No_commands; Commands ])
             (subset [ "a.example.com"; "b.example.com" ]))))
 
-let atoms (kinds, modules, calls, files, commands, hosts) =
+let atoms ((kinds, modules, calls, files, commands, hosts), server) =
   List.map (fun kind -> `Kind kind) kinds
   @ List.concat_map (fun (name, (access : Handler.Ceiling.access)) -> match access with Reads -> [ `Module (name, `Reads) ] | Acts -> [ `Module (name, `Reads); `Module (name, `Acts) ]) modules
   @ List.map (fun call -> `Call call) calls
   @ (match files with Apps.App.No_files -> [] | Files Reads -> [ `Files `Reads ] | Files Acts -> [ `Files `Reads; `Files `Acts ])
   @ (match commands with Apps.App.No_commands -> [] | Commands -> [ `Commands ])
   @ List.map (fun host -> `Host host) hosts
+  @ Option.fold ~none:[]
+      ~some:(fun (program, _, reach, browser, files) ->
+        (`Program program :: (match reach with `Nowhere -> [] | `Anywhere -> [ `Reach_anywhere ] | `Only hosts -> List.map (fun host -> `Reach host) hosts))
+        @ (match browser with `Browser -> [ `Browser ] | `No_browser -> [])
+        @ match files with `Data -> [ `Server_files ] | `No_files -> [])
+      server
 
 let expected before after =
   let gained = List.filter (fun atom -> not (List.mem atom (atoms before))) (atoms after) in
+  let anywhere = List.mem `Reach_anywhere (atoms before @ gained) in
   List.sort compare
     (List.filter_map
        (function
@@ -135,7 +160,13 @@ let expected before after =
          | `Call call -> Some (Call call)
          | `Commands -> Some Commands
          | `Host host -> Some (Host host)
-         | `Kind kind -> Some (Kind kind))
+         | `Kind kind -> Some (Kind kind)
+         | `Program (registry, package) -> Some (Program (registry, package))
+         | `Reach _ when anywhere -> None
+         | `Reach host -> Some (Reach host)
+         | `Reach_anywhere -> Some Reach_anywhere
+         | `Browser -> Some Browser
+         | `Server_files -> Some Server_files)
        gained)
 
 let () =
@@ -155,7 +186,7 @@ let () =
           | verdict -> failwith (release.file ^ " is not verified: " ^ Store.Verdict.said verdict));
           let source =
             match Apps.App.Name.to_string entry.name with
-            | "snake" -> Filename.concat examples "apps/snake"
+            | ("snake" | "playwright" | "library-docs" | "web-reader" | "world-clock") as name -> Filename.concat examples ("apps/" ^ name)
             | "agents-at-work" -> Filename.concat root "apps/panel"
             | "plasma" -> Filename.concat root "apps/canvas"
             | "recipes" -> Filename.concat root "apps/server"
@@ -270,8 +301,26 @@ let () =
           | Error (`Index error), _, _ -> Test.fail_reportf "the index does not read: %s" (Store.Index.explained error)
           | Ok _, Ok _, _ -> Test.fail_reportf "byte %d changed and the index still read" at
           | Ok _, Error _, _ -> Test.fail_report "the index read under another store's key");
-      Test.make ~name:"an update asks again exactly when its rights grow, listing exactly the new rights" ~count:(Pbt.count 1000)
-        Gen.(pair rights_gen rights_gen)
+      Test.make ~name:"an update asks again exactly when its rights grow, its server's included (a new program, reach, browser or files; \
+           a version bump or hosts within any site are not growth), listing exactly the new rights" ~count:(Pbt.count 1000)
+        Gen.(
+          let server =
+            option
+              (map
+                 (fun ((program, version), (reach, browser, files)) -> (program, version, reach, browser, files))
+                 (pair
+                    (pair (oneof_list [ ("npm", "@playwright/mcp"); ("pypi", "mcp-server-time") ]) (oneof_list [ "0.0.86"; "0.0.87"; "2026.12.5" ]))
+                    (triple
+                       (oneof
+                          [
+                            return `Nowhere;
+                            return `Anywhere;
+                            map (fun hosts -> `Only (List.sort_uniq compare hosts)) (list_size (int_range 1 2) (oneof_list [ "context7.com"; "api.example.com" ]));
+                          ])
+                       (oneof_list [ `Browser; `No_browser ])
+                       (oneof_list [ `Data; `No_files ]))))
+          in
+          pair (pair rights_gen server) (pair rights_gen server))
         (fun (before, after) ->
           let wanted = expected before after in
           match (Store.Growth.between ~before:(app_of before) ~after:(app_of after), wanted) with

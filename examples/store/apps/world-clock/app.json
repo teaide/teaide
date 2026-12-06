@@ -1,0 +1,30 @@
+{
+  "name": "world-clock",
+  "title": "World clock",
+  "version": "1.0.0",
+  "author": "teaide",
+  "kinds": [
+    "view"
+  ],
+  "rights": {
+    "modules": {
+      "timezones": "reads"
+    },
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "server": {
+    "name": "timezones",
+    "pypi": "mcp-server-time",
+    "version": "2026.12.5",
+    "args": [],
+    "network": "none",
+    "browser": "none",
+    "files": "none"
+  },
+  "entries": [
+    "WorldClock"
+  ]
+}

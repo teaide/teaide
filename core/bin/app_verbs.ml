@@ -133,7 +133,7 @@ let run ~config ~author (verb : Node.Cli.app) =
                 | Ok proposal -> (
                     shown proposal;
                     said "It asks for:";
-                    List.iter (fun line -> said ("  " ^ line)) (Apps.App.lines (Store.Package.app proposal.package).rights);
+                    List.iter (fun line -> said ("  " ^ line)) (Apps.App.lines (Store.Package.app proposal.package));
                     match agreed proposal consent "Install it with these rights? [y/N]" with
                     | Ok answer -> carried ~config proposal answer
                     | Error `Declined ->
@@ -252,12 +252,12 @@ let run ~config ~author (verb : Node.Cli.app) =
               | Verified _, Ok existing -> (
                   let name = Apps.App.Name.to_string app.name in
                   let file = "packages/" ^ name ^ "-" ^ Apps.App.Version.to_string app.version ^ ".teaapp" in
-                  let shots =
-                    Result.fold ~error:(fun _ -> []) ~ok:(fun (listing : Store.Index.listing) -> listing.screenshots) (Store.Index.listing package)
-                  in
-                  let copied = List.map (fun shot -> ("screenshots/" ^ name ^ "/" ^ Filename.basename shot, List.assoc shot (Store.Package.files package))) shots in
+                  let listing = Result.to_option (Store.Index.listing package) in
+                  let placed shot = ("screenshots/" ^ name ^ "/" ^ Filename.basename shot, List.assoc shot (Store.Package.files package)) in
+                  let copied = List.map placed (Option.fold ~none:[] ~some:(fun (listing : Store.Index.listing) -> listing.screenshots) listing) in
+                  let icon = Option.map placed (Option.bind listing (fun (listing : Store.Index.listing) -> listing.icon)) in
                   let store = Option.value title ~default:(Option.fold ~none:(Filename.basename folder) ~some:(fun (index : Store.Index.t) -> index.store) existing) in
-                  match Store.Index.published secret ~store existing package ~file ~screenshots:(List.map fst copied) with
+                  match Store.Index.published secret ~store existing package ~file ~icon:(Option.map fst icon) ~screenshots:(List.map fst copied) with
                   | Error (`Index error) ->
                       refused (Store.Index.explained error);
                       Refused
@@ -269,7 +269,7 @@ let run ~config ~author (verb : Node.Cli.app) =
                         Out_channel.with_open_bin path (fun channel -> output_string channel bytes)
                       in
                       write file (Store.Package.to_bytes package);
-                      List.iter (fun (relative, bytes) -> write relative bytes) copied;
+                      List.iter (fun (relative, bytes) -> write relative bytes) (Option.to_list icon @ copied);
                       write "index.json" (Store.Index.print index);
                       said
                         (Printf.sprintf "%s %s is published in %s (%s); the index is signed again, head %s." app.title (Apps.App.Version.to_string app.version) folder index.store index.head);

@@ -109,7 +109,7 @@ let () =
         ~count:(Pbt.count 300)
         ~print:(fun ((provenance, cause, steering, answer), (integration, tool, _, _)) ->
           Printf.sprintf "%s %s %s %s %s.%s"
-            (match provenance with Consent.Shipped -> "shipped" | Made -> "made" | Foreign -> "foreign")
+            (match provenance with Consent.Shipped -> "shipped" | Made -> "made" | Foreign -> "foreign" | Serving served -> "serving " ^ served)
             (match cause with `Steers -> "click by a steerer" | `Looks -> "click by a guest" | `Unattended -> "timer" | `Agent -> "agent")
             (match steering with Inside -> "inside" | Outside -> "steered")
             (match answer with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny")
@@ -117,7 +117,7 @@ let () =
         Gen.(
           pair
             (quad
-               (oneof_list [ Consent.Shipped; Made; Made; Foreign ])
+               (oneof_list [ Consent.Shipped; Made; Made; Foreign; Serving "git"; Serving "playwright" ])
                (oneof_list [ `Steers; `Steers; `Looks; `Unattended; `Agent ])
                (oneof_list [ Inside; Inside; Outside ])
                (oneof_list [ Protocol.Once; Deny ]))
@@ -174,7 +174,7 @@ let () =
           List.iter (fun (consent, _, _) -> ignore (Log.append log ~session (Consent_answered { consent; grant = answer; by = None }))) cards;
           Lwt_main.run pending;
           let called = List.filter_map (function Protocol.Integration_called { asker; by; _ } -> Some (asker, by) | _ -> None) (events ()) in
-          let free = provenance = Consent.Shipped && cause = `Steers && steering = Inside in
+          let free = (provenance = Consent.Shipped || provenance = Serving integration) && cause = `Steers && steering = Inside in
           let verdict =
             match (free, cards, called) with
             | _, _, _ when provenance = Made && harm = `Executes && List.exists (fun (_, by) -> Option.is_some by) called ->

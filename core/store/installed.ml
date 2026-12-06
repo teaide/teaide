@@ -114,7 +114,7 @@ let installed t =
       hash = Package.Hash.to_string t.hash;
       seal = Verdict.sealed t.verdict;
       source = t.source;
-      rights = (match t.grant with Consented lines -> lines | Unasked -> Apps.App.lines t.app.rights);
+      rights = (match t.grant with Consented lines -> lines | Unasked -> Apps.App.lines t.app);
     }
 
 let updated ~from t ~grown =

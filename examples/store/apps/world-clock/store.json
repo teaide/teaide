@@ -1,0 +1,15 @@
+{
+  "summary": "The time now in the zones you keep, and any time of day carried from one zone to the others. Built on the reference Time MCP server; offline.",
+  "category": "productivity",
+  "licence": "BSD-3-Clause",
+  "icon": "icon.svg",
+  "tags": [
+    "time",
+    "zones",
+    "clock",
+    "mcp"
+  ],
+  "screenshots": [
+    "shots/zones.jpg"
+  ]
+}

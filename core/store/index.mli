@@ -2,6 +2,16 @@
     over the entries and their releases like the evidence pack's, and the store's ed25519 signature over the chain's
     head. Only an index in its printed form, whose chain recomputes and whose signature is the trusted key's, reads. *)
 
+(** Where the Store files an app, one place each, as its author says in [store.json]; an app that does not say is
+    a game when its kinds hold [game], else a utility. *)
+module Category : sig
+  type t = Developer_tools | Browser | Docs | Productivity | Games | Utilities
+
+  val all : t list
+  val of_string : string -> t option
+  val to_string : t -> string
+end
+
 (** One version of an app: its content hash, where its package is (a path under the store, or a URL), its size. *)
 type release = private { version : Apps.App.Version.t; hash : Package.Hash.t; file : string; size : int }
 
@@ -12,9 +22,11 @@ type entry = private {
   author : string;
   key : Key.Public.t;
   kinds : Apps.App.Kind.t * Apps.App.Kind.t list;
+  category : Category.t;
   rights : string list;  (** As the consent card shows them. *)
   tags : string list;
   licence : string;
+  icon : string option;  (** A path under the store. *)
   screenshots : string list;  (** Paths under the store. *)
   releases : release * release list;  (** The newest first. *)
   chain : string;
@@ -23,7 +35,14 @@ type entry = private {
 type t = private { store : string; key : Key.Public.t; entries : entry list; head : string; signature : Key.Signature.t }
 
 (** What an app's author says about it in the store, from [store.json] beside [app.json]. *)
-type listing = private { summary : string; tags : string list; licence : string; screenshots : string list }
+type listing = private {
+  summary : string;
+  category : Category.t;
+  tags : string list;
+  licence : string;
+  icon : string option;  (** A file of the package. *)
+  screenshots : string list;
+}
 
 type error =
   | Not_json of string
@@ -42,7 +61,14 @@ val print : t -> string
 (** The index with this package's release added (its entry made or brought up to date from the package), the
     chain recomputed and signed again by [secret]; a fresh index when there is none yet. *)
 val published :
-  Key.Secret.t -> store:string -> t option -> Package.t -> file:string -> screenshots:string list -> (t, [> `Index of error ]) result
+  Key.Secret.t ->
+  store:string ->
+  t option ->
+  Package.t ->
+  file:string ->
+  icon:string option ->
+  screenshots:string list ->
+  (t, [> `Index of error ]) result
 
 val find : t -> Apps.App.Name.t -> entry option
 val latest : entry -> release
