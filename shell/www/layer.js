@@ -4,7 +4,8 @@
 // another group, a view to another dock, resizing, folding or switching layouts moves or replaces slots; the element
 // keeps its state (undo, selection, scroll, language server, terminal session). A surface whose slot is gone or hidden
 // is hidden, not destroyed. Positions are written in the same frame: in the ResizeObserver's callback when a slot
-// resizes (a sash drag), and in a microtask after Elm adds, moves or hides slots.
+// resizes (a sash drag), in a microtask after Elm adds, moves or hides slots, and when an animation or transition
+// ends (a transform moves a slot without resizing it: an app zooming open is placed where it lands).
 // A pointer pressed in a surface says `surface-focus` {surface} on the layer (not the focus moving there: an element
 // that takes the focus back by itself must not move the person) (a tiled centre focuses that
 // tile); `focus(key)` puts the keyboard's focus into a surface once it is placed: the editor's text, the terminal's
@@ -31,6 +32,7 @@ globalThis.TeaideLayer = (() => {
   const reduced = typeof matchMedia === "function" ? matchMedia("(prefers-reduced-motion: reduce)") : { matches: false };
   addEventListener("keydown", () => (keyed = performance.now()), true);
   addEventListener("pointerdown", () => (keyed = 0), true);
+  for (const ended of ["animationend", "animationcancel", "transitionend"]) addEventListener(ended, () => schedule(), true);
 
   const put = (surface, at, moved) => {
     const glide = (surface, from, at, panel) => {
