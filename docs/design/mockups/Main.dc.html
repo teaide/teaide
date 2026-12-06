@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · live dock and windows</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.tile{all:unset;box-sizing:border-box;display:flex;align-items:center;gap:10px;height:56px;padding:0 14px;border-radius:12px;color:#f4f4f4;cursor:pointer;transition:background .11s cubic-bezier(.2,0,.38,.9),transform .24s cubic-bezier(0,0,.38,.9);position:relative}
+.tile:hover{background:#333333;transform:translateY(-3px)}
+.tile:focus-visible{outline:2px solid #ffffff;outline-offset:-2px}
+.on::after{content:"";position:absolute;left:50%;bottom:4px;width:16px;height:2px;margin-left:-8px;background:#4589ff;border-radius:1px}
+.win{animation:rise .24s cubic-bezier(0,0,.38,.9)}
+@keyframes rise{from{opacity:0;transform:translateY(28px) scale(.96)}}
+.x{all:unset;width:32px;height:32px;display:grid;place-items:center;border-radius:8px;cursor:pointer;color:#c6c6c6}
+.x:hover{background:#393939;color:#f4f4f4}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.bar{height:2px;background:#4589ff;transition:width .8s cubic-bezier(.2,0,.38,.9)}
+.beat{width:6px;height:6px;border-radius:50%;background:#78a9ff;animation:beat 1.6s ease-in-out infinite}
+@keyframes beat{50%{opacity:.25}}
+.step{animation:fadein .4s ease-out}
+@keyframes fadein{from{opacity:0;transform:translateY(4px)}}
+@media (prefers-reduced-motion:reduce){.win,.beat,.step{animation:none}.tile,.bar{transition:none}}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+
+<div style="position:absolute;top:20px;left:28px;right:28px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d">
+<span>sqlgg · main</span>
+<span style="display:flex;gap:16px;align-items:center"><span>20:04</span><span style="width:24px;height:24px;border-radius:50%;background:#8a3ffc;color:#fff;display:grid;place-items:center;font-size:12px">G</span></span>
+</div>
+
+<sc-if value="{{ empty }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;left:0;right:0;top:300px;display:flex;flex-direction:column;align-items:center;gap:20px">
+<h1 style="margin:0;font-weight:400;font-size:32px;letter-spacing:0">What should we make?</h1>
+<label for="ask-a" class="sr">Ask TeaIDE</label>
+<input id="ask-a" placeholder="A widget, a fix, a question…" style="width:560px;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px;outline-color:#ffffff">
+<p style="margin:0;font-size:13px;color:#8d8d8d;display:flex;gap:8px;align-items:center"><span class="beat" aria-hidden="true"></span><span>{{ live.name }} · {{ live.step }}</span></p>
+</div>
+</sc-if>
+
+<sc-for list="{{ windows }}" as="w" hint-placeholder-count="0">
+<section class="win" style="{{ w.style }}" aria-label="{{ w.name }}">
+<header style="height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 6px 0 16px;border-bottom:1px solid #393939">
+<span style="font-size:14px;font-weight:500">{{ w.name }}</span>
+<button class="x" onClick="{{ w.close }}" aria-label="Close {{ w.name }}"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8"/></svg></button>
+</header>
+<div style="padding:20px;font-size:14px;line-height:20px">
+<sc-if value="{{ w.isQuery }}" hint-placeholder-val="{{ false }}">
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px">
+<pre style="margin:0;padding:12px;background:#262626;font:13px/20px 'IBM Plex Mono',monospace;color:#c6c6c6;white-space:pre-wrap">CREATE TABLE users (
+  id INT PRIMARY KEY,
+  name TEXT NOT NULL);
+
+-- @find_user
+SELECT id, name FROM users
+WHERE id = @id;</pre>
+<div style="display:flex;flex-direction:column;gap:10px">
+<span style="font-size:12px;color:#42be65">● exit 0 · 2 queries · 82 ms</span>
+<span>create_users</span>
+<span>find_user <span style="color:#8d8d8d">id : Int → id, name</span></span>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ w.isChats }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:14px">
+<span><span style="color:#ff7eb6">▲ Needs you</span> · posts API crash</span>
+<span><span style="color:#78a9ff">◐ Working</span> · Slack summary widget</span>
+<span><span style="color:#42be65">✓ Done</span> · QueryLab for sqlgg</span>
+</div>
+</sc-if>
+<sc-if value="{{ w.isReview }}" hint-placeholder-val="{{ false }}">
+<pre style="margin:0;font:13px/22px 'IBM Plex Mono',monospace"><span style="color:#8d8d8d">app/api/posts/route.ts</span>
+<span style="color:#ff8389">− const posts = await db.post.findMany()</span>
+<span style="color:#42be65">+ const posts = await db.post.findMany({ take: 50 })</span></pre>
+</sc-if>
+<sc-if value="{{ w.isTerm }}" hint-placeholder-val="{{ false }}">
+<pre style="margin:0;font:13px/22px 'IBM Plex Mono',monospace;color:#c6c6c6">$ dune build
+$ dune runtest
+<span style="color:#42be65">All 214 tests passed.</span></pre>
+</sc-if>
+<sc-if value="{{ w.isAgents }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:18px">
+<sc-for list="{{ w.agents }}" as="a" hint-placeholder-count="3">
+<div style="display:grid;grid-template-columns:32px minmax(0,1fr) 72px;gap:12px;align-items:center">
+<span style="{{ a.dotStyle }}">{{ a.ini }}</span>
+<span style="display:flex;flex-direction:column;gap:6px;min-width:0"><span>{{ a.name }} <span style="color:#8d8d8d">· {{ a.word }}</span></span><span style="font-size:13px;color:#c6c6c6">{{ a.step }}</span><span style="background:#393939"><span class="bar" style="{{ a.barStyle }}"></span></span></span>
+<span style="font:12px 'IBM Plex Mono',monospace;color:#8d8d8d;text-align:right">{{ a.tokens }}</span>
+</div>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ w.isStore }}" hint-placeholder-val="{{ false }}">
+<div style="display:flex;flex-direction:column;gap:14px">
+<span>Agents at work <span style="color:#8d8d8d">· Views</span></span>
+<span>Plasma <span style="color:#8d8d8d">· Canvas</span></span>
+<span>Catch <span style="color:#8d8d8d">· Games</span></span>
+</div>
+</sc-if>
+</div>
+</section>
+</sc-for>
+
+<nav aria-label="Dock" style="position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:4px;padding:6px;background:#262626;border:1px solid #393939;border-radius:16px">
+<button class="{{ cls.agents }}" onClick="{{ open.agents }}">
+<span style="display:flex;gap:3px;align-items:flex-end;height:20px" aria-hidden="true"><span class="bar" style="{{ mini.a }}"></span><span class="bar" style="{{ mini.b }}"></span><span class="bar" style="{{ mini.c }}"></span></span>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Agents</span><span style="font-size:11px;color:#78a9ff">3 working</span></span>
+</button>
+<button class="{{ cls.chats }}" onClick="{{ open.chats }}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4h14v9H8l-4 3V4z"/></svg>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Chats</span><span style="font-size:11px;color:#ff7eb6">1 needs you</span></span>
+</button>
+<button class="{{ cls.query }}" onClick="{{ open.query }}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="14" height="12"/><path d="M3 8h14M8 8v8"/></svg>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">QueryLab</span><span style="font-size:11px;color:#a8a8a8">2 queries</span></span>
+</button>
+<button class="{{ cls.review }}" onClick="{{ open.review }}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 3v14M14 3v14M3 7h6M11 13h6"/></svg>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Review</span><span style="font-size:11px;color:#a8a8a8">1 change</span></span>
+</button>
+<button class="{{ cls.term }}" onClick="{{ open.term }}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12"/><path d="M6 8l2.5 2L6 12M10 12h4"/></svg>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Terminal</span><span style="font-size:11px;color:#a8a8a8">tests pass</span></span>
+</button>
+<span style="width:1px;margin:8px 4px;background:#393939"></span>
+<button class="{{ cls.store }}" onClick="{{ open.store }}">
+<svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h12l-1 10H5L4 7zM7 7a3 3 0 016 0"/></svg>
+<span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Store</span><span style="font-size:11px;color:#a8a8a8">6 apps</span></span>
+</button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { open: [], tick: 0 }; }
+  componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const tick = this.state.tick;
+    const AG = [
+      { name: 'Sentry issue', ini: 'SI', bg: '#007d79', word: 'needs you', steps: ['Reading the stack trace of TAXONOMY-4F', 'Opening app/api/posts/route.ts', 'Waiting for your answer'], start: 30 },
+      { name: 'Slack summary', ini: 'SS', bg: '#8a3ffc', word: 'working', steps: ['Reading #eng since Monday', 'Grouping 41 threads', 'Drafting the widget'], start: 10 },
+      { name: 'Tests for flip', ini: 'TF', bg: '#0f62fe', word: 'working', steps: ['Running dune runtest', 'Writing a property test', 'Shrinking a counterexample'], start: 55 }
+    ];
+    const agents = AG.map((a, i) => {
+      const pct = 8 + ((a.start + tick * (4 + i * 3)) % 88);
+      return { name: a.name, ini: a.ini, word: a.word, step: a.steps[(tick + i) % 3], tokens: (12 + ((tick * (i + 2)) % 30)) + '.' + (tick % 10) + 'k', pct,
+        dotStyle: 'width:32px;height:32px;border-radius:50%;display:grid;place-items:center;font-size:12px;color:#fff;background:' + a.bg,
+        barStyle: 'display:block;width:' + pct + '%' };
+    });
+    const live = agents[tick % 3];
+    const mini = { a: 'width:4px;height:' + (4 + agents[0].pct / 6) + 'px', b: 'width:4px;height:' + (4 + agents[1].pct / 6) + 'px', c: 'width:4px;height:' + (4 + agents[2].pct / 6) + 'px' };
+    const names = { agents: 'Agents', chats: 'Chats', query: 'QueryLab', review: 'Review', term: 'Terminal', store: 'IDE Store' };
+    const open = this.state.open;
+    const toggle = (k) => () => this.setState({ open: open.includes(k) ? open.filter((o) => o !== k) : open.concat([k]) });
+    const windows = open.map((k, i) => ({
+      name: names[k],
+      style: 'position:absolute;left:' + (300 + i * 56) + 'px;top:' + (110 + i * 44) + 'px;width:760px;background:#1c1c1c;border:1px solid #393939;border-radius:14px;box-shadow:0 24px 64px rgba(0,0,0,.5);overflow:hidden;z-index:' + (i + 2),
+      close: toggle(k),
+      isQuery: k === 'query', isChats: k === 'chats', isReview: k === 'review', isTerm: k === 'term', isStore: k === 'store', isAgents: k === 'agents', agents
+    }));
+    const cls = {}; const handlers = {};
+    Object.keys(names).forEach((k) => { cls[k] = open.includes(k) ? 'tile on' : 'tile'; handlers[k] = toggle(k); });
+    return { windows, empty: open.length === 0, cls, open: handlers, live, mini };
+  }
+}
+</script>
+</body>
+</html>

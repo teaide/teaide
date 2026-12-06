@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · spaces without windows</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.track{transition:transform .4s cubic-bezier(.4,.14,.3,1)}
+.lab{all:unset;cursor:pointer;padding:10px 4px;font-size:13px;color:#8d8d8d;border-bottom:2px solid transparent;transition:color .11s,border-color .24s}
+.lab:hover{color:#f4f4f4}
+.lab:focus-visible{outline:2px solid #fff}
+.cur{color:#f4f4f4;border-bottom-color:#4589ff}
+.card{all:unset;box-sizing:border-box;cursor:pointer;height:200px;padding:20px;background:#262626;border:1px solid #393939;border-radius:14px;display:flex;flex-direction:column;justify-content:space-between;transition:transform .24s cubic-bezier(0,0,.38,.9),border-color .11s}
+.card:hover{transform:scale(1.03);border-color:#6f6f6f}
+.card:focus-visible{outline:2px solid #fff}
+.over{animation:fade .24s cubic-bezier(0,0,.38,.9)}
+@keyframes fade{from{opacity:0;transform:scale(1.06)}}
+.ghost{all:unset;cursor:pointer;font-size:13px;color:#c6c6c6;padding:8px 12px;border-radius:8px}
+.ghost:hover{background:#333;color:#f4f4f4}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.bar{background:#4589ff;transition:width .8s cubic-bezier(.2,0,.38,.9)}
+@media (prefers-reduced-motion:reduce){.track,.over,.bar{transition:none;animation:none}}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+
+<div style="position:absolute;top:20px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d;z-index:3">
+<span>sqlgg · main</span>
+<button class="ghost" onClick="{{ toggleOverview }}">{{ overviewLabel }}</button>
+</div>
+
+<div class="track" style="{{ trackStyle }}">
+<section aria-label="Home" style="width:1440px;height:900px;flex:none;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:20px">
+<h1 style="margin:0;font-weight:400;font-size:32px">What should we make?</h1>
+<label for="ask-b" class="sr">Ask TeaIDE</label>
+<input id="ask-b" placeholder="A widget, a fix, a question…" style="width:560px;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px">
+<div style="width:560px;margin-top:40px;display:flex;flex-direction:column;gap:14px">
+<sc-for list="{{ agents }}" as="a" hint-placeholder-count="3">
+<div style="display:grid;grid-template-columns:120px minmax(0,1fr) 64px;gap:16px;align-items:center;font-size:13px">
+<span style="color:#c6c6c6">{{ a.name }}</span>
+<span style="color:#8d8d8d;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ a.step }}</span>
+<span style="background:#262626;height:2px"><span class="bar" style="{{ a.barStyle }}"></span></span>
+</div>
+</sc-for>
+</div>
+</section>
+<section aria-label="Agents" style="width:1440px;height:900px;flex:none;box-sizing:border-box;padding:120px 300px">
+<h2 style="margin:0 0 40px;font-weight:400;font-size:28px">Agents</h2>
+<div style="display:flex;flex-direction:column;gap:36px">
+<sc-for list="{{ agents }}" as="a" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;gap:10px">
+<span style="display:flex;justify-content:space-between;font-size:18px"><span>{{ a.name }} <span style="font-size:14px;color:{{ a.wordColor }}">· {{ a.word }}</span></span><span style="font:13px 'IBM Plex Mono',monospace;color:#8d8d8d">{{ a.tokens }}</span></span>
+<span style="font-size:15px;color:#c6c6c6">{{ a.step }}</span>
+<span style="background:#262626;height:2px"><span class="bar" style="{{ a.barStyle }}"></span></span>
+</div>
+</sc-for>
+</div>
+</section>
+<section aria-label="Chats" style="width:1440px;height:900px;flex:none;box-sizing:border-box;padding:120px 360px">
+<h2 style="margin:0 0 32px;font-weight:400;font-size:28px">Chats</h2>
+<div style="display:flex;flex-direction:column;gap:20px;font-size:16px">
+<span><span style="color:#ff7eb6">▲ Needs you</span> · posts API crash <span style="color:#8d8d8d">· now</span></span>
+<span><span style="color:#78a9ff">◐ Working</span> · Slack summary widget <span style="color:#8d8d8d">· 12 min</span></span>
+<span><span style="color:#42be65">✓ Done</span> · QueryLab for sqlgg <span style="color:#8d8d8d">· 1 h</span></span>
+</div>
+</section>
+<section aria-label="QueryLab" style="width:1440px;height:900px;flex:none;box-sizing:border-box;padding:120px 160px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:48px">
+<pre style="margin:0;font:15px/26px 'IBM Plex Mono',monospace;color:#c6c6c6">CREATE TABLE users (
+  id INT PRIMARY KEY,
+  name TEXT NOT NULL
+);
+
+-- @find_user
+SELECT id, name FROM users
+WHERE id = @id;</pre>
+<div style="display:flex;flex-direction:column;gap:16px;font-size:16px">
+<span style="color:#42be65;font-size:13px">● exit 0 · 2 queries · 82 ms</span>
+<span>create_users</span>
+<span>find_user <span style="color:#8d8d8d">id : Int → id : Int, name : Text</span></span>
+</div>
+</section>
+<section aria-label="Review" style="width:1440px;height:900px;flex:none;box-sizing:border-box;padding:120px 240px">
+<h2 style="margin:0 0 8px;font-weight:400;font-size:28px">Posts route 503</h2>
+<p style="margin:0 0 32px;color:#8d8d8d;font-size:14px">Sentry issue agent · 1 file · +1 −1</p>
+<pre style="margin:0;font:15px/28px 'IBM Plex Mono',monospace"><span style="color:#ff8389">− const posts = await db.post.findMany()</span>
+<span style="color:#42be65">+ const posts = await db.post.findMany({ take: 50 })</span></pre>
+</section>
+<section aria-label="Terminal" style="width:1440px;height:900px;flex:none;box-sizing:border-box;padding:120px 160px">
+<pre style="margin:0;font:15px/28px 'IBM Plex Mono',monospace;color:#c6c6c6">$ dune build
+$ dune runtest
+<span style="color:#42be65">All 214 tests passed.</span>
+$ <span style="background:#c6c6c6"> </span></pre>
+</section>
+</div>
+
+<sc-if value="{{ overview }}" hint-placeholder-val="{{ false }}">
+<div class="over" style="position:absolute;inset:0;background:#161616;box-sizing:border-box;padding:120px 120px;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;align-content:start;z-index:2">
+<sc-for list="{{ spaces }}" as="s" hint-placeholder-count="5">
+<button class="card" onClick="{{ s.go }}">
+<span style="font-size:20px">{{ s.name }}</span>
+<span style="font-size:13px;color:#a8a8a8">{{ s.state }}</span>
+</button>
+</sc-for>
+</div>
+</sc-if>
+
+<nav aria-label="Spaces" style="position:absolute;left:0;right:0;bottom:28px;display:flex;justify-content:center;gap:28px;z-index:3">
+<sc-for list="{{ spaces }}" as="s" hint-placeholder-count="5">
+<button class="{{ s.cls }}" onClick="{{ s.go }}">{{ s.name }}</button>
+</sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { at: 0, overview: false, tick: 0 }; }
+  componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const tick = this.state.tick;
+    const AG = [
+      { name: 'Sentry issue', word: 'needs you', wordColor: '#ff7eb6', steps: ['Reading the stack trace of TAXONOMY-4F', 'Opening app/api/posts/route.ts', 'Waiting for your answer'], start: 30 },
+      { name: 'Slack summary', word: 'working', wordColor: '#78a9ff', steps: ['Reading #eng since Monday', 'Grouping 41 threads', 'Drafting the widget'], start: 10 },
+      { name: 'Tests for flip', word: 'working', wordColor: '#78a9ff', steps: ['Running dune runtest', 'Writing a property test', 'Shrinking a counterexample'], start: 55 }
+    ];
+    const agents = AG.map((a, i) => {
+      const pct = 8 + ((a.start + tick * (4 + i * 3)) % 88);
+      return { name: a.name, word: a.word, wordColor: a.wordColor, step: a.steps[(tick + i) % 3], tokens: (12 + ((tick * (i + 2)) % 30)) + '.' + (tick % 10) + 'k', barStyle: 'display:block;height:2px;width:' + pct + '%' };
+    });
+    const list = [['Home', 'One line to ask'], ['Agents', '3 working · ' + agents[1].step], ['Chats', '1 needs you · 1 working'], ['QueryLab', '2 queries · exit 0'], ['Review', '1 change waits'], ['Terminal', 'tests pass']];
+    const at = this.state.at;
+    const spaces = list.map((s, i) => ({ name: s[0], state: s[1], cls: i === at ? 'lab cur' : 'lab', go: () => this.setState({ at: i, overview: false }) }));
+    return {
+      spaces,
+      agents,
+      overview: this.state.overview,
+      overviewLabel: this.state.overview ? 'Back' : 'All spaces',
+      toggleOverview: () => this.setState({ overview: !this.state.overview }),
+      trackStyle: 'display:flex;width:8640px;height:900px;transform:translateX(-' + (at * 1440) + 'px)'
+    };
+  }
+}
+</script>
+</body>
+</html>

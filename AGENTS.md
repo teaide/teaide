@@ -1,0 +1,53 @@
+# Working on TeaIDE
+
+These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and for people. `CLAUDE.md` is a link to this file.
+
+## Where things are
+
+- **Priority 1:** [`docs/home.md`](docs/home.md), the home screen and apps. Rule 0 is in §3: the agent always talks.
+- **Everything else asked for:** [`docs/roadmap.md`](docs/roadmap.md).
+- **The design system:** [`docs/design/DESIGN.md`](docs/design/DESIGN.md) gives the laws (Law 0 in §14), the closed Carbon set, and the `Ui` components.
+- **Mock-ups:** [`docs/design/mockups/README.md`](docs/design/mockups/README.md) lists the boards, with their status.
+- **Build, run, the pinned Dartea:** [`docs/dev.md`](docs/dev.md).
+- **Past decisions:** [`docs/decisions.md`](docs/decisions.md). The Store is in [`docs/store.md`](docs/store.md).
+- **Half-finished work:** branch notes in `docs/status/*.md`, when present.
+
+## UI work: design first
+
+1. Read `DESIGN.md`, the matching section of `home.md`, and the mock-up index.
+2. Build only a board marked **approved**, 1:1: sizes, colours, spacing and wording come from its `.dc.html`. If something has no board yet, draw one in `docs/design/mockups/` (same format) and get it approved before you build.
+3. Compose UI from `shell/src/Ui/*` components. Law 0 holds: view-owned classes, divs, spans and CSS lines may only fall.
+4. Hand in screenshots of your build side by side with the board, at 1440 and at 390. Everything works at every width, on the phone too.
+
+## Code rules (OCaml, Elm, any language)
+
+- Make illegal states unrepresentable.
+- Parse, don't validate: a check returns the refined type, never `bool` or `unit`.
+- No boolean blindness: no `bool` arguments, fields or results that code branches on. Name the states with variants.
+- No aliases of any kind: no `module X = Y`, no `type t = U.t`, no `let f = g`, no partial-application aliases.
+- Nothing at top level that is used once: a helper with one caller is a local `let` inside it.
+- Prefer `Option.map`/`bind`/`value`/`fold` and `List.find_map` to a `match` on an option.
+- Never comment functions. Only types, constructors, fields and modules get a comment: one short line.
+- Property-based tests (qcheck, fast-check) come with serious code. Test in proportion: e2e and live runs are costly, so keep them few.
+- No keyword lists for reading people's words; use the existing readers.
+
+## Gates
+
+```
+eval $(opam env --switch=test54 --set-switch)
+export DARTEA=<absolute path to the pinned dartea main.exe>   # docs/dev.md
+dune build @default
+dune build @runtest            # includes Law 0
+cd test/e2e && node workspace-home.mjs   # plus the suite for what you touched
+```
+
+To lower the Law 0 baseline after a count falls: `dune exec shell/law0/main.exe -- write shell shell/law0/baseline shell/law0/allowed`.
+
+## Process
+
+- Everything in the repo is in English: code, UI text, demo data, docs, commits.
+- Commits and PRs carry no AI attribution lines (no `Co-Authored-By`, no "Generated with").
+- Test and live runs work on a clone in a scratch folder. Never touch a person's real projects, `~/.config/teaide`, or this repo's `.teaide/`.
+- Live model runs need the maintainer's yes; tests use replay.
+- No force-push. Merge to `main` only after the gates pass.
+- Mock-ups and slides are edited in place; don't add a new one to clarify an old one.

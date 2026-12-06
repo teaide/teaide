@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · the system sheet: a consent to review</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.btn{all:unset;cursor:pointer;font-size:13px;color:#c6c6c6;padding:6px 10px;border-radius:8px;display:inline-flex;gap:6px;align-items:center}
+.pri{all:unset;cursor:pointer;box-sizing:border-box;height:40px;padding:0 16px;display:inline-flex;align-items:center;background:#0f62fe;color:#fff;font-size:14px}
+.pri:hover{background:#0353e9}
+.sec{all:unset;cursor:pointer;box-sizing:border-box;height:40px;padding:0 16px;display:inline-flex;align-items:center;border:1px solid #8d8d8d;color:#f4f4f4;font-size:14px}
+.sec:hover{background:#333}
+.gho{all:unset;cursor:pointer;box-sizing:border-box;height:40px;padding:0 16px;display:inline-flex;align-items:center;color:#78a9ff;font-size:14px}
+.gho:hover{background:#333}
+.ico{all:unset;cursor:pointer;box-sizing:border-box;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;color:#c6c6c6;border-radius:8px}
+.ico:hover{background:#393939;color:#f4f4f4}
+.link{all:unset;cursor:pointer;font-size:13px;color:#78a9ff}
+.link:hover{text-decoration:underline}
+.cmd{margin:0;font-family:'IBM Plex Mono',ui-monospace,monospace;font-size:13px;line-height:20px;color:#f4f4f4;background:#161616;padding:12px 16px;white-space:pre;overflow:auto}
+.pri:focus-visible,.sec:focus-visible,.gho:focus-visible,.ico:focus-visible,.link:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.sheet{animation:rise .24s cubic-bezier(0,0,.38,.9)}
+@keyframes rise{from{opacity:0;transform:translateY(16px)}}
+.slide{animation:slide .24s cubic-bezier(0,0,.38,.9)}
+@keyframes slide{from{transform:translateY(100%)}}
+.dim{animation:fade .24s cubic-bezier(0,0,.38,.9)}
+@keyframes fade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.sheet,.slide,.dim{animation:none}}
+</style>
+</helmet>
+
+<sc-if value="{{ desktop }}" hint-placeholder-val="{{ true }}">
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+
+<header style="position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;box-sizing:border-box;border-bottom:1px solid #262626">
+<span style="display:flex;align-items:center;gap:4px">
+<button class="btn" aria-label="Home"><span aria-hidden="true" style="font-size:14px">⌂</span>Home</button>
+<button class="btn">⌥Tab</button>
+</span>
+<span style="font-size:14px">QueryLab</span>
+<span style="font-size:12px;color:#8d8d8d;display:flex;align-items:center;gap:8px"><span style="width:6px;height:6px;border-radius:50%;background:#78a9ff"></span>1 agent working</span>
+</header>
+
+<main style="position:absolute;top:52px;left:0;right:0;bottom:0;background:#262626;padding:16px;box-sizing:border-box">
+<div style="display:flex;gap:16px;margin-bottom:16px">
+<div style="flex:1"><p style="margin:0 0 8px;font-size:12px;color:#c6c6c6">Generator</p><div style="height:40px;background:#393939;border-bottom:1px solid #8d8d8d;display:flex;align-items:center;padding:0 16px;font-size:14px">caml</div></div>
+<div style="flex:1"><p style="margin:0 0 8px;font-size:12px;color:#c6c6c6">Dialect</p><div style="height:40px;background:#393939;border-bottom:1px solid #8d8d8d;display:flex;align-items:center;padding:0 16px;font-size:14px">mysql</div></div>
+</div>
+<div style="display:flex;gap:16px">
+<div style="flex:1"><p style="margin:0 0 6px;font-size:20px">Running the query</p><p style="margin:0 0 16px;font-size:14px;color:#c6c6c6">The generator answers once you allow it.</p><div style="height:420px;background:#161616"></div></div>
+<div style="flex:1;font-size:14px;color:#c6c6c6">Signatures and generated code appear here after a run.</div>
+</div>
+</main>
+
+<div class="dim" style="position:absolute;inset:0;background:rgba(0,0,0,.6)"></div>
+
+<section class="sheet" role="dialog" aria-modal="true" aria-labelledby="t1" style="position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);width:560px;box-sizing:border-box;padding:24px;background:#262626;border-radius:18px;box-shadow:0 24px 64px rgba(0,0,0,.55)">
+<button class="ico" aria-label="Close" onClick="{{ close }}" style="position:absolute;top:16px;right:16px"><span aria-hidden="true" style="font-size:16px;line-height:16px">✕</span></button>
+<p style="margin:0 0 4px;font-size:12px;line-height:16px;color:#ff7eb6">▲ Needs you · 1 of 1</p>
+<h2 id="t1" style="margin:0 40px 8px 0;font-size:20px;line-height:28px;font-weight:400">QueryLab wants to run a shell command</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:20px;color:#c6c6c6">It runs in this project's folder, with your rights.</p>
+<pre class="cmd" style="max-height:{{ cmdHeight }}">{{ cmd }}</pre>
+<p style="margin:8px 0 0"><button class="link" onClick="{{ toggle }}">{{ toggleLabel }}</button></p>
+<p style="margin:16px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:#c6c6c6"><span aria-hidden="true" style="flex:none;width:16px;height:15px;background:#f1c21b;clip-path:polygon(50% 0,100% 100%,0 100%);display:inline-flex;align-items:flex-end;justify-content:center;font-size:10px;font-weight:600;line-height:12px;color:#000">!</span>It cannot be taken back.</p>
+<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:24px">
+<button class="gho" onClick="{{ close }}">Always for this widget</button>
+<button class="sec" onClick="{{ close }}">Deny</button>
+<button class="pri" onClick="{{ close }}">Allow once</button>
+</div>
+</section>
+</div>
+</sc-if>
+
+<sc-if value="{{ phone }}" hint-placeholder-val="{{ false }}">
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+<div style="position:absolute;top:10px;left:50%;transform:translateX(-50%);height:36px;padding:0 16px;border-radius:22px;background:#000;box-shadow:inset 0 0 0 2px #ff7eb6;display:flex;align-items:center;gap:24px;font-size:13px;white-space:nowrap"><span><span style="color:#78a9ff">●</span> 1 agent</span><span style="color:#ff7eb6">▲ 1 needs you</span></div>
+<main style="position:absolute;top:54px;left:0;right:0;bottom:34px;background:#262626;padding:16px;box-sizing:border-box">
+<p style="margin:0 0 8px;font-size:12px;color:#c6c6c6">Generator</p><div style="height:40px;background:#393939;border-bottom:1px solid #8d8d8d;display:flex;align-items:center;padding:0 16px;font-size:14px;margin-bottom:12px">caml</div>
+<p style="margin:0 0 8px;font-size:12px;color:#c6c6c6">Dialect</p><div style="height:40px;background:#393939;border-bottom:1px solid #8d8d8d;display:flex;align-items:center;padding:0 16px;font-size:14px;margin-bottom:16px">mysql</div>
+<p style="margin:0 0 6px;font-size:20px">Running the query</p><div style="height:300px;background:#161616"></div>
+</main>
+<div class="dim" style="position:absolute;inset:0;background:rgba(0,0,0,.6)"></div>
+<section class="slide" role="dialog" aria-modal="true" aria-labelledby="t2" style="position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;padding:8px 20px 42px;background:#262626;border-radius:18px 18px 0 0;box-shadow:0 -16px 48px rgba(0,0,0,.5)">
+<div aria-hidden="true" style="width:36px;height:5px;border-radius:3px;background:#6f6f6f;margin:0 auto 12px"></div>
+<button class="ico" aria-label="Close" onClick="{{ close }}" style="position:absolute;top:14px;right:10px;width:44px;height:44px"><span aria-hidden="true" style="font-size:16px;line-height:16px">✕</span></button>
+<p style="margin:0 0 4px;font-size:12px;line-height:16px;color:#ff7eb6">▲ Needs you · 1 of 1</p>
+<h2 id="t2" style="margin:0 44px 8px 0;font-size:20px;line-height:28px;font-weight:400">QueryLab wants to run a shell command</h2>
+<p style="margin:0 0 16px;font-size:14px;line-height:20px;color:#c6c6c6">It runs in this project's folder, with your rights.</p>
+<pre class="cmd" style="max-height:{{ cmdHeightPhone }}">{{ cmd }}</pre>
+<p style="margin:8px 0 0"><button class="link" onClick="{{ toggle }}" style="min-height:44px;display:inline-flex;align-items:center">{{ toggleLabel }}</button></p>
+<p style="margin:8px 0 0;display:flex;align-items:center;gap:8px;font-size:13px;line-height:18px;color:#c6c6c6"><span aria-hidden="true" style="flex:none;width:16px;height:15px;background:#f1c21b;clip-path:polygon(50% 0,100% 100%,0 100%);display:inline-flex;align-items:flex-end;justify-content:center;font-size:10px;font-weight:600;line-height:12px;color:#000">!</span>It cannot be taken back.</p>
+<div style="display:flex;flex-direction:column;gap:8px;margin-top:20px">
+<button class="pri" onClick="{{ close }}" style="height:44px;justify-content:center">Allow once</button>
+<button class="sec" onClick="{{ close }}" style="height:44px;justify-content:center">Deny</button>
+<button class="gho" onClick="{{ close }}" style="height:44px;justify-content:center">Always for this widget</button>
+</div>
+<div aria-hidden="true" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#f4f4f4"></div>
+</section>
+</div>
+</sc-if>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { form: 'desktop', open: false }; }
+  renderVals() {
+    const s = this.state;
+    const lines = [
+      'sqlgg -gen caml -dialect mysql - \\',
+      "  <<'SQL' 2>&1 | tee .teaide/querylab/last.txt",
+      'SELECT id, title FROM posts',
+      'WHERE author_id = @author',
+      'ORDER BY created_at DESC',
+      'LIMIT @limit',
+      'SQL',
+      'status=$?',
+      'if [ $status -ne 0 ]; then',
+      '  echo "@@ql-failed $status"',
+      'fi',
+      'echo "@@ql-done"'
+    ];
+    return {
+      desktop: s.form === 'desktop',
+      phone: s.form === 'phone',
+      cmd: s.open ? lines.join('\n') : lines[0],
+      cmdHeight: s.open ? '200px' : '44px',
+      cmdHeightPhone: s.open ? '160px' : '44px',
+      toggleLabel: s.open ? 'Show the first line only' : 'Show all ' + lines.length + ' lines',
+      toggle: () => this.setState({ open: !s.open }),
+      close: () => this.setState({ open: false })
+    };
+  }
+}
+</script>
+</body>
+</html>

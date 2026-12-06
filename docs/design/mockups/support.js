@@ -1,0 +1,33 @@
+class DCLogic { constructor(props) { this.props = props; this.state = {}; } setState(patch) { Object.assign(this.state, patch); window.__dcRender(); } }
+window.DCLogic = DCLogic;
+document.addEventListener("DOMContentLoaded", () => {
+  const fonts = document.createElement("link"); fonts.rel = "stylesheet"; fonts.href = "fonts.css"; document.head.append(fonts);
+  const host = document.querySelector("x-dc");
+  const helmet = host.querySelector("helmet");
+  if (helmet) { for (const child of [...helmet.childNodes]) if (child.nodeName !== "LINK") document.head.append(child); helmet.remove(); }
+  const template = document.createElement("template");
+  template.innerHTML = host.innerHTML;
+  const code = document.querySelector('script[type="text/x-dc"]').textContent;
+  const Component = new Function("DCLogic", code + "\nreturn Component;")(DCLogic);
+  const component = new Component({});
+  const pick = (expr, scope) => expr.trim().split(".").reduce((value, key) => (value == null ? value : value[key]), scope);
+  const fill = (text, scope) => text.replace(/\{\{([^}]+)\}\}/g, (_, expr) => { const v = pick(expr, scope); return v == null ? "" : String(v); });
+  const build = (node, scope) => {
+    if (node.nodeType === 3) return [document.createTextNode(fill(node.textContent, scope))];
+    if (node.nodeType !== 1) return [];
+    const name = node.nodeName.toLowerCase();
+    const kids = (s) => [...node.childNodes].flatMap((child) => build(child, s));
+    if (name === "sc-if") return pick(node.getAttribute("value").replace(/[{}]/g, ""), scope) ? kids(scope) : [];
+    if (name === "sc-for") { const list = pick(node.getAttribute("list").replace(/[{}]/g, ""), scope) || []; const as = node.getAttribute("as"); return list.flatMap((item) => kids({ ...scope, [as]: item })); }
+    const made = document.createElement(name);
+    for (const attr of node.attributes) {
+      if (/^on/i.test(attr.name)) { const fn = pick(attr.value.replace(/[{}]/g, ""), scope); if (typeof fn === "function") made.addEventListener(attr.name.slice(2).toLowerCase(), fn); continue; }
+      made.setAttribute(attr.name, fill(attr.value, scope));
+    }
+    for (const child of kids(scope)) made.append(child);
+    return [made];
+  };
+  window.__dcRender = () => { const vals = component.renderVals(); host.replaceChildren(...[...template.content.childNodes].flatMap((n) => build(n, vals))); };
+  window.__dc = component;
+  window.__dcRender();
+});

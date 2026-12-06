@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · home screen with widgets</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.w{all:unset;box-sizing:border-box;position:relative;cursor:pointer;background:#262626;border-radius:16px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;min-width:0;transition:background .11s,transform .24s cubic-bezier(0,0,.38,.9);animation:pop .3s cubic-bezier(0,0,.3,1)}
+.w:hover{background:#2e2e2e}
+.edit .w{outline:1px dashed #6f6f6f;transform:scale(.97)}
+@keyframes pop{from{opacity:0;transform:scale(.9)}}
+.dec{box-sizing:border-box;background:#262626;border-radius:16px;padding:20px;border-top:2px solid #ff7eb6;display:flex;flex-direction:column;justify-content:space-between;animation:pop .4s cubic-bezier(0,0,.3,1)}
+.bar{display:block;height:2px;background:#4589ff;transition:width .8s cubic-bezier(.2,0,.38,.9)}
+.rm{all:unset;cursor:pointer;position:absolute;top:-8px;right:-8px;width:24px;height:24px;border-radius:50%;background:#525252;color:#f4f4f4;display:grid;place-items:center}
+.ic{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:72px;color:#f4f4f4;transition:transform .24s cubic-bezier(0,0,.38,.9)}
+.ic:hover{transform:translateY(-4px)}
+.sq{width:48px;height:48px;border-radius:14px;background:#262626;border:1px solid #393939;display:grid;place-items:center}
+.here .sq{border-color:#4589ff}
+.space{animation:grow .4s cubic-bezier(.4,.14,.3,1);transform-origin:50% 100%}
+@keyframes grow{from{opacity:0;transform:scale(.4) translateY(240px)}}
+.pri{all:unset;cursor:pointer;height:40px;padding:0 16px;display:inline-flex;align-items:center;background:#0f62fe;color:#fff;font-size:14px}
+.sec{all:unset;cursor:pointer;height:40px;padding:0 16px;display:inline-flex;align-items:center;border:1px solid #8d8d8d;box-sizing:border-box;color:#f4f4f4;font-size:14px}
+.btn{all:unset;cursor:pointer;font-size:13px;color:#c6c6c6;padding:6px 12px;border:1px solid #525252;border-radius:8px}
+.chip{all:unset;cursor:pointer;font-size:13px;padding:8px 14px;border-radius:16px;background:#262626;border:1px dashed #6f6f6f;color:#f4f4f4}
+.w:focus-visible,.rm:focus-visible,.ic:focus-visible,.pri:focus-visible,.sec:focus-visible,.btn:focus-visible,.chip:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.track{position:absolute;left:0;top:0;display:flex;width:2880px;height:900px;transition:transform .4s cubic-bezier(.4,.14,.3,1)}
+.dotb{all:unset;cursor:pointer;width:24px;height:24px;display:grid;place-items:center;border-radius:12px}
+.dotb:hover{background:#262626}
+.dotb:focus-visible{outline:2px solid #fff}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){.w,.dec,.space{animation:none}.bar,.ic,.w{transition:none}}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+
+<div style="position:absolute;top:16px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d;z-index:5">
+<span>sqlgg · main</span>
+<button class="btn" onClick="{{ toggleEdit }}">{{ editLabel }}</button>
+</div>
+
+<sc-if value="{{ atHome }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;left:0;right:0;top:80px;display:flex;justify-content:center">
+<label for="ask-h" class="sr">Ask TeaIDE</label>
+<input id="ask-h" placeholder="Tell an agent what to do…" onKeyDown="{{ ask }}" style="width:560px;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px">
+</div>
+
+<div class="track" style="{{ trackStyle }}">
+<div style="position:relative;width:1440px;height:900px;flex:none">
+<sc-if value="{{ needsYou }}" hint-placeholder-val="{{ true }}">
+<section class="dec" aria-label="Decision" style="position:absolute;left:50%;top:300px;width:620px;height:220px;margin-left:-310px;box-shadow:0 24px 64px rgba(0,0,0,.5)">
+<div><p style="margin:0 0 6px;font-size:12px;color:#ff7eb6">▲ Needs you · Sentry issue</p>
+<h2 style="margin:0;font-size:20px;font-weight:400;line-height:28px">TAXONOMY-4G fails the same way in [postId]/route.ts. Cover that route too?</h2></div>
+<div style="display:flex;gap:8px"><button class="pri" onClick="{{ answerTop }}">Yes, both routes</button><button class="sec" onClick="{{ answerTop }}">Only GET</button></div>
+</section>
+</sc-if>
+<sc-if value="{{ calm }}" hint-placeholder-val="{{ false }}">
+<p style="position:absolute;left:0;right:0;top:380px;margin:0;text-align:center;font-size:14px;color:#8d8d8d">{{ calmLine }}</p>
+</sc-if>
+</div>
+<div style="position:relative;width:1440px;height:900px;flex:none">
+<div class="{{ gridCls }}" style="position:absolute;left:50%;top:176px;width:1104px;margin-left:-552px;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));grid-auto-rows:132px;gap:16px">
+<sc-for list="{{ widgets }}" as="w" hint-placeholder-count="6">
+<sc-if value="{{ w.isDecision }}" hint-placeholder-val="{{ false }}">
+<section class="dec" aria-label="Decision" style="grid-column:span 2;grid-row:span 2">
+<div><p style="margin:0 0 6px;font-size:12px;color:#ff7eb6">▲ Needs you · Sentry issue</p>
+<h2 style="margin:0;font-size:20px;font-weight:400;line-height:28px">TAXONOMY-4G fails the same way in [postId]/route.ts. Cover that route too?</h2></div>
+<div style="display:flex;gap:8px"><button class="pri" onClick="{{ w.answer }}">Yes, both routes</button><button class="sec" onClick="{{ w.answer }}">Only GET</button></div>
+</section>
+</sc-if>
+<sc-if value="{{ w.isAgent }}" hint-placeholder-val="{{ false }}">
+<div style="position:relative;grid-column:span 2;display:flex">
+<button class="w" style="flex:1" onClick="{{ w.open }}">
+<span style="display:flex;justify-content:space-between;font-size:12px;color:#a8a8a8"><span>Agent · <span style="color:{{ w.color }}">{{ w.word }}</span></span><span style="font-family:'IBM Plex Mono',monospace">{{ w.tokens }}</span></span>
+<span style="display:flex;flex-direction:column;gap:6px"><span style="font-size:18px">{{ w.name }}</span><span style="font-size:13px;color:#c6c6c6">{{ w.step }}</span></span>
+<span style="background:#393939;height:2px"><span class="bar" style="{{ w.bar }}"></span></span>
+</button>
+<sc-if value="{{ w.editing }}" hint-placeholder-val="{{ false }}"><button class="rm" aria-label="Remove {{ w.name }}" onClick="{{ w.remove }}">✕</button></sc-if>
+</div>
+</sc-if>
+<sc-if value="{{ w.isPlain }}" hint-placeholder-val="{{ true }}">
+<div style="position:relative;display:flex">
+<button class="w" style="flex:1" onClick="{{ w.open }}">
+<span style="font-size:12px;color:#a8a8a8">{{ w.title }}</span>
+<span style="display:flex;flex-direction:column;gap:4px"><span style="font-size:22px">{{ w.big }}</span><span style="font-size:12px;color:{{ w.color }}">{{ w.sub }}</span></span>
+</button>
+<sc-if value="{{ w.editing }}" hint-placeholder-val="{{ false }}"><button class="rm" aria-label="Remove {{ w.title }}" onClick="{{ w.remove }}">✕</button></sc-if>
+</div>
+</sc-if>
+</sc-for>
+</div>
+
+<sc-if value="{{ editing }}" hint-placeholder-val="{{ false }}">
+<div style="position:absolute;left:0;right:0;top:640px;display:flex;justify-content:center;align-items:center;gap:8px;font-size:13px;color:#8d8d8d">
+<span>{{ fullLine }}</span><sc-for list="{{ gallery }}" as="g" hint-placeholder-count="3"><button class="chip" onClick="{{ g.add }}">+ {{ g.title }}</button></sc-for>
+</div>
+</sc-if>
+</div>
+</div>
+<nav aria-label="Pages" style="position:absolute;left:0;right:0;bottom:136px;display:flex;justify-content:center;gap:4px">
+<sc-for list="{{ pages }}" as="d" hint-placeholder-count="2"><button class="dotb" onClick="{{ d.go }}" aria-label="{{ d.label }}"><span style="{{ d.dot }}"></span></button></sc-for>
+</nav>
+</sc-if>
+
+<sc-if value="{{ inSpace }}" hint-placeholder-val="{{ false }}">
+<section class="space" aria-label="{{ space.title }}" style="position:absolute;left:0;right:0;top:56px;height:640px;box-sizing:border-box;padding:48px 280px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:32px">
+<h2 style="margin:0;font-size:28px;font-weight:400">{{ space.title }}</h2>
+<button class="btn" onClick="{{ goHome }}">Home</button>
+</div>
+<div style="display:flex;flex-direction:column;gap:18px">
+<sc-for list="{{ space.rows }}" as="r" hint-placeholder-count="3"><span style="font-size:16px;font-family:{{ r.font }};color:{{ r.color }}">{{ r.text }}</span></sc-for>
+</div>
+</section>
+</sc-if>
+
+<nav aria-label="Dock" style="position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;gap:12px;padding:10px 16px 8px;background:#1c1c1c;border:1px solid #393939;border-radius:20px">
+<sc-for list="{{ dock }}" as="d" hint-placeholder-count="5">
+<button class="{{ d.cls }}" onClick="{{ d.go }}"><span class="sq"><svg width="22" height="22" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="{{ d.icon }}"/></svg></span><span style="font-size:11px;color:#c6c6c6">{{ d.label }}</span></button>
+</sc-for>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tick: 0, edit: false, space: null, answered: false, order: ['a0', 'query', 'tests', 'a1', 'a2', 'slack'], extra: [], page: 0 }; }
+  componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const s = this.state, tick = s.tick;
+    const sans = "'IBM Plex Sans',sans-serif", mono = "'IBM Plex Mono',monospace";
+    const AG = {
+      a0: { name: 'Sentry issue', steps: ['Fixing both routes', 'Running the route tests', 'Writing the change'], start: 30 },
+      a1: { name: 'Slack summary', steps: ['Reading #eng since Monday', 'Grouping 41 threads', 'Drafting the widget'], start: 12 },
+      a2: { name: 'Tests for flip', steps: ['Running dune runtest', 'Writing a property test', 'Shrinking a counterexample'], start: 55 }
+    };
+    s.extra.forEach((e, i) => { AG['x' + i] = { name: e, steps: ['Reading the code', 'Planning the change', 'Editing files'], start: 4 }; });
+    const PLAIN = {
+      query: ['QueryLab', '2 queries', 'exit 0 · 82 ms', '#42be65'],
+      tests: ['Tests', '214 passed', '2 min ago', '#42be65'],
+      slack: ['Slack', '3 mentions', '#eng · 10 min ago', '#a8a8a8'],
+      tokens: ['Today', '182k tokens', '$4.10 of $20', '#a8a8a8'],
+      deploys: ['Deploys', 'prod v1.42', 'healthy', '#42be65'],
+      branch: ['Git', 'main', '2 ahead · clean', '#a8a8a8']
+    };
+    const remove = (id) => () => this.setState({ order: s.order.filter((o) => o !== id) });
+    const open = (id) => () => { if (!s.edit) this.setState({ space: id }); };
+    const widgets = s.order.map((id) => {
+      if (id === 'a0' && !s.answered) return { isDecision: true, answer: () => this.setState({ answered: true }) };
+      if (AG[id]) {
+        const a = AG[id], k = Object.keys(AG).indexOf(id);
+        const pct = Math.min(94, a.start + ((tick * (3 + k)) % 40));
+        return { editing: s.edit, isAgent: true, name: a.name, word: 'working', color: '#78a9ff', step: a.steps[tick % 3], tokens: (8 + ((tick * (k + 2)) % 30)) + 'k', bar: 'width:' + pct + '%', open: open(id), remove: remove(id) };
+      }
+      const p = PLAIN[id];
+      return { editing: s.edit, isPlain: true, title: p[0], big: p[1], sub: p[2], color: p[3], open: open(id), remove: remove(id) };
+    });
+    const used = widgets.reduce((n, w) => n + (w.isDecision ? 4 : w.isAgent ? 2 : 1), 0);
+    const room = 12 - used;
+    const gallery = room <= 0 ? [] : Object.keys(PLAIN).filter((k) => s.order.indexOf(k) < 0).map((k) => ({ title: PLAIN[k][0], add: () => this.setState({ order: s.order.concat([k]) }) }));
+    const SP = {
+      chats: ['Chats', [['▲ Needs you · posts API crash', '#ff7eb6', sans], ['◐ Working · Slack summary widget', '#78a9ff', sans], ['✓ Done · QueryLab for sqlgg', '#42be65', sans]]],
+      query: ['QueryLab', [['● exit 0 · 2 queries · 82 ms', '#42be65', sans], ['create_users', '#f4f4f4', mono], ['find_user   id : Int → id : Int, name : Text', '#f4f4f4', mono]]],
+      review: ['Review', [['app/api/posts/route.ts', '#8d8d8d', mono], ['− const posts = await db.post.findMany()', '#ff8389', mono], ['+ const posts = await db.post.findMany({ take: 50 })', '#42be65', mono]]],
+      term: ['Terminal', [['$ dune build', '#c6c6c6', mono], ['$ dune runtest', '#c6c6c6', mono], ['All 214 tests passed.', '#42be65', mono]]],
+      store: ['IDE Store', [['Agents at work · Views', '#f4f4f4', sans], ['Plasma · Canvas', '#f4f4f4', sans], ['Catch · Games', '#f4f4f4', sans]]],
+      tests: ['Tests', [['All 214 tests passed', '#42be65', sans], ['dune runtest · 41 s', '#8d8d8d', mono]]],
+      slack: ['Slack', [['#eng · 3 mentions', '#f4f4f4', sans]]],
+      tokens: ['Today', [['182k tokens · $4.10 of $20', '#f4f4f4', sans]]],
+      deploys: ['Deploys', [['prod v1.42 · healthy', '#42be65', sans]]],
+      branch: ['Git', [['main · 2 ahead · clean', '#f4f4f4', sans]]]
+    };
+    let space = null;
+    if (s.space && AG[s.space]) { const a = AG[s.space]; space = { title: a.name + ' · working', rows: a.steps.map((t, k) => ({ text: (k < tick % 3 ? '✓ ' : k === tick % 3 ? '◐ ' : '○ ') + t, color: k === tick % 3 ? '#f4f4f4' : '#8d8d8d', font: sans })) }; }
+    else if (s.space && SP[s.space]) { const d = SP[s.space]; space = { title: d[0], rows: d[1].map((r) => ({ text: r[0], color: r[1], font: r[2] })) }; }
+    const ICON = { chats: 'M3 4h14v9H8l-4 3V4z', query: 'M3 4h14v12H3zM3 8h14M8 8v8', review: 'M6 3v14M14 3v14M3 7h6M11 13h6', term: 'M2.5 4h15v12h-15zM6 8l2.5 2L6 12M10 12h4', store: 'M4 7h12l-1 10H5L4 7zM7 7a3 3 0 016 0' };
+    const LABEL = { chats: 'Chats', query: 'QueryLab', review: 'Review', term: 'Terminal', store: 'Store' };
+    const dock = Object.keys(ICON).map((k) => ({ label: LABEL[k], icon: ICON[k], cls: s.space === k ? 'ic here' : 'ic', go: () => this.setState({ space: s.space === k ? null : k }) }));
+    return {
+      widgets, gallery, dock,
+      editing: s.edit, gridCls: s.edit ? 'edit' : '',
+      editLabel: s.edit ? 'Done' : 'Edit home',
+      toggleEdit: () => this.setState({ edit: !s.edit, space: null, page: 1 }),
+      trackStyle: 'transform:translateX(-' + (s.page * 1440) + 'px)',
+      pages: [0, 1].map((i) => ({ label: i === 0 ? 'Page 1, empty' : 'Page 2, widgets', go: () => this.setState({ page: i }), dot: 'width:8px;height:8px;border-radius:50%;background:' + (s.page === i ? '#f4f4f4' : '#525252') })),
+      needsYou: !s.answered, calm: s.answered, calmLine: 'All quiet. ' + Object.keys(AG).length + ' agents working. Swipe for widgets.',
+      answerTop: () => this.setState({ answered: true }),
+      fullLine: room <= 0 ? 'This page is full: new widgets go to the next page.' : 'Add a widget:',
+      atHome: !space, inSpace: !!space, space: space || { title: '', rows: [] },
+      goHome: () => this.setState({ space: null }),
+      ask: (e) => { if (e.key === 'Enter' && e.target.value.trim()) { const name = e.target.value.trim().slice(0, 28); e.target.value = ''; this.setState({ extra: s.extra.concat([name]), order: s.order.concat(['x' + s.extra.length]) }); } }
+    };
+  }
+}
+</script>
+</body>
+</html>

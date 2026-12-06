@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · I · the shared browser on the phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.msg{animation:in .3s cubic-bezier(0,0,.3,1)}
+@keyframes in{from{opacity:0;transform:translateY(8px)}}
+.pop{animation:fade .15s ease-out}
+@keyframes fade{from{opacity:0}}
+.push{animation:push .25s cubic-bezier(0,0,.3,1)}
+@keyframes push{from{transform:translateX(40px);opacity:0}}
+.pri{all:unset;cursor:pointer;box-sizing:border-box;height:44px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;background:#0f62fe;color:#fff;font-size:15px}
+.sec{all:unset;cursor:pointer;box-sizing:border-box;height:44px;padding:0 16px;display:inline-flex;align-items:center;justify-content:center;border:1px solid #8d8d8d;color:#f4f4f4;font-size:15px}
+.gh{all:unset;cursor:pointer;height:44px;padding:0 12px;display:inline-flex;align-items:center;color:#78a9ff;font-size:15px}
+.btn{all:unset;cursor:pointer;font-size:14px;color:#c6c6c6;min-height:44px;padding:0 10px;border-radius:8px;display:inline-flex;gap:6px;align-items:center}
+.nav{all:unset;cursor:pointer;width:44px;height:44px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;color:#c6c6c6;font-size:18px}
+.seg{all:unset;cursor:pointer;flex:1;height:36px;display:inline-flex;align-items:center;justify-content:center;font-size:13px;color:#a8a8a8;border-radius:8px}
+.seg.on{background:#393939;color:#f4f4f4}
+.stop{all:unset;cursor:pointer;box-sizing:border-box;height:44px;display:inline-flex;gap:6px;align-items:center;justify-content:center;font-size:14px;color:#c6c6c6;padding:0 12px;border-radius:8px;border:1px solid #393939}
+.hl{position:absolute;border:2px solid #4589ff;border-radius:6px;box-shadow:0 0 0 4px rgba(69,137,255,.25);pointer-events:none}
+.mono{font-family:'IBM Plex Mono',monospace;font-size:12px}
+.pri:focus-visible,.sec:focus-visible,.gh:focus-visible,.btn:focus-visible,.nav:focus-visible,.seg:focus-visible,.stop:focus-visible{outline:2px solid #fff;outline-offset:2px}
+@media (prefers-reduced-motion:reduce){.msg,.pop,.push{animation:none}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+<div aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:54px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 36px;box-sizing:border-box;font-size:15px;font-weight:600;z-index:20"><span>9:41</span><span style="font-size:12px">●●● ▮</span></div>
+<button class="btn" onClick="{{ story }}" style="position:absolute;top:11px;left:50%;transform:translateX(-50%);min-height:37px;height:37px;width:140px;box-sizing:border-box;background:#000;border-radius:22px;z-index:30;justify-content:center;font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveDot }}"></span>{{ island }}</button>
+
+<sc-if value="{{ inThread }}" hint-placeholder-val="{{ true }}">
+<header style="position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;gap:4px;padding:0 8px;box-sizing:border-box;border-bottom:1px solid #262626">
+<button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ noop }}">‹ Chats</button>
+<span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center"><span style="font-size:14px;font-weight:500;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">Check the posts admin</span><span style="font-size:11px;color:{{ stateColor }}">{{ stateWord }}</span></span>
+<span style="width:72px"></span>
+</header>
+<div style="position:absolute;top:102px;left:0;right:0;bottom:100px;overflow:hidden;display:flex;flex-direction:column;justify-content:flex-end">
+<div style="padding:12px 16px;display:flex;flex-direction:column">
+<p class="msg" style="align-self:flex-end;max-width:290px;margin:20px 0 0;padding:10px 14px;background:#262626;border-radius:14px;font-size:15px;line-height:22px">Check that I can publish a post from the admin on the dev server.</p>
+<p class="msg" style="margin:16px 0 0;font-size:15px;line-height:24px">I'll open the admin in the browser and publish a test post.</p>
+<sc-if value="{{ asking }}" hint-placeholder-val="{{ false }}">
+<section class="msg" aria-label="Decision" style="margin-top:14px;padding:16px;background:#262626;border-radius:14px">
+<p style="margin:0 0 6px;font-size:12px;color:#ff7eb6">▲ Needs you</p>
+<p style="margin:0 0 8px;font-size:16px;line-height:24px">Checker wants the browser for this goal, signed in as you on 127.0.0.1:3000</p>
+<p style="margin:0 0 14px;font-size:13px;line-height:20px;color:#c6c6c6">Your dev server on this machine, as dev@taxonomy.test. It never sees the password or cookies, cannot change your project, and asks before another site.</p>
+<div style="display:flex;flex-direction:column;gap:8px"><button class="pri" onClick="{{ allow }}">Allow for this goal</button><button class="sec" onClick="{{ deny }}">Deny</button></div>
+</section>
+</sc-if>
+<sc-if value="{{ allowed }}" hint-placeholder-val="{{ true }}">
+<section class="msg" aria-label="The browser, live" style="margin-top:14px;border:1px solid #393939;border-radius:14px;overflow:hidden">
+<button onClick="{{ toApp }}" aria-label="Open the browser" style="all:unset;cursor:pointer;display:block;position:relative;width:356px;height:222px;background:#f4f4f4;overflow:hidden">
+<div style="transform:scale(.37);transform-origin:0 0;width:960px;height:600px;position:absolute;top:0;left:0;color:#161616">
+<div style="padding:40px 56px;font-size:16px"><p style="margin:0 0 20px;font-size:28px;font-weight:600">{{ pageHead }}</p>
+<sc-for list="{{ pageRows }}" as="r" hint-placeholder-count="3"><div style="height:44px;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between"><span>{{ r.title }}</span><span style="color:#6f6f6f">{{ r.state }}</span></div></sc-for></div>
+<sc-if value="{{ hlOn }}" hint-placeholder-val="{{ false }}"><div class="hl" style="{{ hlStyle }}"></div></sc-if>
+</div>
+</button>
+<div style="padding:12px 14px;display:flex;flex-direction:column;gap:4px">
+<span class="mono" style="color:#a8a8a8">🔒 {{ url }}</span>
+<span style="font-size:15px;line-height:22px">{{ stepNow }}</span>
+<span style="font-size:12px;color:{{ driverColor }}">{{ driverWord }}</span>
+<div style="display:flex;gap:8px;margin-top:8px"><button class="sec" onClick="{{ toApp }}" style="flex:1">Open</button><sc-if value="{{ youDrive }}" hint-placeholder-val="{{ false }}"><button class="pri" onClick="{{ handBack }}" style="flex:1">Hand back</button></sc-if><button class="stop" onClick="{{ stop }}">■ Stop</button></div>
+</div>
+</section>
+</sc-if>
+<sc-if value="{{ finished }}" hint-placeholder-val="{{ false }}">
+<p class="msg" style="margin:16px 0 0;font-size:15px;line-height:24px">Publishing works: the test post shows as Published and POST /api/posts answered 201. One console warning in PostList.</p>
+</sc-if>
+</div>
+</div>
+<div style="position:absolute;left:16px;right:16px;bottom:40px"><input aria-label="Message" placeholder="Tell Checker something…" style="width:100%;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:15px"></div>
+</sc-if>
+
+<sc-if value="{{ inApp }}" hint-placeholder-val="{{ false }}">
+<section class="push" aria-label="Browser" style="position:absolute;top:54px;left:0;right:0;bottom:0;display:flex;flex-direction:column">
+<header style="height:48px;flex:none;display:flex;align-items:center;gap:4px;padding:0 8px;border-bottom:1px solid #262626">
+<button class="btn" style="font-size:15px;color:#78a9ff" onClick="{{ toThread }}">‹ Chat</button>
+<span style="flex:1;text-align:center;font-size:14px;font-weight:500">Playwright</span>
+<span style="width:72px"></span>
+</header>
+<div style="height:52px;flex:none;display:flex;align-items:center;gap:2px;padding:0 4px">
+<button class="nav" aria-label="Back" onClick="{{ touch }}">‹</button><button class="nav" aria-label="Reload" onClick="{{ touch }}">⟳</button>
+<div style="flex:1;min-width:0;height:36px;display:flex;align-items:center;gap:6px;padding:0 10px;background:#262626;border-radius:8px"><span style="font-size:11px">🔒</span><span class="mono" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ url }}</span></div>
+</div>
+<div style="height:36px;flex:none;margin:0 12px 8px;display:flex;align-items:center;gap:8px;padding:0 12px;border-radius:18px;background:{{ chipBg }};font-size:13px;color:{{ chipColor }}"><span style="width:8px;height:8px;border-radius:50%;background:{{ chipDot }}"></span><span style="flex:1">{{ chip }}</span><sc-if value="{{ youDrive }}" hint-placeholder-val="{{ false }}"><button class="gh" onClick="{{ handBack }}" style="height:36px;color:#fddc69">Hand back</button></sc-if></div>
+<div onClick="{{ touch }}" style="flex:none;position:relative;margin:0 12px;height:228px;background:#f4f4f4;color:#161616;overflow:hidden;border-radius:4px">
+<div style="transform:scale(.381);transform-origin:0 0;width:960px;height:600px;position:absolute;top:0;left:0">
+<div style="padding:40px 56px;font-size:16px"><div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px"><p style="margin:0;font-size:28px;font-weight:600">{{ pageHead }}</p><span style="background:#0f62fe;color:#fff;padding:10px 16px">{{ pageAction }}</span></div>
+<sc-for list="{{ pageRows }}" as="r" hint-placeholder-count="3"><div style="height:44px;border-bottom:1px solid #e0e0e0;display:flex;align-items:center;justify-content:space-between"><span>{{ r.title }}</span><span style="color:{{ r.color }}">{{ r.state }}</span></div></sc-for></div>
+<sc-if value="{{ hlOn }}" hint-placeholder-val="{{ false }}"><div class="hl" style="{{ hlStyle }}"></div></sc-if>
+</div>
+<span style="position:absolute;right:6px;bottom:4px;font-size:11px;color:#525252;background:rgba(255,255,255,.85);padding:1px 6px;border-radius:4px">Fit · pinch to zoom</span>
+</div>
+<div style="flex:1;min-height:0;margin-top:12px;background:#262626;border-radius:20px 20px 0 0;display:flex;flex-direction:column">
+<div style="width:36px;height:5px;border-radius:3px;background:#525252;margin:8px auto"></div>
+<div role="tablist" style="display:flex;gap:4px;margin:0 12px;padding:3px;background:#161616;border-radius:10px">
+<sc-for list="{{ tabs }}" as="t" hint-placeholder-count="4"><button class="{{ t.cls }}" role="tab" aria-selected="{{ t.on }}" onClick="{{ t.pick }}">{{ t.label }}</button></sc-for>
+</div>
+<div style="flex:1;overflow:hidden;padding:8px 16px">
+<sc-if value="{{ tabSteps }}" hint-placeholder-val="{{ true }}">
+<sc-for list="{{ allSteps }}" as="d" hint-placeholder-count="5"><p style="margin:0;padding:6px 0;display:flex;gap:10px;font-size:14px;line-height:20px;color:{{ d.textColor }}"><span style="color:{{ d.color }};width:12px">{{ d.glyph }}</span>{{ d.text }}</p></sc-for>
+</sc-if>
+<sc-if value="{{ tabConsole }}" hint-placeholder-val="{{ false }}">
+<p class="mono" style="margin:0;padding:6px 0;color:#f1c21b">warning  Each child in a list should have a unique "key" prop. (PostList)</p>
+<p class="mono" style="margin:0;padding:6px 0;color:#c6c6c6">log      posts: 4 loaded</p>
+</sc-if>
+<sc-if value="{{ tabNetwork }}" hint-placeholder-val="{{ false }}">
+<p class="mono" style="margin:0;padding:6px 0">POST 201 /api/posts · 84 ms</p><p class="mono" style="margin:0;padding:6px 0">GET  200 /api/posts · 63 ms</p><p class="mono" style="margin:0;padding:6px 0">GET  200 /admin/posts · 41 ms</p>
+</sc-if>
+<sc-if value="{{ tabSites }}" hint-placeholder-val="{{ false }}">
+<sc-for list="{{ signedIn }}" as="o" hint-placeholder-count="2"><div style="display:flex;align-items:center;padding:4px 0;border-bottom:1px solid #393939"><span style="flex:1;display:flex;flex-direction:column"><span class="mono">{{ o.origin }}</span><span style="font-size:12px;color:#a8a8a8">{{ o.who }}</span></span><button class="gh" onClick="{{ o.out }}">Sign out</button></div></sc-for>
+<button class="gh" onClick="{{ forget }}" style="margin-left:-12px">Forget all</button>
+</sc-if>
+</div>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
+<p class="pop" style="position:absolute;bottom:110px;left:16px;right:16px;margin:0;padding:12px 16px;background:#393939;border-radius:14px;font-size:13px;z-index:35">{{ toastText }}</p>
+</sc-if>
+<div aria-hidden="true" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#f4f4f4;z-index:30"></div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tick: 0, view: 'thread', phase: 'asking', step: 0, t0: 0, driver: 'agent', touched: '', tab: 'steps', signed: ['127.0.0.1:3000', 'github.com'], toast: '', toastAt: 0 }; }
+  componentDidMount() {
+    this.timer = setInterval(() => {
+      const s = this.state, t = s.tick + 1, n = { tick: t };
+      if (s.phase === 'working' && s.driver === 'agent' && t - s.t0 >= 2) Object.assign(n, s.step >= 5 ? { phase: 'done' } : { step: s.step + 1, t0: t });
+      if (s.toast && t - s.toastAt >= 2) n.toast = '';
+      this.setState(n);
+    }, 1200);
+  }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const s = this.state, set = (o) => this.setState(o), tick = s.tick;
+    const steps = [
+      ['Opened /admin/posts', null, 'Posts', 'New post'],
+      ['Clicked New post', 'top:36px;left:788px;width:124px;height:44px', 'New post', 'Publish'],
+      ['Typed “Browser check” into Title', 'top:84px;left:56px;width:848px;height:44px', 'New post', 'Publish'],
+      ['Clicked Publish', 'top:36px;left:800px;width:112px;height:44px', 'Posts', 'New post'],
+      ['Saw “Browser check · Published”', 'top:84px;left:56px;width:848px;height:44px', 'Posts', 'New post'],
+      ['Read the console and the network', null, 'Posts', 'New post']
+    ];
+    const at = s.phase === 'done' ? 5 : s.step, cur = steps[at], youDrive = s.driver === 'you';
+    const rows = (at >= 3 ? [{ title: 'Browser check', state: 'Published', color: '#198038' }] : []).concat([{ title: 'Prisma 5 migration notes', state: 'Published', color: '#198038' }, { title: 'Why we moved off Contentlayer', state: 'Draft', color: '#6f6f6f' }]);
+    const glyph = (i) => i < at || s.phase === 'done' ? ['✓', '#42be65', '#c6c6c6'] : i === at ? (youDrive ? ['‖', '#f1c21b', '#f4f4f4'] : ['◐', '#78a9ff', '#f4f4f4']) : ['○', '#6f6f6f', '#6f6f6f'];
+    const all = steps.map((st, i) => ({ text: st[0], glyph: glyph(i)[0], color: glyph(i)[1], textColor: glyph(i)[2] }));
+    if (s.touched) all.splice(at, 0, { text: 'You: ' + s.touched, glyph: '●', color: '#f1c21b', textColor: '#f4f4f4' });
+    return {
+      inThread: s.view === 'thread', inApp: s.view === 'app',
+      toApp: () => set({ view: 'app' }), toThread: () => set({ view: 'thread' }), noop: () => {},
+      island: s.phase === 'working' ? (youDrive ? 'You are driving' : 'Checker · browser') : 'Nothing running', liveDot: youDrive ? '#f1c21b' : s.phase === 'working' ? '#78a9ff' : '#6f6f6f',
+      story: () => set({ view: 'thread', phase: 'asking', step: 0, driver: 'agent', touched: '' }),
+      stateWord: s.phase === 'asking' ? '▲ needs you' : s.phase === 'done' ? '✓ done' : youDrive ? '‖ you are driving' : '◐ working', stateColor: s.phase === 'asking' ? '#ff7eb6' : youDrive ? '#f1c21b' : s.phase === 'done' ? '#c6c6c6' : '#78a9ff',
+      asking: s.phase === 'asking', allowed: s.phase === 'working' || s.phase === 'done', finished: s.phase === 'done',
+      allow: () => set({ phase: 'working', t0: tick }), deny: () => set({ phase: 'denied', toast: 'Denied. Checker answers without the browser.', toastAt: tick }),
+      url: (at === 1 || at === 2) ? '127.0.0.1:3000/admin/posts/new' : '127.0.0.1:3000/admin/posts',
+      pageHead: cur[2], pageAction: cur[3], pageRows: rows, hlOn: !!cur[1] && s.phase === 'working' && !youDrive, hlStyle: cur[1] || '',
+      stepNow: youDrive ? 'Paused before: ' + cur[0].toLowerCase() : s.phase === 'done' ? 'Done' : cur[0], youDrive,
+      driverWord: youDrive ? 'You are driving · Checker waits' : s.phase === 'done' ? 'Checker is done' : 'Checker is driving · 12 fps', driverColor: youDrive ? '#f1c21b' : '#a8a8a8',
+      chip: youDrive ? 'You are driving · Checker waits' : s.phase === 'working' ? 'Checker is driving · touch the page to take it' : 'Nobody is driving',
+      chipBg: youDrive ? '#3d3300' : '#262626', chipColor: youDrive ? '#fddc69' : '#c6c6c6', chipDot: youDrive ? '#f1c21b' : s.phase === 'working' ? '#78a9ff' : '#6f6f6f',
+      touch: () => { if (s.phase === 'working' && !youDrive) set({ driver: 'you', touched: 'tapped the page' }); },
+      handBack: () => set({ driver: 'agent', t0: tick, touched: '', toast: 'Checker hears: “You tapped the page at the Posts heading.”', toastAt: tick }),
+      stop: () => set({ phase: 'done', toast: 'Stopped. The page stays as it is.', toastAt: tick }),
+      tabs: [['steps', 'Steps'], ['console', 'Console'], ['network', 'Network'], ['sites', 'Sites']].map(([k, label]) => ({ label, on: s.tab === k, cls: s.tab === k ? 'seg on' : 'seg', pick: () => set({ tab: k }) })),
+      tabSteps: s.tab === 'steps', tabConsole: s.tab === 'console', tabNetwork: s.tab === 'network', tabSites: s.tab === 'sites',
+      allSteps: all,
+      signedIn: s.signed.map((o) => ({ origin: o, who: o === 'github.com' ? 'as dev-maya' : 'as dev@taxonomy.test', out: () => set({ signed: s.signed.filter((x) => x !== o), toast: 'Signed out of ' + o + '.', toastAt: tick }) })),
+      forget: () => set({ signed: [], toast: 'Forgot all sign-ins.', toastAt: tick }),
+      toast: s.toast !== '', toastText: s.toast
+    };
+  }
+}
+</script>
+</body>
+</html>

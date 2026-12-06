@@ -1,0 +1,209 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · phone</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.island{all:unset;cursor:pointer;position:absolute;left:50%;top:11px;transform:translateX(-50%);box-sizing:border-box;background:#000;color:#f4f4f4;border-radius:22px;overflow:hidden;z-index:30;transition:width .4s cubic-bezier(.4,.14,.3,1),height .4s cubic-bezier(.4,.14,.3,1),border-radius .4s}
+.island:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.track{position:absolute;left:0;top:0;display:flex;width:780px;height:844px;transition:transform .35s cubic-bezier(.4,.14,.3,1)}
+.w{all:unset;box-sizing:border-box;cursor:pointer;background:#262626;border-radius:20px;padding:14px;display:flex;flex-direction:column;justify-content:space-between;min-width:0}
+.w:active{transform:scale(.97)}
+.dec{box-sizing:border-box;background:#262626;border-radius:20px;padding:18px;border-top:2px solid #ff7eb6;animation:rise .4s cubic-bezier(0,0,.3,1)}
+@keyframes rise{from{opacity:0;transform:translateY(60px)}}
+.dockic{all:unset;cursor:pointer;width:60px;height:60px;border-radius:14px;background:#393939;display:grid;place-items:center;color:#f4f4f4;transition:transform .15s}
+.dockic:active{transform:scale(.9)}
+.dot{all:unset;cursor:pointer;width:20px;height:20px;display:grid;place-items:center}
+.app{animation:zoom .38s cubic-bezier(.4,.14,.3,1);transform-origin:50% 92%}
+@keyframes zoom{from{opacity:0;transform:scale(.2)}}
+.push{animation:push .3s cubic-bezier(.2,0,.38,.9)}
+@keyframes push{from{transform:translateX(100%)}}
+.row{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:3px;width:100%;min-height:64px;justify-content:center;padding:10px 20px;border-bottom:1px solid #262626}
+.row:active{background:#262626}
+.back{all:unset;cursor:pointer;color:#78a9ff;font-size:16px;min-height:44px;display:inline-flex;align-items:center;padding-right:8px}
+.pri{all:unset;cursor:pointer;flex:1;height:48px;display:flex;align-items:center;justify-content:center;background:#0f62fe;color:#fff;font-size:15px}
+.sec{all:unset;cursor:pointer;flex:1;height:48px;display:flex;align-items:center;justify-content:center;border:1px solid #8d8d8d;box-sizing:border-box;color:#f4f4f4;font-size:15px}
+.ind{all:unset;cursor:pointer;position:absolute;left:50%;bottom:0;transform:translateX(-50%);width:200px;height:34px;display:grid;place-items:center;z-index:25}
+.sw{animation:fade .25s ease-out}
+@keyframes fade{from{opacity:0}}
+.card{all:unset;cursor:pointer;flex:none;width:220px;height:440px;border-radius:24px;background:#262626;border:1px solid #393939;display:flex;flex-direction:column;padding:18px;box-sizing:border-box;gap:8px}
+.dockic:focus-visible,.dot:focus-visible,.w:focus-visible,.row:focus-visible,.back:focus-visible,.pri:focus-visible,.sec:focus-visible,.ind:focus-visible,.card:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){.dec,.app,.push,.sw{animation:none}.island,.track{transition:none}}
+</style>
+</helmet>
+<div style="width:390px;height:844px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4;border-radius:0">
+
+<div aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:54px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 36px;box-sizing:border-box;font-size:15px;font-weight:600;z-index:20">
+<span>9:41</span>
+<span style="display:flex;gap:6px;align-items:center"><svg width="18" height="12" viewBox="0 0 18 12" fill="#f4f4f4"><rect x="0" y="8" width="3" height="4" rx="1"/><rect x="5" y="5" width="3" height="7" rx="1"/><rect x="10" y="2" width="3" height="10" rx="1"/><rect x="15" y="0" width="3" height="12" rx="1" opacity=".4"/></svg><svg width="26" height="12" viewBox="0 0 26 12" fill="none"><rect x=".5" y=".5" width="22" height="11" rx="3" stroke="#8d8d8d"/><rect x="2" y="2" width="16" height="8" rx="1.5" fill="#f4f4f4"/><rect x="24" y="4" width="2" height="4" rx="1" fill="#8d8d8d"/></svg></span>
+</div>
+
+<button class="island" style="{{ islandStyle }}" onClick="{{ toggleIsland }}" aria-label="Agents at work">
+<sc-if value="{{ islandSmall }}" hint-placeholder-val="{{ true }}">
+<span style="display:flex;justify-content:space-between;align-items:center;height:37px;padding:0 14px;font-size:12px"><span style="display:flex;align-items:center;gap:6px"><span style="width:6px;height:6px;border-radius:50%;background:#78a9ff"></span>{{ agentCount }}</span><span style="color:{{ islandColor }}">{{ islandWord }}</span></span>
+</sc-if>
+<sc-if value="{{ islandBig }}" hint-placeholder-val="{{ false }}">
+<span class="sw" style="display:flex;flex-direction:column;gap:14px;padding:18px 20px">
+<sc-for list="{{ agents }}" as="a" hint-placeholder-count="3">
+<span style="display:flex;flex-direction:column;gap:6px;text-align:left"><span style="display:flex;justify-content:space-between;font-size:14px"><span>{{ a.name }}</span><span style="font-size:12px;color:{{ a.color }}">{{ a.word }}</span></span><span style="font-size:12px;color:#a8a8a8">{{ a.step }}</span><span style="height:3px;background:#393939;border-radius:2px"><span style="{{ a.bar }}"></span></span></span>
+</sc-for>
+</span>
+</sc-if>
+</button>
+
+<sc-if value="{{ atHome }}" hint-placeholder-val="{{ true }}">
+<div class="track" style="{{ trackStyle }}" onPointerDown="{{ swipeStart }}" onPointerUp="{{ swipeEnd }}">
+<div style="position:relative;width:390px;height:844px;flex:none">
+<div style="position:absolute;top:72px;left:20px;right:20px">
+<label for="ask-p" class="sr">Ask TeaIDE</label>
+<input id="ask-p" placeholder="Tell an agent what to do…" onKeyDown="{{ ask }}" style="width:100%;height:48px;box-sizing:border-box;padding:0 14px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px">
+</div>
+<sc-if value="{{ needsYou }}" hint-placeholder-val="{{ true }}">
+<section class="dec" aria-label="Decision" style="position:absolute;left:20px;right:20px;top:270px">
+<p style="margin:0 0 6px;font-size:12px;color:#ff7eb6">▲ Needs you · Sentry issue</p>
+<h2 style="margin:0 0 18px;font-size:19px;font-weight:400;line-height:27px">TAXONOMY-4G fails the same way in [postId]/route.ts. Cover that route too?</h2>
+<div style="display:flex;gap:8px"><button class="pri" onClick="{{ answer }}">Yes, both</button><button class="sec" onClick="{{ answer }}">Only GET</button></div>
+</section>
+</sc-if>
+<sc-if value="{{ calm }}" hint-placeholder-val="{{ false }}">
+<p class="sw" style="position:absolute;left:0;right:0;top:360px;margin:0;text-align:center;font-size:14px;color:#8d8d8d">All quiet. Swipe for widgets.</p>
+</sc-if>
+</div>
+<div style="position:relative;width:390px;height:844px;flex:none">
+<div style="position:absolute;top:72px;left:20px;right:20px;display:grid;grid-template-columns:1fr 1fr;grid-auto-rows:163px;gap:16px">
+<sc-for list="{{ widgets }}" as="w" hint-placeholder-count="4">
+<button class="w" style="{{ w.span }}" onClick="{{ w.open }}">
+<span style="font-size:12px;color:#a8a8a8">{{ w.title }} <span style="color:{{ w.color }}">{{ w.word }}</span></span>
+<span style="display:flex;flex-direction:column;gap:4px;text-align:left"><span style="font-size:19px">{{ w.big }}</span><span style="font-size:12px;color:#c6c6c6">{{ w.sub }}</span></span>
+<span style="{{ w.track }}"><span style="{{ w.bar }}"></span></span>
+</button>
+</sc-for>
+</div>
+</div>
+</div>
+
+<nav aria-label="Pages" style="position:absolute;left:0;right:0;bottom:126px;display:flex;justify-content:center;gap:2px">
+<sc-for list="{{ pages }}" as="d" hint-placeholder-count="2"><button class="dot" onClick="{{ d.go }}" aria-label="{{ d.label }}"><span style="{{ d.dot }}"></span></button></sc-for>
+</nav>
+
+<nav aria-label="Dock" style="position:absolute;left:12px;right:12px;bottom:26px;height:92px;border-radius:32px;background:rgba(57,57,57,.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);display:flex;justify-content:space-around;align-items:center;padding:0 10px">
+<sc-for list="{{ dock }}" as="d" hint-placeholder-count="4">
+<button class="dockic" onClick="{{ d.go }}" aria-label="{{ d.label }}" style="{{ d.tone }}"><svg width="28" height="28" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="{{ d.icon }}"/></svg></button>
+</sc-for>
+</nav>
+</sc-if>
+
+<sc-if value="{{ inApp }}" hint-placeholder-val="{{ false }}">
+<section class="app" aria-label="{{ app.title }}" style="position:absolute;inset:0;background:#161616;z-index:10">
+<sc-if value="{{ inList }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;top:54px;left:0;right:0;bottom:0">
+<h1 style="margin:8px 20px 12px;font-size:32px;font-weight:600">{{ app.title }}</h1>
+<sc-for list="{{ app.rows }}" as="r" hint-placeholder-count="4">
+<button class="row" onClick="{{ r.open }}"><span style="font-size:16px;font-family:{{ r.font }}">{{ r.text }}</span><span style="font-size:13px;color:{{ r.color }}">{{ r.sub }}</span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ inThread }}" hint-placeholder-val="{{ false }}">
+<div class="push" style="position:absolute;top:54px;left:0;right:0;bottom:0;background:#161616">
+<div style="display:flex;align-items:center;height:44px;padding:0 12px;border-bottom:1px solid #262626"><button class="back" onClick="{{ closeThread }}">‹ Chats</button><span style="flex:1;text-align:center;font-size:16px;font-weight:600;margin-right:64px">{{ thread.title }}</span></div>
+<div style="position:absolute;top:44px;left:0;right:0;bottom:100px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:16px 20px;box-sizing:border-box">
+<sc-for list="{{ thread.msgs }}" as="m" hint-placeholder-count="3">
+<p style="{{ m.style }}">{{ m.text }}</p>
+</sc-for>
+<sc-if value="{{ thread.ask }}" hint-placeholder-val="{{ false }}">
+<section class="dec" aria-label="Decision"><p style="margin:0 0 6px;font-size:12px;color:#ff7eb6">▲ Needs you</p><p style="margin:0 0 14px;font-size:16px;line-height:24px">Cover [postId]/route.ts too?</p><div style="display:flex;gap:8px"><button class="pri" onClick="{{ answer }}">Yes, both</button><button class="sec" onClick="{{ answer }}">Only GET</button></div></section>
+</sc-if>
+</div>
+<div style="position:absolute;left:12px;right:12px;bottom:40px"><label for="say-p" class="sr">Message</label><input id="say-p" placeholder="Reply…" style="width:100%;height:44px;box-sizing:border-box;padding:0 14px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px"></div>
+</div>
+</sc-if>
+</section>
+</sc-if>
+
+<sc-if value="{{ switching }}" hint-placeholder-val="{{ false }}">
+<div class="sw" role="dialog" aria-label="Switch apps" style="position:absolute;inset:0;background:rgba(22,22,22,.92);z-index:28;display:flex;align-items:center;gap:16px;padding:0 85px;overflow:hidden">
+<sc-for list="{{ recent }}" as="c" hint-placeholder-count="3">
+<button class="card" onClick="{{ c.go }}"><span style="font-size:13px;color:#a8a8a8">{{ c.state }}</span><span style="font-size:22px">{{ c.name }}</span></button>
+</sc-for>
+</div>
+</sc-if>
+
+<button class="ind" onClick="{{ indicator }}" onPointerDown="{{ holdStart }}" onPointerUp="{{ holdEnd }}" aria-label="{{ indicatorLabel }}"><span style="width:134px;height:5px;border-radius:3px;background:#f4f4f4"></span></button>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { tick: 0, page: 0, island: false, done: false, app: null, thread: null, switching: false, recent: ['Chats', 'QueryLab'] }; }
+  componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
+  componentWillUnmount() { clearInterval(this.timer); clearTimeout(this.hold); }
+  renderVals() {
+    const s = this.state, tick = s.tick, sans = "'IBM Plex Sans',sans-serif", mono = "'IBM Plex Mono',monospace";
+    const AG = [
+      ['Sentry issue', s.done ? ['Fixing both routes', 'Running route tests'] : ['Waiting for you'], 30, !s.done],
+      ['Slack summary', ['Reading #eng', 'Grouping 41 threads', 'Drafting the widget'], 12, false],
+      ['Tests for flip', ['Running dune runtest', 'Writing a property test', 'Shrinking a counterexample'], 55, false]
+    ];
+    const agents = AG.map((a, i) => ({ name: a[0], word: a[3] ? 'needs you' : 'working', color: a[3] ? '#ff7eb6' : '#78a9ff', step: a[1][tick % a[1].length], bar: 'display:block;height:3px;border-radius:2px;background:' + (a[3] ? '#ff7eb6' : '#4589ff') + ';width:' + (a[3] ? a[2] : Math.min(94, a[2] + (tick * (3 + i)) % 40)) + '%' }));
+    const go = (name) => () => this.setState({ app: name, thread: null, switching: false, island: false, recent: [name].concat(s.recent.filter((r) => r !== name)).slice(0, 4) });
+    const APPS = {
+      Chats: [['Posts API crash', s.done ? '◐ working' : '▲ needs you', s.done ? '#78a9ff' : '#ff7eb6', sans], ['Slack summary widget', '◐ working', '#78a9ff', sans], ['QueryLab for sqlgg', '✓ done', '#42be65', sans], ['Tests for flip', '◐ working', '#78a9ff', sans]],
+      QueryLab: [['create_users', 'exit 0 · 82 ms', '#42be65', mono], ['find_user', 'id : Int → id : Int, name : Text', '#a8a8a8', mono]],
+      Review: [['app/api/posts/route.ts', '1 change · take: 50', '#a8a8a8', mono]],
+      Terminal: [['$ dune runtest', 'All 214 tests passed', '#42be65', mono]]
+    };
+    const ICON = { Chats: 'M3 4h14v9H8l-4 3V4z', QueryLab: 'M3 4h14v12H3zM3 8h14M8 8v8', Review: 'M6 3v14M14 3v14M3 7h6M11 13h6', Terminal: 'M2.5 4h15v12h-15zM6 8l2.5 2L6 12M10 12h4' };
+    const app = s.app ? { title: s.app, rows: APPS[s.app].map((r, i) => ({ text: r[0], sub: r[1], color: r[2], font: r[3], open: () => { if (s.app === 'Chats') this.setState({ thread: i }); } })) } : { title: '', rows: [] };
+    const you = 'align-self:flex-end;max-width:260px;margin:0;padding:9px 13px;background:#262626;border-radius:16px;font-size:15px;line-height:21px';
+    const them = 'margin:0;font-size:15px;line-height:22px';
+    const step = 'margin:0;font-size:13px;color:#78a9ff';
+    const THREADS = [
+      { title: 'Posts API crash', msgs: [[you, 'The posts API returns 503. Fix it.'], [them, 'The posts query has no limit. The same query sits in [postId]/route.ts.']].concat(s.done ? [[step, '◐ ' + AG[0][1][tick % 2]]] : []), ask: !s.done },
+      { title: 'Slack summary', msgs: [[you, 'Sum up #eng every morning.'], [step, '◐ ' + AG[1][1][tick % 3]]], ask: false },
+      { title: 'QueryLab for sqlgg', msgs: [[you, 'Make a widget that runs sqlgg.'], [them, 'QueryLab is ready and pinned to your home screen.']], ask: false },
+      { title: 'Tests for flip', msgs: [[you, 'Add a property test for flip.'], [step, '◐ ' + AG[2][1][tick % 3]]], ask: false }
+    ];
+    const th = s.thread === null ? { title: '', msgs: [], ask: false } : THREADS[s.thread];
+    const widgets = [
+      { title: 'Agent ·', word: 'working', color: '#78a9ff', big: 'Slack summary', sub: agents[1].step, span: 'grid-column:span 2', track: 'display:block;height:3px;background:#393939;border-radius:2px', bar: agents[1].bar, open: go('Chats') },
+      { title: 'QueryLab', word: '', color: '#a8a8a8', big: '2 queries', sub: 'exit 0 · 82 ms', span: '', track: 'display:none', bar: '', open: go('QueryLab') },
+      { title: 'Tests', word: '', color: '#a8a8a8', big: '214 passed', sub: '2 min ago', span: '', track: 'display:none', bar: '', open: go('Terminal') },
+      { title: 'Agent ·', word: 'working', color: '#78a9ff', big: 'Tests for flip', sub: agents[2].step, span: 'grid-column:span 2', track: 'display:block;height:3px;background:#393939;border-radius:2px', bar: agents[2].bar, open: go('Chats') }
+    ];
+    const home = () => this.setState({ app: null, thread: null, switching: false });
+    const big = s.island;
+    return {
+      agents, widgets, app, thread: th,
+      islandSmall: !big, islandBig: big,
+      islandStyle: big ? 'width:366px;height:250px;border-radius:40px' : 'width:' + (s.done ? 190 : 230) + 'px;height:37px',
+      toggleIsland: () => this.setState({ island: !s.island }),
+      agentCount: '3 agents', islandWord: s.done ? 'working' : '1 needs you', islandColor: s.done ? '#78a9ff' : '#ff7eb6',
+      atHome: !s.app, inApp: !!s.app, inList: s.thread === null, inThread: s.thread !== null,
+      closeThread: () => this.setState({ thread: null }),
+      trackStyle: 'transform:translateX(-' + (s.page * 390) + 'px)',
+      swipeStart: (e) => { this.x0 = e.clientX; },
+      swipeEnd: (e) => { const dx = e.clientX - (this.x0 === undefined ? e.clientX : this.x0); if (dx < -40 && s.page < 1) this.setState({ page: 1 }); if (dx > 40 && s.page > 0) this.setState({ page: 0 }); },
+      pages: [0, 1].map((i) => ({ label: i === 0 ? 'Page 1' : 'Page 2, widgets', go: () => this.setState({ page: i }), dot: 'width:7px;height:7px;border-radius:50%;background:' + (s.page === i ? '#f4f4f4' : '#6f6f6f') })),
+      dock: Object.keys(ICON).map((k) => ({ label: k + (k === 'Chats' && !s.done ? ', 1 needs you' : ''), icon: ICON[k], tone: k === 'Chats' && !s.done ? 'box-shadow:inset 0 0 0 2px #ff7eb6' : '', go: go(k) })),
+      needsYou: !s.done, calm: s.done,
+      answer: () => this.setState({ done: true }),
+      ask: (e) => { if (e.key === 'Enter') e.target.value = ''; },
+      switching: s.switching,
+      recent: s.recent.map((n) => ({ name: n, state: n === s.app ? 'open now' : 'recent', go: go(n) })),
+      indicatorLabel: s.app ? 'Home (hold to switch apps)' : 'Hold to switch apps',
+      holdStart: () => { this.held = false; clearTimeout(this.hold); this.hold = setTimeout(() => { this.held = true; this.setState({ switching: true, island: false }); }, 450); },
+      holdEnd: () => clearTimeout(this.hold),
+      indicator: () => { if (this.held) { this.held = false; return; } if (s.switching) this.setState({ switching: false }); else home(); }
+    };
+  }
+}
+</script>
+</body>
+</html>

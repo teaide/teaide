@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TeaIDE OS · the mix, calm home and full-screen work</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0;background:#161616}
+.stone{all:unset;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:6px;width:76px;transition:transform .24s cubic-bezier(0,0,.38,.9)}
+.stone:hover{transform:translateY(-4px)}
+.disc{width:48px;height:48px;border-radius:50%;background:#262626;border:1px solid #393939;display:grid;place-items:center;color:#f4f4f4}
+.wait .disc{border-color:#ff7eb6}
+.here .disc{border-color:#4589ff;background:#1c2a44}
+.card{animation:rise .4s cubic-bezier(0,0,.3,1)}
+@keyframes rise{from{opacity:0;transform:translateY(120px) scale(.9)}}
+.space{animation:grow .4s cubic-bezier(.4,.14,.3,1);transform-origin:50% 100%}
+@keyframes grow{from{opacity:0;transform:scale(.4) translateY(240px)}}
+.quiet{animation:fade .4s ease-out}
+@keyframes fade{from{opacity:0}}
+.pebble{all:unset;cursor:pointer;position:absolute;top:-5px;display:flex;flex-direction:column;align-items:center;transform:translateX(-50%);transition:left 1.6s cubic-bezier(.2,0,.38,.9);padding:0 6px 4px;border-radius:8px}
+.pebble:hover{background:#262626}
+.step{opacity:0;transition:opacity .15s}
+.pebble:hover .step,.pebble:focus-visible .step{opacity:1}
+.pri{all:unset;cursor:pointer;height:40px;padding:0 16px;display:inline-flex;align-items:center;background:#0f62fe;color:#fff;font-size:14px}
+.pri:hover{background:#0353e9}
+.sec{all:unset;cursor:pointer;height:40px;padding:0 16px;display:inline-flex;align-items:center;border:1px solid #8d8d8d;color:#f4f4f4;font-size:14px;box-sizing:border-box}
+.sec:hover{background:#333}
+.link{all:unset;cursor:pointer;color:#78a9ff;font-size:14px}
+.stone:focus-visible,.pebble:focus-visible,.pri:focus-visible,.sec:focus-visible,.link:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.tile{all:unset;box-sizing:border-box;cursor:pointer;display:flex;align-items:center;gap:10px;height:52px;padding:0 14px;border-radius:12px;color:#f4f4f4;transition:background .11s,transform .24s cubic-bezier(0,0,.38,.9);position:relative}
+.tile:hover{background:#333;transform:translateY(-3px)}
+.tile:focus-visible,.btn:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.on::after{content:"";position:absolute;left:50%;bottom:3px;width:16px;height:2px;margin-left:-8px;background:#4589ff}
+.btn{all:unset;cursor:pointer;font-size:13px;color:#c6c6c6;padding:6px 12px;border:1px solid #525252;border-radius:8px}
+.btn:hover{background:#333;color:#f4f4f4}
+.cap{animation:fade .3s ease-out}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+@media (prefers-reduced-motion:reduce){.card,.quiet,.space{animation:none}.stone,.pebble{transition:none}}
+</style>
+</helmet>
+<div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
+
+<div style="position:absolute;top:16px;left:28px;right:20px;display:flex;justify-content:space-between;align-items:center;font-size:13px;color:#8d8d8d;z-index:5">
+<span>sqlgg · main</span>
+<span style="display:flex;gap:8px;align-items:center"><sc-if value="{{ inStory }}" hint-placeholder-val="{{ false }}"><span style="color:#c6c6c6">{{ storyAt }}</span><button class="btn" onClick="{{ back }}">Back</button><button class="btn" onClick="{{ next }}">Next</button></sc-if><button class="btn" onClick="{{ story }}">{{ storyLabel }}</button></span>
+</div>
+
+<sc-if value="{{ inStory }}" hint-placeholder-val="{{ false }}">
+<p class="cap" style="position:absolute;top:64px;left:50%;transform:translateX(-50%);margin:0;padding:10px 18px;background:#393939;border-radius:20px;font-size:14px;z-index:6;white-space:nowrap">{{ caption }}</p>
+</sc-if>
+
+<sc-if value="{{ atHome }}" hint-placeholder-val="{{ true }}">
+<div style="position:absolute;left:0;right:0;top:170px;display:flex;flex-direction:column;align-items:center;gap:14px">
+<h1 style="margin:0;font-weight:400;font-size:32px">What should we make?</h1>
+<label for="ask-c" class="sr">Ask TeaIDE</label>
+<input id="ask-c" placeholder="Tell an agent what to do…" onKeyDown="{{ ask }}" style="width:560px;height:48px;box-sizing:border-box;padding:0 16px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:16px">
+</div>
+</sc-if>
+
+<sc-if value="{{ inSpace }}" hint-placeholder-val="{{ false }}">
+<section class="space" aria-label="{{ space.title }}" style="position:absolute;left:0;right:0;top:56px;height:600px;box-sizing:border-box;padding:48px 280px">
+<div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:32px">
+<h2 style="margin:0;font-size:28px;font-weight:400">{{ space.title }}</h2>
+<button class="link" onClick="{{ goHome }}">Back to calm</button>
+</div>
+<div style="display:flex;flex-direction:column;gap:18px">
+<sc-for list="{{ space.rows }}" as="r" hint-placeholder-count="3">
+<span style="font-size:16px;font-family:{{ r.font }};color:{{ r.color }}">{{ r.text }}</span>
+</sc-for>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ cardEven }}" hint-placeholder-val="{{ true }}">
+<section class="card" aria-label="Decision" style="position:absolute;left:50%;top:330px;width:620px;margin-left:-310px;box-sizing:border-box;padding:24px;background:#262626;border-top:2px solid #ff7eb6;box-shadow:0 24px 64px rgba(0,0,0,.5)">
+<p style="margin:0 0 4px;font-size:12px;color:#ff7eb6">▲ Needs you · {{ card.who }} · {{ card.left }}</p>
+<h2 style="margin:0 0 12px;font-size:20px;font-weight:400;line-height:28px">{{ card.ask }}</h2>
+<p style="margin:0 0 20px;font:13px/20px 'IBM Plex Mono',monospace;color:#c6c6c6;white-space:pre-line">{{ card.detail }}</p>
+<div style="display:flex;gap:8px"><button class="pri" onClick="{{ answer }}">{{ card.yes }}</button><button class="sec" onClick="{{ answer }}">{{ card.no }}</button></div>
+</section>
+</sc-if>
+<sc-if value="{{ cardOdd }}" hint-placeholder-val="{{ false }}">
+<section class="card" aria-label="Decision" style="position:absolute;left:50%;top:330px;width:620px;margin-left:-310px;box-sizing:border-box;padding:24px;background:#262626;border-top:2px solid #ff7eb6;box-shadow:0 24px 64px rgba(0,0,0,.5)">
+<p style="margin:0 0 4px;font-size:12px;color:#ff7eb6">▲ Needs you · {{ card.who }} · {{ card.left }}</p>
+<h2 style="margin:0 0 12px;font-size:20px;font-weight:400;line-height:28px">{{ card.ask }}</h2>
+<p style="margin:0 0 20px;font:13px/20px 'IBM Plex Mono',monospace;color:#c6c6c6;white-space:pre-line">{{ card.detail }}</p>
+<div style="display:flex;gap:8px"><button class="pri" onClick="{{ answer }}">{{ card.yes }}</button><button class="sec" onClick="{{ answer }}">{{ card.no }}</button></div>
+</section>
+</sc-if>
+
+<sc-if value="{{ quiet }}" hint-placeholder-val="{{ false }}">
+<div class="quiet" style="position:absolute;left:0;right:0;top:400px;text-align:center">
+<p style="margin:0;font-size:24px;font-weight:300">All quiet.</p>
+<p style="margin:8px 0 12px;font-size:14px;color:#8d8d8d">Agents keep working on the line below.</p>
+<button class="link" onClick="{{ again }}">Bring the decisions back</button>
+</div>
+</sc-if>
+
+<div aria-label="Agents at work" role="group" style="position:absolute;left:200px;right:200px;top:740px;height:1px;background:#393939">
+<sc-for list="{{ agents }}" as="a" hint-placeholder-count="3">
+<button class="pebble" style="{{ a.pos }}" onClick="{{ a.open }}">
+<span style="{{ a.dot }}"></span>
+<span style="display:flex;flex-direction:column;align-items:center;margin-top:8px;white-space:nowrap"><span style="font-size:12px;color:#f4f4f4">{{ a.name }} <span style="color:{{ a.color }}">· {{ a.word }}</span></span><span class="step" style="font-size:11px;color:#8d8d8d">{{ a.step }}</span></span>
+</button>
+</sc-for>
+</div>
+
+<nav aria-label="Dock" style="position:absolute;left:50%;bottom:20px;transform:translateX(-50%);display:flex;gap:4px;padding:6px;background:#262626;border:1px solid #393939;border-radius:16px">
+<button class="{{ cls.chats }}" onClick="{{ go.chats }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 4h14v9H8l-4 3V4z"/></svg><span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Chats</span><span style="font-size:11px;color:#a8a8a8">{{ chatsWord }}</span></span></button>
+<button class="{{ cls.query }}" onClick="{{ go.query }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="3" y="4" width="14" height="12"/><path d="M3 8h14M8 8v8"/></svg><span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">QueryLab</span><span style="font-size:11px;color:#a8a8a8">2 queries</span></span></button>
+<button class="{{ cls.review }}" onClick="{{ go.review }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M6 3v14M14 3v14M3 7h6M11 13h6"/></svg><span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Review</span><span style="font-size:11px;color:#a8a8a8">1 change</span></span></button>
+<button class="{{ cls.term }}" onClick="{{ go.term }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><rect x="2.5" y="4" width="15" height="12"/><path d="M6 8l2.5 2L6 12M10 12h4"/></svg><span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Terminal</span><span style="font-size:11px;color:#a8a8a8">tests pass</span></span></button>
+<button class="{{ cls.store }}" onClick="{{ go.store }}"><svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M4 7h12l-1 10H5L4 7zM7 7a3 3 0 016 0"/></svg><span style="display:flex;flex-direction:column;align-items:flex-start"><span style="font-size:13px">Store</span><span style="font-size:11px;color:#a8a8a8">6 apps</span></span></button>
+</nav>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) { super(props); this.state = { done: 0, tick: 0, space: null, extra: [], step: -1 }; }
+  componentDidMount() { this.timer = setInterval(() => this.setState({ tick: this.state.tick + 1 }), 2200); }
+  componentWillUnmount() { clearInterval(this.timer); }
+  renderVals() {
+    const s = this.state, tick = s.tick, waiting = s.done < 1;
+    const sans = "'IBM Plex Sans',sans-serif", mono = "'IBM Plex Mono',monospace";
+    const asks = [
+      { who: 'Sentry issue', ask: 'TAXONOMY-4G fails the same way in [postId]/route.ts. Cover that route too?', detail: 'app/api/posts/route.ts\napp/api/posts/[postId]/route.ts', yes: 'Yes, both routes', no: 'Only GET /api/posts' },
+      { who: 'Posts route 503', ask: 'A change waits for your review: limit the posts query to 50.', detail: '− db.post.findMany()\n+ db.post.findMany({ take: 50 })', yes: 'Accept', no: 'Ask for changes' },
+      { who: 'QueryLab', ask: 'QueryLab wants to run sqlgg generate (xml, mysql) on your query, read only.', detail: 'sqlgg generate · sealed · no network', yes: 'Allow', no: 'Deny' }
+    ];
+    const base = [
+      { name: 'Sentry issue', steps: waiting ? ['Read the stack trace', 'Opened route.ts', 'Waiting for your answer'] : ['Fixing both routes', 'Running the route tests', 'Writing the change'], start: 18, held: waiting },
+      { name: 'Slack summary', steps: ['Reading #eng since Monday', 'Grouping 41 threads', 'Drafting the widget'], start: 44 },
+      { name: 'Tests for flip', steps: ['Running dune runtest', 'Writing a property test', 'Shrinking a counterexample'], start: 66 }
+    ].concat(s.extra);
+    const agents = base.map((a, i) => {
+      const pct = a.held ? a.start : Math.min(94, a.start + ((tick * (2 + (i % 3))) % 22));
+      const color = a.held ? '#ff7eb6' : '#78a9ff';
+      const step = a.held ? 'waiting for you' : a.steps[tick % a.steps.length];
+      return { name: a.name, word: a.held ? 'needs you' : 'working', color, step, pos: 'left:' + pct + '%',
+        dot: 'width:10px;height:10px;border-radius:50%;background:' + color,
+        open: () => this.setState({ space: 'agent' + i }),
+        rows: a.steps.map((t, k) => ({ text: (k < tick % a.steps.length ? '✓ ' : k === tick % a.steps.length ? '◐ ' : '○ ') + t, color: k === tick % a.steps.length ? '#f4f4f4' : '#8d8d8d', font: sans })) };
+    });
+    const spaces = {
+      chats: ['Chats', [['▲ Needs you · posts API crash', '#ff7eb6', sans], ['◐ Working · Slack summary widget', '#78a9ff', sans], ['✓ Done · QueryLab for sqlgg', '#42be65', sans]]],
+      query: ['QueryLab', [['● exit 0 · 2 queries · 82 ms', '#42be65', sans], ['create_users', '#f4f4f4', mono], ['find_user   id : Int → id : Int, name : Text', '#f4f4f4', mono]]],
+      review: ['Review', [['app/api/posts/route.ts', '#8d8d8d', mono], ['− const posts = await db.post.findMany()', '#ff8389', mono], ['+ const posts = await db.post.findMany({ take: 50 })', '#42be65', mono]]],
+      term: ['Terminal', [['$ dune build', '#c6c6c6', mono], ['$ dune runtest', '#c6c6c6', mono], ['All 214 tests passed.', '#42be65', mono]]],
+      store: ['IDE Store', [['Agents at work · Views', '#f4f4f4', sans], ['Plasma · Canvas', '#f4f4f4', sans], ['Catch · Games', '#f4f4f4', sans]]]
+    };
+    let space = null;
+    if (s.space && s.space.indexOf('agent') === 0) { const a = agents[Number(s.space.slice(5))]; space = a ? { title: a.name + ' · ' + a.word, rows: a.rows } : null; }
+    else if (s.space) { const d = spaces[s.space]; space = { title: d[0], rows: d[1].map((r) => ({ text: r[0], color: r[1], font: r[2] })) }; }
+    const plan = [
+      ['Morning. The screen is empty: agents work on their own, on the line below.', { done: 3, space: null }],
+      ['An agent needs you: its card rises from the horizon.', { done: 0, space: null }],
+      ['You answer. The card goes, the agent moves on.', { done: 3, space: null }],
+      ['You open QueryLab: it grows from the dock to the whole screen.', { done: 3, space: 'query' }],
+      ['The agents did not vanish: the horizon stays under your work.', { done: 3, space: 'query' }],
+      ['Back to calm with one click. Empty again.', { done: 3, space: null }]
+    ];
+    const toStep = (i) => this.setState(Object.assign({ step: i }, plan[i][1]));
+    const left = asks.length - s.done;
+    const showCard = left > 0 && !space;
+    const card = Object.assign({}, asks[Math.min(s.done, 2)], { left: (s.done + 1) + ' of ' + asks.length });
+    const go = {}, cls = {};
+    Object.keys(spaces).forEach((k) => { go[k] = () => this.setState({ space: s.space === k ? null : k }); cls[k] = s.space === k ? 'tile on' : 'tile'; });
+    return {
+      agents, card, go, cls,
+      atHome: !space, inSpace: !!space, space: space || { title: '', rows: [] },
+      cardEven: showCard && s.done % 2 === 0, cardOdd: showCard && s.done % 2 === 1,
+      quiet: left <= 0 && !space,
+      answer: () => this.setState({ done: s.done + 1 }),
+      again: () => this.setState({ done: 0 }),
+      goHome: () => this.setState({ space: null }),
+      ask: (e) => { if (e.key === 'Enter' && e.target.value.trim()) { const name = e.target.value.trim().slice(0, 28); e.target.value = ''; this.setState({ extra: s.extra.concat([{ name, steps: ['Reading the code', 'Planning the change', 'Editing files'], start: 4 }]) }); } },
+      inStory: s.step >= 0, caption: s.step >= 0 ? plan[s.step][0] : '', storyAt: s.step >= 0 ? (s.step + 1) + ' / ' + plan.length : '',
+      storyLabel: s.step >= 0 ? 'End the story' : 'Play the story',
+      story: () => s.step >= 0 ? this.setState({ step: -1 }) : toStep(0),
+      next: () => s.step + 1 < plan.length ? toStep(s.step + 1) : this.setState({ step: -1 }),
+      back: () => toStep(Math.max(0, s.step - 1)),
+      status: (left > 0 ? left + ' need you · ' : '') + agents.length + ' agents working',
+      chatsWord: left > 0 ? left + ' need you' : 'Chats'
+    };
+  }
+}
+</script>
+</body>
+</html>
