@@ -89,6 +89,17 @@ Apps from the Store may look like anything: their own style, a canvas, GLSL, gam
 
 The strict design check of [`design.md`](design.md) applies to our built-in apps, to the home screen, and to widgets the maker writes in our style.
 
+**One Store for apps and MCP servers** (decided 2026-12-06). An app has up to two parts:
+- a screen and its home widget, which is our Elm program;
+- an MCP server at a pinned version, run under the hood.
+
+Once installed, the server is an integration like the terminal or LSP. The app's screen, agents and other apps can all use it, within their consents. An app may be:
+- only a screen, like QueryLab;
+- a screen and a server, like Playwright;
+- **only a server**, like Postgres, GitHub or Sentry.
+
+For a server-only app, TeaIDE generates the screen from its tool list: what it can do, its recent calls, and "Try it". Its card says what the app gives: a screen and a widget, tools for agents, and its rights. So any MCP server installs in one click with strict rights, not through a hand-written JSON config.
+
 ## 5. Arrangement: customisable and design-safe
 
 Everything the person changes is **data**: dock icons, widgets on each page, their order, the dock's side. It goes into a journal with Undo ([`os.md`](os.md) §3).
