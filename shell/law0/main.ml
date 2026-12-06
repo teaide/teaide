@@ -17,7 +17,7 @@ let counted shell allowances =
     |> List.filter (fun name -> Filename.check_suffix name ".css" && name <> "kit.css")
     |> List.map (fun name ->
            let file = "www/" ^ name in
-           Law0.css ~file (read (Filename.concat shell file)))
+           Law0.css allowances ~file (read (Filename.concat shell file)))
   in
   Law0.union (views "src" @ sheets)
 

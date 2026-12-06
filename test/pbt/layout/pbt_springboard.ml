@@ -1,13 +1,14 @@
 (* The shell's home pages (shell/src/Springboard.elm), interpreted by teagent: the same Elm the compositor compiles
    builds a page only within its cells, agrees with the core's page (Layout.Frame.Page), flows widgets onto full pages,
-   and draws a page on two, three or four columns with every widget once, inside and apart. *)
+   draws a page on two, three or four columns with every widget once, inside and apart, and applies a person's home
+   edits (Chrome.home): the widgets taken off are gone, the ones put on are there once, and no page goes over its cells. *)
 open QCheck2
 
 let mosaic = In_channel.with_open_bin Sys.argv.(1) In_channel.input_all
 let springboard = In_channel.with_open_bin Sys.argv.(2) In_channel.input_all
 
 let harness =
-  {elm|module Harness exposing (drawn, pageOf, pagedOf)
+  {elm|module Harness exposing (drawn, editedOf, pageOf, pagedOf)
 
 import Mosaic
 import Springboard exposing (Columns(..))
@@ -44,6 +45,15 @@ pagedOf codes =
     List.map Springboard.tiles (Springboard.paged (tilesOf codes))
 
 
+editedOf : List Int -> List String -> List ( String, Int ) -> List (List Mosaic.Tile)
+editedOf codes hidden added =
+    List.map Springboard.tiles
+        (Springboard.edited
+            { hidden = hidden, added = List.map (\( key, code ) -> { key = key, size = sized code }) added }
+            (Springboard.paged (tilesOf codes))
+        )
+
+
 drawn : Int -> List Int -> List (List Springboard.Placed)
 drawn columns codes =
     List.map (Springboard.place (Columns columns)) (Springboard.paged (tilesOf codes))
@@ -51,7 +61,7 @@ drawn columns codes =
 
 let program, entries =
   let entry name = { Value.module_name = "Harness"; name } in
-  let names = [ "pageOf"; "pagedOf"; "drawn" ] in
+  let names = [ "pageOf"; "pagedOf"; "editedOf"; "drawn" ] in
   match Lang.compile_modules Lang.Calls.pure [ ("Mosaic", mosaic); ("Springboard", springboard); ("Harness", harness) ] ~entries:(List.map entry names) with
   | Error report -> failwith report
   | Ok modules ->
@@ -78,6 +88,14 @@ let footprint = function "Small" -> (1, 1) | "Medium" -> (1, 2) | "Wide" -> (2, 
 let codes = Gen.(list_size (int_range 0 16) (int_range 0 3))
 let print = Print.(list int)
 
+let edits =
+  Gen.(
+    triple codes
+      (list_size (int_range 0 8) (int_range 0 15))
+      (list_size (int_range 0 8) (pair (option (int_range 0 15)) (int_range 0 3))))
+
+let print_edits = Print.(triple (list int) (list int) (list (pair (option int) int)))
+
 let () =
   Pbt.run
     [
@@ -97,6 +115,34 @@ let () =
                         ( fine && Option.fold ~none:true ~some:(fun before -> Option.is_none (Layout.Frame.Page.of_pinned (pinned (List.map (List.nth codes) (before @ [ List.hd page ]))))) before,
                           Some page ))
                       (true, None) pages)
+          | _ -> false);
+      Test.make ~name:"the home edits take off the hidden widgets, put on the added ones once, and keep every page within its cells"
+        ~count:(Pbt.count 300) ~print:print_edits edits (fun (codes, hidden, added) ->
+          let declared = List.init (List.length codes) string_of_int in
+          let hidden = List.filter (fun key -> List.mem key declared) (List.map string_of_int hidden) in
+          let added =
+            List.mapi (fun index (existing, code) -> ((match existing with Some at when at < List.length codes -> string_of_int at | _ -> "added" ^ string_of_int index), code)) added
+            |> List.fold_left (fun kept (key, code) -> if List.mem_assoc key kept then kept else kept @ [ (key, code) ]) []
+          in
+          let kept = List.filter (fun key -> not (List.mem key hidden)) declared in
+          let size_of key = if List.mem key kept then List.nth codes (int_of_string key) else List.assoc key added in
+          match
+            called "editedOf"
+              [ codes_value codes; Value.V_list (List.map (fun key -> Value.V_string key) hidden); Value.V_list (List.map (fun (key, code) -> Value.V_tuple [ Value.V_string key; Value.V_number (float_of_int code) ]) added) ]
+          with
+          | `List pages ->
+              let pages = List.map (fun page -> List.map (fun tile -> Yojson.Safe.Util.(to_string (member "key" tile))) (Yojson.Safe.Util.to_list page)) pages in
+              let shown = List.concat pages in
+              let expected = kept @ List.filter (fun key -> not (List.mem key kept)) (List.map fst added) in
+              List.sort compare shown = List.sort compare expected
+              && List.length shown = List.length (List.sort_uniq compare shown)
+              && List.for_all (fun key -> not (List.mem key hidden) || List.mem_assoc key added) shown
+              && List.for_all
+                   (fun page ->
+                     page <> []
+                     && Option.is_some
+                          (Layout.Frame.Page.of_pinned (List.map (fun key -> { Layout.Frame.pin = View_pin key; size = sizes.(size_of key) }) page)))
+                   pages
           | _ -> false);
       Test.make ~name:"a page draws on 2, 3 and 4 columns with each widget once, in order, at its size, inside and apart; on 4 it stays within 3 rows"
         ~count:(Pbt.count 200) ~print codes (fun codes ->

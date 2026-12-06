@@ -13,7 +13,8 @@ type metric =
   | Title
   | Unsized
 
-(** A place in the views that may write markup of its own: a module, a folder of modules, or one top-level function. *)
+(** A place that may write markup or CSS of its own: a module, a folder of modules, one top-level function, or a stylesheet
+    admitted as a closed set. *)
 type allowance
 
 (** Counts per metric and file, the file named as under the shell's folder ([src/Chrome.elm], [www/shell.css]). *)
@@ -27,7 +28,7 @@ type change =
 val allowances : string -> (allowance list, [> `Law0 of string ]) result
 val baseline : string -> (counts, [> `Law0 of string ]) result
 val view : allowance list -> file:string -> string -> counts
-val css : file:string -> string -> counts
+val css : allowance list -> file:string -> string -> counts
 val union : counts list -> counts
 val total : metric -> counts -> int
 val changes : baseline:counts -> counts -> change list

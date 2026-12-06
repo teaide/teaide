@@ -11,6 +11,7 @@ type allowance =
   | Module of string
   | Folder of string
   | Function of { file : string; name : string }
+  | Sheet of string
 
 module Counts = Map.Make (struct
   type t = metric * string
@@ -42,6 +43,7 @@ let allowances text =
              | [ "module"; file ] -> Ok (Module file :: kept)
              | [ "folder"; folder ] -> Ok (Folder folder :: kept)
              | [ "function"; file; name ] -> Ok (Function { file; name } :: kept)
+             | [ "sheet"; file ] -> Ok (Sheet file :: kept)
              | _ -> Error (`Law0 ("not an allowance: " ^ line))))
        (Ok [])
 
@@ -147,7 +149,8 @@ let view allowances ~file source =
       (function
         | Module name -> file = "src/" ^ name
         | Folder folder -> in_folder folder
-        | Function { file = owner; name } -> file = "src/" ^ owner && decl = Some name)
+        | Function { file = owner; name } -> file = "src/" ^ owner && decl = Some name
+        | Sheet _ -> false)
       allowances
   in
   let rec walk counts = function
@@ -211,7 +214,7 @@ let view allowances ~file source =
     |> List.filter_map (fun { decl; lexeme } -> if allowed allowances file decl then None else Some lexeme)
     |> walk Counts.empty)
 
-let css ~file source =
+let css allowances ~file source =
   let length = String.length source in
   let kept = Buffer.create length in
   let rec strip index =
@@ -229,8 +232,13 @@ let css ~file source =
       Buffer.add_char kept source.[index];
       strip (index + 1))
   in
-  strip 0 |> lines
-  |> List.fold_left (fun counts line -> if line = "" then counts else bump Css file counts) Counts.empty
+  List.find_map
+    (function Sheet sheet when file = "www/" ^ sheet -> Some Counts.empty | Sheet _ | Module _ | Folder _ | Function _ -> None)
+    allowances
+  |> Option.value
+       ~default:
+         (strip 0 |> lines
+         |> List.fold_left (fun counts line -> if line = "" then counts else bump Css file counts) Counts.empty)
 
 let union counts = List.fold_left (Counts.union (fun _ a b -> Some (a + b))) Counts.empty counts
 

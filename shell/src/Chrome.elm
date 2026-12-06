@@ -7,6 +7,7 @@ The desktop is the workspace program's: the starter and every layer over it alre
 
 import Arrange exposing (Arrangement, Change(..), Visibility(..))
 import HomeScreen
+import Ui.Os
 import Mosaic
 import Placement
 import Presets
@@ -305,27 +306,7 @@ home current arrangement =
             Just
                 (Maybe.withDefault declared
                     (Maybe.map
-                        (\edits ->
-                            let
-                                kept =
-                                    List.map (\page -> List.filter (\tile -> not (List.member tile.key edits.hidden)) (Springboard.tiles page)) declared.pages
-
-                                present =
-                                    List.concatMap (List.map .key) kept
-
-                                added =
-                                    List.filter (\tile -> not (List.member tile.key present)) edits.added
-
-                                flowed =
-                                    case List.reverse (List.filter (not << List.isEmpty) kept) of
-                                        last :: before ->
-                                            List.reverse before ++ [ last ++ added ]
-
-                                        [] ->
-                                            [ added ]
-                            in
-                            { declared | pages = List.concatMap Springboard.paged flowed }
-                        )
+                        (\edits -> { declared | pages = Springboard.edited edits declared.pages })
                         (Arrange.homed current.layout.name arrangement)
                     )
                 )
@@ -3173,79 +3154,76 @@ view handlers parts arrangement current desktop =
                 shownSurface =
                     Maybe.andThen .surface found.app
             in
-            Html.div
-                [ class "wb wb-home cds--layout--size-sm cds--layout--density-condensed"
-                , id "code"
-                , attribute "data-layout" layout.name
-                , attribute "data-showing"
-                    (case found.session.showing of
+            Ui.Os.root
+                { layout = layout.name
+                , showing =
+                    case found.session.showing of
                         Start.Home ->
                             "start"
 
                         Start.Showing key ->
                             key
-                    )
-                ]
-                (HomeScreen.view { event = handlers.start }
-                    { session = found.session
-                    , dock = placed.dock
-                    , pages = placed.pages
-                    , face = found.face
-                    , activity = found.activity
-                    , decisions = found.decisions
-                    , place =
-                        String.join " · "
-                            (List.filterMap identity
-                                [ found.project
-                                , List.head
-                                    (List.filterMap
-                                        (\item ->
-                                            case ( item.id, item.shows ) of
-                                                ( "branch", Fact fact ) ->
-                                                    Just fact.text
-
-                                                _ ->
-                                                    Nothing
+                }
+                { screen =
+                    HomeScreen.view { event = handlers.start }
+                        { session = found.session
+                        , dock = placed.dock
+                        , pages = placed.pages
+                        , face = found.face
+                        , activity = found.activity
+                        , decisions = found.decisions
+                        , place =
+                            String.join " · "
+                                (List.filterMap identity
+                                    [ found.project
+                                    , List.head
+                                        (List.filterMap
+                                            (\item ->
+                                                case ( item.id, item.shows ) of
+                                                    ( "branch", Fact fact ) ->
+                                                        Just fact.text
+    
+                                                    _ ->
+                                                        Nothing
+                                            )
+                                            desktop.status
                                         )
-                                        desktop.status
-                                    )
-                                ]
-                            )
-                    , draft = found.draft
-                    , app = found.app
-                    , chats = found.chats
-                    , working = found.working
-                    , waiting = parts.waiting
-                    , offered =
-                        let
-                            hidden =
-                                Maybe.withDefault [] (Maybe.map .hidden (Arrange.homed current.layout.name arrangement))
-
-                            ( taken, others ) =
-                                List.partition (\entry -> List.member entry.key hidden)
-                                    (List.filter (\entry -> not (List.member entry.key (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages))) found.offered)
-                        in
-                        List.map (\entry -> { key = entry.key, title = entry.title }) (taken ++ others)
-                    , chords = launched
-                    , switchKey =
-                        Maybe.withDefault "⌥Tab"
-                            (List.head
-                                (List.filterMap
-                                    (\( chord, launcher ) ->
-                                        if launcher == NextApp then
-                                            Just (chordText desktop.leader chord)
-
-                                        else
-                                            Nothing
-                                    )
-                                    desktop.launchers
+                                    ]
                                 )
-                            )
-                    }
-                    ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] (List.sortBy Tuple.first (surfacesKept shownSurface found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces))
-                       , parts.toasts
-                       ]
-                )
+                        , draft = found.draft
+                        , app = found.app
+                        , chats = found.chats
+                        , working = found.working
+                        , waiting = parts.waiting
+                        , offered =
+                            let
+                                hidden =
+                                    Maybe.withDefault [] (Maybe.map .hidden (Arrange.homed current.layout.name arrangement))
+    
+                                ( taken, others ) =
+                                    List.partition (\entry -> List.member entry.key hidden)
+                                        (List.filter (\entry -> not (List.member entry.key (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages))) found.offered)
+                            in
+                            List.map (\entry -> { key = entry.key, title = entry.title }) (taken ++ others)
+                        , chords = launched
+                        , switchKey =
+                            Maybe.withDefault "⌥Tab"
+                                (List.head
+                                    (List.filterMap
+                                        (\( chord, launcher ) ->
+                                            if launcher == NextApp then
+                                                Just (chordText desktop.leader chord)
+    
+                                            else
+                                                Nothing
+                                        )
+                                        desktop.launchers
+                                    )
+                                )
+                        }
+                , layer = List.sortBy Tuple.first (surfacesKept shownSurface found.session.recent (placed.dock ++ List.concatMap (Springboard.tiles >> List.map .key) placed.pages) ++ parts.surfaces)
+                , toasts = parts.toasts
+                }
 
         startRoot found =
             let

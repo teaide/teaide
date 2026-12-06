@@ -1,4 +1,4 @@
-module Springboard exposing (Columns(..), Page, Placed, page, paged, place, tiles)
+module Springboard exposing (Columns(..), Page, Placed, edited, page, paged, place, tiles)
 
 {-| The home screen's pages of widgets (`Desktop.Home`, docs/home.md §1): each page holds its widgets in order, each in the first place it fits on a grid four cells wide and three high, read row by row (small 1×1, medium 1×2, wide 2×1, large 2×2). A page is built only by `page`, which refuses more than its cells, and `paged`, which flows widgets onto as many full pages as they need, so an overfull page cannot exist. A page is drawn on four columns on a computer, three on a tablet held upright and two on a phone, keeping its order. Pure Elm on lists only: the shell compiles it, and the core's property tests interpret the same module.
 -}
@@ -79,6 +79,28 @@ paged widgets =
                     [ [ tile ] ]
     in
     List.filterMap page (List.reverse (List.foldl step [] widgets))
+
+
+edited : { hidden : List String, added : List Mosaic.Tile } -> List Page -> List Page
+edited edits declared =
+    let
+        kept =
+            List.filter (not << List.isEmpty) (List.map (\(Page widgets) -> List.filter (\tile -> not (List.member tile.key edits.hidden)) widgets) declared)
+
+        present =
+            List.concatMap (List.map .key) kept
+
+        added =
+            List.filter (\tile -> not (List.member tile.key present)) edits.added
+    in
+    List.concatMap paged
+        (case List.reverse kept of
+            last :: before ->
+                List.reverse before ++ [ last ++ added ]
+
+            [] ->
+                [ added ]
+        )
 
 
 tiles : Page -> List Mosaic.Tile

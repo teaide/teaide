@@ -12,8 +12,13 @@ process.env.IBM_TELEMETRY_DISABLED = "true";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "../..");
 const baselineFile = join(here, "carbon-tokens.baseline");
+// A sheet Law 0 admits as a closed set (`sheet <file>` in shell/law0/allowed, DESIGN.md §14) is not checked here either.
+const admitted = readFileSync(join(root, "shell/law0/allowed"), "utf8")
+  .split("\n")
+  .map((line) => line.trim().split(/\s+/))
+  .flatMap(([kind, file]) => (kind === "sheet" ? [file] : []));
 const sheets = readdirSync(join(root, "shell/www"))
-  .filter((name) => name.endsWith(".css") && name !== "kit.css")
+  .filter((name) => name.endsWith(".css") && name !== "kit.css" && !admitted.includes(name))
   .sort()
   .map((name) => join(root, "shell/www", name));
 const { results } = await stylelint.lint({

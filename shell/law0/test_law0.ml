@@ -67,6 +67,16 @@ let () =
               let counts = Law0.view allowances ~file:"src/View.elm" text in
               Law0.total Own_class counts = 1 && Law0.total Div counts = 1
           | Error _ -> false);
+      Test.make ~name:"every line of a sheet is counted outside comments, and none of an admitted sheet"
+        ~count:(Pbt.count 200)
+        Gen.(list_size (int_range 0 30) (oneof_list [ (".a { color: red; }", 1); ("", 0); ("/* a note */", 0); ("/* a\n b */ .c {}", 1); ("  ", 0) ]))
+        (fun rules ->
+          let sheet = String.concat "\n" (List.map fst rules) in
+          match Law0.allowances "sheet home.css\n" with
+          | Ok allowances ->
+              Law0.total Css (Law0.css allowances ~file:"www/shell.css" sheet) = tally snd rules
+              && Law0.total Css (Law0.css allowances ~file:"www/home.css" sheet) = 0
+          | Error _ -> false);
       Test.make ~name:"a native title is counted in an allowed module too, and through an exposing import; a property there is not"
         ~count:(Pbt.count 100) ~print:source views (fun chosen ->
           let text =

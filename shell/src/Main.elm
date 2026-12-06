@@ -63,6 +63,7 @@ import Ui
 import Ui.Callout
 import Ui.Content
 import Ui.Notification
+import Ui.Os
 import Ui.Products
 import Ui.Tag
 import Ui.Text
@@ -6442,16 +6443,16 @@ packView model name toasting =
                                                                     ( state, step ) =
                                                                         case ( goal.course, asking ) of
                                                                             ( Board.Ended _ (Protocol.Completed _), _ ) ->
-                                                                                ( HomeScreen.Done, "Finished" )
+                                                                                ( Ui.Os.Done, "Finished" )
 
                                                                             ( Board.Ended _ _, _ ) ->
-                                                                                ( HomeScreen.Failed, "Ended without a change" )
+                                                                                ( Ui.Os.Failed, "Ended without a change" )
 
                                                                             ( _, Just decision ) ->
-                                                                                ( HomeScreen.NeedsYou, decision.question )
+                                                                                ( Ui.Os.NeedsYou, decision.question )
 
                                                                             ( _, Nothing ) ->
-                                                                                ( HomeScreen.Working, Maybe.withDefault "Starting" doing )
+                                                                                ( Ui.Os.Working, Maybe.withDefault "Starting" doing )
                                                                 in
                                                                 { name = goal.text
                                                                 , step = step

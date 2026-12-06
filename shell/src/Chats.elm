@@ -5,13 +5,11 @@ module Chats exposing (Event(..), view)
 
 import Conversation exposing (Author(..), Body(..), Talk(..))
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class, id, property)
-import Html.Events
-import Json.Decode as Decode
-import Json.Encode as Encode
 import Markdown
 import Protocol exposing (QuestionFault(..))
 import Threads
+import Ui.Chat
+import Ui.Os
 
 
 {-| What the person did in Chats: picked a thread, went back to the list, started a new chat, wrote in the composer, sent it.
@@ -36,44 +34,32 @@ view event drawn =
                     Nothing
 
         open =
-            Maybe.andThen
-                (\id ->
-                    Maybe.andThen
-                        (\thread ->
-                            if thread.id == id then
-                                Just thread
-
-                            else
-                                Nothing
-                        )
-                        drawn.thread
-                )
-                picked
+            Maybe.andThen (\id -> Maybe.andThen (\thread -> if thread.id == id then Just thread else Nothing) drawn.thread) picked
 
         stateOf thread =
             case ( thread.pending, List.head (List.reverse thread.turns) ) of
                 ( Just _, _ ) ->
-                    ( "hs-working", "◐ working" )
+                    ( Ui.Os.Busy, "◐ working" )
 
                 ( Nothing, Just { body } ) ->
                     case body of
                         Unanswered _ ->
-                            ( "hs-failed", "✕ not answered" )
+                            ( Ui.Os.Bad, "✕ not answered" )
 
                         Answered _ ->
-                            ( "hs-done", "✓ answered" )
+                            ( Ui.Os.Good, "✓ answered" )
 
                         Said _ ->
-                            ( "hs-working", "◐ asked" )
+                            ( Ui.Os.Busy, "◐ asked" )
 
                 ( Nothing, Nothing ) ->
-                    ( "hs-quiet", "○ empty" )
+                    ( Ui.Os.Quiet, "○ empty" )
 
         row found =
             let
                 ( tone, word ) =
                     Maybe.withDefault
-                        ( "hs-quiet"
+                        ( Ui.Os.Quiet
                         , "○ "
                             ++ String.fromInt found.turns
                             ++ (if found.turns == 1 then
@@ -82,21 +68,10 @@ view event drawn =
                                 else
                                     " turns"
                                )
-                        ) (Maybe.map stateOf (Maybe.andThen (\thread -> if thread.id == found.id then Just thread else Nothing) open))
+                        )
+                        (Maybe.map stateOf (Maybe.andThen (\thread -> if thread.id == found.id then Just thread else Nothing) open))
             in
-            Html.button
-                [ class
-                    (if Just found.id == picked then
-                        "ch-row ch-on"
-
-                     else
-                        "ch-row"
-                    )
-                , attribute "type" "button"
-                , attribute "data-chat" found.id
-                , Html.Events.onClick (event (Picked found.id))
-                ]
-                [ Html.span [ class "ch-row-title" ] [ Html.text found.title ], Html.span [ class ("ch-row-word " ++ tone) ] [ Html.text word ] ]
+            { key = found.id, title = found.title, tone = tone, word = word }
 
         faultText fault =
             case fault of
@@ -124,90 +99,47 @@ view event drawn =
         turn found =
             case found.body of
                 Said said ->
-                    Html.p [ class "ch-you", attribute "data-turn" found.id ] [ Html.text said.text ]
+                    Ui.Chat.You { turn = Just found.id, text = said.text }
                         :: (if List.isEmpty said.steps then
                                 []
 
                             else
-                                [ Html.p [ class "ch-steps hs-done" ] [ Html.text (String.join " · " (List.map (\step -> "✓ " ++ step) said.steps)) ] ]
+                                [ Ui.Chat.Steps { turn = Nothing, tone = Ui.Os.Good, text = String.join " · " (List.map (\step -> "✓ " ++ step) said.steps) } ]
                            )
 
                 Answered answered ->
-                    [ Html.div [ class "ch-agent", attribute "data-turn" found.id ] [ Markdown.view (\_ -> Nothing) answered.text ] ]
+                    [ Ui.Chat.Answer { turn = found.id, body = Markdown.view (\_ -> Nothing) answered.text } ]
 
                 Unanswered fault ->
-                    [ Html.p [ class "ch-steps hs-failed", attribute "data-turn" found.id ] [ Html.text ("✕ Not answered: " ++ faultText fault) ] ]
+                    [ Ui.Chat.Steps { turn = Just found.id, tone = Ui.Os.Bad, text = "✕ Not answered: " ++ faultText fault } ]
 
-        thread =
+        working text =
+            Ui.Chat.Steps { turn = Nothing, tone = Ui.Os.Busy, text = "◐ " ++ text }
+
+        turns =
             case ( drawn.talk, open ) of
                 ( Just (Talking _), Just shown ) ->
                     List.concatMap turn shown.turns
-                        ++ Maybe.withDefault [] (Maybe.map (\pending -> [ Html.p [ class "ch-steps hs-working" ] [ Html.text ("◐ " ++ Maybe.withDefault "Reading the project" (List.head (List.reverse pending.steps))) ] ]) shown.pending)
+                        ++ Maybe.withDefault [] (Maybe.map (\pending -> [ working (Maybe.withDefault "Reading the project" (List.head (List.reverse pending.steps))) ]) shown.pending)
 
                 ( Just (Talking _), Nothing ) ->
-                    [ Html.p [ class "ch-steps hs-working" ] [ Html.text "◐ Opening the thread" ] ]
+                    [ working "Opening the thread" ]
 
                 ( Just (Starting question), _ ) ->
-                    [ Html.p [ class "ch-you" ] [ Html.text question ], Html.p [ class "ch-steps hs-working" ] [ Html.text "◐ Starting a read-only session" ] ]
+                    [ Ui.Chat.You { turn = Nothing, text = question }, working "Starting a read-only session" ]
 
                 ( Nothing, _ ) ->
-                    [ Html.p [ class "ch-agent ch-empty" ] [ Html.text "What should we look into? Ask about the project; the answer reads the code and changes nothing." ] ]
-
-        title =
-            Maybe.withDefault "New chat" (Maybe.map .title open)
-
-        composer =
-            Html.div [ class "ch-composer" ]
-                (List.concatMap
-                    (\( field, words, form ) ->
-                        [ Html.label [ class ("hs-sr ch-" ++ form), attribute "for" field ] [ Html.text "Message" ]
-                        , Html.input
-                            [ id field
-                            , class ("ch-say ch-" ++ form)
-                            , attribute "placeholder" words
-                            , attribute "autocomplete" "off"
-                            , property "value" (Encode.string drawn.draft)
-                            , Html.Events.on "input" (Decode.map (\text -> event (Wrote text)) (Decode.at [ "target", "value" ] Decode.string))
-                            , Html.Events.on "keydown"
-                                (Decode.field "key" Decode.string
-                                    |> Decode.andThen
-                                        (\key ->
-                                            if key == "Enter" then
-                                                Decode.succeed (event Sent)
-
-                                            else
-                                                Decode.fail key
-                                        )
-                                )
-                            ]
-                            []
-                        ]
-                    )
-                    [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ]
-                )
+                    [ Ui.Chat.Invitation "What should we look into? Ask about the project; the answer reads the code and changes nothing." ]
     in
-    [ Html.div
-        [ class
-            (case drawn.talk of
-                Just _ ->
-                    "ch ch-threaded"
-
-                Nothing ->
-                    "ch ch-listed"
-            )
-        ]
-        [ Html.nav [ class "ch-list", attribute "aria-label" "Chats" ]
-            (Html.h1 [ class "ch-large" ] [ Html.text "Chats" ]
-                :: Html.button [ class "ch-row ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick (event Started) ] [ Html.text "+ New chat" ]
-                :: List.map row drawn.rows
-            )
-        , Html.main_ [ class "ch-main", attribute "aria-label" title ]
-            [ Html.div [ class "ch-head" ]
-                [ Html.button [ class "ch-back", attribute "type" "button", Html.Events.onClick (event Back) ] [ Html.text "‹ Chats" ]
-                , Html.span [ class "ch-title" ] [ Html.text title ]
-                ]
-            , Html.div [ class "ch-scroll" ] [ Html.div [ class "ch-thread" ] thread ]
-            , composer
-            ]
-        ]
+    [ Ui.Chat.view
+        (Maybe.withDefault Ui.Chat.ListShown (Maybe.map (\_ -> Ui.Chat.ThreadShown) drawn.talk))
+        { list = Ui.Chat.list { picked = picked, rows = List.map row drawn.rows, onPick = \id -> event (Picked id), onNew = event Started }
+        , thread =
+            Ui.Chat.thread
+                { title = Maybe.withDefault "New chat" (Maybe.map .title open)
+                , onBack = event Back
+                , turns = turns
+                , composer = Ui.Chat.composer { draft = drawn.draft, onInput = \text -> event (Wrote text), onSend = event Sent }
+                }
+        }
     ]
