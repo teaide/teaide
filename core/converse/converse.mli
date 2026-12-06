@@ -39,3 +39,7 @@ val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
 val watch : t -> owner:Chat.Author.t -> unit Lwt.t
+val chat_rows : t -> Yojson.Safe.t
+val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
+
+val started : t -> by:Protocol.steerer -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t

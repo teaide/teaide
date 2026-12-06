@@ -29,6 +29,8 @@ type elsewhere = {
     unit Lwt.t;
       (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** The Chats composer's words: a question to Ask, anything else as the command line routes it, in the chat shown. *)
   widget_create :
     name:string option ->
     integration:string ->

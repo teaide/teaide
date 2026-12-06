@@ -23,6 +23,7 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->
     integration:string ->
@@ -104,6 +105,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
+  | Chat_say { text; session } -> elsewhere.chat_say ~by ~text ~session ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply

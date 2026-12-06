@@ -361,6 +361,29 @@ homeEditsDecoder =
         (Decode.field "hidden" (Decode.list Decode.string))
         (Decode.field "added" (Decode.list startTileDecoder))
 
+type alias ChatRow =
+    { session : SessionRef, title : String, state : ChatState }
+
+chatRowDecoder : Decode.Decoder ChatRow
+chatRowDecoder =
+    Decode.map3
+        (\session title state ->  { session = session, title = title, state = state })
+        (Decode.field "session" sessionRefDecoder)
+        (Decode.field "title" Decode.string)
+        (Decode.field "state" chatStateDecoder)
+
+type alias ChatThread =
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry }
+
+chatThreadDecoder : Decode.Decoder ChatThread
+chatThreadDecoder =
+    Decode.map4
+        (\session title state entries ->  { session = session, title = title, state = state, entries = entries })
+        (Decode.field "session" sessionRefDecoder)
+        (Decode.field "title" Decode.string)
+        (Decode.field "state" chatStateDecoder)
+        (Decode.field "entries" (Decode.list chatEntryDecoder))
+
 type alias LayoutSheet =
     { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen, home : Maybe HomeEdits }
 
@@ -2049,6 +2072,86 @@ sessionPinDecoder =
 
                     _ ->
                         Decode.fail ("unknown session_pin " ++ tag)
+            )
+
+type ChatState
+    = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
+    | ChatWorking { step : Maybe String }
+    | ChatDone
+    | ChatFailed
+    | ChatIdle
+
+chatStateDecoder : Decode.Decoder ChatState
+chatStateDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "needs_you" ->
+                        Decode.map3
+                            (\decision question options -> ChatNeedsYou { decision = decision, question = question, options = options })
+                            (Decode.field "decision" (Decode.map DecisionId Decode.string))
+                            (Decode.field "question" Decode.string)
+                            (Decode.field "options" (Decode.list Decode.string))
+
+                    "working" ->
+                        Decode.map
+                            (\step -> ChatWorking { step = step })
+                            (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+                    "done" ->
+                        Decode.succeed ChatDone
+
+                    "failed" ->
+                        Decode.succeed ChatFailed
+
+                    "idle" ->
+                        Decode.succeed ChatIdle
+
+                    _ ->
+                        Decode.fail ("unknown chat_state " ++ tag)
+            )
+
+type ChatEntry
+    = ChatSaid { text : String }
+    | ChatAnswered { text : String }
+    | ChatSteps { steps : List String }
+    | ChatUnanswered { fault : QuestionFault }
+    | ChatMade { widget : WidgetId }
+
+chatEntryDecoder : Decode.Decoder ChatEntry
+chatEntryDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "said" ->
+                        Decode.map
+                            (\text -> ChatSaid { text = text })
+                            (Decode.field "text" Decode.string)
+
+                    "answered" ->
+                        Decode.map
+                            (\text -> ChatAnswered { text = text })
+                            (Decode.field "text" Decode.string)
+
+                    "steps" ->
+                        Decode.map
+                            (\steps -> ChatSteps { steps = steps })
+                            (Decode.field "steps" (Decode.list Decode.string))
+
+                    "unanswered" ->
+                        Decode.map
+                            (\fault -> ChatUnanswered { fault = fault })
+                            (Decode.field "fault" questionFaultDecoder)
+
+                    "made" ->
+                        Decode.map
+                            (\widget -> ChatMade { widget = widget })
+                            (Decode.field "widget" (Decode.map WidgetId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown chat_entry " ++ tag)
             )
 
 type DockSide
@@ -4587,6 +4690,16 @@ encodeIntegrationSide value =
             Encode.object [ ( "tag", Encode.string "off" ) ]
 
 
+encodeSessionRef : SessionRef -> Encode.Value
+encodeSessionRef value =
+    case value of
+        GoalSession fields ->
+            Encode.object [ ( "tag", Encode.string "goal" ), ( "goal", Encode.string (goalIdToString fields.goal) ) ]
+
+        ThreadSession fields ->
+            Encode.object [ ( "tag", Encode.string "thread" ), ( "conversation", Encode.string (conversationIdToString fields.conversation) ) ]
+
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -4995,6 +5108,7 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
+    | ChatSay { text : String, session : Maybe SessionRef }
     | DisplayAttach { surfaces : List Held }
     | DisplayAcks { acks : List Painted }
     | SurfaceVisibility { surface : WidgetId, visibility : Visibility }
@@ -5026,6 +5140,7 @@ type Reply
     | AutoViewed { call : String, tree : Decode.Value }
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
+    | ChatOpened { session : SessionRef }
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
@@ -5825,6 +5940,10 @@ replyDecoder kind =
                 (\conversation turn -> ConversationStarted { conversation = conversation, turn = turn })
                 (Decode.field "conversation" (Decode.map ConversationId Decode.string))
                 (Decode.field "turn" Decode.string)
+        "chat.opened" ->
+            Decode.map
+                (\session -> ChatOpened { session = session })
+                (Decode.field "session" sessionRefDecoder)
         "conversation.recorded" ->
             Decode.map2
                 (\conversation event -> ConversationRecorded { conversation = conversation, event = event })
@@ -6071,6 +6190,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "conversation.fork" )
                 , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "turn", Encode.string payload.turn ) ] )
+                ]
+        ChatSay payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.say" )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
                 ]
         DisplayAttach payload ->
             Encode.object

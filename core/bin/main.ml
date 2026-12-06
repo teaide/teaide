@@ -332,6 +332,63 @@ let () =
               ~error:(fun (`Export error) -> Protocol.Problem { problem = Evidence_unexported { report = Evidence.Export.explained error } })
               (Result.bind scope (fun scope -> Evidence.Export.beside ~project:root_dir ~now:(Unix.gettimeofday ()) scope { authors = Any_author; standing = Any_standing }))
           in
+          let input_submit ~by ~text ~reply =
+            Lwt.bind (Store.Service.listed store) (fun listed ->
+            let opened view said = reply (Protocol.Info { info = Store_opened { view; said } }) in
+            match Option.map (fun asked -> (asked, Store.Asked.view asked)) (Store.Asked.read ~listed text) with
+            | Some ((Open_store | Search _ | Show _), view) -> opened view "The IDE Store is open."
+            | Some (Install name, view) ->
+                Lwt.bind (Store.Service.install store name) (function
+                  | Ok said -> opened view said
+                  | Error report -> reply (Protocol.Problem { problem = Store_failed { report } }))
+            | Some (Update_all, view) -> Lwt.bind (Store.Service.update_all store) (opened view)
+            | None ->
+            match (Self.New_app.read text, Widgets.Blueprint.asked text, Evidence.Asked.read ~now:(Unix.gettimeofday ()) text) with
+            | None, None, Some period -> reply (exported (Ok (Evidence.Pack.Period period)))
+            | Some { name; starter }, _, _ ->
+                let widget = Protocol.Widget_id (Apps.App.Name.module_name name) in
+                reply
+                  (Result.fold
+                     ~ok:(fun _ -> Protocol.Info { info = Widget_created { widget } })
+                     ~error:(function
+                       | `Scaffold (Widgets.Scaffold.Exists _) -> Protocol.Problem { problem = Widget_exists { widget } }
+                       | `Scaffold (Widgets.Scaffold.Unwritable _ | Unmade _) -> Protocol.Problem { problem = Widget_unwritable { widget } })
+                     (Widgets.Scaffold.write
+                        { name; starter; author = Team.Handle.to_string (Team.Door.owner door).profile.handle }
+                        ~within:(Filename.concat config "widgets")))
+            | None, Some order, _ -> Widgets.Host.make host order ~reply
+            | None, None, None ->
+                reply
+                  (Result.fold
+                     ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
+                     ~error:(fun problem -> Protocol.Problem { problem })
+                     (Agents.start agents ~context:[] ~by:(Some by) text)))
+          in
+          let chat_say ~(by : Protocol.steerer) ~text ~session ~reply =
+            let opened session = reply (Protocol.Chat_opened { session }) in
+            let refused problem = reply (Protocol.Problem { problem }) in
+            let answered posted =
+              Lwt.bind posted (function
+                | Error problem -> refused problem
+                | Ok (posted : Converse.posted) ->
+                    Lwt.async (fun () -> Lwt.map ignore posted.answer);
+                    opened (Thread_session { conversation = posted.conversation }))
+            in
+            match ((session : Protocol.session_ref option), Sessions.Words.read text) with
+            | None, Question _ -> answered (Converse.ask converse ~author:owner ~context:(`List []) text)
+            | None, (Setting _ | Addressed _ | Follow _) ->
+                input_submit ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
+            | Some (Thread_session { conversation }), Question _ -> answered (Converse.reply converse ~author:owner ~context:(`List []) conversation text)
+            | Some (Thread_session { conversation } as session), (Setting _ | Addressed _ | Follow _) ->
+                Lwt.bind (Converse.started converse ~by conversation text) (function Ok _ -> opened session | Error problem -> refused problem)
+            | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
+                match Agents.send agents ~by:by.name ~author:(Some by) ~context:[] ~to_:(Goal goal) ~mixed:Keep_here text with
+                | Error problem -> refused problem
+                | Ok (Questioned { question; _ }) ->
+                    answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
+                | Ok (Started { goal }) -> opened (Goal_session { goal })
+                | Ok (Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
+          in
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
@@ -341,38 +398,8 @@ let () =
                   Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
                     | Ok result -> reply (Protocol.Tool_answered { call; result })
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
-              input_submit =
-                (fun ~by ~text ~reply ->
-                  Lwt.bind (Store.Service.listed store) (fun listed ->
-                  let opened view said = reply (Protocol.Info { info = Store_opened { view; said } }) in
-                  match Option.map (fun asked -> (asked, Store.Asked.view asked)) (Store.Asked.read ~listed text) with
-                  | Some ((Open_store | Search _ | Show _), view) -> opened view "The IDE Store is open."
-                  | Some (Install name, view) ->
-                      Lwt.bind (Store.Service.install store name) (function
-                        | Ok said -> opened view said
-                        | Error report -> reply (Protocol.Problem { problem = Store_failed { report } }))
-                  | Some (Update_all, view) -> Lwt.bind (Store.Service.update_all store) (opened view)
-                  | None ->
-                  match (Self.New_app.read text, Widgets.Blueprint.asked text, Evidence.Asked.read ~now:(Unix.gettimeofday ()) text) with
-                  | None, None, Some period -> reply (exported (Ok (Evidence.Pack.Period period)))
-                  | Some { name; starter }, _, _ ->
-                      let widget = Protocol.Widget_id (Apps.App.Name.module_name name) in
-                      reply
-                        (Result.fold
-                           ~ok:(fun _ -> Protocol.Info { info = Widget_created { widget } })
-                           ~error:(function
-                             | `Scaffold (Widgets.Scaffold.Exists _) -> Protocol.Problem { problem = Widget_exists { widget } }
-                             | `Scaffold (Widgets.Scaffold.Unwritable _ | Unmade _) -> Protocol.Problem { problem = Widget_unwritable { widget } })
-                           (Widgets.Scaffold.write
-                              { name; starter; author = Team.Handle.to_string (Team.Door.owner door).profile.handle }
-                              ~within:(Filename.concat config "widgets")))
-                  | None, Some order, _ -> Widgets.Host.make host order ~reply
-                  | None, None, None ->
-                      reply
-                        (Result.fold
-                           ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
-                           ~error:(fun problem -> Protocol.Problem { problem })
-                           (Agents.start agents ~context:[] ~by:(Some by) text))));
+              input_submit;
+              chat_say;
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));

@@ -1,0 +1,4 @@
+(library
+ (name chats)
+ (public_name teaide.chats)
+ (libraries protocol chat))

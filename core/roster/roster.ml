@@ -529,6 +529,20 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                      limit = Option.value ~default:50 (number "limit" arguments);
                    })
           | None -> Lwt.return_error (failed "unknown_state" [ ("state", Yojson.Safe.Util.member "state" arguments) ]));
+      tool "chats" "Every goal and Ask thread as one chat, newest first: its session, title, and where it stands (needs you with the decision it waits on, working with its current step, done, failed or idle). A goal started from a thread is that thread's."
+        Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (Converse.chat_rows converse));
+      tool "chat" "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
+        Integration.Client.Reads
+        [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]
+        []
+        (fun arguments ->
+          Option.fold
+            ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
+            ~some:(fun session -> Lwt.return (Result.map_error problem (Converse.chat converse session)))
+            (match (text "goal" arguments, text "thread" arguments) with
+            | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
+            | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
+            | None, None -> None));
       tool "thread" "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
         Integration.Client.Reads
         [ thread_id; ("commit", Text, "A commit whose TeaIDE-Thread trailers name threads.") ]

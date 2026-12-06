@@ -1,0 +1,9 @@
+(** Every goal and Ask thread as one chat (docs/home.md, Chats): one notion of where a chat stands for both, its link
+    to the decisions its agents wait on, and what its thread shows. A goal started from an Ask thread belongs to that
+    thread, and any other goal is a chat of its own, so each goal, and each decision it waits on, shows in one chat. *)
+
+type t
+
+val of_events : Protocol.event list -> Chat.Conversation.t list -> t
+val rows : t -> Protocol.chat_row list
+val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
