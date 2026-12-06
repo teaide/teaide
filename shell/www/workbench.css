@@ -218,13 +218,13 @@ cds-checkbox-group > cds-checkbox:not(:last-child) { margin-block-end: var(--cds
   :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table:not([radio]) cds-table-cell:nth-child(2) { display: none; }
   :is([data-view="integrations"], [id^="w-IdeIntegrations"]) cds-table[radio] cds-icon-indicator { inline-size: 1rem; overflow: hidden; font-size: 0; }
 }
-}
-}
 
 /* A widget's toolbar narrower than its controls (a card in the gallery document, a dock, the phone): they wrap onto
-   more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge */
+   more lines, still at the right, instead of running out of the card under its neighbour or off the page's left edge;
+   its fields share a line, each 12 rem at least, rather than each taking a whole line at the toolbar's full width */
 cds-table-toolbar { block-size: auto; }
-cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; }
+cds-table-toolbar-content { flex-wrap: wrap; block-size: auto; column-gap: var(--cds-spacing-05); }
+cds-table-toolbar-content > :is(cds-select, cds-dropdown, cds-combo-box, cds-multi-select, cds-text-input, cds-number-input, cds-date-picker) { flex: 1 1 12rem; inline-size: auto; min-inline-size: 0; }
 
 /* An empty state in the IDE is text, as in a panel: no illustration (visual.md 2.16) */
 .wb-view > .cds--stack-vertical > .wb-composer:last-child { flex: none; margin-block-end: calc(-1 * var(--cds-spacing-05)); background: var(--cds-background); }
