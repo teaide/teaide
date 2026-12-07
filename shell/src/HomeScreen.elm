@@ -36,6 +36,7 @@ view :
         , decisions : List Decision
         , place : String
         , draft : String
+        , modelChip : String -> Html msg
         , app : Maybe { key : String, surface : Maybe String, title : String }
         , chats : List (Html msg)
         , working : Int
@@ -224,7 +225,7 @@ view config drawn =
                 }
 
         prompt where_ =
-            Ui.Os.prompt where_ { draft = drawn.draft, onInput = \text -> event (Start.Prompted text), onEnter = event Start.Prompting }
+            Ui.Os.prompt where_ { draft = drawn.draft, model = drawn.modelChip, onInput = \text -> event (Start.Prompted text), onEnter = event Start.Prompting }
 
         agentsHere =
             List.filterMap (\key -> Maybe.map (\activity -> ( key, activity )) (drawn.activity key)) (List.concatMap (Springboard.tiles >> List.map .key) drawn.pages)

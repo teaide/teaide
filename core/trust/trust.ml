@@ -120,7 +120,19 @@ let runs project =
                     ])
               (text "command" json)
         | Some "command", _ -> Option.map (fun command -> "the model command in .teaide/model.json: " ^ command) (line json)
-        | (Some _ | None), _ -> None)
+        | (Some _ | None), _ ->
+            let managed =
+              match member "profiles" json with
+              | `List profiles -> List.filter_map (fun profile -> text "tag" profile) profiles
+              | _ -> []
+            in
+            let codex =
+              if text "provider" json = Some "codex" || List.mem "codex_model" managed then Some "Codex CLI for model calls, with read-only sandboxing" else None
+            in
+            let claude =
+              if text "provider" json = Some "claude" || List.mem "claude_model" managed then Some "Claude Code for model calls, isolated from the project" else None
+            in
+            match List.filter_map Fun.id [ codex; claude ] with [] -> None | programs -> Some (String.concat "; " programs))
   in
   let allowed =
     Option.bind (json "agents.json") (fun json ->

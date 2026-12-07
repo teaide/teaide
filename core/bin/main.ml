@@ -508,6 +508,7 @@ let () =
              in
              Lwt.bind
                (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
+                  ~models:(Model.settings_command ~project:root_dir)
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;

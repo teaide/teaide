@@ -64,6 +64,7 @@ import Ui
 import Ui.Callout
 import Ui.Content
 import Ui.Notification
+import Ui.ModelSettings
 import Ui.Os
 import Ui.Products
 import Ui.Tag
@@ -477,6 +478,7 @@ type alias Model =
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
     , chats : Chats.Model
+    , models : Ui.ModelSettings.Model
     , changes : Changes.Changes
     , incoming : Incoming.Incoming
     , notices : Notices.Notices
@@ -570,6 +572,7 @@ type Msg
     | FromTiles Tiles.Event
     | FromStart Start.Event
     | FromChats Chats.Event
+    | FromModels Ui.ModelSettings.Event
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | TypedInto String (List Encode.Value) String
@@ -1080,6 +1083,7 @@ main =
                   , thread = Nothing
                   , threads = Threads.empty
                   , chats = Chats.empty
+                  , models = Ui.ModelSettings.empty
                   , changes = Changes.empty
                   , incoming = Incoming.empty
                   , notices = Notices.empty
@@ -1211,6 +1215,12 @@ update msg model =
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
+                , case model.room of
+                    InProject ->
+                        send (Protocol.ModelSettings { session = Nothing })
+
+                    InLauncher ->
+                        Cmd.none
                 , case model.workspace of
                     Packed _ ->
                         send (Arrange.attach { device = model.viewer, form = model.form })
@@ -1224,10 +1234,44 @@ update msg model =
         FromStart event ->
             startEvent event model
 
+        FromModels event ->
+            let
+                ( models, command ) =
+                    Ui.ModelSettings.update event model.models
+
+                restore origin =
+                    case origin of
+                        Ui.ModelSettings.FromHome ->
+                            Cmd.batch [ focus "ms-home-page", focus "ms-home-top" ]
+
+                        Ui.ModelSettings.FromChats ->
+                            focus "ms-chat"
+            in
+            ( { model | models = models }
+            , Cmd.batch
+                [ Maybe.withDefault Cmd.none (Maybe.map send command)
+                , case event of
+                    Ui.ModelSettings.Open _ ->
+                        focus "ms-title"
+
+                    Ui.ModelSettings.PickIn _ ->
+                        Cmd.batch [ focus "ms-title", focus "ms-picker-title" ]
+
+                    Ui.ModelSettings.Close ->
+                        Maybe.withDefault Cmd.none (Maybe.map restore (Ui.ModelSettings.closed model.models))
+
+                    _ ->
+                        Cmd.none
+                ]
+            )
+
         FromChats event ->
             case event of
                 Chats.Picked session ->
-                    ( { model | chats = Chats.picked session model.chats }, Cmd.none )
+                    ( { model | chats = Chats.picked session model.chats }, send (Protocol.ModelSettings { session = Just session }) )
+
+                Chats.ModelNeeded ->
+                    update (FromModels (Ui.ModelSettings.Open Ui.ModelSettings.FromChats)) model
 
                 Chats.Back ->
                     ( { model | chats = Chats.back model.chats }, Cmd.none )
@@ -2066,6 +2110,25 @@ update msg model =
         FromSocket (Received (Replied (TrustAsked asked))) ->
             Maybe.withDefault ( { model | overlay = Trusting asked.runs }, Cmd.none )
                 (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.refused (Chats.Untrusted asked.runs) model.chats))
+
+        FromSocket (Received (Replied (Protocol.ModelSettingsRead read))) ->
+            ( { model | models = Ui.ModelSettings.changed read model.models }, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.ModelConfigured configured))) ->
+            ( { model | models = Ui.ModelSettings.saved configured.settings model.models, chats = Chats.modelReady model.chats }
+            , case Ui.ModelSettings.closed model.models of
+                Just Ui.ModelSettings.FromHome ->
+                    Cmd.batch [ focus "ms-home-page", focus "ms-home-top" ]
+
+                _ ->
+                    focus "ms-chat"
+            )
+
+        FromSocket (Received (Replied (Protocol.ModelSettingsRefused refused))) ->
+            ( { model | models = Ui.ModelSettings.refused refused.reason model.models }, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.ChatModelChanged chosen))) ->
+            ( { model | models = Ui.ModelSettings.chosen chosen model.models }, focus "ms-chat" )
 
         FromSocket (Received (Replied (Protocol.ChatOpened chat))) ->
             ( { model | chats = Chats.opened chat.session model.chats }, Cmd.none )
@@ -6535,6 +6598,7 @@ packView model name toasting =
                                             , decisions = decisions
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
+                                            , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
                                             , app =
                                                 case showing of
                                                     Start.Home ->
@@ -6551,6 +6615,8 @@ packView model name toasting =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
+                                                        , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
+                                                        , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = Maybe.withDefault [] (Maybe.map (\placed -> List.concatMap (Springboard.tiles >> List.map .key) placed.pages) (Chrome.home current model.arranged))
                                                         }
 
@@ -10075,6 +10141,7 @@ workbench model =
                          ]
                  )
                     ++ overlays
+                    ++ [ Ui.ModelSettings.form FromModels model.models ]
                     ++ List.map (Html.map Pinned)
                         (Pin.view
                             (case model.workspace of

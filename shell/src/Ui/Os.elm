@@ -531,7 +531,7 @@ pill line shown =
         )
 
 
-prompt : Where -> { draft : String, onInput : String -> msg, onEnter : msg } -> Html msg
+prompt : Where -> { draft : String, model : String -> Html msg, onInput : String -> msg, onEnter : msg } -> Html msg
 prompt where_ field =
     let
         named =
@@ -564,6 +564,7 @@ prompt where_ field =
                 )
             ]
             []
+        , field.model ("ms-home-" ++ named)
         ]
 
 

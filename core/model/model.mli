@@ -15,6 +15,10 @@ type cue =
   | Critiquing of { subject : string }  (** A design critic apart from the author, on what it is shown: [subject] names the work and the question. *)
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
+val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of Protocol.model_setup ]) result
+val key_state : project:string -> Protocol.model_key
+val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option
+val settings_command : project:string -> Protocol.command -> Protocol.reply option
 val name : t -> string
 
 val chosen : t -> string

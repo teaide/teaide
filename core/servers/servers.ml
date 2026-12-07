@@ -204,13 +204,14 @@ module Meter = struct
 
   type t = {
     model : Model.t;
+    select : Model.cue -> Model.t option;
     job : Job.t;
     charged : spent -> unit;
     heard : heard -> unit;
-    mutable conversations : ((Model.cue * string option) * conversation) list;
+    mutable conversations : ((Model.cue * string option * Model.t) * conversation) list;
   }
 
-  let metered model job ~charged ~heard = { model; job; charged; heard; conversations = [] }
+  let metered ?(select = fun _ -> None) model job ~charged ~heard = { model; select; job; charged; heard; conversations = [] }
 
   let charged ~fresh ~cached ~output = fresh + output + ((cached + 9) / 10)
 
@@ -220,12 +221,15 @@ module Meter = struct
   let bounded core ~name ~project ~journal ~tokens model =
     metered model (Core.child core ~name ~journal (Os.only [ Os.Model ] (granted ~project ~apis:[] ~untrusted:[])) (quota ~tokens)) ~charged:ignore ~heard:ignore
 
-  let named meter name = metered (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
+  let named meter name =
+    metered ~select:(fun cue -> Option.map (fun model -> Model.named model name) (meter.select cue))
+      (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
-  let turn meter ~cue ?stable ~system history =
+  let turn meter ?model ~cue ?stable ~system history =
+    let model = match model with Some model -> model | None -> Option.value ~default:meter.model (meter.select cue) in
     let opening = Option.fold ~none:"" ~some:(fun stable -> stable ^ "\n\n") stable in
     let conversation =
-      match List.assoc_opt (cue, stable) meter.conversations with
+      match List.assoc_opt (cue, stable, model) meter.conversations with
       | Some conversation -> conversation
       | None ->
           let fault = ref None in
@@ -233,25 +237,27 @@ module Meter = struct
             {
               fault;
               served =
-                Server.Model.served ~longest:Model.longest ~cache_life:(Model.cache_life meter.model) ~clock:Unix.gettimeofday (fun ~system ~limit messages ->
+                Server.Model.served ~longest:Model.longest ~cache_life:(Model.cache_life model) ~clock:Unix.gettimeofday (fun ~system ~limit messages ->
                     let began = Unix.gettimeofday () in
                     Lwt.map
                       (function
                         | Ok ({ reply; counted; thinking } : Model.answer) ->
                             meter.charged
-                              { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began; cue; model = Model.chosen meter.model };
+                              { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began; cue; model = Model.chosen model };
                             Ok reply
                         | Error (`Model problem) ->
                             fault := Some problem;
                             Error (`Llm (Llm.Transport "model")))
-                      (Model.turn meter.model ~cue ?stable
+                      (Model.turn model ~cue ?stable
                          ~heard:(fun event -> meter.heard (Streamed event))
                          ~limit
                          ~system:(String.sub system (String.length opening) (String.length system - String.length opening))
                          messages));
             }
           in
-          meter.conversations <- ((cue, stable), conversation) :: meter.conversations;
+          meter.conversations <-
+            ((cue, stable, model), conversation)
+            :: List.filter (fun ((there, prefix, _), _) -> there <> cue || prefix <> stable) meter.conversations;
           conversation
     in
     conversation.fault := None;

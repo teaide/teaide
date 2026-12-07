@@ -427,9 +427,9 @@ for (const [width, height] of widths) {
   }
   if (width === 1920) {
     const held = await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`));
-    await tab.locator('.hs-banner [data-answer="Allow"]').click();
     const answered = await tab.evaluate(() => document.querySelector('.hs-banner[data-held^="consent:"]')?.dataset.held ?? "none");
     const queued = await tab.evaluate(() => /\+\d+ more/.test(document.querySelector(".hs-banner")?.innerText ?? ""));
+    await tab.locator('.hs-banner [data-answer="Allow"]').click();
     check(
       "Allow in the banner answers the consent in place: it leaves the banner, and only the next one waiting takes its place",
       await tab
@@ -468,8 +468,8 @@ await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("input.ch-wide").fill("Fix the posts API crash once more");
 await page.locator("input.ch-wide").press("Enter");
 check(
-  "a new chat with no model set shows the plain blocker and the model file to write, not a spinner",
-  await settled(() => /No model yet/.test(document.querySelector(".ch-thread .ch-blocked")?.innerText ?? "") && /model\.json/.test(document.querySelector(".ch-thread .ch-blocked")?.innerText ?? "") && !document.querySelector('.ch-thread [data-steps="doing"]'), null, 15000),
+  "a new chat with no model set offers Model Settings and never spins",
+  await settled(() => /No model yet/.test(document.querySelector(".ch-thread .ch-blocked")?.innerText ?? "") && document.querySelector(".ch-blocked button")?.textContent === "Set up a model" && !document.querySelector('.ch-thread [data-steps="doing"]'), null, 15000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"),
 );
 if (shots) await page.screenshot({ path: join(shots, "chats-blocked-1440.png") });

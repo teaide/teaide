@@ -223,7 +223,7 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots commands =
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -562,6 +562,17 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots comma
                 | Phone own when own.id = device ->
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
+          | (Protocol.Model_settings _ | Model_configure _ | Chat_model _), _, _ ->
+              Some
+                (match principal with
+                | Launch | Phone _ ->
+                    (match Option.bind models (fun handle -> handle command) with
+                    | Some reply -> say reply
+                    | None -> say (Protocol.Model_settings_refused { reason = "Model settings are unavailable." }))
+                | Member _ ->
+                    (match command with
+                    | Model_settings _ -> say (Protocol.Model_settings_refused { reason = "Only the project owner can open model settings." })
+                    | _ -> problem Owner_only))
           | Protocol.Trust_grant { runs }, _, _ ->
               Some
                 (match (principal, commands.standing ()) with

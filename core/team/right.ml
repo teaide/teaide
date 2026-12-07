@@ -27,7 +27,7 @@ let needed : Protocol.command -> t = function
         (List.find_opt (fun source -> List.exists (fun prefix -> String.starts_with ~prefix source) [ "mcp:node/"; "mcp:terminal/" ]) sources)
   | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _ | Ref_focused _
   | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Widget_pointer _ | Device_pair _ | Device_revoke _ | Push_subscribe _
-  | Push_unsubscribe _ | Push_test _ | Github_connect _ | Integration_secret _ | Evidence_export _ ->
+  | Push_unsubscribe _ | Push_test _ | Github_connect _ | Integration_secret _ | Evidence_export _ | Model_settings _ | Model_configure _ | Chat_model _ ->
       View
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ -> Comment
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ -> Ask

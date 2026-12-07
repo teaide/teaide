@@ -1,0 +1,524 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE OS · Settings · Model</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<style>
+:root {
+  color-scheme: dark;
+  --background: #161616;
+  --layer: #262626;
+  --hover: #333333;
+  --line: #393939;
+  --border: #6f6f6f;
+  --text: #f4f4f4;
+  --secondary: #c6c6c6;
+  --helper: #a8a8a8;
+  --accent: #78a9ff;
+  --primary: #0f62fe;
+  --warning: #f1c21b;
+  --success: #42be65;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--background); color: var(--text); font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif; }
+button, input { font: inherit; }
+button { cursor: pointer; color: inherit; }
+:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+h1, h2, p, fieldset { margin: 0; }
+.shell { min-height: 100dvh; display: flex; flex-direction: column; }
+.bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-height: 52px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.bar > span { grid-column: 2; }
+.back { grid-row: 1; justify-self: start; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 8px; background: transparent; color: var(--secondary); }
+.back:hover { background: var(--hover); color: var(--text); }
+.back span { font-size: 24px; }
+.settings { width: min(100% - 64px, 800px); margin: 0 auto; padding: 56px 0 40px; }
+.heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding-bottom: 24px; border-bottom: 1px solid var(--line); }
+h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
+.heading p { margin-top: 8px; color: var(--secondary); }
+.current { flex: none; display: inline-flex; gap: 8px; align-items: center; min-height: 24px; padding: 2px 10px; border: 1px solid var(--border); border-radius: 16px; color: var(--secondary); font-size: 12px; }
+.current .ready { color: var(--success); }
+.current .missing { color: var(--helper); }
+.columns { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 32px; padding: 24px 0; }
+.providers { min-width: 0; padding: 0; border: 0; }
+.providers legend, .details h2 { margin-bottom: 12px; font-size: 14px; font-weight: 600; }
+.provider { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 12px; min-height: 56px; padding: 8px 16px; border-bottom: 1px solid var(--line); cursor: pointer; }
+.provider:hover { background: var(--hover); }
+.provider:has(:checked) { background: var(--layer); box-shadow: inset 3px 0 var(--accent); }
+.provider:has(:focus-visible) { outline: 2px solid #fff; outline-offset: -2px; }
+.provider input { width: 16px; height: 16px; margin: 0; accent-color: var(--accent); }
+.provider strong { display: block; font-weight: 500; }
+.provider .description { display: block; color: var(--helper); font-size: 12px; line-height: 16px; }
+.details { min-width: 0; }
+.panel { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: var(--layer); }
+.field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.field label, .label { color: var(--secondary); font-size: 12px; line-height: 16px; }
+.field input, .draft { width: 100%; min-width: 0; min-height: 48px; padding: 8px 12px; background: #393939; border: 0; border-radius: 0; border-bottom: 1px solid #8d8d8d; color: var(--text); }
+.setting-select { position: relative; }
+.setting-trigger { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; border-bottom: 1px solid #8d8d8d; border-radius: 0; background: #393939; color: var(--text); text-align: left; }
+.setting-trigger:hover { background: #4c4c4c; }
+.setting-trigger .chevron { color: var(--secondary); font-size: 18px; }
+.setting-menu { position: absolute; z-index: 5; top: 100%; left: 0; right: 0; max-height: 220px; overflow-y: auto; background: #393939; border: 1px solid #6f6f6f; box-shadow: 0 8px 24px #0008; }
+.setting-option { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 48px; padding: 0 12px; border: 0; background: transparent; color: var(--text); text-align: left; }
+.setting-option:hover, .setting-option[aria-selected="true"] { background: #525252; }
+.setting-option[aria-selected="true"]::after { content: '✓'; color: var(--accent); }
+.setting-select [hidden] { display: none; }
+.panel p { color: var(--secondary); }
+.panel .tip { color: var(--helper); font-size: 12px; line-height: 16px; }
+.actions { display: flex; justify-content: flex-end; gap: 8px; padding-top: 16px; border-top: 1px solid var(--line); }
+.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 16px; border: 1px solid transparent; border-radius: 0; }
+.primary { background: var(--primary); color: #fff; }
+.primary:hover { background: #0353e9; }
+.secondary { background: transparent; border-color: #8d8d8d; }
+.secondary:hover { background: var(--hover); }
+.source { flex: 1; width: min(100% - 32px, 720px); margin: 0 auto; display: flex; flex-direction: column; justify-content: space-between; }
+.source.home { width: min(100% - 32px, 560px); margin-top: 80px; }
+.chat-app { flex: 1; display: grid; grid-template-columns: 320px minmax(0, 1fr); }
+.chat-list { display: flex; flex-direction: column; gap: 4px; padding: 16px 12px; border-right: 1px solid var(--line); }
+.chat-row { display: flex; flex-direction: column; align-items: start; justify-content: center; min-height: 56px; padding: 8px 16px; border: 0; border-radius: 12px; background: transparent; text-align: left; }
+.chat-row:hover, .chat-row[aria-current="true"] { background: var(--layer); }
+.chat-row small { color: var(--helper); }
+.chat-row.new { color: var(--accent); min-height: 44px; }
+.mobile-back, .phone-list-home, .phone-chat-title { display: none; }
+.source.chat { justify-content: end; }
+.source.chat .conversation { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; padding: 24px 0 12px; }
+.source.home .conversation { display: none; }
+.composer { display: flex; flex-direction: column; gap: 8px; padding-bottom: 24px; }
+.draft { padding-inline: 16px; background: var(--layer); font-size: 16px; }
+.chat .draft { min-height: 48px; }
+.entry { display: flex; align-items: center; min-width: 0; }
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border: 0; border-radius: 16px; background: transparent; color: var(--accent); }
+.chip:hover { background: var(--hover); }
+.chip span { font-size: 18px; }
+.chip .chip-scope { color: var(--helper); font-size: 12px; }
+.working { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); }
+.working::before { content: '◐'; color: var(--accent); }
+.picker { position: fixed; inset: auto auto var(--picker-bottom) var(--picker-left); width: min(360px, 100% - 32px); max-width: none; max-height: calc(100dvh - 24px); margin: 0; padding: 0; color: var(--text); background: var(--layer); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px #0009; }
+.picker::backdrop { background: transparent; }
+.picker-grab { display: none; }
+.picker-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 8px 0 16px; }
+.picker-head h2 { font-size: 16px; line-height: 24px; font-weight: 500; }
+.picker-head h2:focus { outline: 0; }
+.picker-close { display: inline-grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 8px; background: transparent; color: var(--secondary); font-size: 18px; }
+.picker-close:hover { background: var(--hover); }
+.picker-note { padding: 0 16px 12px; color: var(--helper); font-size: 13px; line-height: 18px; }
+.picker-list { display: flex; flex-direction: column; }
+.picker-row { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 6px 16px; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; }
+.picker-row:hover { background: var(--hover); }
+.picker-row small { display: block; color: var(--helper); line-height: 16px; }
+.picker-row .tick { color: var(--accent); }
+.picker-settings { color: var(--accent); min-height: 48px; }
+.blocker { width: 100%; padding: 12px 16px; box-shadow: inset 3px 0 var(--warning); background: var(--layer); }
+.blocker p { color: var(--secondary); margin: 8px 0 12px; }
+.message { align-self: flex-end; max-width: 85%; padding: 12px 16px; border-radius: 18px; background: var(--layer); overflow-wrap: anywhere; }
+.receipt { color: var(--success); }
+.home-dock { align-self: center; display: flex; align-items: center; gap: 10px; padding: 8px; margin: 24px 0; border: 1px solid var(--line); border-radius: 20px; background: var(--layer); }
+.dock-app { min-height: 48px; padding: 0 16px; border: 0; border-radius: 14px; background: #393939; }
+.dock-app:hover { background: var(--border); }
+.phone-home { display: none; }
+@media (max-width: 640px) {
+  .bar { min-height: 54px; padding: 0 4px; }
+  .back { color: var(--accent); }
+  .settings { width: 100%; padding: 24px 16px 52px; }
+  .heading { flex-wrap: wrap; align-items: start; gap: 12px; padding-bottom: 16px; }
+  h1 { font-size: 28px; line-height: 36px; }
+  .heading p { margin-top: 4px; }
+  .columns { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 20px 0; }
+  .provider { min-height: 48px; padding-block: 6px; }
+  .panel { gap: 12px; }
+  .actions { display: grid; grid-template-columns: 1fr 1fr; }
+  .source.home { margin-top: 72px; }
+  .chat-app { grid-template-columns: minmax(0, 1fr); }
+  .chat-app.thread .chat-list, .chat-app.list .source { display: none; }
+  .chat-list { border: 0; }
+  .chat-home { display: none; }
+  .mobile-back, .phone-list-home { display: inline-flex; }
+  .phone-chat-title { display: grid; justify-items: center; gap: 0; line-height: 16px; }
+  .phone-chat-title small { color: var(--accent); font-size: 11px; }
+  .bar:has(.phone-chat-title) > .desktop-chat-title { display: none; }
+  .picker { inset: auto 0 0; width: 100%; padding-bottom: 24px; border-radius: 18px 18px 0 0; box-shadow: 0 -16px 48px #0008; }
+  .picker::backdrop { background: #0009; }
+  .picker-grab { display: block; width: 36px; height: 5px; margin: 8px auto 0; border-radius: 3px; background: var(--border); }
+  .picker-indicator { display: block; position: absolute; bottom: 8px; left: 50%; width: 134px; height: 5px; transform: translateX(-50%); border-radius: 3px; background: var(--text); }
+  .composer { padding-bottom: 32px; }
+  .home-dock { margin-bottom: 32px; }
+  .phone-home { position: fixed; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: var(--text); display: block; pointer-events: none; }
+}
+</style>
+</helmet>
+
+<div class="shell">
+  <sc-if value="{{ showSettings }}">
+    <header class="bar">
+      <button class="back" onClick="{{ goBack }}"><span aria-hidden="true">‹</span>{{ origin }}</button>
+      <span>Settings</span>
+    </header>
+    <main class="settings">
+      <div class="heading">
+        <div>
+          <h1 id="model-title" tabindex="-1">Model</h1>
+          <p>Choose the default model for this project.</p>
+        </div>
+        <span class="current"><span class="{{ standing }}" aria-hidden="true">●</span>{{ currentLabel }}</span>
+      </div>
+      <form onSubmit="{{ save }}">
+        <div class="columns">
+          <fieldset class="providers">
+            <legend>Provider</legend>
+            <sc-for list="{{ providers }}" as="provider">
+              <label class="provider">
+                <sc-if value="{{ provider.selected }}"><input id="provider-{{ provider.key }}" type="radio" name="provider" value="{{ provider.key }}" onChange="{{ choose }}" checked></sc-if>
+                <sc-if value="{{ provider.unselected }}"><input id="provider-{{ provider.key }}" type="radio" name="provider" value="{{ provider.key }}" onChange="{{ choose }}"></sc-if>
+                <span><strong>{{ provider.name }}</strong><span class="description">{{ provider.description }}</span></span>
+              </label>
+            </sc-for>
+          </fieldset>
+          <section class="details" aria-labelledby="details-title">
+            <h2 id="details-title">{{ selectedName }}</h2>
+            <div class="panel">
+              <sc-if value="{{ showCodex }}"><p>Uses the Codex CLI sign-in on the project’s machine.</p></sc-if>
+              <sc-if value="{{ showClaude }}"><p>Uses the Claude Code sign-in on the project’s machine.</p></sc-if>
+              <sc-if value="{{ showAnthropic }}">
+                <div class="field">
+                  <label for="key">Anthropic API key</label>
+                  <sc-if value="{{ needKey }}"><input id="key" type="password" name="api-key" autocomplete="off" placeholder="Enter an API key" aria-describedby="key-tip" required></sc-if>
+                  <sc-if value="{{ hasKey }}"><input id="key" type="password" name="api-key" autocomplete="off" placeholder="Key already set" aria-describedby="key-tip"></sc-if>
+                  <p class="tip" id="key-tip">Use a sample value in this preview.</p>
+                </div>
+              </sc-if>
+              <sc-if value="{{ showModel }}">
+                <div class="field">
+                  <label for="model">Model</label>
+                  <input type="hidden" id="model" name="model" value="{{ modelValue }}">
+                  <div class="setting-select">
+                    <button class="setting-trigger" id="model-trigger" type="button" aria-haspopup="listbox" aria-controls="model-options" aria-expanded="{{ modelExpanded }}" onClick="{{ toggleModel }}" onKeyDown="{{ dropdownKey }}"><span>{{ modelValue }}</span><span class="chevron" aria-hidden="true">⌄</span></button>
+                    <sc-if value="{{ modelExpanded }}"><div class="setting-menu" id="model-options" role="listbox" aria-label="Model">
+                      <sc-for list="{{ models }}" as="model"><button class="setting-option" type="button" role="option" aria-selected="{{ model.selected }}" onClick="{{ model.pick }}" onKeyDown="{{ dropdownKey }}">{{ model.name }}</button></sc-for>
+                    </div></sc-if>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ showCodex }}">
+                <div class="field">
+                  <label for="effort">Reasoning effort</label>
+                  <input type="hidden" id="effort" name="effort" value="{{ effortValue }}">
+                  <div class="setting-select">
+                    <button class="setting-trigger" id="effort-trigger" type="button" aria-haspopup="listbox" aria-controls="effort-options" aria-expanded="{{ effortExpanded }}" onClick="{{ toggleEffort }}" onKeyDown="{{ dropdownKey }}"><span>{{ effortValue }}</span><span class="chevron" aria-hidden="true">⌄</span></button>
+                    <sc-if value="{{ effortExpanded }}"><div class="setting-menu" id="effort-options" role="listbox" aria-label="Reasoning effort">
+                      <sc-for list="{{ efforts }}" as="effort"><button class="setting-option" type="button" role="option" aria-selected="{{ effort.selected }}" onClick="{{ effort.pick }}" onKeyDown="{{ dropdownKey }}">{{ effort.name }}</button></sc-for>
+                    </div></sc-if>
+                  </div>
+                </div>
+              </sc-if>
+              <sc-if value="{{ showReplay }}">
+                <p>Replay uses recorded replies and makes no model calls.</p>
+                <div class="field"><label for="replay">Replay file</label><input id="replay" name="replay" value="{{ replay }}" required></div>
+              </sc-if>
+            </div>
+          </section>
+        </div>
+        <div class="actions">
+          <button class="secondary" type="button" onClick="{{ goBack }}">Cancel</button>
+          <button class="primary" type="submit">Save project default</button>
+        </div>
+      </form>
+    </main>
+  </sc-if>
+  <sc-if value="{{ showSource }}">
+    <sc-if value="{{ showChat }}">
+      <header class="bar">
+        <button class="back chat-home" onClick="{{ toHome }}"><span aria-hidden="true">‹</span>Home</button>
+        <sc-if value="{{ showThread }}"><button class="back mobile-back" onClick="{{ openList }}"><span aria-hidden="true">‹</span>Chats</button></sc-if>
+        <sc-if value="{{ showList }}"><button class="back phone-list-home" onClick="{{ toHome }}"><span aria-hidden="true">‹</span>Home</button></sc-if>
+        <span class="desktop-chat-title">Chats</span>
+        <sc-if value="{{ showThread }}"><span class="phone-chat-title">{{ activeTitle }}<sc-if value="{{ showWorking }}"><small>◐ Working</small></sc-if></span></sc-if>
+      </header>
+      <div class="chat-app {{ chatView }}">
+        <nav class="chat-list" aria-label="Chats">
+          <button class="chat-row new" onClick="{{ newChat }}">+ New chat</button>
+          <sc-for list="{{ threads }}" as="thread">
+            <button class="chat-row" aria-current="{{ thread.selected }}" onClick="{{ thread.open }}"><span>{{ thread.title }}</span><small>{{ thread.status }}</small></button>
+          </sc-for>
+        </nav>
+        <main class="source chat">
+          <div class="conversation">
+            <sc-if value="{{ showMessage }}"><p class="message">{{ message }}</p></sc-if>
+            <sc-if value="{{ showBlocker }}">
+              <section class="blocker"><strong>No model yet</strong><p>Choose a project default to send your message.</p><button class="primary" onClick="{{ openSettings }}">Set up a model</button></section>
+            </sc-if>
+            <sc-if value="{{ showWorking }}"><p>I'll compare the failing request with the route and its tests.</p><p class="working" role="status">Reading the route · {{ running }}</p></sc-if>
+            <sc-if value="{{ showReceipt }}"><p class="receipt" role="status">{{ receipt }}</p></sc-if>
+          </div>
+          <form class="composer" onSubmit="{{ send }}">
+            <input class="draft" id="draft" aria-label="Message" value="{{ draft }}" placeholder="Ask or tell the agent what to do…" onInput="{{ write }}">
+            <div class="entry"><button class="chip" id="chat-model" type="button" aria-haspopup="dialog" aria-expanded="{{ expanded }}" onClick="{{ openPicker }}">{{ chipLabel }}<span class="chip-scope">{{ chipScope }}</span><span aria-hidden="true">⌄</span></button></div>
+          </form>
+        </main>
+      </div>
+    </sc-if>
+    <sc-if value="{{ showHome }}">
+      <main class="source home">
+        <form class="composer" onSubmit="{{ send }}">
+          <input class="draft" id="draft" aria-label="Message" value="{{ draft }}" placeholder="Tell an agent what to do…" onInput="{{ write }}">
+          <div class="entry"><button class="chip" type="button" onClick="{{ openSettings }}">{{ homeLabel }}<span aria-hidden="true">›</span></button></div>
+        </form>
+        <nav class="home-dock" aria-label="Home apps"><button class="dock-app" onClick="{{ toChat }}">Chats</button><button class="dock-app" onClick="{{ openSettings }}">Settings</button></nav>
+      </main>
+    </sc-if>
+  </sc-if>
+  <sc-if value="{{ showPicker }}">
+    <dialog class="picker" id="chat-picker" aria-labelledby="picker-title" aria-describedby="picker-note" onCancel="{{ cancelPicker }}" onClick="{{ clickPicker }}">
+      <div class="picker-grab" aria-hidden="true"></div>
+      <div class="picker-head"><h2 id="picker-title" tabindex="-1" autofocus>Model for this chat</h2><button class="picker-close" type="button" aria-label="Close model picker" onClick="{{ closePicker }}">×</button></div>
+      <p class="picker-note" id="picker-note">Your choice applies to the next model call in this chat.{{ runningNote }}</p>
+      <div class="picker-list">
+        <sc-for list="{{ chatModels }}" as="option">
+          <button class="picker-row" type="button" aria-pressed="{{ option.selected }}" onClick="{{ option.pick }}"><span>{{ option.title }}<small>{{ option.description }}</small></span><span class="tick" aria-hidden="true">{{ option.mark }}</span></button>
+        </sc-for>
+        <button class="picker-row picker-settings" type="button" onClick="{{ openSettings }}"><span>Project model settings</span><span aria-hidden="true">›</span></button>
+      </div>
+      <div class="picker-indicator" aria-hidden="true"></div>
+    </dialog>
+  </sc-if>
+  <div class="phone-home" aria-hidden="true"></div>
+</div>
+</x-dc>
+
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    const options = new URLSearchParams(location.search);
+    const origin = options.get('from') === 'home' ? 'home' : 'chat';
+    const configured = options.get('model') === 'configured' ? { provider: 'codex', model: 'GPT-6.2 Astra', effort: 'Extra high' } : null;
+    const draft = 'Check why the posts API returns 500.';
+    this.state = {
+      origin,
+      screen: options.get('start') === 'source' ? 'source' : 'settings',
+      saved: configured,
+      profiles: configured ? { codex: configured } : {},
+      selected: 'codex',
+      homeDraft: '',
+      activeChat: 'posts',
+      chatView: 'thread',
+      threads: {
+        posts: { title: 'Posts API crash', draft, message: draft, status: configured ? 'working' : 'blocked', selection: null, running: configured?.model, receipt: '' },
+        tests: { title: 'Tests for flip', draft: 'Keep the existing test names.', message: '', status: 'idle', selection: null, receipt: '' }
+      },
+      picker: options.get('picker') === 'open' && origin === 'chat' && configured ? 'open' : 'closed'
+    };
+    if (this.state.screen === 'source' && this.state.picker === 'open') queueMicrotask(() => this.showPicker());
+    document.addEventListener('keydown', event => {
+      if (event.key === 'Escape' && !event.defaultPrevented && this.state.screen === 'settings') {
+        const openControl = this.state.modelOpen ? 'model' : this.state.effortOpen ? 'effort' : null;
+        if (openControl) {
+          event.preventDefault();
+          this.setState({ modelOpen: false, effortOpen: false });
+          document.getElementById(openControl + '-trigger')?.focus();
+          return;
+        }
+        this.setState({ screen: 'source', picker: 'closed' });
+        document.getElementById('draft')?.focus();
+      }
+    });
+  }
+
+  showPicker() {
+    const picker = document.getElementById('chat-picker');
+    const chip = document.getElementById('chat-model');
+    if (!picker || !chip) return;
+    const edge = chip.getBoundingClientRect();
+    picker.style.setProperty('--picker-bottom', Math.max(12, innerHeight - edge.top + 4) + 'px');
+    picker.style.setProperty('--picker-left', Math.min(edge.left, innerWidth - 376) + 'px');
+    picker.showModal();
+  }
+
+  renderVals() {
+    const state = this.state;
+    const choices = {
+      codex: { name: 'Codex CLI', description: 'Your ChatGPT sign-in', models: ['GPT-6 Luna', 'GPT-6.2 Astra', 'GPT-6.2 Sol'] },
+      claude: { name: 'Claude Code', description: 'Your Claude sign-in', models: ['Claude Opus 5.5', 'Claude Sonnet 5.5'] },
+      anthropic: { name: 'Anthropic API', description: 'Your API key', models: ['Claude Opus 5.5', 'Claude Sonnet 5.5'] },
+      replay: { name: 'Replay', description: 'Recorded replies', models: [] }
+    };
+    const active = state.threads[state.activeChat];
+    const picked = choices[state.selected];
+    const saved = state.saved;
+    const savedFields = state.profiles[state.selected] ?? {};
+    const labelFor = profile => profile ? profile.model ?? choices[profile.provider].name : '';
+    const label = labelFor(saved);
+    const chatLabel = labelFor(active.selection ?? saved);
+    const toggleDropdown = control => {
+      this.setState({
+        modelOpen: control === 'model' && !state.modelOpen,
+        effortOpen: control === 'effort' && !state.effortOpen
+      });
+      document.getElementById(control + '-trigger')?.focus();
+    };
+    const options = (names, active, field, control) => names.map(name => ({
+      name,
+      selected: name === active,
+      pick: () => {
+        this.setState({ [field]: name, [control + 'Open']: false });
+        document.getElementById(control + '-trigger')?.focus();
+      }
+    }));
+    const go = (screen, focus, patch) => {
+      this.setState({ screen, picker: 'closed', ...patch });
+      document.getElementById(focus)?.focus();
+    };
+    const patchThread = changes => ({ ...state.threads, [state.activeChat]: { ...active, ...changes } });
+    const pickModel = selection => {
+      go('source', 'chat-model', { threads: patchThread({ selection, receipt: '' }) });
+    };
+    const openSettings = () => go('settings', 'model-title', {
+      selected: saved?.provider ?? 'codex',
+      modelValue: undefined,
+      effortValue: undefined,
+      modelOpen: false,
+      effortOpen: false
+    });
+    const closePicker = () => go('source', 'chat-model', {});
+    const row = (title, description, selected, selection) => ({
+      title, description, selected, mark: selected ? '✓' : '', pick: () => pickModel(selection)
+    });
+    const chatModels = [
+      row('Project default', label, active.selection === null, null),
+      ...Object.keys(state.profiles).flatMap(provider =>
+        (choices[provider].models.length ? choices[provider].models : [null]).map(model =>
+          row(model ?? choices[provider].name, choices[provider].name,
+            active.selection?.provider === provider && active.selection?.model === model,
+            { provider, model })
+        )
+      )
+    ];
+    return {
+      origin: state.origin === 'home' ? 'Home' : 'Chats',
+      showSettings: state.screen === 'settings',
+      showSource: state.screen === 'source',
+      showHome: state.origin === 'home',
+      showChat: state.origin === 'chat',
+      showThread: state.chatView === 'thread',
+      activeTitle: active.title,
+      showList: state.chatView === 'list',
+      chatView: state.chatView,
+      threads: Object.entries(state.threads).map(([key, thread]) => ({
+        title: thread.title, status: thread.status === 'working' ? 'Working' : labelFor(thread.selection ?? saved) || 'No model configured', selected: key === state.activeChat,
+        open: () => go('source', 'draft', { activeChat: key, chatView: 'thread' })
+      })),
+      providers: Object.entries(choices).map(([key, provider]) => ({ key, ...provider, selected: key === state.selected, unselected: key !== state.selected })),
+      selectedName: picked.name,
+      currentLabel: label ? 'Project default · ' + label : 'No project default',
+      standing: label ? 'ready' : 'missing',
+      modelValue: state.modelValue ?? savedFields.model ?? picked.models[0],
+      effortValue: state.effortValue ?? savedFields.effort ?? 'Extra high',
+      modelExpanded: !!state.modelOpen,
+      effortExpanded: !!state.effortOpen,
+      models: options(picked.models, state.modelValue ?? savedFields.model ?? picked.models[0], 'modelValue', 'model'),
+      efforts: options(['Medium', 'High', 'Extra high'], state.effortValue ?? savedFields.effort ?? 'Extra high', 'effortValue', 'effort'),
+      replay: savedFields.replay ?? 'examples/agents/taxonomy.json',
+      showCodex: state.selected === 'codex',
+      showClaude: state.selected === 'claude',
+      showAnthropic: state.selected === 'anthropic',
+      needKey: !state.profiles.anthropic,
+      hasKey: state.profiles.anthropic,
+      showReplay: state.selected === 'replay',
+      showModel: picked.models.length > 0,
+      homeLabel: label || 'Choose a model',
+      chipLabel: chatLabel || 'Choose a model',
+      chipScope: !chatLabel ? '' : active.selection ? 'This chat' : 'Project default',
+      expanded: state.picker === 'open',
+      showPicker: state.screen === 'source' && state.picker === 'open',
+      chatModels,
+      draft: state.origin === 'home' ? state.homeDraft : active.draft,
+      message: active.message,
+      receipt: active.receipt,
+      showMessage: active.message.length > 0 && active.status !== 'idle',
+      showBlocker: !label && active.status === 'blocked',
+      showWorking: active.status === 'working',
+      running: active.running,
+      runningNote: active.status === 'working' ? ' The current call keeps its model.' : '',
+      showReceipt: active.receipt.length > 0,
+      goBack: () => go('source', 'draft', {}),
+      openSettings,
+      openPicker: () => {
+        if (!saved) {
+          openSettings();
+          return;
+        }
+        go('source', 'chat-model', { picker: 'open' });
+        this.showPicker();
+      },
+      closePicker,
+      cancelPicker: event => {
+        event.preventDefault();
+        closePicker();
+      },
+      clickPicker: event => {
+        if (event.target !== event.currentTarget) return;
+        const rect = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) closePicker();
+      },
+      toHome: () => go('source', 'draft', { origin: 'home' }),
+      toChat: () => go('source', 'draft', { origin: 'chat', chatView: 'thread' }),
+      openList: () => go('source', '', { chatView: 'list' }),
+      newChat: () => {
+        const key = 'thread-' + (Object.keys(state.threads).length + 1);
+        const threads = { ...state.threads, [key]: { title: 'New chat', draft: '', message: '', status: 'idle', selection: null, receipt: '' } };
+        go('source', 'draft', { origin: 'chat', chatView: 'thread', activeChat: key, threads });
+      },
+      choose: event => go('settings', 'provider-' + event.target.value, { selected: event.target.value, modelValue: undefined, modelOpen: false, effortOpen: false }),
+      toggleModel: () => toggleDropdown('model'),
+      toggleEffort: () => toggleDropdown('effort'),
+      dropdownKey: event => {
+        const select = event.currentTarget.closest('.setting-select');
+        const trigger = select.querySelector('.setting-trigger');
+        const menuId = trigger.getAttribute('aria-controls');
+        const menu = document.getElementById(menuId);
+        if (event.currentTarget === trigger && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+          event.preventDefault();
+          if (!menu) this.setState({ modelOpen: trigger.id === 'model-trigger', effortOpen: trigger.id === 'effort-trigger' });
+          const options = document.getElementById(menuId).querySelectorAll('.setting-option');
+          options[event.key === 'ArrowDown' ? 0 : options.length - 1]?.focus();
+          return;
+        }
+        if (event.currentTarget.classList.contains('setting-option') && ['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) {
+          event.preventDefault(); const options = [...menu.querySelectorAll('.setting-option')]; const index = options.indexOf(event.currentTarget);
+          const next = event.key === 'Home' ? 0 : event.key === 'End' ? options.length - 1 : (index + (event.key === 'ArrowDown' ? 1 : options.length - 1)) % options.length; options[next]?.focus();
+        }
+      },
+      write: event => {
+        if (state.origin === 'home') state.homeDraft = event.target.value;
+        else state.threads = patchThread({ draft: event.target.value });
+      },
+      save: event => {
+        event.preventDefault();
+        const form = new FormData(event.target);
+        const provider = state.selected;
+        const model = form.get('model');
+        const next = { provider, model, effort: form.get('effort'), replay: form.get('replay') };
+        const status = active.status === 'blocked' ? 'idle' : active.status;
+        const receipt = labelFor(next) + ' is the project default.';
+        go('source', 'draft', { saved: next, profiles: { ...state.profiles, [provider]: next }, threads: patchThread({ status, receipt }) });
+      },
+      send: event => {
+        event.preventDefault();
+        const text = state.origin === 'home' ? state.homeDraft : state.threads[state.activeChat].draft;
+        if (!text.trim()) return;
+        const selection = state.origin === 'home' ? null : active.selection;
+        const next = selection ?? saved;
+        const receipt = next ? 'Message sent to ' + labelFor(next) + ' in the preview.' : '';
+        const threads = patchThread({ message: text, draft: next ? '' : text, selection, status: next ? 'sent' : 'blocked', receipt });
+        go('source', 'draft', { origin: 'chat', chatView: 'thread', threads, homeDraft: next ? '' : state.homeDraft });
+      }
+    };
+  }
+}
+</script>
+</body>
+</html>

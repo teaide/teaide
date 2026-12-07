@@ -347,3 +347,75 @@
   .wb-home > :not(x-layer), .wb-home > :not(x-layer) *, .wb-home > :not(x-layer) *::before, .wb-home > :not(x-layer) *::after { animation: none !important; transition: none !important; }
   .hs-pages { scroll-behavior: auto; }
 }
+
+/* J: project model settings and the chat model picker. */
+.ms-screen { position: fixed; inset: 0; z-index: 35; overflow: auto; background: #161616; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; color-scheme: dark; }
+.ms-screen :is(h1, h2, p, fieldset), .ms-picker :is(h2, p) { margin: 0; }
+.ms-screen p { font-size: 14px; line-height: 20px; }
+.ms-screen :is(a, button, input, select):focus-visible, .ms-chip:focus-visible, .ms-picker button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
+.ms-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; min-block-size: 52px; padding-inline: 16px; border-block-end: 1px solid #393939; }
+.ms-bar > button { justify-self: start; min-block-size: 44px; padding-inline: 12px; }
+.ms-bar > button span { font-size: 24px; }
+.ms-bar > span { grid-column: 2; }
+.ms-settings { inline-size: min(calc(100% - 64px), 800px); margin-inline: auto; padding-block: 56px 40px; }
+.ms-heading { display: flex; align-items: end; justify-content: space-between; gap: 24px; padding-block-end: 24px; border-block-end: 1px solid #393939; }
+.ms-heading h1 { font-size: 32px; line-height: 40px; font-weight: 400; outline: none; }
+.ms-heading p { margin-block-start: 8px; color: #c6c6c6; }
+.ms-current { flex: none; display: inline-flex; align-items: center; gap: 8px; min-block-size: 24px; padding-inline: 8px; border: 1px solid #6f6f6f; border-radius: 16px; font-size: 12px; color: #c6c6c6; }
+.ms-current span { inline-size: 8px; block-size: 8px; border-radius: 50%; background: #a8a8a8; }
+.ms-current .ms-ready-dot { background: #42be65; }
+.ms-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; padding-block: 24px; }
+.ms-providers { min-inline-size: 0; padding: 0; border: 0; }
+.ms-providers legend, .ms-details h2 { margin-block-end: 12px; padding: 0; font-size: 14px; font-weight: 600; }
+.ms-provider { display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: center; gap: 12px; box-sizing: border-box; min-block-size: 56px; padding: 8px 16px; border-block-end: 1px solid #393939; cursor: pointer; }
+.ms-provider:hover { background: #333; }
+.ms-provider:has(:checked) { background: #262626; box-shadow: inset 3px 0 #78a9ff; }
+.ms-provider input { inline-size: 16px; block-size: 16px; margin: 0; accent-color: #78a9ff; }
+.ms-provider strong { display: block; font-weight: 500; }
+.ms-provider small, .ms-option small, .ms-scope { display: block; color: #a8a8a8; font-size: 12px; line-height: 16px; }
+.ms-panel { display: flex; flex-direction: column; gap: 16px; padding: 16px; background: #262626; color: #c6c6c6; }
+.ms-field { display: flex; flex-direction: column; gap: 4px; min-inline-size: 0; font-size: 12px; line-height: 16px; }
+.ms-field :is(input, select) { box-sizing: border-box; inline-size: 100%; min-block-size: 48px; padding: 8px 12px; border: 0; border-block-end: 1px solid #8d8d8d; border-radius: 0; background: #393939; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; color-scheme: dark; }
+.ms-actions { display: flex; justify-content: end; gap: 8px; padding-block-start: 16px; border-block-start: 1px solid #393939; }
+.ms-actions :is(.hs-primary, .hs-secondary), .ch-blocked[aria-label="No model yet"] .hs-primary { block-size: 48px; }
+.ch-blocked[aria-label="No model yet"] .hs-primary { flex: none; }
+.ms-error { color: #ff8389; padding-block-end: 16px; }
+.ms-chip { all: unset; box-sizing: border-box; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; min-block-size: 44px; padding-inline: 16px; border-radius: 16px; color: #78a9ff; font-size: 14px; }
+.ms-chip:hover { background: #333; }
+.hs-prompt-top { flex-direction: column; align-items: start; gap: 8px; inline-size: min(560px, calc(100vw - 48px)); inset-inline: 0; margin-inline: auto; }
+.hs-prompt-top .ms-chip { pointer-events: auto; }
+.ch-composer { flex-direction: column; align-items: center; gap: 8px; }
+.ch-model { position: relative; inline-size: min(720px, calc(100% - 48px)); }
+.ch-scroll { inset-block-end: 124px; }
+.ch-thread { padding-block-end: 12px; }
+.ch-blocked[aria-label="No model yet"] { padding: 12px 16px; border: 0; border-radius: 0; box-shadow: inset 3px 0 #f1c21b; }
+.ch-blocked[aria-label="No model yet"] .ch-blocked-title { margin-block-end: 8px; }
+.ms-picker { position: absolute; inset: auto auto calc(100% + 4px) 0; z-index: 11; box-sizing: border-box; inline-size: min(360px, 100%); max-block-size: calc(100dvh - 152px); overflow: auto; background: #262626; color: #f4f4f4; border: 1px solid #393939; border-radius: 14px; box-shadow: 0 16px 40px #0009; }
+.ms-picker header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 8px 0 16px; }
+.ms-picker header button { min-inline-size: 44px; min-block-size: 44px; justify-content: center; }
+.ms-picker h2 { font-size: 16px; line-height: 24px; font-weight: 500; outline: none; }
+.ms-picker p { padding: 0 16px 12px; color: #a8a8a8; font-size: 13px; line-height: 18px; }
+.ms-option { all: unset; box-sizing: border-box; cursor: pointer; display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 12px; inline-size: 100%; min-block-size: 52px; padding: 8px 16px; border-block-start: 1px solid #393939; }
+.ms-option:hover { background: #333; }
+.ms-option > :last-child, .ms-accent { color: #78a9ff; }
+@media (max-width: 700px) {
+  .ms-bar { min-block-size: 54px; padding-inline: 4px; }
+  .ms-bar > button { color: #78a9ff; }
+  .ms-settings { box-sizing: border-box; inline-size: 100%; padding: 24px 16px 48px; }
+  .ms-heading { align-items: start; flex-wrap: wrap; gap: 12px; padding-block-end: 16px; }
+  .ms-heading h1 { font-size: 28px; line-height: 36px; }
+  .ms-heading p { margin-block-start: 4px; }
+  .ms-columns { grid-template-columns: minmax(0, 1fr); gap: 24px; padding-block: 16px; }
+  .ms-provider { min-block-size: 48px; }
+  .ms-panel { gap: 12px; }
+  .ms-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .hs-prompt-page .ms-chip { margin-block-start: 8px; }
+  .ch-composer { inset-inline: 16px; }
+  .ch-scroll { inset-block-end: calc(136px + var(--hs-kb, 0px)); padding: 16px 16px 12px; }
+  .ch-thread { padding-block-end: 0; }
+  .hs-prompt-page .hs-ask { padding-inline: 16px; }
+  .ch-model { inline-size: 100%; }
+  .ch-say { padding-inline: 16px; }
+  .ms-picker { position: fixed; inset: auto 0 0; inline-size: 100%; padding-block-end: 24px; border-radius: 18px 18px 0 0; box-shadow: 0 0 0 100vmax #0009; }
+  .ms-picker::before { content: ""; display: block; inline-size: 36px; block-size: 5px; margin: 8px auto 0; border-radius: 3px; background: #6f6f6f; }
+}

@@ -153,11 +153,14 @@ The same model on a phone, at full parity:
 6. **H5, the phone.** The same pack at 390: a tray, a 2-column grid, a swipe up for the switcher.
 7. **H6, the Store contract check** at install.
 
-**Next after H3: the model, in Settings (decided 2026-12-06).** Today a project's model is a hand-written `.teaide/model.json`, and the home screen has no way to pick one. Settings becomes a built-in app, an iPhone-style list of sheets: Model (Claude Code via `claude -p`, an Anthropic model with its key, Replay), keys, budgets, trust. A small model chip at the home prompt and the Chats composer shows who answers and opens that sheet. Chats' "No model yet" blocker links to it instead of showing JSON.
+**Model settings (board J).** The Model screen sets the project default for Codex CLI, Claude Code via `claude -p`, the Anthropic API and Replay. The home prompt's model chip and Chats' "No model yet" message open it and keep any unsent text. TeaIDE writes the project default to `.teaide/model.json` and keeps an Anthropic API key in the owner's local TeaIDE configuration. The other Settings sheets cover keys, budgets and trust.
+
+**A model for each chat.** The composer of every chat shows the model that will answer. Its chip opens a picker beside the composer on desktop and a bottom sheet on a phone. New chats follow the project default. The person can pick a configured model for this chat alone or return to **Project default** at any time, including during a run. A model call already in progress finishes with the model it started with. The next model call uses the new choice. The user's draft stays in the composer, and other chats keep their choices.
 
 ## 9. Open questions
 
 - **How to reach everything that is not in the dock.** Candidates, which can combine: words or ⌘K ("open the terminal"), an "Everything" icon at the end of the dock, the IDE suggesting what you often open at this time or in this project.
 - **The switcher key:** ⌃Tab or ⌥Tab.
 - **The exact Store contract,** and how an app declares its area.
+- **Model access outside Home and Chats.** Where to put a shortcut to the model settings or chat model picker while another app is open.
 - **How many pages, and how many widgets per page on each width.**

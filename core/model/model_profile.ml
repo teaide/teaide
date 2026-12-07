@@ -1,0 +1,167 @@
+open Protocol
+
+let project_file project = Filename.concat (Filename.concat project ".teaide") "model.json"
+
+let local_file ~project name =
+  let home = Option.value ~default:"." (Sys.getenv_opt "HOME") in
+  let config =
+    match (Sys.getenv_opt "TEAIDE_CONFIG", Sys.getenv_opt "XDG_CONFIG_HOME") with
+    | Some path, _ when path <> "" -> path
+    | _, Some path when path <> "" -> Filename.concat path "teaide"
+    | _ -> Filename.concat (Filename.concat home ".config") "teaide"
+  in
+  let project = try Unix.realpath project with Unix.Unix_error _ -> project in
+  List.fold_left Filename.concat config [ "model"; Digest.to_hex (Digest.string project); name ]
+
+let nonempty value =
+  match String.trim value with "" -> None | trimmed -> Some trimmed
+
+let read path =
+  match Yojson.Safe.from_file path with
+  | `Assoc _ as json -> Some json
+  | _ -> None
+  | exception (Sys_error _ | Yojson.Json_error _) -> None
+
+let text key json =
+  match Yojson.Safe.Util.member key json with `String value -> nonempty value | _ -> None
+
+let anthropic_key ~project =
+  let stored =
+    try In_channel.with_open_bin (local_file ~project "anthropic-key") (fun channel -> nonempty (In_channel.input_all channel))
+    with Sys_error _ -> None
+  in
+  match stored with Some _ -> stored | None -> Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") nonempty
+
+let provider = function
+  | Codex_model _ -> "codex"
+  | Claude_model _ -> "claude"
+  | Anthropic_model _ -> "anthropic"
+  | Replay_model _ -> "replay"
+
+let fields = function
+  | Codex_model { model; effort } ->
+      [ ("provider", `String "codex"); ("model", `String model); ("effort", `String effort) ]
+  | Claude_model { model } ->
+      [ ("provider", `String "claude"); ("model", `String model) ]
+  | Anthropic_model { model } ->
+      [ ("provider", `String "anthropic"); ("model", `String model) ]
+  | Replay_model { script } ->
+      [ ("provider", `String "replay"); ("script", `String script) ]
+
+let settings ~project =
+  let label = function
+    | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } -> model
+    | Replay_model _ -> "Replay"
+  in
+  let json = Option.value ~default:(`Assoc []) (read (project_file project)) in
+  let model = text "model" json in
+  let default_choice =
+    match text "provider" json with
+    | Some "codex" ->
+        Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (text "effort" json) }) model
+    | Some "claude" -> Option.map (fun model -> Claude_model { model }) model
+    | Some "anthropic" -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
+    | Some "replay" -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (text "script" json) })
+    | Some _ | None -> None
+  in
+  let profiles =
+    match Yojson.Safe.Util.member "profiles" json with
+    | `List rows -> List.filter_map (fun row -> Result.to_option (configured_model_of_json row)) rows
+    | _ -> Option.to_list default_choice
+  in
+  {
+    default_label = (match default_choice with Some choice -> Some (label choice) | None -> text "command" json);
+    default_choice;
+    profiles;
+    anthropic_key = (match anthropic_key ~project with None -> Key_required | Some _ -> Key_available);
+  }
+
+let managed ~project =
+  Option.bind (read (project_file project)) (fun json ->
+      match Yojson.Safe.Util.member "profiles" json with `List profiles -> Some profiles | _ -> None)
+
+let write path content =
+  let rec make dir =
+    match Unix.mkdir dir 0o700 with
+    | () | (exception Unix.Unix_error (Unix.EEXIST, _, _)) -> ()
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+        make (Filename.dirname dir);
+        make dir
+  in
+  try
+    let dir = Filename.dirname path in
+    make dir;
+    let temporary, channel = Filename.open_temp_file ~perms:0o600 ~temp_dir:dir ".model-" ".part" in
+    Fun.protect
+      ~finally:(fun () -> try Sys.remove temporary with Sys_error _ -> ())
+      (fun () ->
+        Fun.protect ~finally:(fun () -> close_out channel) (fun () -> output_string channel content);
+        Sys.rename temporary path);
+    Ok ()
+  with Sys_error reason | Unix.Unix_error (_, _, reason) -> Error reason
+
+let configure ~project choice key =
+  let missing selected = Option.to_result ~none:"Complete the model settings before saving." selected in
+  let parsed =
+    match choice with
+    | Codex_model { model; effort } ->
+        missing (Option.bind (nonempty model) (fun model ->
+            match List.find_opt (String.equal effort) [ "medium"; "high"; "xhigh" ] with
+            | Some effort -> Some (Codex_model { model; effort })
+            | None -> None))
+    | Claude_model { model } -> missing (Option.map (fun model -> Claude_model { model }) (nonempty model))
+    | Anthropic_model { model } -> missing (Option.map (fun model -> Anthropic_model { model }) (nonempty model))
+    | Replay_model { script } ->
+        Result.bind (missing (nonempty script)) (fun script ->
+            let path = if Filename.is_relative script then Filename.concat project script else script in
+            Option.to_result ~none:"Choose a readable Replay file containing recorded replies."
+              (Option.map (fun _ -> Replay_model { script }) (read path)))
+  in
+  Result.bind parsed (fun choice ->
+      let key =
+        match choice with Anthropic_model _ -> Option.bind key nonempty | Codex_model _ | Claude_model _ | Replay_model _ -> None
+      in
+      let kept_key =
+        match (choice, key, anthropic_key ~project) with
+        | Anthropic_model _, Some key, _ -> write (local_file ~project "anthropic-key") key
+        | Anthropic_model _, None, None -> Error "Enter an Anthropic API key."
+        | _ -> Ok ()
+      in
+      Result.bind kept_key (fun () ->
+          let path = project_file project in
+          let existing = match read path with Some (`Assoc fields) -> fields | _ -> [] in
+          let profiles = choice :: List.filter (fun old -> provider old <> provider choice) (settings ~project).profiles in
+          let managed = ("profiles", `List (List.map configured_model_to_json profiles)) :: fields choice in
+          let retained =
+            List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "command"; "args"; "output"; "effort"; "script" ])) existing
+          in
+          Result.map (fun () -> settings ~project) (write path (Yojson.Safe.pretty_to_string (`Assoc (managed @ retained)) ^ "\n"))))
+
+let session_key = function
+  | Goal_session { goal = Goal_id goal } -> "goal:" ^ goal
+  | Thread_session { conversation = Conversation_id thread } -> "thread:" ^ thread
+
+let choice ~project session =
+  let path = local_file ~project "chats.json" in
+  Option.bind (read path) (fun json -> Result.to_option (configured_model_of_json (Yojson.Safe.Util.member (session_key session) json)))
+
+let choose ~project session selection =
+  let path = local_file ~project "chats.json" in
+  let choices = match read path with Some (`Assoc rows) -> rows | _ -> [] in
+  let allowed =
+    match selection with
+    | None -> Some (List.remove_assoc (session_key session) choices)
+    | Some profile ->
+        Option.map
+          (fun configured ->
+            let selected = match (configured, profile) with
+              | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
+              | Replay_model _, Replay_model _ -> configured
+              | _ -> profile
+            in
+            (session_key session, configured_model_to_json selected) :: List.remove_assoc (session_key session) choices)
+          (List.find_opt (fun configured -> provider configured = provider profile) (settings ~project).profiles)
+  in
+  match allowed with
+  | None -> Error "Configure this provider in project model settings first."
+  | Some rows -> write path (Yojson.Safe.pretty_to_string (`Assoc rows) ^ "\n")

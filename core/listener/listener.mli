@@ -67,5 +67,6 @@ val start :
   ?lan:Devices.Lan.t ->
   ?notifier:notifier ->
   ?shots:(string -> string option) ->
+  ?models:(Protocol.command -> Protocol.reply option) ->
   commands ->
   started Lwt.t

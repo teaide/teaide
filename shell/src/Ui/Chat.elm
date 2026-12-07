@@ -200,7 +200,7 @@ thread shown =
         ]
 
 
-composer : { draft : String, onInput : String -> msg, onSend : msg } -> Html msg
+composer : { draft : String, model : Html msg, picker : Html msg, onInput : String -> msg, onSend : msg } -> Html msg
 composer field =
     Html.div [ class "ch-composer" ]
         (List.concatMap
@@ -229,4 +229,5 @@ composer field =
                 ]
             )
             [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ]
+            ++ [ Html.div [ class "ch-model" ] [ field.model, field.picker ] ]
         )

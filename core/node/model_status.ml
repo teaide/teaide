@@ -1,5 +1,5 @@
 type provider = Anthropic of { model : string } | Command of { command : string } | Replay of { script : string }
-type key = Not_needed | In_environment of string | Missing of string
+type key = Not_needed | In_environment of string | Kept | Missing of string
 type t = Unset | Unreadable of string | Set of { provider : provider; key : key }
 
 let anthropic_key () =
@@ -9,6 +9,7 @@ let anthropic_key () =
 let key_fields = function
   | Not_needed -> [ ("key", `String "not_needed") ]
   | In_environment variable -> [ ("key", `String "present"); ("variable", `String variable) ]
+  | Kept -> [ ("key", `String "present"); ("variable", `String "TeaIDE Settings") ]
   | Missing variable -> [ ("key", `String "missing"); ("variable", `String variable) ]
 
 let read ~project =
@@ -16,15 +17,22 @@ let read ~project =
   match Yojson.Safe.from_file file with
   | exception Sys_error _ -> Unset
   | exception Yojson.Json_error report -> Unreadable report
-  | json -> (
+  | (`Assoc _ as json) -> (
       let text key = match Yojson.Safe.Util.member key json with `String value when value <> "" -> Some value | _ -> None in
       match text "provider" with
       | Some "anthropic" ->
-          Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model") }; key = anthropic_key () }
+          let key =
+            match (anthropic_key (), Model.key_state ~project) with
+            | Missing _, Protocol.Key_available -> Kept
+            | key, _ -> key
+          in
+          Set { provider = Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model") }; key }
       | Some "command" -> Option.fold ~none:(Unreadable "the command provider names no command") ~some:(fun command -> Set { provider = Command { command }; key = Not_needed }) (text "command")
+      | Some (("claude" | "codex") as command) -> Set { provider = Command { command }; key = Not_needed }
       | Some "replay" -> Set { provider = Replay { script = Option.value ~default:"model.json" (text "script") }; key = Not_needed }
       | Some other -> Unreadable ("unknown provider " ^ other)
       | None -> Unreadable "no provider")
+  | _ -> Unreadable "expected an object"
 
 let to_json = function
   | Unset -> `Assoc [ ("state", `String "unset") ]

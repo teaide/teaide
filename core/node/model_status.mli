@@ -8,6 +8,7 @@ type provider =
 type key =
   | Not_needed
   | In_environment of string  (** The variable the provider reads holds a key. *)
+  | Kept  (** A key saved in Model Settings. *)
   | Missing of string  (** The variable the provider reads is unset or empty. *)
 
 type t =

@@ -64,18 +64,34 @@ type cue =
   | Resolving of { words : string }
   | Critiquing of { subject : string }
 
-let read ~project =
-  let file = List.fold_left Filename.concat project [ ".teaide"; "model.json" ] in
+let read_for ~project session =
+  let file = Model_profile.project_file project in
+  let source =
+    match Option.bind session (Model_profile.choice ~project) with
+    | Some choice -> (fun () -> `Assoc (Model_profile.fields choice))
+    | None -> (fun () -> Yojson.Safe.from_file file)
+  in
   Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path) })
   @@
-  match Yojson.Safe.from_file file with
+  match source () with
   | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
   | exception Yojson.Json_error report -> Error (`Model (Protocol.Setup_unreadable { report }))
-  | json -> (
+  | (`Assoc _ as json) -> (
       let open Yojson.Safe.Util in
       let text key = to_string_option (member key json) in
       match (text "provider", Trust.standing ~project) with
-      | Some "command", Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+      | Some ("command" | "codex" | "claude"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+      | Some "codex", Trusted ->
+          let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
+          let effort = Option.value ~default:"xhigh" (text "effort") in
+          Ok (Command {
+            command = "codex";
+            args = [ "exec"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-" ];
+            speaks = Plain;
+          })
+      | Some "claude", Trusted ->
+          let model = Option.value ~default:"claude-opus-5-5" (text "model") in
+          Ok (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ]))
       | Some "command", Trusted ->
           Option.to_result ~none:(`Model Protocol.Command_missing)
             (Option.map
@@ -90,7 +106,7 @@ let read ~project =
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
                (fun key -> Anthropic { model = Option.value ~default:"claude-opus-5-5" (text "model"); key; project })
-               (Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") (fun key -> if key = "" then None else Some key)))
+               (Model_profile.anthropic_key ~project))
       | Some "replay", (Trusted | Untrusted _) -> (
           let script =
             Option.fold ~none:file
@@ -169,6 +185,32 @@ let read ~project =
                    }))
       | Some provider, (Trusted | Untrusted _) -> Error (`Model (Protocol.Provider_unknown { provider }))
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
+  | _ -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
+
+let read ~project = read_for ~project None
+
+let key_state ~project =
+  match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
+
+let turn_selection ~project session =
+  match Model_profile.choice ~project session with
+  | Some _ -> Option.map (fun model -> `Chat model) (Result.to_option (read_for ~project (Some session)))
+  | None -> Option.bind (Model_profile.managed ~project) (fun _ -> Option.map (fun model -> `Project model) (Result.to_option (read ~project)))
+
+let settings_command ~project (command : Protocol.command) =
+  let refused reason = Protocol.Model_settings_refused { reason } in
+  let settings session =
+    Protocol.Model_settings_read { settings = Model_profile.settings ~project; session; choice = Option.bind session (Model_profile.choice ~project) }
+  in
+  match command with
+  | Model_settings { session } -> Some (settings session)
+  | Model_configure { choice; key } ->
+      Some (Result.fold ~ok:(fun settings -> Protocol.Model_configured { settings }) ~error:refused (Model_profile.configure ~project choice key))
+  | Chat_model { session; choice } ->
+      Some
+        (Result.fold ~ok:(fun () -> Protocol.Chat_model_changed { session; choice = Model_profile.choice ~project session }) ~error:refused
+           (Model_profile.choose ~project session choice))
+  | _ -> None
 
 let name t =
   match t.provider with

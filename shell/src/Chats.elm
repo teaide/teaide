@@ -1,8 +1,9 @@
-module Chats exposing (Event(..), Model, Refusal(..), answered, back, changed, empty, opened, picked, refused, say, sources, started, told, trusted, view, wrote)
+module Chats exposing (Event(..), Model, Refusal(..), answered, back, changed, empty, modelReady, opened, picked, refused, say, sources, started, told, trusted, view, wrote)
 
 {-| The Chats app (the mock-ups G and the phone): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), each with its icon and word, and the chat picked in a column in the middle as the core reads it (`agents.chat`): the person's turns as bubbles, the answers as text, the steps done as one line, the step being taken live, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom whose words the core routes (a question to Ask, anything else as the command line routes it). What stops a chat from starting is said in place, with the way out. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
 
+import Dict exposing (Dict)
 import Html exposing (Html)
 import Json.Decode as Decode
 import Json.Encode as Encode
@@ -38,7 +39,7 @@ type Pane
 {-| The chats the core lists, the pane, the composer's words, and the decisions answered here that the core has not settled yet (decision and choice).
 -}
 type alias Model =
-    { rows : List ChatRow, pane : Pane, draft : String, answering : List ( String, String ) }
+    { rows : List ChatRow, pane : Pane, draft : String, drafts : Dict String String, answering : List ( String, String ) }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat, wrote in the composer, sent it, answered a decision, pinned a widget to home or took it off, trusted the folder.
@@ -46,6 +47,7 @@ type alias Model =
 type Event
     = Picked SessionRef
     | Back
+    | ModelNeeded
     | Started
     | Wrote String
     | Sent
@@ -57,7 +59,7 @@ type Event
 
 empty : Model
 empty =
-    { rows = [], pane = Unpicked, draft = "", answering = [] }
+    { rows = [], pane = Unpicked, draft = "", drafts = Dict.empty, answering = [] }
 
 
 key : SessionRef -> String
@@ -136,17 +138,25 @@ picked session model =
                 _ ->
                     Nothing
     in
-    { model | pane = Showing { session = session, thread = kept, saying = Writing } }
+    { model
+        | pane = Showing { session = session, thread = kept, saying = Writing }
+        , draft = Maybe.withDefault "" (Dict.get (key session) model.drafts)
+    }
 
 
 started : Model -> Model
 started model =
-    { model | pane = Fresh Writing }
+    { model | pane = Fresh Writing, draft = "" }
 
 
 wrote : String -> Model -> Model
 wrote text model =
-    { model | draft = text }
+    case model.pane of
+        Showing shown ->
+            { model | draft = text, drafts = Dict.insert (key shown.session) text model.drafts }
+
+        _ ->
+            { model | draft = text }
 
 
 say : Model -> Maybe ( Model, Protocol.Command )
@@ -168,13 +178,13 @@ say model =
                     case Maybe.map .state shown.thread of
                         Just (ChatNeedsYou asked) ->
                             if List.isEmpty asked.options then
-                                ( { model | draft = "", answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
+                                ( wrote "" { model | answering = ( Protocol.decisionIdToString asked.decision, text ) :: model.answering }, Protocol.DecisionAnswer { decision = asked.decision, choice = text } )
 
                             else
-                                ( { model | draft = "", pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
+                                ( wrote "" { model | pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
 
                         _ ->
-                            ( { model | draft = "", pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
+                            ( wrote "" { model | pane = Showing { shown | saying = Sending text } }, sent (Just shown.session) )
 
                 Unpicked ->
                     ( { model | draft = "", pane = Fresh (Sending text) }, sent Nothing )
@@ -229,6 +239,32 @@ back model =
     { model | pane = Unpicked }
 
 
+modelReady : Model -> Model
+modelReady model =
+    let
+        restored text =
+            if String.isEmpty model.draft then
+                text
+
+            else
+                model.draft
+    in
+    case model.pane of
+        Fresh (Refused text (Unconfigured _)) ->
+            { model | pane = Fresh Writing, draft = restored text }
+
+        Showing shown ->
+            case shown.saying of
+                Refused text (Unconfigured _) ->
+                    wrote (restored text) { model | pane = Showing { shown | saying = Writing } }
+
+                _ ->
+                    model
+
+        _ ->
+            model
+
+
 told : Model -> Model
 told model =
     case model.pane of
@@ -256,7 +292,7 @@ trusted model =
         Showing shown ->
             case shown.saying of
                 Refused text _ ->
-                    { model | pane = Showing { shown | saying = Writing }, draft = text }
+                    wrote text { model | pane = Showing { shown | saying = Writing } }
 
                 _ ->
                     model
@@ -270,7 +306,7 @@ answered decision choice model =
     { model | answering = ( decision, choice ) :: model.answering }
 
 
-view : (Event -> msg) -> { chats : Model, home : List String } -> List (Html msg)
+view : (Event -> msg) -> { chats : Model, home : List String, modelChip : Maybe SessionRef -> Html msg, modelPicker : Html msg } -> List (Html msg)
 view event drawn =
     let
         model =
@@ -378,9 +414,9 @@ view event drawn =
                 Unconfigured (SetupMissing _) ->
                     Ui.Chat.Blocked
                         { title = "No model yet"
-                        , body = "Agents need a model before they start. Save one of these as .teaide/model.json in the project; TeaIDE reads it within seconds. Then send your words again."
-                        , snippets = [ "{\"provider\": \"anthropic\", \"model\": \"claude-opus-5-5\"}", "{\"provider\": \"command\", \"command\": \"claude\", \"args\": [\"-p\"]}" ]
-                        , way = Nothing
+                        , body = "Choose a project default to send your message."
+                        , snippets = []
+                        , way = Just { label = "Set up a model", onPress = event ModelNeeded }
                         }
 
                 Unconfigured (KeyMissing missing) ->
@@ -469,7 +505,20 @@ view event drawn =
                 { title = title
                 , onBack = event Back
                 , turns = turns
-                , composer = Ui.Chat.composer { draft = model.draft, onInput = \text -> event (Wrote text), onSend = event Sent }
+                , composer =
+                    Ui.Chat.composer
+                        { draft = model.draft
+                        , model = drawn.modelChip (case model.pane of
+                            Showing shown ->
+                                Just shown.session
+
+                            _ ->
+                                Nothing
+                          )
+                        , picker = drawn.modelPicker
+                        , onInput = \text -> event (Wrote text)
+                        , onSend = event Sent
+                        }
                 }
         }
     ]

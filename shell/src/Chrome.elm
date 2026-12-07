@@ -280,6 +280,7 @@ type alias HomeParts msg =
     , decisions : List HomeScreen.Decision
     , project : Maybe String
     , draft : String
+    , modelChip : String -> Html msg
     , app : Maybe { key : String, surface : Maybe String, title : String }
     , chats : List (Html msg)
     , screen : Springboard.Screen
@@ -3187,6 +3188,7 @@ view handlers parts arrangement current desktop =
                                     ]
                                 )
                         , draft = found.draft
+                        , modelChip = found.modelChip
                         , app = found.app
                         , chats = found.chats
                         , working = found.working

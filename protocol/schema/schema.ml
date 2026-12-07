@@ -109,6 +109,16 @@ let protocol =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry")) ];
         };
         {
+          name = "project_models";
+          fields =
+            [
+              field "default_label" (Option String);
+              field "default_choice" (Option (Variant "configured_model"));
+              field "profiles" (List (Variant "configured_model"));
+              field "anthropic_key" (Variant "model_key");
+            ];
+        };
+        {
           name = "layout_sheet";
           fields =
             [
@@ -284,6 +294,17 @@ let protocol =
               case "integration_failed" [ field "module_name" String; field "integration" String; field "report" String ];
             ];
         };
+        {
+          name = "configured_model";
+          cases =
+            [
+              case "codex_model" [ field "model" String; field "effort" String ];
+              case "claude_model" [ field "model" String ];
+              case "anthropic_model" [ field "model" String ];
+              case "replay_model" [ field "script" String ];
+            ];
+        };
+        { name = "model_key"; cases = [ case "key_available" []; case "key_required" [] ] };
         {
           name = "model_setup";
           cases =
@@ -1442,6 +1463,9 @@ let protocol =
         };
         { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "chat.say"; fields = [ field "text" String; field "session" (Option (Variant "session_ref")) ] };
+        { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
+        { kind = "chat.model"; fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ] };
         { kind = "display.attach"; fields = [ field "surfaces" (List (Record "held")) ] };
         { kind = "display.acks"; fields = [ field "acks" (List (Record "painted")) ] };
         { kind = "surface.visibility"; fields = [ field "surface" (Id "widget"); field "visibility" (Variant "visibility") ] };
@@ -1521,6 +1545,21 @@ let protocol =
         };
         { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "chat.opened"; fields = [ field "session" (Variant "session_ref") ] };
+        {
+          kind = "model.settings_read";
+          fields =
+            [
+              field "settings" (Record "project_models");
+              field "session" (Option (Variant "session_ref"));
+              field "choice" (Option (Variant "configured_model"));
+            ];
+        };
+        { kind = "model.configured"; fields = [ field "settings" (Record "project_models") ] };
+        {
+          kind = "chat.model_changed";
+          fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ];
+        };
+        { kind = "model.settings_refused"; fields = [ field "reason" String ] };
         { kind = "conversation.recorded"; fields = [ field "conversation" (Id "conversation"); field "event" Json ] };
         { kind = "arrangement.loaded"; fields = [ field "sheets" (List (Record "layout_sheet")); field "documents" (Option (Record "tab_documents")) ] };
         { kind = "layout.saved"; fields = [ field "pack" String; field "name" String; field "path" String ] };

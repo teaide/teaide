@@ -582,6 +582,21 @@ let reached t ~ask ~allow ~step ~host ~path ~access =
 
 let stepped model chosen = Option.fold ~none:model ~some:(Model.named model) chosen
 
+let conversation items =
+  List.find_map
+    (fun (item : Protocol.context_item) ->
+      match item.source with
+      | Of_conversation { conversation } -> Some (Protocol.Thread_session { conversation })
+      | _ -> None)
+    items
+
+let model_session t goal =
+  List.find_map
+    (fun (event : Protocol.event) ->
+      match event.body with Goal_contexted context when context.goal = goal -> conversation context.items | _ -> None)
+    (Log.since t.log 0)
+  |> Option.value ~default:(Protocol.Goal_session { goal })
+
 let usable t (settings : Sessions.Settings.t) =
   List.filter
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
@@ -595,8 +610,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   let apis = usable t run.settings in
   let steer = { goal = run.goal; channels = Kernel.Channels.make (); unread = ref 0 } in
   let fault = ref None and step = ref None and span = ref None and staged = ref None in
-  let model =
-    stepped run.model
+  let tuning =
       (match cue with
       | Model.Planning _ -> run.settings.tuning.steps.planner
       | Doing _ -> run.settings.tuning.steps.part
@@ -604,6 +618,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       | Arranging _ | Resolving _ -> run.settings.tuning.steps.arranger
       | Asking _ | Critiquing _ -> None)
   in
+  let model = stepped run.model tuning in
   let seen = ref [] and ruled = ref [] in
   let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None and mending = ref `Working in
@@ -1252,8 +1267,26 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
         Job.kill own report;
         own
   in
+  let session = model_session t goal in
   let metered agent own model =
-    Servers.Meter.metered model own
+    let select cue =
+      Option.map
+        (function
+          | `Chat selected -> selected
+          | `Project current ->
+              (match (opening, settings.model) with
+              | `Followed { chosen = Some name; _ }, _ | _, Named name -> Model.named current name
+              | _, Project_model ->
+                  stepped current
+                    (match cue with
+                    | Model.Planning _ -> settings.tuning.steps.planner
+                    | Doing _ -> settings.tuning.steps.part
+                    | Widget _ -> settings.tuning.steps.maker
+                    | Arranging _ | Resolving _ -> settings.tuning.steps.arranger
+                    | Asking _ | Critiquing _ -> None)))
+        (Model.turn_selection ~project:t.project session)
+    in
+    Servers.Meter.metered ~select model own
       ~charged:(fun ({ usage; counted; thinking; seconds; cue; model } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written and before = !spent in
         spent := before + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
@@ -2128,7 +2161,7 @@ let start t ~context ~by text =
       | Unclear -> ());
       launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
       goal)
-    (match (Model.read ~project:t.project, summons) with
+    (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
     | Ok model, _ -> Ok model
     | Error _, Some _ -> Ok Model.absent
     | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
@@ -2149,7 +2182,7 @@ let continue_goal t ~by goal ~budget =
         (fun model ->
           append t (Goal_budget_raised { goal; previous = raised.from.budget; budget; by });
           launch t ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project)))
+        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal)))))
 
 let stop_goal t (Protocol.Goal_id key as goal) =
   Result.map_error (fun () -> Protocol.Goal_not_running { goal }) (stopped t.goals key Person_stopped)
@@ -2332,7 +2365,7 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
           launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
-        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
+        (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal))))
 
 let send t ~by ~author ~context ~to_ ~mixed text =
   let events = Log.since t.log 0 in
@@ -2584,6 +2617,7 @@ type thread = { conversation : Protocol.conversation_id; turn : string }
 type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
 
 let ask t ~thread ~recalled ~context text =
+  let session = Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread in
   Result.map
     (fun model ->
       let question = Protocol.Question_id (fresh t "k") in
@@ -2650,7 +2684,11 @@ let ask t ~thread ~recalled ~context text =
               let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps in
               Lwt.bind
                 (Lwt.bind (Lazy.force stable) (fun map ->
-                     Servers.Meter.turn meter ~cue:(Asking { question = text }) ~stable:(String.concat "\n\n" (Option.to_list map @ [ system ])) ~system:briefing history))
+                     let model =
+                       Option.map (function `Chat model | `Project model -> model)
+                         (Option.bind session (Model.turn_selection ~project:t.project))
+                     in
+                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:(String.concat "\n\n" (Option.to_list map @ [ system ])) ~system:briefing history))
                 (function
                 | Ok reply -> Lwt.return_ok reply
                 | Error (`Model (problem : Protocol.model_fault)) ->
@@ -2727,4 +2765,4 @@ let ask t ~thread ~recalled ~context text =
             in
             append t (Question_failed { question; fault });
             Error fault ))
-    (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read ~project:t.project))
+    (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project session))
