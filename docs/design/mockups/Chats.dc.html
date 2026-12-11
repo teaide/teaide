@@ -397,7 +397,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 <p class="delivery-current"><span class="spin" aria-hidden="true"></span>{{ deliveryStatus }}</p>
 <sc-if value="{{ deliveryHasQueue }}"><section class="delivery-queue" aria-label="Message queue">
-<h2>{{ deliveryQueueTitle }}</h2>
+<div style="display:flex;align-items:center;justify-content:space-between;gap:12px"><h2>{{ deliveryQueueTitle }}</h2><button type="button" style="background:none;border:0;padding:0;color:#78a9ff;font:inherit;cursor:pointer">Send now</button></div>
 <ol><sc-for list="{{ deliveryQueue }}" as="message"><li>{{ message.text }}</li></sc-for></ol>
 </section></sc-if>
 <div class="delivery-composer">

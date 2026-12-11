@@ -548,6 +548,11 @@
 .ch-composer { position: relative; inset: auto; padding: 0 0 16px; }
 .ch-model,.ch-queued { inline-size: var(--ch-measure); }
 .ch-queued { box-sizing: border-box; background: #262626; border-radius: 10px; padding: 10px 14px; font-size: 14px; }
+.ch-queued-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ch-send-now { background: none; border: 0; padding: 0; color: #78a9ff; font: inherit; cursor: pointer; }
+.ch-send-now:hover { color: #a6c8ff; }
+.ch-send-now:focus-visible { outline: 2px solid #ffffff; outline-offset: 2px; }
+@media (pointer: coarse) { .ch-send-now { min-block-size: 44px; } }
 .ch-queued ol { margin: 4px 0 0; padding: 0; list-style: none; max-block-size: 100px; overflow: auto; }
 .ch-queued li { padding-block: 6px; border-block-start: 1px solid var(--wb-line, #393939); overflow-wrap: anywhere; }
 .ch-queued li > code { display: block; padding-inline: 8px; color: #c6c6c6; font-size: 12px; }

@@ -715,13 +715,16 @@ composer :
     -> Html msg
 composer field =
     let
-        queued messages =
+        queued sendNow messages =
             if List.isEmpty messages then
                 []
 
             else
                 [ Html.section [ class "ch-queued", attribute "aria-label" "Message queue" ]
-                    [ Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
+                    [ Html.div [ class "ch-queued-head" ]
+                        (Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
+                            :: Maybe.withDefault [] (Maybe.map (\send -> [ Html.button [ class "ch-send-now", attribute "type" "button", Html.Events.onClick send ] [ Html.text "Send now" ] ]) sendNow)
+                        )
                     , Html.ol [] (List.map (\text -> Html.li [] [ Html.text text ]) messages)
                     ]
                 ]
@@ -732,10 +735,10 @@ composer field =
                     []
 
                 WaitingQueue texts ->
-                    queued texts
+                    queued Nothing texts
 
                 DuringWork working ->
-                    queued working.queued
+                    queued (Just working.send) working.queued
 
         enter =
             case field.delivery of
