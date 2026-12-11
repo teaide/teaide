@@ -88,11 +88,11 @@ type Chosen
     | RunsElsewhere
 
 
-{-| The Change menu under the composer: closed, with what opens it, or open with the checkouts, a new worktree, and what closes it.
+{-| The Change menu under the composer: closed, with what opens it, or open with the checkouts, a new worktree where the project has git, and what closes it.
 -}
 type Change msg
     = MenuClosed msg
-    | MenuOpen { picks : List (Pick msg), worktree : { detail : String, onPick : msg }, close : msg }
+    | MenuOpen { picks : List (Pick msg), worktree : Maybe { detail : String, onPick : msg }, close : msg }
 
 
 {-| The mark of the model that answered a chat last, or the plain chat glyph when it is not known.
@@ -159,7 +159,7 @@ type Turn msg
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
-    | Opened { text : String, go : Choice msg, stay : Choice msg }
+    | Opened { go : Choice msg, stay : Choice msg }
 
 
 view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
@@ -560,10 +560,7 @@ thread shown =
                     Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
 
                 Opened opened ->
-                    Html.div [ class "ch-agent", placed, attribute "data-opened" "" ]
-                        [ Html.p [] [ Html.text opened.text ]
-                        , Html.div [ class "ch-decision-actions" ] [ button "hs-primary" opened.go, button "hs-secondary" opened.stay ]
-                        ]
+                    Html.div [ class "ch-decision-actions", placed, attribute "data-opened" "" ] [ button "hs-primary" opened.go, button "hs-secondary" opened.stay ]
     in
     Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
         [ Html.div [ class "ch-head" ]
@@ -867,9 +864,15 @@ composer field =
                                     [ Html.strong [] [ Html.text pick.title ], Html.small [] [ Html.text pick.detail ] ]
                             )
                             opened.picks
-                            ++ [ Html.hr [] []
-                               , row "ch-menu-row" opened.worktree.onPick [ attribute "role" "menuitem" ] [ Html.strong [] [ Html.text "New worktree for this chat…" ], Html.small [] [ Html.text opened.worktree.detail ] ]
-                               ]
+                            ++ Maybe.withDefault []
+                                (Maybe.map
+                                    (\worktree ->
+                                        [ Html.hr [] []
+                                        , row "ch-menu-row" worktree.onPick [ attribute "role" "menuitem" ] [ Html.strong [] [ Html.text "New worktree for this chat…" ], Html.small [] [ Html.text worktree.detail ] ]
+                                        ]
+                                    )
+                                    opened.worktree
+                                )
                         )
                     ]
     in

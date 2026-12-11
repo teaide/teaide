@@ -244,7 +244,7 @@
 .ch-main { position: absolute; inset-block: 0; inset-inline: 320px 0; margin: 0; }
 .ch-head { display: none; }
 .ch-scroll { position: absolute; inset: 0 0 96px; overflow-y: auto; display: flex; flex-direction: column; }
-.ch-thread { margin-block-start: auto; inline-size: min(720px, calc(100% - 48px)); margin-inline: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 24px 0; }
+.ch-thread { inline-size: min(720px, calc(100% - 48px)); margin-inline: auto; box-sizing: border-box; display: flex; flex-direction: column; gap: 20px; padding: 24px 0; }
 .ch-you { align-self: flex-end; max-inline-size: 520px; margin: 0; padding: 10px 14px; background: #262626; color: #f4f4f4; border-radius: 14px; font-size: 15px; line-height: 22px; overflow-wrap: anywhere; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
 .ch-agent { margin: 0; font-size: 15px; line-height: 24px; color: #f4f4f4; overflow-wrap: anywhere; }
 .ch-agent :is(p, ul, ol, pre) { margin: 0 0 12px; }

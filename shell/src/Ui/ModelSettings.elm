@@ -434,16 +434,22 @@ chip event origin session model anchor =
                 Nothing ->
                     Ui.Os.glyph "bot"
 
-        scope =
+        trail =
             case ( origin, choice, defaultLabel model ) of
                 ( FromChats, Just _, _ ) ->
-                    [ Html.span [ class "ms-scope" ] [ Html.text "This chat" ] ]
+                    [ Html.span [ class "ms-scope hs-sr" ] [ Html.text "This chat" ] ]
 
                 ( FromChats, Nothing, Just _ ) ->
-                    [ Html.span [ class "ms-scope" ] [ Html.text "Project default" ] ]
+                    [ Html.span [ class "ms-scope hs-sr" ] [ Html.text "Project default" ] ]
 
-                _ ->
+                ( FromChats, Nothing, Nothing ) ->
                     []
+
+                ( FromHome, _, _ ) ->
+                    [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "›" ] ]
+
+                ( FromCommands, _, _ ) ->
+                    [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "⌄" ] ]
     in
     Html.button
         [ type_ "button"
@@ -451,7 +457,7 @@ chip event origin session model anchor =
         , id anchor
         , onClick (event (if origin == FromHome then Open FromHome else PickIn session))
         ]
-        ([ mark, Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
+        ([ mark, Html.text title ] ++ trail)
 
 
 form : (Event -> msg) -> Model -> Html msg
