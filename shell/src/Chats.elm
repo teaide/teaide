@@ -481,7 +481,7 @@ opened session model =
                     { seen | workspaceRequest = Just { session = session, text = text, from = 0 } }
 
                 ThreadSession _ ->
-                    { seen | pane = Showing { session = session, thread = Nothing, saying = saying } }
+                    { seen | pane = Showing { session = session, thread = Nothing, saying = saying }, workspaceRequest = Just { session = session, text = text, from = 0 } }
     in
     case model.pane of
         Fresh { saying } ->

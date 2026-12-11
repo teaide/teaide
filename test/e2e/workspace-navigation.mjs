@@ -111,7 +111,6 @@ try {
   assert.equal(events.some(event => event.kind === "widget.made"), false);
   console.log("A registered project opens in Chats and Back restores the source chat and draft.");
 
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
   await message.press("Enter");
@@ -119,7 +118,6 @@ try {
   await page.getByRole("button", { name: "Back to chat", exact: true }).click();
   await page.waitForURL(url => url.origin === sourceUrl.origin);
 
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   await page.locator("[data-chat-new]").click();
   await message.fill(editRequest);
   await message.press("Enter");
@@ -153,7 +151,6 @@ try {
     await phone.close();
   }
   console.log("A staged agent edit opens inline and in Review. Back restores the expanded diff and draft.");
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   const group = page.locator(".ch-list section").filter({ hasText: request }).first();
   assert.equal(await group.locator("h2 strong").innerText(), "source");
   await page.locator("[data-chat-new]").click();

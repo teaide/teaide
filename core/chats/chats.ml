@@ -275,7 +275,7 @@ let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
 let thread_goal t conversation =
-  Option.map (fun (g : goal) -> g.id) (List.nth_opt (List.rev (List.filter (fun (g : goal) -> g.owner = Some conversation) t.goals)) 0)
+  Option.map (fun (g : goal) -> g.id) (List.nth_opt (List.rev (List.filter (fun (g : goal) -> g.owner = Some conversation && g.course = Going) t.goals)) 0)
 
 let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
 
