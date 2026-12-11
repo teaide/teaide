@@ -1365,22 +1365,7 @@ view event drawn =
                     ]
 
                 ChatWorking working ->
-                    let
-                        step =
-                            Maybe.withDefault "Preparing the request" working.step
-
-                        stopping =
-                            case ( working.question, working.goal ) of
-                                ( Just question, _ ) ->
-                                    Ui.Chat.Reading { step = step, stop = event (StopQuestion question), stopLabel = "Stop answer" }
-
-                                ( Nothing, Just goal ) ->
-                                    Ui.Chat.Reading { step = step, stop = event (StopGoal goal), stopLabel = "Stop request" }
-
-                                ( Nothing, Nothing ) ->
-                                    Ui.Chat.Doing step
-                    in
-                    [ stopping ]
+                    [ Ui.Chat.Doing (Maybe.withDefault "Preparing the request" working.step) ]
 
                 ChatDone ->
                     []
@@ -1764,8 +1749,21 @@ view event drawn =
                                                         List.map .text (Maybe.withDefault [] thread.queued)
                                                 in
                                                 case thread.state of
-                                                    ChatWorking _ ->
-                                                        Ui.Chat.DuringWork queued (event (Sent Protocol.SendNow))
+                                                    ChatWorking working ->
+                                                        Ui.Chat.DuringWork
+                                                            { queued = queued
+                                                            , send = event (Sent Protocol.SendNow)
+                                                            , stop =
+                                                                case ( working.question, working.goal ) of
+                                                                    ( Just question, _ ) ->
+                                                                        Just (event (StopQuestion question))
+
+                                                                    ( Nothing, Just goal ) ->
+                                                                        Just (event (StopGoal goal))
+
+                                                                    ( Nothing, Nothing ) ->
+                                                                        Nothing
+                                                            }
 
                                                     _ ->
                                                         Ui.Chat.WaitingQueue queued

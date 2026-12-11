@@ -456,6 +456,23 @@ let () =
           in
           (not (List.mem (Protocol.Chat_answered { text = question }) (entries asked)))
           && adjacent (entries (asked @ [ Decision_answered { decision; choice } ])));
+      Test.make ~name:"chats: the live line never repeats the model's words, nor a step the model has spoken after"
+        ~count:(Pbt.count 200)
+        Gen.(
+          triple (int_range 0 3)
+            (string_size ~gen:(oneof_list [ 'f'; 'o'; 'u'; 'n'; 'd'; ' ' ]) (int_range 1 20))
+            (oneof_list [ `Said_then_step; `Step_then_spoken; `Step_alone ]))
+        (fun (g, words, order) ->
+          let at seq body : Protocol.event = { seq; ts = 6000. +. float_of_int seq; session = Session_id "s"; body } in
+          let said turn text = Protocol.Agent_message { agent = agent 1; turn; text } and stepped = Protocol.Agent_step { agent = agent 1; step = 1; description = words } in
+          let body =
+            [ Protocol.Goal_created { goal = goal g; text = "open sqlgg project" }; Agent_spawned { agent = agent 1; goal = goal g; parent = None; task = "t"; title = None; role = None } ]
+            @ (match order with `Said_then_step -> [ said 1 words; stepped ] | `Step_then_spoken -> [ stepped; said 2 "Opening" ] | `Step_alone -> [ stepped ])
+          in
+          match (order, Option.map (fun (shown : Protocol.chat_thread) -> shown.state) (Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal g }))) with
+          | (`Said_then_step | `Step_then_spoken), Some (Chat_working { step = Some step; _ }) -> step <> words
+          | `Step_alone, Some (Chat_working { step = Some step; _ }) -> step = words
+          | _, _ -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in

@@ -258,8 +258,37 @@ label choice =
 
                 ReplayModel _ ->
                     "Replay"
+
+        capital word =
+            String.toUpper (String.left 1 word) ++ String.dropLeft 1 word
+
+        number part =
+            not (String.isEmpty part) && String.all Char.isDigit part
+
+        spoken =
+            case String.split "-" (Maybe.withDefault name_ (List.head (String.split "[" name_))) of
+                [ word ] ->
+                    if String.all Char.isAlpha word && List.member (provider choice) [ Claude, Anthropic ] then
+                        Maybe.withDefault ("Claude " ++ capital word) (List.head (List.filter (String.contains (" " ++ capital word ++ " ")) (List.map Tuple.second (models Claude))))
+
+                    else
+                        name_
+
+                "claude" :: kind :: major :: rest ->
+                    if String.all Char.isAlpha kind && number major then
+                        "Claude "
+                            ++ capital kind
+                            ++ " "
+                            ++ major
+                            ++ Maybe.withDefault "" (Maybe.andThen (\minor -> if number minor && String.length minor <= 2 then Just ("." ++ minor) else Nothing) (List.head rest))
+
+                    else
+                        name_
+
+                _ ->
+                    name_
     in
-    Maybe.withDefault name_ (List.head (List.filterMap (\( key, words ) -> if key == name_ then Just words else Nothing) (models (provider choice))))
+    Maybe.withDefault spoken (List.head (List.filterMap (\( key, words ) -> if key == name_ then Just words else Nothing) (models (provider choice))))
 
 
 named : String -> ConfiguredModel -> ConfiguredModel

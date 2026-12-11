@@ -96,6 +96,13 @@ replay.goals.unshift({
   { reply: navigationProgram(`    Node.openProject { path = "${navigationMissing}" }`) },
   { reply: ["```json", JSON.stringify({ target: "project", no_work: navigationFailed }), "```"] }],
 });
+replay.filings = [
+  "Fix the posts API crash again: the Prisma migration broke it",
+  "make a 2048 widget for the IDE",
+  "Make a widget for the queue scenario",
+  forecastRequest,
+  navigationExample,
+].map((words) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }));
 writeFileSync(titledReplay, JSON.stringify(replay));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: titledReplay }));
 execFileSync("node", [join(root, "demo/agents/threads.mjs"), taxonomyReplay, project], { env: { ...process.env, TEAIDE_NAME: "Owen" } });
@@ -316,10 +323,18 @@ await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("textarea.ch-wide").press("Enter");
 await page.getByText(/Waiting for the model to draft the widget/).waitFor();
-check("while the agent works, the composer says it hears you at its next step", await settled(() => document.querySelector("textarea.ch-wide")?.placeholder === "Tell the agent something. It hears you at its next step." && document.querySelector("textarea.ch-narrow")?.placeholder === "Tell the agent something…", null, 10000), await page.evaluate(() => document.querySelector("textarea.ch-wide")?.placeholder));
+check("while the agent works, the composer keeps its words and its place, and Send becomes Stop", await settled(() => {
+  const send = document.querySelector(".ch-composer .ch-send");
+  return /^Message /.test(document.querySelector("textarea.ch-wide")?.placeholder ?? "") && send?.getAttribute("aria-label") === "Stop" && getComputedStyle(send).backgroundColor === "rgb(57, 57, 57)" &&
+    !document.querySelector(".ch-send-now, .ch-shortcut, .ch-live button");
+}, null, 10000), await page.evaluate(() => document.querySelector("textarea.ch-wide")?.placeholder));
 const correction = "Keep the layout compact.";
 await page.locator("textarea.ch-wide").fill(correction);
-await page.getByRole("button", { name: "Send now", exact: true }).click();
+await page.locator("textarea.ch-wide").press("Enter");
+const heldBack = page.getByRole("region", { name: "Message queue" }).getByText(correction, { exact: true });
+const heard = page.locator(".ch-thread .ch-you").filter({ hasText: correction });
+await heldBack.or(heard).first().waitFor();
+if (await heldBack.isVisible()) await page.locator("textarea.ch-wide").press("Enter");
 check("a correction during a widget build appears as a chat message", await page.locator(".ch-thread .ch-you").filter({ hasText: correction }).waitFor().then(() => true, () => false));
 check("a widget asked for in a chat is made there: G's widget card with Pin to home", await settled(() => /Pin to home/.test(document.querySelector('.ch-thread .ch-made[data-made="Game2048"] .ch-pin')?.textContent ?? ""), null, 120000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
 const makerPrompts = readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));

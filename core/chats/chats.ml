@@ -319,11 +319,18 @@ let goal_part t (g : goal) =
       | Ended { ending = Stopped; at } -> { state = Chat_idle; at }
       | Ended { at; _ } -> { state = Chat_failed; at }
       | Going ->
+          let live (a : agent) step at =
+            Option.value ~default:step
+              (List.find_map
+                 (fun (item : item) ->
+                   match item.said with Message said when said.agent = a.id && (said.text = step || item.at > at) -> Some "Working" | _ -> None)
+                 g.items)
+          in
           List.fold_left
             (fun latest (a : agent) ->
               match (a.phase, latest) with
               | Working { at; _ }, { state = Chat_working { step = Some _; _ }; at = newest } when at < newest -> latest
-              | Working { step; at }, _ -> { state = Chat_working { step = Some step; question = None; goal = Some g.id }; at }
+              | Working { step; at }, _ -> { state = Chat_working { step = Some (live a step at); question = None; goal = Some g.id }; at }
               | (Spawned | Settled), _ -> latest)
             { state = Chat_working { step = None; question = None; goal = Some g.id }; at = g.touched }
             mine)

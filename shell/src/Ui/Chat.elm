@@ -29,7 +29,7 @@ type Panel
 type Delivery msg
     = Ordinary
     | WaitingQueue (List String)
-    | DuringWork (List String) msg
+    | DuringWork { queued : List String, send : msg, stop : Maybe msg }
 
 
 {-| Chats show a status while work is active, waiting for the person, or failed.
@@ -146,7 +146,6 @@ type Turn msg
     = You { text : String, attached : List Attached }
     | Acted Action
     | Doing String
-    | Reading { step : String, stop : msg, stopLabel : String }
     | Stopped
     | Broke String
     | Answer (Html msg)
@@ -366,9 +365,6 @@ thread shown =
             , Html.span [ class "ch-act-out" ] [ Html.text (" — " ++ result) ]
             ]
 
-        live words stop =
-            Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
-                (Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] [] :: Html.text words :: stop)
 
         drawn at turn =
             let
@@ -408,11 +404,8 @@ thread shown =
                             ]
 
                 Doing step ->
-                    live step []
-
-                Reading reading ->
-                    live reading.step
-                        [ Html.button [ attribute "type" "button", class "hs-secondary ch-stop", attribute "aria-label" reading.stopLabel, Html.Events.onClick reading.stop ] [ Html.text "Stop" ] ]
+                    Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
+                        [ Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] [], Html.text step ]
 
                 Stopped ->
                     Html.p [ class "ch-act", placed ] [ Html.text "Stopped" ]
@@ -660,22 +653,14 @@ composer field =
                 WaitingQueue texts ->
                     queued texts
 
-                DuringWork texts _ ->
-                    queued texts
-
-        immediate =
-            case field.delivery of
-                DuringWork texts send ->
-                    [ Html.button [ class "hs-secondary ch-send-now", attribute "type" "button", Html.Attributes.disabled (List.isEmpty texts && String.isEmpty (String.trim field.draft)), Html.Events.onClick send ] [ Html.text "Send now" ] ]
-
-                _ ->
-                    []
+                DuringWork working ->
+                    queued working.queued
 
         enter =
             case field.delivery of
-                DuringWork _ send ->
+                DuringWork working ->
                     if String.isEmpty (String.trim field.draft) && List.isEmpty field.attached then
-                        send
+                        working.send
 
                     else
                         field.onSend
@@ -777,23 +762,30 @@ composer field =
                 []
             ]
 
-        ( wide, narrow ) =
+        placeholder =
+            case field.runs of
+                Unfiled ->
+                    "Ask anything, or say what to work on…"
+
+                Placed { checkout, name } ->
+                    case checkout of
+                        Scratch ->
+                            "Ask anything…"
+
+                        _ ->
+                            "Message " ++ name ++ "…"
+
+        sending =
             case field.delivery of
-                DuringWork _ _ ->
-                    ( "Tell the agent something. It hears you at its next step.", "Tell the agent something…" )
+                DuringWork { stop } ->
+                    Maybe.map
+                        (\halt ->
+                            Html.button [ class "ch-send", attribute "type" "button", attribute "aria-label" "Stop", attribute "data-stop" "", Html.Events.onClick halt ] [ Ui.Os.glyph "stop--filled--alt" ]
+                        )
+                        stop
 
                 _ ->
-                    case field.runs of
-                        Unfiled ->
-                            ( "Ask anything, or say what to work on…", "Ask anything, or say what to work on…" )
-
-                        Placed { checkout, name } ->
-                            case checkout of
-                                Scratch ->
-                                    ( "Ask anything…", "Ask anything…" )
-
-                                _ ->
-                                    ( "Message " ++ name ++ "…", "Message " ++ name ++ "…" )
+                    Nothing
 
         runsLine =
             case field.runs of
@@ -881,35 +873,29 @@ composer field =
             ++ [ Html.node "x-chat-attach"
                     [ class "ch-box", Html.Events.on "chat-attached" attaching ]
                     (thumbs
-                        ++ List.concatMap typed [ ( "ch-say", wide, "wide" ), ( "ch-say-phone", narrow, "narrow" ) ]
+                        ++ List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ]
                         ++ [ Html.div [ class "ch-tools" ]
                                 ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
                                  , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
                                  , recorder
                                  , Html.span [ class "ch-tools-gap" ] []
                                  , Html.div [ class "ch-model" ] [ field.model, field.picker ]
+                                 , Maybe.withDefault
+                                    (Html.button
+                                        [ class "ch-send"
+                                        , attribute "type" "button"
+                                        , attribute "aria-label" "Send"
+                                        , Html.Attributes.disabled (String.isEmpty (String.trim field.draft))
+                                        , Html.Events.onClick field.onSend
+                                        ]
+                                        [ Ui.Os.glyph "send" ]
+                                    )
+                                    sending
                                  ]
-                                    ++ immediate
-                                    ++ [ Html.button
-                                            [ class "ch-send"
-                                            , attribute "type" "button"
-                                            , attribute "aria-label" "Send"
-                                            , Html.Attributes.disabled (String.isEmpty (String.trim field.draft))
-                                            , Html.Events.onClick field.onSend
-                                            ]
-                                            [ Ui.Os.glyph "send" ]
-                                       ]
                                 )
                            ]
                     )
                ]
-            ++ (case field.delivery of
-                    DuringWork _ _ ->
-                        [ Html.small [ class "ch-shortcut" ] [ Html.text "Enter queues a message. Press Enter again or use Send now to send it." ] ]
-
-                    _ ->
-                        []
-               )
             ++ [ Html.div [ class "ch-runs" ] (Html.span [] [ Html.text runsLine ] :: Maybe.withDefault [] (Maybe.map menu field.change)) ]
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ]) field.refusal)
         )
