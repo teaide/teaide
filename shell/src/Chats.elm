@@ -1,4 +1,4 @@
-module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, back, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, togglePanel, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, back, place, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, togglePanel, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
 
 {-| The Chats app (the mock-ups G and the phone): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), each with its icon and word, and the chat picked in a column in the middle as the core reads it (`agents.chat`): the person's turns as bubbles, the answers as text, the steps done as one line, the step being taken live, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom whose words the core routes (a question to Ask, anything else as the command line routes it). What stops a chat from starting is said in place, with the way out. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -390,6 +390,19 @@ takeWorkspace model =
 back : Model -> Model
 back model =
     { model | pane = Unpicked }
+
+
+place : Model -> Maybe SessionRef
+place model =
+    case model.pane of
+        Showing shown ->
+            Just shown.session
+
+        Unpicked ->
+            Nothing
+
+        Fresh _ ->
+            Nothing
 
 
 modelReady : Model -> Model

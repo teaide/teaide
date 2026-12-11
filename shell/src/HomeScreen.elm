@@ -48,6 +48,7 @@ view :
         , held : System.Queue (Ui.Os.Notice msg)
         , stop : String -> msg
         , more : msg
+        , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -509,6 +510,7 @@ view config drawn =
                                             )
                                         )
                                 }
+                , history = drawn.history
                 , onHome = event Start.WentHome
                 , onSwitch = event (Start.Switched 1)
                 }
@@ -520,6 +522,7 @@ view config drawn =
 
                         _ ->
                             banner
+                , history = drawn.history
                 , body = Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface)
                 }
             ]

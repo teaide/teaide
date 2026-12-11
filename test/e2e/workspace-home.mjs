@@ -699,6 +699,52 @@ for (const [width, height] of [
   await view.close();
 }
 
+// back and forward in the app bar: the editor's history, every file it showed, each where the cursor was
+{
+  const view = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`history: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  const open = (path, line) => tab.evaluate(([path, line]) => document.querySelector(".app").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path, line, column: 1 }, bubbles: true })), [path, line]);
+  const at = (expected) =>
+    tab
+      .waitForFunction(
+        (expected) => {
+          const editor = [...document.querySelectorAll('.wb-layer > [data-placed="here"] .code-editor[data-path]')].find((found) => found.getBoundingClientRect().width > 0);
+          const view = editor?.querySelector(".cm-content")?.cmTile?.root?.view;
+          return !!view && `${editor.dataset.path}:${view.state.doc.lineAt(view.state.selection.main.head).number}` === expected;
+        },
+        expected,
+        { timeout: 15000 },
+      )
+      .then(() => true, () => false);
+  await open("app/api/posts/route.ts", 14);
+  const first = await at("app/api/posts/route.ts:14");
+  await tab.waitForTimeout(400);
+  const disabled = await tab.evaluate(() => document.querySelector('.hs-appbar [data-step="forward"]')?.disabled ?? null);
+  await open("package.json", 3);
+  const second = await at("package.json:3");
+  await tab.waitForTimeout(400);
+  await tab.locator('.hs-appbar [data-step="back"]').click();
+  const back = await at("app/api/posts/route.ts:14");
+  await tab.locator('.hs-appbar [data-step="forward"]').click();
+  const forward = await at("package.json:3");
+  await tab.locator(".hs-appbar-title").click();
+  await tab.keyboard.press("Meta+BracketLeft");
+  const keyedBack = await at("app/api/posts/route.ts:14");
+  await tab.locator(".hs-appbar-title").click();
+  await tab.keyboard.press("Meta+BracketRight");
+  const keyedForward = await at("package.json:3");
+  check(
+    "the app bar's ‹ › walk the editor's history: Back returns to the first file at its line, Forward to the second, ⌘[ and ⌘] step too; › is off with nowhere to go",
+    first && second && back && forward && keyedBack && keyedForward && disabled === true,
+    `${first} ${second} back ${back} forward ${forward} ⌘[ ${keyedBack} ⌘] ${keyedForward} forward-off ${disabled}`,
+  );
+  if (shots) await tab.screenshot({ path: join(shots, "history-1440.png") });
+  await view.close();
+}
+
 // Exercise the typed delivery command independently of the draft composer.
 await page.bringToFront();
 await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});

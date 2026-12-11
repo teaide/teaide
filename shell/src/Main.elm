@@ -51,6 +51,7 @@ import Portal exposing (Edits(..), File(..), Portal)
 import Presets
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
+import Visits exposing (Visits)
 import Review
 import Springboard
 import System
@@ -516,6 +517,8 @@ type alias Model =
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , trail : List Spot
+    , fileVisits : Visits { path : String, line : Int }
+    , chatVisits : Visits (Maybe Protocol.SessionRef)
     , clock : Clock
     }
 
@@ -601,6 +604,7 @@ type Msg
     | Permitted Notices.Permission
     | Clicked Notices.Target
     | MovedBack String
+    | Stepped Way
     | MoveSeen String
     | ChatOpened String
     | Completed String
@@ -739,8 +743,25 @@ main =
             else
                 { model | composing = composing reads }
 
-        observed before ( watched, issued ) =
+        observed before ( moved, issued ) =
             let
+                watched =
+                    { moved
+                        | fileVisits =
+                            Maybe.withDefault moved.fileVisits
+                                (Maybe.map
+                                    (\came ->
+                                        Visits.arrive .path
+                                            { left = Maybe.map (\path -> { path = path, line = Maybe.withDefault 1 (Code.cursorLine before.code) }) (Code.activePath before.code)
+                                            , came = { path = came, line = Maybe.withDefault 1 (Code.cursorLine moved.code) }
+                                            }
+                                            moved.fileVisits
+                                    )
+                                    (Code.activePath moved.code)
+                                )
+                        , chatVisits = Visits.arrive identity { left = Just (Chats.place before.chats), came = Chats.place moved.chats } moved.chatVisits
+                    }
+
                 changed =
                     case ( watched.place, watched.revealed, ( watched.arrangement, watched.mobile.screen ) ) of
                         ( OnWidgets, _, _ ) ->
@@ -1233,6 +1254,8 @@ main =
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , trail = []
+                  , fileVisits = Visits.none
+                  , chatVisits = Visits.none
                   , clock = Unstarted
                   }
                 , Cmd.none
@@ -3853,6 +3876,44 @@ update msg model =
 
         Pressing (Summon prefix) ->
             summoned prefix model
+
+        Stepped way ->
+            let
+                step now visits =
+                    case way of
+                        Earlier ->
+                            Visits.back now visits
+
+                        Later ->
+                            Visits.forward now visits
+            in
+            Maybe.withDefault
+                (case way of
+                    Earlier ->
+                        update (Pressing Back) model
+
+                    Later ->
+                        ( model, Cmd.none )
+                )
+                (Maybe.andThen
+                    (\walk ->
+                        case walk of
+                            ThroughFiles ->
+                                Maybe.andThen
+                                    (\path ->
+                                        Maybe.map
+                                            (\( target, visits ) -> update (OpenFile target.path (Just target.line) Nothing) { model | fileVisits = visits })
+                                            (step { path = path, line = Maybe.withDefault 1 (Code.cursorLine model.code) } model.fileVisits)
+                                    )
+                                    (Code.activePath model.code)
+
+                            ThroughChats ->
+                                Maybe.map
+                                    (\( target, visits ) -> update (FromChats (Maybe.withDefault Chats.Back (Maybe.map Chats.Picked target))) { model | chatVisits = visits })
+                                    (step (Chats.place model.chats) model.chatVisits)
+                    )
+                    (walkOf model)
+                )
 
         Pressing Back ->
             let
@@ -7156,6 +7217,40 @@ packView model name toasting =
                                                     (List.filterMap identity (List.indexedMap asked (Board.queue model.board)) ++ told ++ setAside)
                                             , stop = \key -> Ruled (Widget.StopGoal (String.dropLeft 6 key))
                                             , more = OpenQueue 0
+                                            , history =
+                                                let
+                                                    stepTo way =
+                                                        Maybe.andThen
+                                                            (\walk ->
+                                                                case walk of
+                                                                    ThroughFiles ->
+                                                                        Maybe.map (\target -> { label = Maybe.withDefault target.path (List.head (List.reverse (String.split "/" target.path))), onPress = Stepped way })
+                                                                            (case way of
+                                                                                Earlier ->
+                                                                                    Visits.earlier model.fileVisits
+
+                                                                                Later ->
+                                                                                    Visits.later model.fileVisits
+                                                                            )
+
+                                                                    ThroughChats ->
+                                                                        Maybe.map
+                                                                            (\target ->
+                                                                                { label = Maybe.withDefault "Chats" (Maybe.andThen (\session -> Maybe.map .title (List.head (List.filter (\row -> row.session == session) model.chats.rows))) target)
+                                                                                , onPress = Stepped way
+                                                                                }
+                                                                            )
+                                                                            (case way of
+                                                                                Earlier ->
+                                                                                    Visits.earlier model.chatVisits
+
+                                                                                Later ->
+                                                                                    Visits.later model.chatVisits
+                                                                            )
+                                                            )
+                                                            (walkOf model)
+                                                in
+                                                { back = stepTo Earlier, forward = stepTo Later }
                                             }
                                         )
                                         (homeShown model)
@@ -7660,6 +7755,41 @@ reached target model =
 
         Notices.OnQuestion key ->
             ( Maybe.withDefault closed (Maybe.map (\id -> { closed | overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }) (Ask.thread key model.questions)), Cmd.none )
+
+
+{-| Which way a step through an app's history goes: back to where it was, or forward again.
+-}
+type Way
+    = Earlier
+    | Later
+
+
+{-| Which history the app shown walks: the files the editor showed, or the chats.
+-}
+type Walk
+    = ThroughFiles
+    | ThroughChats
+
+
+walkOf : Model -> Maybe Walk
+walkOf model =
+    Maybe.andThen
+        (\showing ->
+            case showing of
+                Start.Showing "view:threads" ->
+                    Just ThroughChats
+
+                Start.Showing key ->
+                    if key == "view:explorer" || String.startsWith "tab:" key then
+                        Just ThroughFiles
+
+                    else
+                        Nothing
+
+                Start.Home ->
+                    Nothing
+        )
+        (homeShown model)
 
 
 {-| A widget's calls that wait for the person's yes, said on the widget itself, each with the way to its card.
@@ -9289,7 +9419,10 @@ hotkey keyboard overlay bound =
                         Decode.succeed Leave
 
                     ( Bare, "[", ( Command, Unshifted ) ) ->
-                        unhandled Back
+                        unhandled (Bound (Stepped Earlier))
+
+                    ( Bare, "]", ( Command, Unshifted ) ) ->
+                        unhandled (Bound (Stepped Later))
 
                     ( Bare, "escape", ( Plain, Unshifted ) ) ->
                         case press.target of
@@ -10159,6 +10292,7 @@ workbench model =
                                                 , ( "Give the agents a goal", "⌘I" )
                                                 , ( "Back to where you were", "Esc" )
                                                 , ( "Back, outside the editor", "⌘[" )
+                                                , ( "Forward in a Home app, outside the editor", "⌘]" )
                                                 , ( "This map", "⌘/" )
                                                 ]
                                             , group "In a diff"

@@ -1008,8 +1008,19 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
 appBar bar =
+    let
+        step glyph named direction shown =
+            Html.button
+                (class "hs-bar-button hs-bar-step"
+                    :: attribute "type" "button"
+                    :: attribute "data-step" direction
+                    :: Maybe.withDefault [ attribute "aria-label" named, attribute "disabled" "" ]
+                        (Maybe.map (\action -> [ attribute "aria-label" (named ++ ": " ++ action.label), Html.Events.onClick action.onPress ]) shown)
+                )
+                [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
+    in
     Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
         [ Html.span [ class "hs-appbar-lead" ]
             (Maybe.withDefault []
@@ -1019,6 +1030,7 @@ appBar bar =
                         , Html.text "Home"
                         ]
                    , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
+                   , Html.span [ class "hs-bar-steps" ] [ step "‹" "Back" "back" bar.history.back, step "›" "Forward" "forward" bar.history.forward ]
                    ]
             )
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
@@ -1050,10 +1062,32 @@ appBar bar =
         ]
 
 
-app : { banner : Maybe (Html msg), body : Body msg } -> Html msg
+app : { banner : Maybe (Html msg), history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, body : Body msg } -> Html msg
 app shown =
-    Html.div [ class "hs-app" ]
-        (Maybe.withDefault [] (Maybe.map List.singleton shown.banner)
+    Html.div
+        [ class "hs-app"
+        , Html.Events.preventDefaultOn "mouseup"
+            (Json.Decode.andThen
+                (\button ->
+                    Maybe.withDefault (Json.Decode.fail "no step that way")
+                        (Maybe.map (\action -> Json.Decode.succeed ( action.onPress, True ))
+                            (case button of
+                                3 ->
+                                    shown.history.back
+
+                                4 ->
+                                    shown.history.forward
+
+                                _ ->
+                                    Nothing
+                            )
+                        )
+                )
+                (Json.Decode.field "button" Json.Decode.int)
+            )
+        ]
+        (Maybe.withDefault [] (Maybe.map (\action -> [ Html.button [ class "hs-app-step", attribute "type" "button", attribute "data-step" "back", attribute "aria-label" ("Back: " ++ action.label), Html.Events.onClick action.onPress ] [ Html.text ("‹ " ++ action.label) ] ]) shown.history.back)
+            ++ Maybe.withDefault [] (Maybe.map List.singleton shown.banner)
             ++ (case shown.body of
                     Slot surface ->
                         [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
