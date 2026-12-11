@@ -715,6 +715,8 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible { outline: 2px 
 .ch-tools .ms-chip:hover { background: #393939; color: #f4f4f4; }
 .ch-tools .ms-picker { inset-inline: auto 0; }
 .ch-runs { position: relative; box-sizing: border-box; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; inline-size: var(--ch-measure); margin: 0; color: #a8a8a8; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.ch-list-head .ch-large { margin: 0; font-size: 16px; line-height: 24px; font-weight: 600; }
+.ch-list-head .ch-new { min-block-size: 32px; padding: 0 10px; border-radius: 8px; color: #c6c6c6; }
 .ch-list-empty { margin: 0; padding: 4px 8px 4px 24px; color: #8d8d8d; font-size: 13px; line-height: 18px; }
 .ch-change { all: unset; cursor: pointer; padding: 2px 4px; border-radius: 4px; color: #78a9ff; }
 .ch-change:hover { background: #262626; }

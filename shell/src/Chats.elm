@@ -1466,7 +1466,15 @@ view event drawn =
                         (\project ->
                             Maybe.map
                                 (\workspace ->
-                                    { workspace = { workspace | path = tilde project.folder }
+                                    { workspace =
+                                        { workspace
+                                            | path =
+                                                if project.kind == Protocol.GeneralProject then
+                                                    "no project"
+
+                                                else
+                                                    tilde project.folder
+                                        }
                                     , rows = List.map rowOf (List.filter (\row -> home row == Just project.key) model.rows)
                                     , onNew = event (StartedIn project.folder)
                                     }
