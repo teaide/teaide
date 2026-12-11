@@ -257,3 +257,25 @@ customElements.define(
     }
   },
 );
+
+// <x-band> is the system layer's banner. Over the home screen it publishes its lower edge as --hs-band on the home
+// screen, so the widget pages start below it and it covers no control; in an app it sits in the flow and says nothing.
+customElements.define(
+  "x-band",
+  class extends HTMLElement {
+    connectedCallback() {
+      this.home = this.parentElement?.classList.contains("hs-system-home") ? this.closest(".wb-home") : null;
+      if (!this.home || typeof ResizeObserver !== "function") return;
+      this.publish ??= () => this.home?.style.setProperty("--hs-band", `${Math.ceil(this.offsetTop + this.offsetHeight)}px`);
+      this.sizes ??= new ResizeObserver(this.publish);
+      this.sizes.observe(this);
+      addEventListener("resize", this.publish);
+    }
+    disconnectedCallback() {
+      this.sizes?.disconnect();
+      if (this.publish) removeEventListener("resize", this.publish);
+      this.home?.style.removeProperty("--hs-band");
+      this.home = null;
+    }
+  },
+);

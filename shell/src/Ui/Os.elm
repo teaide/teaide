@@ -317,8 +317,9 @@ held notice behind =
 
 banner : Notice msg -> Behind msg -> Html msg
 banner notice behind =
-    Html.section
+    Html.node "x-band"
         [ class "hs-banner"
+        , attribute "role" "region"
         , attribute "aria-label"
             (case notice.held of
                 Question ->
@@ -981,15 +982,17 @@ appBar bar =
         ]
 
 
-app : Body msg -> Html msg
-app body =
+app : { banner : Maybe (Html msg), body : Body msg } -> Html msg
+app shown =
     Html.div [ class "hs-app" ]
-        (case body of
-            Slot surface ->
-                [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
+        (Maybe.withDefault [] (Maybe.map List.singleton shown.banner)
+            ++ (case shown.body of
+                    Slot surface ->
+                        [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
 
-            Drawn drawn ->
-                drawn
+                    Drawn drawn ->
+                        [ Html.div [ class "hs-app-body" ] drawn ]
+               )
         )
 
 

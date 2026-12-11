@@ -182,7 +182,8 @@ const grid = await page.evaluate(() => {
   const cell = document.querySelector('.hs-cell[data-size="small"]').getBoundingClientRect();
   return [Math.round(box.width), Math.round(box.top), Math.round(box.left + box.width / 2), Math.round(cell.height)];
 });
-check("F's grid: 1104 wide at 208, centred, 132 px rows", JSON.stringify(grid) === JSON.stringify([1104, 208, 720, 132]), JSON.stringify(grid));
+const band = await page.evaluate(() => Math.round(document.querySelector(".hs-system-home .hs-banner")?.getBoundingClientRect().bottom ?? 0));
+check("F's grid: 1104 wide, centred, 132 px rows, at 208 or below the banner when one waits, never under it", grid[0] === 1104 && grid[2] === 720 && grid[3] === 132 && grid[1] === Math.max(208, band + 16), JSON.stringify([...grid, band]));
 await shoot("home-widgets-1440");
 await page.locator("body").click({ position: { x: 4, y: 450 } });
 await page.keyboard.press("ArrowLeft");
@@ -258,7 +259,7 @@ const overApp = await page.evaluate(() => {
   const bar = document.querySelector(".hs-appbar").getBoundingClientRect();
   return banner ? [Math.round(banner.top - bar.bottom), Math.round(innerWidth - banner.right)] : null;
 });
-check("inside an app the consent stays in the banner, under the app bar, never over its controls", JSON.stringify(overApp) === JSON.stringify([12, 16]), JSON.stringify(overApp));
+check("inside an app the consent is a strip under the app bar, in the app's flow: the app starts below it, never under it", JSON.stringify(overApp) === JSON.stringify([8, 16]) && (await page.evaluate(() => !!document.querySelector(".hs-app > .hs-banner + .hs-app-body"))), JSON.stringify(overApp));
 const caughtInApp = await intercepted();
 check("inside an app the system layer takes the pointer only inside its cards", caughtInApp.length === 0, caughtInApp.slice(0, 6).join("; "));
 await page.locator(".hs-appbar-live").click();
@@ -443,6 +444,24 @@ const widgetApp = async (tab, width, height) => {
   });
   check(`${width}×${height}: a widget app (QueryLab: two selects in a toolbar, an editor beside a second column) starts at the top under the bar, fits the width, and no two of its controls or texts overlap`, !app.missing && app.pieces >= 8 && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
   if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
+  const covered = await tab.evaluate(() => {
+    const banner = document.querySelector(".hs-app > .hs-banner")?.getBoundingClientRect();
+    if (!banner || banner.width === 0) return [];
+    const found = [];
+    const walk = (node) => {
+      for (const element of node.children) {
+        if (element.matches("cds-select, cds-button, cds-icon-button, button, x-editor, cds-textarea")) {
+          const box = element.getBoundingClientRect();
+          if (box.width > 0 && Math.min(box.right, banner.right) - Math.max(box.left, banner.left) > 0 && Math.min(box.bottom, banner.bottom) - Math.max(box.top, banner.top) > 0) found.push(element.tagName.toLowerCase());
+        }
+        if (element.shadowRoot) walk(element.shadowRoot);
+        walk(element);
+      }
+    };
+    walk(document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]'));
+    return found;
+  });
+  check(`${width}×${height}: the system banner covers none of the widget app's controls: the app starts below it`, covered.length === 0, covered.join(", "));
   if (width === 1440) {
     const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
     await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();

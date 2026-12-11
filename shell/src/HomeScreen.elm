@@ -362,6 +362,9 @@ view config drawn =
                     )
                 ]
 
+        banner =
+            Maybe.map (\( notice, behind ) -> Ui.Os.banner notice behind) front
+
         system =
             Ui.Os.system shown
                 (island
@@ -369,8 +372,11 @@ view config drawn =
                             ( Just _, Start.Unfolded ) ->
                                 [ Ui.Os.agents steered ]
 
-                            _ ->
-                                Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Ui.Os.banner notice behind ]) front)
+                            ( Just _, Start.Folded ) ->
+                                []
+
+                            ( Nothing, _ ) ->
+                                Maybe.withDefault [] (Maybe.map List.singleton banner)
                        )
                 )
 
@@ -485,7 +491,16 @@ view config drawn =
                             )
                         )
                 }
-            , Ui.Os.app (Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface))
+            , Ui.Os.app
+                { banner =
+                    case session.island of
+                        Start.Unfolded ->
+                            Nothing
+
+                        Start.Folded ->
+                            banner
+                , body = Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface)
+                }
             ]
     in
     { screen =
