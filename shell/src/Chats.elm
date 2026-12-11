@@ -448,16 +448,23 @@ startedIn folder model =
 landed : String -> Model -> Model
 landed folder model =
     let
+        movedThere entry =
+            case entry of
+                ChatMovedLine line ->
+                    Just line.into == List.head (List.reverse (String.split "/" folder))
+
+                _ ->
+                    False
+
         earlier =
             case model.pane of
                 Showing { thread } ->
-                    List.length (List.filter (\entry -> case entry of
-                                                    ChatSaid _ ->
-                                                        True
+                    case thread of
+                        Just shown ->
+                            shown.history == Protocol.SpokenChat && not (List.any movedThere shown.entries)
 
-                                                    _ ->
-                                                        False
-                                                ) (Maybe.withDefault [] (Maybe.map .entries thread))) > 1
+                        Nothing ->
+                            False
 
                 _ ->
                     False
@@ -1244,6 +1251,13 @@ view event drawn =
                     { verb = "Cloned"
                     , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
                     , result = tilde cloned.folder
+                    , output = ""
+                    }
+
+                Protocol.ActionOpened opened ->
+                    { verb = "Opened"
+                    , target = projectNamed opened.folder
+                    , result = tilde opened.folder
                     , output = ""
                     }
 

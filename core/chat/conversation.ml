@@ -52,11 +52,11 @@ let of_events first rest =
          (fun (event : Event.t) ->
            match event.change with
            | Turn { turn = Said _; _ } | Forked _ -> Some event.author
-           | Turn { turn = Answered _ | Unanswered _ | Moved _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
+           | Turn { turn = Answered _ | Unanswered _ | Moved _ | Acted _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
          events)
   in
   let said =
-    List.find_map (fun turn -> match turn.turn with Said { text; _ } -> Some text | Answered _ | Unanswered _ | Moved _ -> None) turns
+    List.find_map (fun turn -> match turn.turn with Said { text; _ } -> Some text | Answered _ | Unanswered _ | Moved _ | Acted _ -> None) turns
   in
   let headline text =
     let line = List.hd (String.split_on_char '\n' (String.trim text)) in

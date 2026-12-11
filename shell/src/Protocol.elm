@@ -455,12 +455,12 @@ chatAttachmentDecoder =
         (Decode.field "media" Decode.string)
 
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
-    Decode.map7
-        (\session title state entries queued place filing ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing })
+    Decode.map8
+        (\session title state entries queued place filing history ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing, history = history })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
@@ -468,6 +468,7 @@ chatThreadDecoder =
         (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
+        (Decode.field "history" chatHistoryDecoder)
 
 type alias ProjectModels =
     { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey }
@@ -2404,6 +2405,26 @@ chatMoverDecoder =
                         Decode.fail ("unknown chat_mover " ++ tag)
             )
 
+type ChatHistory
+    = FreshChat
+    | SpokenChat
+
+chatHistoryDecoder : Decode.Decoder ChatHistory
+chatHistoryDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "fresh" ->
+                        Decode.succeed FreshChat
+
+                    "spoken" ->
+                        Decode.succeed SpokenChat
+
+                    _ ->
+                        Decode.fail ("unknown chat_history " ++ tag)
+            )
+
 type ChatFiling
     = FilingKept
     | FilingArrived { from : String, fromKind : ProjectKind, by : ChatMover }
@@ -2753,6 +2774,7 @@ type ChatAction
     | ActionLooked { name : String, within : List String, found : List String }
     | ActionListed { path : String, folders : Int }
     | ActionCloned { url : String, folder : String }
+    | ActionOpened { folder : String }
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -2796,6 +2818,11 @@ chatActionDecoder =
                         Decode.map2
                             (\url folder -> ActionCloned { url = url, folder = folder })
                             (Decode.field "url" Decode.string)
+                            (Decode.field "folder" Decode.string)
+
+                    "opened" ->
+                        Decode.map
+                            (\folder -> ActionOpened { folder = folder })
                             (Decode.field "folder" Decode.string)
 
                     _ ->

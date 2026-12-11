@@ -370,7 +370,7 @@ let listed t { query; listing; worktree; branch; limit } =
       shown
   in
   let row (c : Chat.Conversation.t) =
-    let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ | Moved _ -> "" in
+    let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ | Moved _ | Acted _ -> "" in
     `Assoc
       ([
          ("id", `String (Chat.Ulid.to_string c.id));
@@ -482,7 +482,8 @@ let shown t conversation =
                 ("tokens", `Int tokens);
               ]
           | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", Protocol.question_fault_to_json fault) ]
-          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", Protocol.project_kind_to_json kind); ("by", Protocol.chat_mover_to_json by) ])
+          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", Protocol.project_kind_to_json kind); ("by", Protocol.chat_mover_to_json by) ]
+          | Acted action -> [ ("kind", `String "acted"); ("action", Protocol.chat_action_to_json action) ])
       in
       `Assoc
         ([
@@ -677,25 +678,28 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             | Born -> Filing_kept
             | Brought { by; _ } -> Filing_arrived { from = Projects.Project.key t.this; from_kind = Projects.Project.kind t.this; by }
           in
-          let* told =
+          let told =
             match arrival with
-            | Born -> Lwt.return_ok ()
+            | Born -> []
             | Brought { by; _ } ->
                 let assistant = Chat.Author.assistant ~model:"TeaIDE" in
-                kept t c.id
-                  (List.concat_map
-                     (fun (words, answer) ->
-                       let said = event t ~author:c.starter c.id (Turn { turn = Said { text = words; context = [] }; quoted = None }) in
-                       said
-                       :: Option.to_list
-                            (Option.map
-                               (fun text -> event t ~author:assistant c.id (Turn { turn = Answered { reply_to = said.id; text; sources = []; tokens = 0 }; quoted = None }))
-                               answer))
-                     (Chats.told (chats t) conversation)
-                  @ [
-                      event t ~author:c.starter c.id
-                        (Turn { turn = Moved { into = Projects.Project.name destination; kind = Projects.Project.kind destination; by }; quoted = None });
-                    ])
+                let turned author turn = event t ~author c.id (Turn { turn; quoted = None }) in
+                let _, lines =
+                  List.fold_left
+                    (fun (asked, lines) (told : Chats.told) ->
+                      match told with
+                      | Told_words text ->
+                          let said = turned c.starter (Said { text; context = [] }) in
+                          (said.Chat.Event.id, said :: lines)
+                      | Told_acted action -> (asked, turned assistant (Acted action) :: lines)
+                      | Told_answer text -> (asked, turned assistant (Answered { reply_to = asked; text; sources = []; tokens = 0 }) :: lines))
+                    (c.id, []) (Chats.told (chats t) conversation)
+                in
+                List.rev lines
+                @ [
+                    event t ~author:c.starter c.id
+                      (Turn { turn = Moved { into = Projects.Project.name destination; kind = Projects.Project.kind destination; by }; quoted = None });
+                  ]
           in
           let carried =
             List.fold_left
@@ -704,7 +708,7 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
                     Result.map_error
                       (fun (`Attachment error) -> Protocol.Attachment_refused { name = attachment.name; report = Attachments.explained error })
                       (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
-              told
+              (Ok ())
               (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
           in
           let carried =
@@ -718,7 +722,7 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             Result.bind carried (fun () ->
                 Result.map_error unwritable
                   (Chat.Store.deliver ~home
-                     (List.filter (fun (sent : Chat.Event.t) -> Some sent.id <> taken) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id))))
+                     (List.filter (fun (sent : Chat.Event.t) -> Some sent.id <> taken) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id) @ told)))
           in
           let abandoned (message : Projects.Places.message) report =
             Result.iter_error

@@ -125,7 +125,8 @@ let protocol =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry"));
               field "queued" (Option (List (Record "queued_chat_message")));
               field "place" (Option (Record "chat_location"));
-              field "filing" (Option (Variant "chat_filing")) ];
+              field "filing" (Option (Variant "chat_filing"));
+              field "history" (Variant "chat_history") ];
         };
         {
           name = "project_models";
@@ -547,6 +548,7 @@ let protocol =
           cases = [ named "repository" "repository_project" [ field "common" String ]; named "folder" "folder_project" []; named "general" "general_project" [] ];
         };
         { name = "chat_mover"; cases = [ named "model" "moved_by_model" []; named "person" "moved_by_person" [] ] };
+        { name = "chat_history"; cases = [ named "fresh" "fresh_chat" []; named "spoken" "spoken_chat" [] ] };
         {
           name = "chat_filing";
           cases =
@@ -627,6 +629,7 @@ let protocol =
               named "looked" "action_looked" [ field "name" String; field "within" (List String); field "found" (List String) ];
               named "listed" "action_listed" [ field "path" String; field "folders" Int ];
               named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
+              named "opened" "action_opened" [ field "folder" String ];
             ];
         };
         {

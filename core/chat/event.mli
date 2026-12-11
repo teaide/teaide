@@ -7,6 +7,7 @@ type turn =
   | Answered of { reply_to : Ulid.t; text : string; sources : Protocol.citation list; tokens : int }
   | Unanswered of { reply_to : Ulid.t; fault : Protocol.question_fault }
   | Moved of { into : string; kind : Protocol.project_kind; by : Protocol.chat_mover }  (** The chat went into the project named [into]. *)
+  | Acted of Protocol.chat_action  (** A line of work done in the project the chat came from, carried by a move. *)
 
 (** A worktree of the project, as a path relative to its main checkout (["."] for the checkout itself,
     [".teaide/worktrees/<name>"] for an agent's, never absolute), and the branch checked out there, if any. *)

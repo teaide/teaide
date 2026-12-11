@@ -349,7 +349,7 @@ let thread_standing t (c : Chat.Conversation.t) =
     | None ->
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }
           ~some:(fun (turn : Chat.Conversation.turn) ->
-            { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ | Moved _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
+            { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ | Moved _ | Acted _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
           (List.nth_opt (List.rev c.turns) 0)
   in
   let parts = own_part :: List.map (goal_part t) (owned t c) in
@@ -449,7 +449,7 @@ let shown t session =
                   match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with
                   | Question _, Follow _ -> Some asked
                   | (Question _ | Setting _ | Addressed _ | Follow _), _ -> None)
-              | Said _ | Answered _ | Unanswered _ | Moved _ -> None
+              | Said _ | Answered _ | Unanswered _ | Moved _ | Acted _ -> None
             in
             (at, Protocol.Chat_answered { text })
             ::
@@ -458,7 +458,8 @@ let shown t session =
                 Option.to_list (Option.map (fun asked -> (at, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
         | Unanswered { fault; _ } -> [ (at, Chat_unanswered { fault }) ]
-        | Moved { into; kind; by } -> [ (at, Chat_moved_line { into; kind; by }) ])
+        | Moved { into; kind; by } -> [ (at, Chat_moved_line { into; kind; by }) ]
+        | Acted action -> [ (at, Chat_acted { action }) ])
       c.turns
   in
   let gathered entries = List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) (entries @ failures)) in
@@ -480,6 +481,7 @@ let shown t session =
              queued;
              place = None;
              filing = None;
+             history = (match (c.turns, owned t c) with [], ([] | [ _ ]) -> Fresh_chat | _ :: _, _ | [], _ :: _ :: _ -> Spoken_chat);
            }
             : Protocol.chat_thread))
         (List.find_opt (fun c -> conversation c = id) t.threads)
@@ -487,15 +489,36 @@ let shown t session =
       Option.map
         (fun (g : goal) ->
           let { state; _ } = goal_part t g in
-          ({ session; title = g.text; state; entries = gathered (goal_entries g); queued; place = None; filing = None } : Protocol.chat_thread))
+          ({
+             session;
+             title = g.text;
+             state;
+             entries = gathered (goal_entries g);
+             queued;
+             place = None;
+             filing = None;
+             history = (match List.filter (fun (item : item) -> match item.said with Words _ -> true | _ -> false) g.items with [] | [ _ ] -> Fresh_chat | _ -> Spoken_chat);
+           }
+            : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))
 
+type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string
+
 let told t conversation =
-  List.filter_map
+  List.concat_map
     (fun (g : goal) ->
       match (g.owner = Some conversation, g.course) with
-      | true, Ended _ -> Some (g.text, List.find_map (fun (item : item) -> match item.said with Message { text; _ } | Summary text -> Some text | _ -> None) g.items)
-      | true, Going | false, (Going | Ended _) -> None)
+      | true, Ended _ ->
+          List.filter_map
+            (fun (item : item) ->
+              match item.said with
+              | Words { text; _ } -> Some (Told_words text)
+              | Acted action -> Some (Told_acted action)
+              | Workspaces { direct = Some folder; _ } -> Some (Told_acted (Action_opened { folder }))
+              | Message { text; _ } | Summary text | Asked text -> Some (Told_answer text)
+              | Step _ | Failure _ | Workspaces { direct = None; _ } | Edited _ | Made _ -> None)
+            (List.stable_sort (fun (one : item) (other : item) -> Float.compare one.at other.at) (List.rev g.items))
+      | true, Going | false, (Going | Ended _) -> [])
     t.goals
 
 let opened t goal =
