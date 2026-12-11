@@ -1077,6 +1077,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
       { id: 'port', label: 'Worktree port/review-into-main', branch: 'port/review-into-main', path: '~/Home/teaide/.claude/worktrees/port' } ] } ];
   const chats = [
     { id: 'gen', project: 'General', checkout: 'none', title: 'Postgres vs SQLite locking', state: '', model: 'claude' },
+    { id: 'eggs', project: 'General', checkout: 'none', title: 'How long to boil eggs', state: 'needs you', model: 'claude' },
     { id: 'cte', project: 'sqlgg', checkout: 'fix-cte', title: 'Fix CTE with UNION', state: 'working', model: 'claude' },
     { id: 'slow', project: 'sqlgg', checkout: 'main', title: 'Why is codegen slow on big schemas?', state: '', model: 'openai' },
     { id: 'ts', project: 'sqlgg', checkout: 'ts-gen', title: 'Add a TypeScript generator', state: 'needs you', model: 'qwen' },
@@ -1086,7 +1087,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
   const shotSvg = (title, line) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#0b0b0b"/><rect width="640" height="36" fill="#262626"/><circle cx="20" cy="18" r="6" fill="#ff8389"/><circle cx="40" cy="18" r="6" fill="#f1c21b"/><circle cx="60" cy="18" r="6" fill="#42be65"/><text x="84" y="23" fill="#c6c6c6" font-family="monospace" font-size="13">${title}</text><text x="24" y="80" fill="#f4f4f4" font-family="monospace" font-size="15">$ sqlgg -gen caml cte.sql</text><text x="24" y="112" fill="#ff8389" font-family="monospace" font-size="15">${line}</text><text x="24" y="144" fill="#8d8d8d" font-family="monospace" font-size="15">WITH t AS (SELECT 1 UNION SELECT 2)</text><text x="24" y="168" fill="#8d8d8d" font-family="monospace" font-size="15">                        ^^^^^</text></svg>`);
   const extra = {};
   let attached = [], recording = null;
-  let current = 'cte', trusted = false, opened = false, menuOpen = false, view = q.get('start') === 'list' ? 'list' : 'thread';
+  let current = q.get('chat') || 'cte', web = 'asked', trusted = false, opened = false, menuOpen = false, view = q.get('start') === 'list' ? 'list' : 'thread';
   const el = (id) => document.getElementById(id);
   const general = { id: 'General', path: 'no project', tint: '#8d8d8d', checkouts: [{ id: 'none', label: 'No project', branch: '', path: 'a scratch folder TeaIDE keeps' }] };
   const puppetx = { id: 'puppetx', path: '~/Home/puppetx', tint: '#d2a106', checkouts: [{ id: 'main', label: 'Main folder', branch: 'main', path: '~/Home/puppetx' }] };
@@ -1117,6 +1118,19 @@ html[data-projects-phone] #pj .bar .k{display:none}
           <p class="small">Reading and editing files does not need this. Without it the agent explains and edits, but runs nothing. Allowed projects are listed in Settings › Projects.</p>
           <div class="acts"><button class="pri" id="pj-trust">Allow running code in sqlgg</button><button class="sec">Not now</button></div>
         </section>` ]) ],
+    eggs: () => [
+      `<p class="you">How long should I boil eggs for a soft yolk?</p>`,
+      ...(web === 'asked' ? [
+        `<section class="card" aria-label="Search the web">
+          <h3>Let the agent search the web?</h3>
+          <p>To answer, the agent wants to search the web for <code>how long to boil eggs soft yolk</code> and read the pages it finds. This chat cannot reach the web yet.</p>
+          <p class="small">The search service sees the query, and the pages see a visit from this Mac. Without it the agent answers from what it already knows and says it did not check. Places where the web is always allowed are listed in Settings › Projects.</p>
+          <div class="acts"><button class="pri" id="pj-web-once">Allow once</button><button class="sec" id="pj-web-always">Always allow in General</button><button class="sec" id="pj-web-no">Not now</button></div>
+        </section>` ] : web === 'no' ? [
+        `<p class="say">I didn't check the web, so this is from what I know: put the eggs into boiling water for 6 to 7 minutes for a soft yolk, then into cold water for a minute. Hard-boiled takes 10 to 12 minutes.</p>` ] : [
+        tool('Searched the web', 'for "how long to boil eggs soft yolk"', '5 results', '<pre>Soft-boiled eggs: the exact timing — example.com/eggs\nHow to boil an egg — cooking.example.org/basics/egg\nEgg timer chart — eggtimer.example.net\nThe science of the soft yolk — food.example.com/yolk\nBoiled eggs, three ways — recipes.example.org/eggs</pre>'),
+        tool('Read', 'example.com/eggs', '1,240 words', '<pre>Lower cold eggs into boiling water. 6 minutes gives a runny yolk, 7 a soft one that just holds, 8 a jammy one…</pre>'),
+        `<p class="say">For a soft yolk, lower the eggs into water that is already boiling and cook them 6 to 7 minutes, then cool them in cold water for a minute. 8 minutes gives a jammy yolk, 10 to 12 a hard one.</p>` ]) ],
     slow: () => [`<p class="you">Why is codegen slow on big schemas?</p>`, `<p class="say">Most of the time goes into resolving each column against every table in scope. On a schema with 400 tables that is a quadratic walk per query.</p>`, tool('Read', 'lib/sql.ml', '1 204 lines', ''), tool('Searched', '"find_column"', '23 matches', '')],
     ts: () => [`<p class="you">Add a TypeScript generator.</p>`, `<p class="say">Which runtime should the generated code target?</p>`, `<div class="acts"><button class="sec">node-postgres</button><button class="sec">Deno</button><button class="sec">Bun</button></div>`],
     port: () => [`<p class="you">Port the useful parts of the review branch into main.</p>`, `<p class="say">Working in its own worktree so the main folder stays untouched.</p>`],
@@ -1155,6 +1169,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
     else if (t.dataset.checkout) { chats.find((c) => c.id === current).checkout = t.dataset.checkout; menuOpen = false; }
     else if (t.id === 'pj-change') menuOpen = !menuOpen;
     else if (t.id === 'pj-trust') trusted = true;
+    else if (t.id === 'pj-web-once' || t.id === 'pj-web-always' || t.id === 'pj-web-no') { web = t.id === 'pj-web-no' ? 'no' : t.id === 'pj-web-once' ? 'once' : 'always'; chats.find((c) => c.id === 'eggs').state = ''; }
     else if (t.id === 'pj-new-puppetx') { chats.push({ id: 'pup', project: 'puppetx', checkout: 'main', title: 'New chat', state: '' }); feeds.pup = () => [`<p class="say">New chat in puppetx. It runs in the main folder; change that below.</p>`]; current = 'pup'; }
     else if (t.id === 'pj-back-teaide') current = 'port';
     else if (t.id === 'pj-back') view = 'list';
