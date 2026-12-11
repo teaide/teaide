@@ -1050,8 +1050,8 @@ view event drawn =
                 Protocol.FiledUnresolved unresolved ->
                     [ Ui.Chat.Filed { text = "More than one project is called " ++ unresolved.named ++ " (" ++ String.join ", " (List.map tilde unresolved.candidates) ++ "), so the chat stays in General. Say which one, or pick it with Change.", keep = Nothing } ]
 
-                Protocol.FilingFailed failed ->
-                    [ Ui.Chat.Broke failed.report ]
+                Protocol.FilingFailed _ ->
+                    [ Ui.Chat.Filed { text = "TeaIDE could not ask the model where this chat belongs, so it stays in " ++ Maybe.withDefault thisName (Maybe.map .name shownProject) ++ ".", keep = Nothing } ]
 
         entry found =
             case found of
@@ -1313,7 +1313,7 @@ view event drawn =
                     freshPlace fresh.target
 
                 Unpicked ->
-                    freshPlace Here
+                    Ui.Chat.Unfiled
 
         change =
             case ( currentWorkspace, shownProject, Maybe.andThen .place shownThread ) of

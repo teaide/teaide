@@ -708,14 +708,14 @@ let settled t conversation (place : Protocol.new_chat_place) text =
     let general = Lwt.return (Protocol.Filed_general, t.machine.general) in
     let* decision, folder =
       match Model.read ~project:t.project with
-      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) }, t.machine.general)
+      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) }, t.project)
       | Ok model -> (
           let* answered =
             Model.turn model ~cue:(Filing { words = text }) ~limit:400 ~system:(Projects.Filing.instructions known) [ ({ role = User; parts = [ Text text ] } : Llm.message) ]
           in
           match Result.bind (Result.map (fun (answer : Model.answer) -> answer.reply.text) answered) Projects.Filing.read with
-          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) }, t.machine.general)
-          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." }, t.machine.general)
+          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) }, t.project)
+          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." }, t.project)
           | Ok General -> general
           | Ok (Project named) when not (Filename.is_relative (expanded named)) ->
               Lwt.return
@@ -739,7 +739,7 @@ let settled t conversation (place : Protocol.new_chat_place) text =
               match (opened, Sys.file_exists (Filename.concat wanted ".git")) with
               | Some (`String folder), _ -> (Protocol.Filed_cloned { url; folder }, folder)
               | _, true -> (Protocol.Filed_cloned { url; folder = wanted }, wanted)
-              | _, false -> (Protocol.Filing_failed { report = "git could not clone " ^ url }, t.machine.general)))
+              | _, false -> (Protocol.Filing_failed { report = "git could not clone " ^ url }, t.project)))
     in
     ignore (Log.append t.log ~session:t.session (Chat_filed { conversation; decision }));
     Lwt.return folder
