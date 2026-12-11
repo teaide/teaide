@@ -1315,19 +1315,6 @@ view event drawn =
                     }
 
         moved line =
-            let
-                keep =
-                    case ( Maybe.andThen .filing shownThread, Maybe.map .name (Maybe.andThen .place shownThread) ) of
-                        ( Just (Protocol.FilingArrived arrived), Just name ) ->
-                            if arrived.fromKind == Protocol.GeneralProject && arrived.by == Protocol.MovedByModel && name == line.into then
-                                Just { label = "Keep it in General", onPress = event (Placed Protocol.ChangeKeepGeneral) }
-
-                            else
-                                Nothing
-
-                        _ ->
-                            Nothing
-            in
             case ( line.by, line.kind ) of
                 ( Protocol.MovedByPerson, Protocol.GeneralProject ) ->
                     [ Ui.Chat.Filed { text = "Kept in General.", keep = Nothing } ]
@@ -1339,9 +1326,7 @@ view event drawn =
                     [ Ui.Chat.Acted { kind = Steps.Moved, target = "to General", result = "no project", output = "" } ]
 
                 ( Protocol.MovedByModel, _ ) ->
-                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, result = "main folder", output = "" }
-                    , Ui.Chat.Filed { text = "This is about " ++ line.into ++ ", so the chat is now in " ++ line.into ++ " and runs in its main folder.", keep = keep }
-                    ]
+                    [ Ui.Chat.Acted { kind = Steps.Moved, target = "to " ++ line.into, result = "main folder", output = "" } ]
 
         entry found =
             case found of
@@ -1614,96 +1599,6 @@ view event drawn =
                 Unpicked ->
                     Ui.Chat.Unfiled
 
-        change =
-            case ( currentWorkspace, shownProject, Maybe.andThen .place shownThread ) of
-                ( Ui.Chat.Placed _, Just project, Just place ) ->
-                    case model.menu of
-                        MenuShut ->
-                            Just (Ui.Chat.MenuClosed (event ChangeOpened))
-
-                        MenuShown ->
-                            let
-                                pick checkout =
-                                    { title =
-                                        case ( project.kind, checkout.kind ) of
-                                            ( Protocol.GeneralProject, _ ) ->
-                                                "No project"
-
-                                            ( _, Protocol.MainFolder ) ->
-                                                "Main folder"
-
-                                            ( _, Protocol.LinkedWorktree ) ->
-                                                "Worktree " ++ lastPart checkout.path
-                                    , detail =
-                                        String.join " · "
-                                            (Maybe.withDefault [] (Maybe.map (\branch -> [ "branch " ++ branch ]) (branchOf checkout.head))
-                                                ++ [ case project.kind of
-                                        Protocol.GeneralProject ->
-                                            "a scratch folder TeaIDE keeps"
-
-                                        _ ->
-                                            tilde checkout.path
-                                   ]
-                                                ++ (case checkout.owner of
-                                                        Protocol.MadeForChat made ->
-                                                            if Just made.chat == Maybe.map .session shownThread then
-                                                                [ "Made by TeaIDE for this chat" ]
-
-                                                            else
-                                                                [ "Made by TeaIDE for another chat" ]
-
-                                                        Protocol.PersonsCheckout ->
-                                                            []
-                                                   )
-                                            )
-                                    , chosen =
-                                        if checkout.path == place.checkout.path then
-                                            Ui.Chat.RunsHere
-
-                                        else
-                                            Ui.Chat.RunsElsewhere
-                                    , onPick = event (Placed (Protocol.ChangeCheckout { path = checkout.path }))
-                                    }
-
-                                base =
-                                    Maybe.withDefault "HEAD" (Maybe.andThen (.head >> branchOf) (List.head (List.filter (\checkout -> checkout.kind == Protocol.MainFolder) project.checkouts)))
-
-                                slug =
-                                    String.left 24 (String.join "-" (List.take 3 <| String.words (String.toLower (String.filter (\letter -> Char.isAlphaNum letter || letter == ' ') (Maybe.withDefault "chat" (Maybe.map .title shownThread))))))
-                            in
-                            Just
-                                (Ui.Chat.MenuOpen
-                                    { picks = List.map pick project.checkouts
-                                    , worktree =
-                                        case project.kind of
-                                            Protocol.RepositoryProject _ ->
-                                                Just
-                                                    { detail = "From " ++ base ++ "; TeaIDE removes it when the chat's work is merged or discarded"
-                                                    , onPick =
-                                                        event
-                                                            (Placed
-                                                                (Protocol.ChangeNewWorktree
-                                                                    { name =
-                                                                        if String.isEmpty slug then
-                                                                            "chat"
-
-                                                                        else
-                                                                            slug
-                                                                    , base = base
-                                                                    }
-                                                                )
-                                                            )
-                                                    }
-
-                                            _ ->
-                                                Nothing
-                                    , close = event ChangeClosed
-                                    }
-                                )
-
-                _ ->
-                    Nothing
-
         navigation =
             case ( selectedChat model, model.workspaceStatus ) of
                 ( Just chat, Just ( session, feedback ) ) ->
@@ -1802,7 +1697,7 @@ view event drawn =
                         , onAttach = event << Attached
                         , onRemove = event << Unattached
                         , runs = currentWorkspace
-                        , change = change
+                        , change = Nothing
                         , refusal = model.refusal
                         , delivery =
                             case model.pane of

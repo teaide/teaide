@@ -794,7 +794,20 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
             Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel -> Out_channel.output_string channel run.prefix.text);
             Sys.rename fresh run.prefix.file
           with Sys_error _ -> ()));
-      spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed
+      let rec unmarked text =
+        let found needle from =
+          let last = String.length text - String.length needle in
+          let rec at index = match index > last with true -> None | false -> (match String.sub text index (String.length needle) = needle with true -> Some index | false -> at (index + 1)) in
+          at from
+        in
+        Option.fold (found "<invoke" 0) ~none:text ~some:(fun start ->
+            Option.fold (found "</invoke>" start) ~none:text ~some:(fun stop ->
+                let after = stop + String.length "</invoke>" in
+                unmarked (String.sub text 0 start ^ String.sub text after (String.length text - after))))
+      in
+      Lwt.map
+        (Result.map (fun (said : answer) -> { said with reply = { said.reply with text = unmarked said.reply.text } }))
+        (spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed)
   | Anthropic { model; key; project } ->
       let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
       let conversation = conversation ~project ?stable ~varying history in

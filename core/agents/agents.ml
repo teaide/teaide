@@ -3357,9 +3357,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           ^ ". A question, or text to write: read what helps, then give your final reply in plain text: start with a direct answer \
              and support it with observations, citing files as path:line in Markdown. Projects live anywhere on this computer, never \
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
-             whole home folder) or Node.folders, never grep or Ui. A message that needs anything changed, a command run, or a project \
-             opened or cloned: call Node.startWork and let the work do it; this turn changes nothing itself. A message about the \
-             files of a project TeaIDE lists while this chat is elsewhere: call Node.moveChat. If the answer needs what this turn \
+             whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
+             the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
+             and the request goes on there. A message that needs anything changed, a command run or a repository cloned here: call \
+             Node.startWork and let the work do it; this turn changes nothing itself. Never narrate which calls you are about to \
+             use. If the answer needs what this turn \
              cannot reach, such as the web, ask the person for it with Capabilities.request."
         in
         let reading () =

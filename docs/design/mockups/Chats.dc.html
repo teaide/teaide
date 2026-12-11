@@ -1178,7 +1178,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
     el('pj-input').placeholder = chat.unfiled ? 'Ask anything, or say what to work on…' : p.id === 'General' ? 'Ask anything…' : `Message ${p.id}…`;
     el('pj-runs').hidden = !!chat.unfiled;
     el('pj-runs').textContent = chat.unfiled ? '' : p.id === 'General' ? 'Runs in General, a scratch folder outside your projects' : `Runs in ${p.id} · ${k.label} (${k.path})`;
-    el('pj-change').hidden = !!chat.unfiled;
+    el('pj-change').hidden = true;
     el('pj-menu').className = 'menu' + (menuOpen ? ' open' : '');
     el('pj-menu').innerHTML = p.checkouts.map((c) => `<button class="row${c.id === chat.checkout ? ' on' : ''}" role="menuitemradio" aria-checked="${c.id === chat.checkout}" data-checkout="${c.id}"><span class="title">${c.label}</span><span class="where">branch ${c.branch} · ${c.path}${c.made ? ' · ' + c.made : ''}</span></button>`).join('') +
       `<hr><button class="row" role="menuitem"><span class="title">New worktree for this chat…</span><span class="where">From ${p.checkouts[0].branch}; TeaIDE removes it when the chat's work is merged or discarded</span></button>`;
@@ -1216,7 +1216,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
       return;
     }
     const hit = all().filter((p) => p.id !== 'General').find((p) => new RegExp('\\b' + p.id + '\\b', 'i').test(text)) || (/\b(parser|cte|codegen|union)\b/i.test(text) ? project('sqlgg') : null);
-    if (hit) { c.project = hit.id; c.checkout = 'main'; say(id, `${tool('Moved', 'to ' + hit.id, 'main folder')}<p class="say">This is about ${hit.id}, so the chat is now in ${hit.id} and runs in its main folder.</p><div class="acts"><button class="sec" data-keep="${id}">Keep it in General</button></div>`); }
+    if (hit) { c.project = hit.id; c.checkout = 'main'; say(id, `${tool('Moved', 'to ' + hit.id, 'main folder')}`); }
     else say(id, `<p class="say">Postgres takes row locks, so readers never wait for writers; SQLite locks the whole database file for each write…</p>`);
     render();
   };
