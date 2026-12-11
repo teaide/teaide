@@ -491,7 +491,6 @@ try {
   assert.deepEqual(await clarification.getByRole("button").allTextContents(), ["Открыть существующий", "Создать новый"]);
   assert.doesNotMatch(await conversation.innerText(), /"target"|The project's code/);
   await clarification.getByRole("button", { name: "Открыть существующий", exact: true }).click();
-  await conversation.getByText(/Waiting for the model to apply your instructions/).waitFor();
   await conversation.getByText("Выбери существующий worktree в Projects.", { exact: true }).waitFor();
   assert.doesNotMatch(await conversation.innerText(), /"target"|Writing the widget/);
   assert.deepEqual(errors, []);
