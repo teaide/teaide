@@ -247,6 +247,7 @@ let chosen t =
   | Absent -> "none"
 
 let absent = { provider = Absent; tape = None; cwd = None }
+let working_in t ~folder = { t with cwd = Some folder }
 
 type chat_transport = Native | Hosted
 
@@ -471,7 +472,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
           Lwt.bind
             (Lwt.both
                (Lwt.finalize
-                  (fun () -> Lwt.catch (fun () -> Lwt_io.write process#stdin prompt) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
+                  (fun () -> Lwt.catch (fun () -> Lwt.bind (Lwt_io.write process#stdin prompt) (fun () -> Lwt_io.flush process#stdin)) (function Unix.Unix_error (EPIPE, _, _) -> Lwt.return_unit | other -> Lwt.reraise other))
                   (fun () -> Lwt.catch (fun () -> Lwt_io.close process#stdin) (fun _ -> Lwt.return_unit)))
                printed)
             (fun ((), printed) ->

@@ -34,6 +34,14 @@ createInterface({ input: process.stdin }).on("line", line => {
       break;
     case "turn/start": {
       const prompt = params.input[0].text;
+      if (prompt.includes("without choosing a project")) {
+        const fence = String.fromCharCode(96, 96, 96);
+        reply({ turn: { id: turnId } });
+        notify("turn/started", { turn: { id: turnId } });
+        notify("item/completed", { item: { type: "agentMessage", text: [fence + "json", JSON.stringify({ chat: "project", project: process.env.TEAIDE_TEST_PROJECT }), fence].join("\\n") } });
+        notify("turn/completed", { turn: { id: turnId, status: "completed" } });
+        break;
+      }
       if (prompt.includes("What is in this picture?")) {
         const picture = params.input.find(part => part.type === "localImage");
         if (!picture || !require("node:fs").existsSync(picture.path)) process.exit(9);
@@ -98,6 +106,7 @@ git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "comm
 const question = "Where is the settings test?";
 for (const profile of ["first", "second"]) {
   writeFileSync(join(project, profile + ".json"), JSON.stringify({
+    filings: [{ words: question, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }],
     questions: [{
       question,
       turns: [

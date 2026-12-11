@@ -106,7 +106,7 @@ let protocol =
           name = "chat_row";
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String);
-              field "place" (Option (Record "chat_place"));
+              field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing")) ];
         };
         { name = "workspace_choice"; fields = [ field "path" String; field "label" String ] };
@@ -115,7 +115,7 @@ let protocol =
           name = "chat_project";
           fields = [ field "key" String; field "name" String; field "folder" String; field "kind" (Variant "project_kind"); field "checkouts" (List (Record "checkout")) ];
         };
-        { name = "chat_place"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
+        { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
         { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
@@ -124,7 +124,7 @@ let protocol =
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry"));
               field "queued" (Option (List (Record "queued_chat_message")));
-              field "place" (Option (Record "chat_place"));
+              field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing")) ];
         };
         {
@@ -557,6 +557,7 @@ let protocol =
               named "left" "filing_left" [ field "into" String ];
             ];
         };
+        { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
         { name = "new_chat_place"; cases = [ named "unfiled" "new_unfiled" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
         {
           name = "place_change";
@@ -601,7 +602,8 @@ let protocol =
           cases =
             [
               named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
-              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")) ];
+              named "needs_run" "chat_needs_run" [ field "ask" (Id "decision"); field "commands" (List String); field "folder" String ];
+              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")) ];
               named "done" "chat_done" [];
               named "failed" "chat_failed" [];
               named "idle" "chat_idle" [];
@@ -620,6 +622,7 @@ let protocol =
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
               named "offered" "chat_offered" [ field "text" String ];
+              named "filed" "chat_filed_line" [ field "decision" (Variant "filing_decision") ];
             ];
         };
         {
@@ -1470,9 +1473,11 @@ let protocol =
         { kind = "chat.queue_started"; fields = [ field "number" Int ] };
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
         { kind = "chat.filed"; fields = [ field "conversation" (Id "conversation"); field "decision" (Variant "filing_decision") ] };
-        { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_place") ] };
+        { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
+        { kind = "run.asked"; fields = [ field "ask" (Id "decision"); field "agent" (Id "agent"); field "commands" (List String); field "folder" String ] };
+        { kind = "run.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
         { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
         { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
@@ -1613,7 +1618,10 @@ let protocol =
             ];
         };
         { kind = "chat.start"; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
-        { kind = "chat.new"; fields = [ field "text" String; field "place" (Variant "new_chat_place") ] };
+        {
+          kind = "chat.new";
+          fields = [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))) ];
+        };
         { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "worktree.retire"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
@@ -1638,6 +1646,7 @@ let protocol =
         { kind = "access.answer"; fields = [ field "access" (Id "access"); field "answer" (Variant "access_answer"); field "note" String ] };
         { kind = "trust.grant"; fields = [ field "runs" (List String) ] };
         { kind = "trust.review"; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "run.answer"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
         { kind = "evidence.export"; fields = [ field "scope" (Variant "evidence_scope") ] };
       ];
     replies =

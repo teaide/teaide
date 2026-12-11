@@ -143,7 +143,7 @@ let () =
   git ~cwd:repo [ "add"; "-A" ];
   git ~cwd:repo [ "-c"; "user.name=T"; "-c"; "user.email=t@e"; "commit"; "-qm"; "start" ];
   let run promise = Lwt_main.run promise in
-  (match run (Worktree.opened ~project:repo ~name:"g1") with
+  (match run (Worktree.opened ~project:repo ~base:Head ~name:"g1") with
   | Error (`Worktree error) -> check "a goal gets a worktree" (Error (Worktree.report error))
   | Ok goal -> (
       check "a goal gets a worktree on its branch" (if Worktree.branch goal = "teaide/g1" then Ok () else Error (Worktree.branch goal));
@@ -175,7 +175,7 @@ let () =
             | Ok () -> Error "the branch with commits was deleted"))
       | _ -> check "agents get worktrees" (Error "no branch")));
   check "a goal that changed nothing leaves no tree and no branch"
-    (match run (Worktree.opened ~project:repo ~name:"g2") with
+    (match run (Worktree.opened ~project:repo ~base:Head ~name:"g2") with
     | Error (`Worktree error) -> Error (Worktree.report error)
     | Ok tree -> (
         match run (Worktree.removed tree) with
@@ -185,7 +185,7 @@ let () =
             | false, WEXITED 1 -> Ok ()
             | _ -> Error "left behind")));
   check "outside a repository there is no worktree"
-    (match run (Worktree.opened ~project:(Filename.temp_dir "teaide-plain" "") ~name:"g1") with
+    (match run (Worktree.opened ~project:(Filename.temp_dir "teaide-plain" "") ~base:Head ~name:"g1") with
     | Error (`Worktree (Worktree.Not_a_repository _)) -> Ok ()
     | _ -> Error "a worktree");
   let built = Filename.temp_dir "teaide-ignored" "" in
@@ -196,7 +196,7 @@ let () =
   git ~cwd:built [ "add"; "-A" ];
   git ~cwd:built [ "-c"; "user.name=T"; "-c"; "user.email=t@e"; "commit"; "-qm"; "start" ];
   check "a build's output that .gitignore covers never reaches an agent's diff, its output stays the command's own, and a note says it was not kept"
-    (match run (Worktree.opened ~project:built ~name:"g3") with
+    (match run (Worktree.opened ~project:built ~base:Head ~name:"g3") with
     | Error (`Worktree error) -> Error (Worktree.report error)
     | Ok tree -> (
         match Os.moved (Worktree.directory tree) (Servers.granted ~project:built ~apis:[] ~untrusted:[]) with

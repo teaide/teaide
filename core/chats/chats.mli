@@ -6,6 +6,7 @@ type t
 
 val of_events : Protocol.event list -> Chat.Conversation.t list -> t
 val rows : t -> Protocol.chat_row list
+val thread_goal : t -> Protocol.conversation_id -> Protocol.goal_id option
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
 
 module Delivery : sig

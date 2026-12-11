@@ -947,6 +947,12 @@ settle ts body board =
         WorktreeRetired _ ->
             board
 
+        RunAsked _ ->
+            board
+
+        RunAnswered _ ->
+            board
+
         WorkspaceSuggested _ ->
             board
 

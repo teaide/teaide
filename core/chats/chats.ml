@@ -20,8 +20,11 @@ type phase = Spawned | Working of { step : string; at : float } | Settled
 type speaker = Planner | Agent
 type agent = { id : Protocol.agent_id; goal : Protocol.goal_id; turn : int; phase : phase; speaker : speaker }
 
-(** A decision an agent waits on. *)
-type waiting = { decision : Protocol.decision_id; asker : Protocol.agent_id; question : string; options : string list; asked : float }
+(** What an agent waits on the person for: a decision, or their yes to run its commands in a folder not trusted yet. *)
+type wanted = Decision of { question : string; options : string list } | Run of { commands : string list; folder : string }
+
+(** What an agent waits on, by the id it was asked under. *)
+type waiting = { decision : Protocol.decision_id; asker : Protocol.agent_id; wanted : wanted; asked : float }
 
 (** Whether a goal is still going on. *)
 type course = Going | Ended of { ending : Protocol.goal_ending; at : float }
@@ -85,7 +88,15 @@ module Delivery = struct
     List.rev messages
 end
 
-type t = { goals : goal list; agents : agent list; waiting : waiting list; questions : question list; threads : Chat.Conversation.t list; delivery : Delivery.message list }
+type t = {
+  goals : goal list;
+  agents : agent list;
+  waiting : waiting list;
+  questions : question list;
+  threads : Chat.Conversation.t list;
+  delivery : Delivery.message list;
+  filed : (Protocol.conversation_id * Protocol.filing_decision) list;  (** Where the model filed each new chat. *)
+}
 
 (** A part of a chat's standing: the state, and when it came to be. *)
 type part = { state : Protocol.chat_state; at : float }
@@ -227,8 +238,17 @@ let of_events events threads =
     | Agent_stopped { agent = id; _ } -> unwaited (fun (w : waiting) -> w.asker <> id) (agent id (fun a -> { a with phase = Settled }) t)
     | Decision_asked { decision; agent = asker; question; options; _ } ->
         Option.fold ~none:t
-          ~some:(fun within -> goal within Fun.id { t with waiting = t.waiting @ [ { decision; asker; question; options; asked = event.ts } ] })
+          ~some:(fun within -> goal within Fun.id { t with waiting = t.waiting @ [ { decision; asker; wanted = Decision { question; options }; asked = event.ts } ] })
           (goal_of asker)
+    | Run_asked { ask; agent = asker; commands; folder } ->
+        Option.fold ~none:t
+          ~some:(fun within ->
+            let asked = Option.value ~default:event.ts (List.find_map (fun (w : waiting) -> if w.decision = ask then Some w.asked else None) t.waiting) in
+            goal within Fun.id
+              { t with waiting = List.filter (fun (w : waiting) -> w.decision <> ask) t.waiting @ [ { decision = ask; asker; wanted = Run { commands; folder }; asked } ] })
+          (goal_of asker)
+    | Run_answered { ask; _ } -> unwaited (fun (w : waiting) -> w.decision <> ask) t
+    | Chat_filed { conversation; decision } -> { t with filed = (conversation, decision) :: List.remove_assoc conversation t.filed }
     | Decision_answered { decision; choice } ->
         Option.fold ~none:t
           ~some:(fun (w : waiting) ->
@@ -249,11 +269,14 @@ let of_events events threads =
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
   in
-  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events } events
+  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; filed = [] } events
 
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
+let thread_goal t conversation =
+  Option.map (fun (g : goal) -> g.id) (List.nth_opt (List.rev (List.filter (fun (g : goal) -> g.owner = Some conversation && g.course = Going) t.goals)) 0)
+
 let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
 
 let goal_part t (g : goal) =
@@ -272,11 +295,18 @@ let goal_part t (g : goal) =
             (fun latest (a : agent) ->
               match (a.phase, latest) with
               | Working { at; _ }, { state = Chat_working { step = Some _; _ }; at = newest } when at < newest -> latest
-              | Working { step; at }, _ -> { state = Chat_working { step = Some step; question = None }; at }
+              | Working { step; at }, _ -> { state = Chat_working { step = Some step; question = None; goal = Some g.id }; at }
               | (Spawned | Settled), _ -> latest)
-            { state = Chat_working { step = None; question = None }; at = g.touched }
+            { state = Chat_working { step = None; question = None; goal = Some g.id }; at = g.touched }
             mine)
-    ~some:(fun (w : waiting) -> { state = Chat_needs_you { decision = w.decision; question = w.question; options = w.options }; at = w.asked })
+    ~some:(fun (w : waiting) ->
+      {
+        state =
+          (match w.wanted with
+          | Decision { question; options } -> Chat_needs_you { decision = w.decision; question; options }
+          | Run { commands; folder } -> Chat_needs_run { ask = w.decision; commands; folder });
+        at = w.asked;
+      })
     (List.find_opt (fun (w : waiting) -> List.exists (fun (a : agent) -> a.id = w.asker) mine) t.waiting)
 
 let thread_standing t (c : Chat.Conversation.t) =
@@ -284,8 +314,8 @@ let thread_standing t (c : Chat.Conversation.t) =
     match List.find_opt (fun (q : question) -> q.conversation = Some (conversation c) && q.answering = Pending) (List.rev t.questions) with
     | Some q ->
         Option.fold
-          ~none:{ state = Chat_working { step = None; question = Some q.asked }; at = q.since }
-          ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked }; at })
+          ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None }; at = q.since }
+          ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None }; at })
           q.step
     | None ->
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }
@@ -296,8 +326,8 @@ let thread_standing t (c : Chat.Conversation.t) =
   let parts = own_part :: List.map (goal_part t) (owned t c) in
   let pick better = List.fold_left (fun held part -> match held with Some kept when not (better part kept) -> held | Some _ | None -> Some part) None in
   let earliest = pick (fun part kept -> part.at < kept.at) and newest = pick (fun part kept -> part.at > kept.at) in
-  let needing = List.filter (fun part -> match part.state with Protocol.Chat_needs_you _ -> true | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
-  let working = List.filter (fun part -> match part.state with Protocol.Chat_working _ -> true | Chat_needs_you _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
+  let needing = List.filter (fun part -> match part.state with Protocol.Chat_needs_you _ | Chat_needs_run _ -> true | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
+  let working = List.filter (fun part -> match part.state with Protocol.Chat_working _ -> true | Chat_needs_you _ | Chat_needs_run _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
   Option.value ~default:own_part (List.find_map Fun.id [ earliest needing; newest working; newest parts ])
 
 let rows t =
@@ -413,7 +443,23 @@ let shown t session =
       Option.map
         (fun c ->
           let { state; _ } = thread_standing t c in
-          ({ session; title = c.title; state; entries = gathered (thread_entries c @ List.concat_map goal_entries (owned t c)); queued; place = None; filing = None } : Protocol.chat_thread))
+          let entries = gathered (thread_entries c @ List.concat_map goal_entries (owned t c)) in
+          let rec put line = function
+            | (Protocol.Chat_said _ as said) :: rest -> Some (said :: line :: rest)
+            | entry :: rest -> Option.map (List.cons entry) (put line rest)
+            | [] -> None
+          in
+          let filed line = Option.value ~default:(line :: entries) (put line entries) in
+          ({
+             session;
+             title = c.title;
+             state;
+             entries = Option.fold ~none:entries ~some:(fun decision -> filed (Protocol.Chat_filed_line { decision })) (List.assoc_opt (conversation c) t.filed);
+             queued;
+             place = None;
+             filing = None;
+           }
+            : Protocol.chat_thread))
         (List.find_opt (fun c -> conversation c = id) t.threads)
   | Goal_session { goal = id } ->
       Option.map

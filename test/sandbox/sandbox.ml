@@ -225,7 +225,7 @@ let () =
           chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
           chat_start = (fun ~by:_ ~conversation:_ ~text:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.start" } }));
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
-          chat_new = (fun ~by:_ ~text:_ ~place:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
+          chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
           chat_place = (fun ~session:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.place" } }));
           worktree_retire = (fun ~path:_ ~work:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "worktree.retire" } }));
           widget_create =

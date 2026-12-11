@@ -33,7 +33,8 @@ type elsewhere = {
     unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  chat_new : by:Protocol.steerer -> text:string -> place:Protocol.new_chat_place -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_new :
+    by:Protocol.steerer -> text:string -> place:Protocol.new_chat_place -> attachments:Protocol.chat_upload list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   worktree_retire : path:string -> work:Protocol.worktree_work -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
@@ -121,7 +122,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Chat_say { text; session; delivery; attachments } -> elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
-  | Chat_new { text; place } -> elsewhere.chat_new ~by ~text ~place ~reply
+  | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
   | Worktree_retire { path; work } -> elsewhere.worktree_retire ~path ~work ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
@@ -177,6 +178,17 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       | Open () -> append (Decision_answered { decision; choice })
       | Closed Settled -> problem (Decision_settled { decision })
       | Closed Missing -> problem (Decision_not_found { decision }))
+  | Run_answer { ask; answer } -> (
+      match
+        pending
+          (function Protocol.Run_asked asked when asked.ask = ask -> Some () | _ -> None)
+          (function
+            | Protocol.Run_answered answered when answered.ask = ask -> `Settles
+            | _ -> `Other)
+      with
+      | Open () -> append (Run_answered { ask; answer })
+      | Closed Settled -> problem (Decision_settled { decision = ask })
+      | Closed Missing -> problem (Decision_not_found { decision = ask }))
   | Widget_drop { widget } -> elsewhere.widget_drop ~widget
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply

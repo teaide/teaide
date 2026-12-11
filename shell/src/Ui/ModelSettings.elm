@@ -413,6 +413,27 @@ chip event origin session model anchor =
         title =
             Maybe.withDefault "Choose a model" (Maybe.withDefault (defaultLabel model) (Maybe.map (Just << label) choice))
 
+        mark =
+            let
+                brand name =
+                    Html.img [ attribute "src" ("/icons/models/" ++ name ++ ".svg"), attribute "alt" "", attribute "width" "16", attribute "height" "16", class "hs-glyph" ] []
+            in
+            case Maybe.withDefault (Maybe.andThen .defaultChoice model.current) (Maybe.map Just choice) of
+                Just (CodexModel _) ->
+                    brand "openai"
+
+                Just (ClaudeModel _) ->
+                    brand "claude"
+
+                Just (AnthropicModel _) ->
+                    brand "claude"
+
+                Just (ReplayModel _) ->
+                    Ui.Os.glyph "bot"
+
+                Nothing ->
+                    Ui.Os.glyph "bot"
+
         scope =
             case ( origin, choice, defaultLabel model ) of
                 ( FromChats, Just _, _ ) ->
@@ -430,7 +451,7 @@ chip event origin session model anchor =
         , id anchor
         , onClick (event (if origin == FromHome then Open FromHome else PickIn session))
         ]
-        ([ Ui.Os.glyph "bot", Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
+        ([ mark, Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
 
 
 form : (Event -> msg) -> Model -> Html msg

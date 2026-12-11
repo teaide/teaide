@@ -1,6 +1,6 @@
-module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, attached, back, doIt, place, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, attached, back, changeShown, doIt, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
 
-{-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), each with the mark of the model that answered it and where it runs, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
+{-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. A new chat is not in a project until its first message files it; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
 
 import Agents
@@ -19,11 +19,12 @@ type alias Message =
     { text : String, uploads : List Protocol.ChatUpload }
 
 
-{-| What the person's last words did: nothing sent, sent and waiting for the core, or refused, with why.
+{-| What the person's last words did: nothing sent, sent and waiting for the core, sent as a new chat's first message the core holds until it files the chat, or refused, with why.
 -}
 type Saying
     = Writing
     | Sending Message
+    | Filing Message
     | Refused Message Refusal
 
 
@@ -35,11 +36,19 @@ type Refusal
     | Said String
 
 
-{-| What the thread column shows: no chat, a new one, or a chat the core holds and its thread once read.
+{-| Where a new chat goes: anywhere its first message files it, this project, or a project's folder.
+-}
+type Target
+    = Anywhere
+    | Here
+    | Into String
+
+
+{-| What the thread column shows: no chat, a new one with where it goes, or a chat the core holds and its thread once read.
 -}
 type Pane
     = Unpicked
-    | Fresh Saying
+    | Fresh { target : Target, saying : Saying }
     | Showing { session : SessionRef, thread : Maybe ChatThread, saying : Saying }
 
 
@@ -54,20 +63,33 @@ type Arrival
     | OpenedWorkspace
 
 
-{-| The chats the core lists, the pane, the composer's words and files, and the decisions answered here that the core has not settled yet (decision and choice).
+{-| The projects a chat can be in, as the core lists them: each with its checkouts, which one is this core's, and the person's home folder for showing paths with `~`.
+-}
+type alias Projects =
+    { listed : List Protocol.ChatProject, this : String, home : String }
+
+
+{-| Whether the Change menu under the composer is open.
+-}
+type Menu
+    = MenuShut
+    | MenuShown
+
+
+{-| The chats the core lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, and the decisions answered here that the core has not settled yet (decision and choice).
 -}
 type alias Model =
-    { rows : List ChatRow, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, folder : String, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ) }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, folder : String, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String }
 
 
-{-| What the person did in Chats: picked a chat, went back to the list, started a new chat, wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, allowed running the project's code or put it off.
+{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off.
 -}
 type Event
     = Picked SessionRef
     | Back
     | ModelNeeded
     | Started
-    | StartedHere
+    | StartedIn String
     | Wrote String
     | Attached Protocol.ChatUpload
     | Unattached Int
@@ -83,13 +105,17 @@ type Event
     | StopQuestion Protocol.QuestionId
     | StopGoal Protocol.GoalId
     | Trusted (List String)
+    | RunAnswered Protocol.DecisionId Protocol.RunReply
+    | ChangeOpened
+    | ChangeClosed
+    | Placed Protocol.PlaceChange
     | DidIt String
     | TrustLater
 
 
 empty : Model
 empty =
-    { rows = [], pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], folder = "", workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [] }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], folder = "", workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing }
 
 
 key : SessionRef -> String
@@ -105,6 +131,11 @@ key session =
 listSource : String
 listSource =
     "mcp:agents/chats?" ++ Encode.encode 0 (Encode.object [])
+
+
+projectsSource : String
+projectsSource =
+    "mcp:agents/projects?" ++ Encode.encode 0 (Encode.object [])
 
 
 threadSource : SessionRef -> String
@@ -142,13 +173,13 @@ sources : Model -> List String
 sources model =
     case model.pane of
         Showing shown ->
-            [ listSource, threadSource shown.session ]
+            [ listSource, projectsSource, threadSource shown.session ]
 
         Unpicked ->
-            [ listSource ]
+            [ listSource, projectsSource ]
 
         Fresh _ ->
-            [ listSource ]
+            [ listSource, projectsSource ]
 
 
 changed : { source : String, value : Decode.Value } -> Model -> Maybe Model
@@ -156,11 +187,49 @@ changed source model =
     if source.source == listSource then
         Maybe.map (\rows -> { model | rows = rows }) (Result.toMaybe (Decode.decodeValue (Decode.field "chats" (Decode.list Protocol.chatRowDecoder)) source.value))
 
+    else if source.source == projectsSource then
+        Maybe.map (\projects -> { model | projects = Just projects })
+            (Result.toMaybe
+                (Decode.decodeValue
+                    (Decode.map3 Projects
+                        (Decode.field "projects" (Decode.list Protocol.chatProjectDecoder))
+                        (Decode.oneOf [ Decode.field "this" Decode.string, Decode.succeed "" ])
+                        (Decode.oneOf [ Decode.field "home" Decode.string, Decode.succeed "" ])
+                    )
+                    source.value
+                )
+            )
+
     else
         case model.pane of
             Showing shown ->
                 if source.source == threadSource shown.session then
-                    Maybe.map (\thread -> { model | pane = Showing { shown | thread = Just thread } }) (Result.toMaybe (Decode.decodeValue Protocol.chatThreadDecoder source.value))
+                    Maybe.map
+                        (\thread ->
+                            let
+                                said =
+                                    List.any
+                                        (\entry ->
+                                            case entry of
+                                                ChatSaid _ ->
+                                                    True
+
+                                                _ ->
+                                                    False
+                                        )
+                                        thread.entries
+
+                                saying =
+                                    case ( shown.saying, said ) of
+                                        ( Filing _, True ) ->
+                                            Writing
+
+                                        ( other, _ ) ->
+                                            other
+                            in
+                            { model | pane = Showing { shown | thread = Just thread, saying = saying } }
+                        )
+                        (Result.toMaybe (Decode.decodeValue Protocol.chatThreadDecoder source.value))
 
                 else
                     Nothing
@@ -189,22 +258,33 @@ picked session model =
         , workspaceRequest = Nothing
         , folder = ""
         , draft = Maybe.withDefault "" (Dict.get (key session) model.drafts)
+        , menu = MenuShut
+        , refusal = Nothing
     }
 
 
 started : Model -> Model
 started model =
-    { model | pane = Fresh Writing, arrival = NewConversation, draft = "", attached = [], folder = "", workspaceRequest = Nothing }
+    { model | pane = Fresh { target = Anywhere, saying = Writing }, arrival = NewConversation, draft = "", attached = [], folder = "", workspaceRequest = Nothing, menu = MenuShut, refusal = Nothing }
+
+
+startedIn : String -> Model -> Model
+startedIn folder model =
+    let
+        fresh =
+            started model
+    in
+    { fresh | pane = Fresh { target = Into folder, saying = Writing } }
 
 
 arrived : Model -> Model
 arrived model =
-    { model | pane = Fresh Writing, arrival = OpenedWorkspace }
+    { model | pane = Fresh { target = Here, saying = Writing }, arrival = OpenedWorkspace }
 
 
 actionStarted : String -> Model -> Model
 actionStarted title model =
-    { model | pane = Fresh (Sending { text = title, uploads = [] }) }
+    { model | pane = Fresh { target = Here, saying = Sending { text = title, uploads = [] } } }
 
 
 wrote : String -> Model -> Model
@@ -215,6 +295,23 @@ wrote text model =
 
         _ ->
             { model | draft = text }
+
+
+newPlace : Target -> Model -> Protocol.NewChatPlace
+newPlace target model =
+    case target of
+        Anywhere ->
+            Protocol.NewUnfiled
+
+        Into folder ->
+            Protocol.NewInProject { folder = folder }
+
+        Here ->
+            Maybe.withDefault Protocol.NewUnfiled
+                (Maybe.andThen
+                    (\projects -> Maybe.map (\this -> Protocol.NewInProject { folder = this.folder }) (List.head (List.filter (\project -> project.key == projects.this) projects.listed)))
+                    model.projects
+                )
 
 
 say : Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
@@ -255,6 +352,9 @@ say delivery model =
                                 Just (ChatWorking _) ->
                                     Just Protocol.AfterTurn
 
+                                Just (ChatNeedsRun _) ->
+                                    Just Protocol.AfterTurn
+
                                 Just (ChatNeedsYou asked) ->
                                     if List.isEmpty asked.options then
                                         Nothing
@@ -271,6 +371,9 @@ say delivery model =
                         _ ->
                             Nothing
                 }
+
+        fresh target =
+            ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments } )
     in
     if String.isEmpty text then
         case ( delivery, model.pane ) of
@@ -305,10 +408,10 @@ say delivery model =
                             ( cleared (turning shown), sent (Just shown.session) )
 
                 Unpicked ->
-                    ( cleared { model | pane = Fresh (Sending message) }, sent Nothing )
+                    fresh Anywhere
 
-                Fresh _ ->
-                    ( cleared { model | pane = Fresh (Sending message) }, sent Nothing )
+                Fresh pending ->
+                    fresh pending.target
             )
 
 
@@ -345,10 +448,30 @@ togglePanel model =
     }
 
 
+changeShown : Event -> Model -> Model
+changeShown event model =
+    case event of
+        ChangeOpened ->
+            { model | menu = MenuShown, refusal = Nothing }
+
+        _ ->
+            { model | menu = MenuShut }
+
+
+placing : Protocol.PlaceChange -> Model -> Maybe ( Model, Protocol.Command )
+placing change model =
+    Maybe.map (\chat -> ( { model | menu = MenuShut, refusal = Nothing }, Protocol.ChatPlace { session = chat.session, change = change } )) (selectedChat model)
+
+
+placeRefused : String -> Model -> Model
+placeRefused report model =
+    { model | refusal = Just report }
+
+
 opened : SessionRef -> Model -> Model
 opened session model =
     let
-        showSent text =
+        showSent saying text =
             let
                 seen =
                     wrote model.draft (picked session model)
@@ -357,12 +480,17 @@ opened session model =
                 GoalSession _ ->
                     { seen | workspaceRequest = Just { session = session, text = text, from = 0 } }
 
-                _ ->
-                    seen
+                ThreadSession _ ->
+                    { seen | pane = Showing { session = session, thread = Nothing, saying = saying }, workspaceRequest = Just { session = session, text = text, from = 0 } }
     in
     case model.pane of
-        Fresh (Sending message) ->
-            showSent message.text
+        Fresh { saying } ->
+            case saying of
+                Sending message ->
+                    showSent (Filing message) message.text
+
+                _ ->
+                    model
 
         Showing shown ->
             case shown.saying of
@@ -371,30 +499,45 @@ opened session model =
                         { model | pane = Showing { shown | saying = Writing } }
 
                     else
-                        showSent message.text
+                        showSent Writing message.text
+
+                Filing message ->
+                    if shown.session == session then
+                        model
+
+                    else
+                        showSent Writing message.text
 
                 _ ->
                     model
 
-        _ ->
+        Unpicked ->
             model
 
 
 refused : Refusal -> Model -> Maybe Model
 refused refusal model =
     case model.pane of
-        Fresh (Sending message) ->
-            Just { model | pane = Fresh (Refused message refusal) }
+        Fresh pending ->
+            case pending.saying of
+                Sending message ->
+                    Just { model | pane = Fresh { pending | saying = Refused message refusal } }
+
+                _ ->
+                    Nothing
 
         Showing shown ->
             case shown.saying of
                 Sending message ->
                     Just { model | pane = Showing { shown | saying = Refused message refusal } }
 
+                Filing message ->
+                    Just { model | pane = Showing { shown | saying = Refused message refusal } }
+
                 _ ->
                     Nothing
 
-        _ ->
+        Unpicked ->
             Nothing
 
 
@@ -404,6 +547,9 @@ trustAsked asked model =
         asking saying =
             case saying of
                 Sending message ->
+                    Just (Refused message (Untrusted asked))
+
+                Filing message ->
                     Just (Refused message (Untrusted asked))
 
                 Refused message (Unconfigured SetupUntrusted) ->
@@ -416,8 +562,8 @@ trustAsked asked model =
                     Nothing
     in
     case model.pane of
-        Fresh saying ->
-            Maybe.map (\next -> { model | pane = Fresh next }) (asking saying)
+        Fresh pending ->
+            Maybe.map (\next -> { model | pane = Fresh { pending | saying = next } }) (asking pending.saying)
 
         Showing shown ->
             Maybe.map (\next -> { model | pane = Showing { shown | saying = next } }) (asking shown.saying)
@@ -433,8 +579,13 @@ trustLater model =
             wrote (String.trim (message.text ++ " " ++ model.draft)) { next | attached = message.uploads ++ model.attached }
     in
     case model.pane of
-        Fresh (Refused message (Untrusted _)) ->
-            restored message { model | pane = Fresh Writing }
+        Fresh pending ->
+            case pending.saying of
+                Refused message (Untrusted _) ->
+                    restored message { model | pane = Fresh { pending | saying = Writing } }
+
+                _ ->
+                    model
 
         Showing shown ->
             case shown.saying of
@@ -444,7 +595,7 @@ trustLater model =
                 _ ->
                     model
 
-        _ ->
+        Unpicked ->
             model
 
 
@@ -460,8 +611,8 @@ trustReview model =
                     Nothing
     in
     case model.pane of
-        Fresh saying ->
-            review saying Nothing
+        Fresh pending ->
+            review pending.saying Nothing
 
         Showing shown ->
             review shown.saying (Just shown.session)
@@ -534,7 +685,7 @@ doIt text model =
 
 back : Model -> Model
 back model =
-    { model | pane = Unpicked }
+    { model | pane = Unpicked, menu = MenuShut }
 
 
 place : Model -> Maybe SessionRef
@@ -561,8 +712,13 @@ modelReady model =
                 next
     in
     case model.pane of
-        Fresh (Refused message (Unconfigured _)) ->
-            restored message { model | pane = Fresh Writing }
+        Fresh pending ->
+            case pending.saying of
+                Refused message (Unconfigured _) ->
+                    restored message { model | pane = Fresh { pending | saying = Writing } }
+
+                _ ->
+                    model
 
         Showing shown ->
             case shown.saying of
@@ -572,15 +728,20 @@ modelReady model =
                 _ ->
                     model
 
-        _ ->
+        Unpicked ->
             model
 
 
 told : Model -> Model
 told model =
     case model.pane of
-        Fresh (Sending _) ->
-            { model | pane = Fresh Writing }
+        Fresh pending ->
+            case pending.saying of
+                Sending _ ->
+                    { model | pane = Fresh { pending | saying = Writing } }
+
+                _ ->
+                    model
 
         Showing shown ->
             case shown.saying of
@@ -590,7 +751,7 @@ told model =
                 _ ->
                     model
 
-        _ ->
+        Unpicked ->
             model
 
 
@@ -611,8 +772,8 @@ trusted model =
     Maybe.andThen
         (\message -> Maybe.map (Tuple.mapFirst (\next -> wrote model.draft { next | attached = model.attached })) (say Protocol.AfterTurn { model | draft = message.text, attached = message.uploads }))
         (case model.pane of
-            Fresh saying ->
-                retry saying
+            Fresh pending ->
+                retry pending.saying
 
             Showing shown ->
                 retry shown.saying
@@ -635,9 +796,7 @@ view :
         , modelChip : Maybe SessionRef -> Html msg
         , modelPicker : Html msg
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
-        , workspace : Maybe SessionRef -> Maybe Ui.Chat.Workspace
         , files : Protocol.DiffId -> List Protocol.Hunk
-        , here : Maybe Ui.Chat.Workspace
         }
     -> List (Html msg)
 view event drawn =
@@ -645,9 +804,77 @@ view event drawn =
         model =
             drawn.chats
 
+        projects =
+            Maybe.withDefault { listed = [], this = "", home = "" } model.projects
+
+        tilde path =
+            if not (String.isEmpty projects.home) && (path == projects.home || String.startsWith (projects.home ++ "/") path) then
+                "~" ++ String.dropLeft (String.length projects.home) path
+
+            else
+                path
+
+        lastPart path =
+            Maybe.withDefault path (List.head (List.reverse (List.filter (not << String.isEmpty) (String.split "/" path))))
+
+        branchOf head =
+            case head of
+                Protocol.HeadBranch branch ->
+                    Just branch.name
+
+                Protocol.HeadDetached detached ->
+                    Just (String.left 7 detached.commit)
+
+                Protocol.HeadUnversioned ->
+                    Nothing
+
+        workspaceOf project kind checkout =
+            { project = project.key
+            , name = project.name
+            , path = tilde checkout.path
+            , checkout =
+                case ( kind, checkout.kind ) of
+                    ( Protocol.GeneralProject, _ ) ->
+                        Ui.Chat.Scratch
+
+                    ( _, Protocol.MainFolder ) ->
+                        Ui.Chat.MainFolder (branchOf checkout.head)
+
+                    ( _, Protocol.LinkedWorktree ) ->
+                        Ui.Chat.Worktree { name = lastPart checkout.path, branch = Maybe.withDefault "detached" (branchOf checkout.head) }
+            }
+
+        placeOf place filing =
+            case filing of
+                Just Protocol.FilingUnfiled ->
+                    Ui.Chat.Unfiled
+
+                _ ->
+                    Maybe.withDefault Ui.Chat.Unfiled (Maybe.map (\found -> Ui.Chat.Placed (workspaceOf { key = found.project, name = found.name } found.kind found.checkout)) place)
+
+        shownThread =
+            case model.pane of
+                Showing shown ->
+                    shown.thread
+
+                _ ->
+                    Nothing
+
+        shownProject =
+            Maybe.andThen (\thread -> Maybe.andThen (\place -> List.head (List.filter (\project -> project.key == place.project) projects.listed)) thread.place) shownThread
+
+        projectNamed folder =
+            Maybe.withDefault (lastPart folder) (Maybe.map .name (List.head (List.filter (\project -> project.folder == folder) projects.listed)))
+
+        thisName =
+            Maybe.withDefault "this project" (Maybe.map .name (List.head (List.filter (\project -> project.key == projects.this) projects.listed)))
+
         standing state =
             case state of
                 ChatNeedsYou _ ->
+                    Ui.Chat.NeedsYou
+
+                ChatNeedsRun _ ->
                     Ui.Chat.NeedsYou
 
                 ChatWorking _ ->
@@ -778,67 +1005,122 @@ view event drawn =
                     , output = ran.output
                     }
 
+        filed decision =
+            let
+                generalNow =
+                    Maybe.map (.kind >> (==) Protocol.GeneralProject) (Maybe.andThen .place shownThread) == Just True
+
+                keep =
+                    case Maybe.andThen .filing shownThread of
+                        Just (Protocol.FilingArrived arrived) ->
+                            if arrived.fromKind == Protocol.GeneralProject && arrived.by == Protocol.MovedByModel then
+                                Just { label = "Keep it in General", onPress = event (Placed Protocol.ChangeKeepGeneral) }
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
+            case decision of
+                Protocol.FiledGeneral ->
+                    []
+
+                Protocol.FiledProject project ->
+                    if generalNow then
+                        [ Ui.Chat.Filed { text = "Kept in General.", keep = Nothing } ]
+
+                    else
+                        let
+                            name =
+                                projectNamed project.folder
+                        in
+                        [ Ui.Chat.Filed { text = "This is about " ++ name ++ ", so the chat is now in " ++ name ++ " and runs in its main folder.", keep = keep } ]
+
+                Protocol.FiledCloned cloned ->
+                    [ Ui.Chat.Acted
+                        { verb = "Cloned"
+                        , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
+                        , result = tilde cloned.folder
+                        , output = ""
+                        }
+                    , Ui.Chat.Filed { text = projectNamed cloned.folder ++ " is a new project now, and this chat lives in it.", keep = keep }
+                    ]
+
+                Protocol.FiledUnresolved unresolved ->
+                    [ Ui.Chat.Filed { text = "More than one project is called " ++ unresolved.named ++ " (" ++ String.join ", " (List.map tilde unresolved.candidates) ++ "), so the chat stays in General. Say which one, or pick it with Change.", keep = Nothing } ]
+
+                Protocol.FilingFailed _ ->
+                    [ Ui.Chat.Filed { text = "TeaIDE could not ask the model where this chat belongs, so it stays in " ++ Maybe.withDefault thisName (Maybe.map .name shownProject) ++ ".", keep = Nothing } ]
+
         entry found =
             case found of
+                ChatFiledLine line ->
+                    filed line.decision
+
                 ChatSaid said ->
-                    Ui.Chat.You { text = said.text, attached = kept said.attachments }
+                    [ Ui.Chat.You { text = said.text, attached = kept said.attachments } ]
 
                 ChatAnswered answer ->
-                    Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text)
+                    [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
                 ChatActed done ->
-                    Ui.Chat.Acted (acted done.action)
+                    [ Ui.Chat.Acted (acted done.action) ]
 
                 ChatUnanswered unanswered ->
-                    case unanswered.fault of
-                        AskStopped { cause } ->
-                            case cause of
-                                Protocol.PersonStopped ->
-                                    Ui.Chat.Stopped
+                    [ case unanswered.fault of
+                          AskStopped { cause } ->
+                              case cause of
+                                  Protocol.PersonStopped ->
+                                      Ui.Chat.Stopped
 
-                                _ ->
-                                    Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault)
+                                  _ ->
+                                      Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault)
 
-                        other ->
-                            Ui.Chat.Broke ("Not answered: " ++ faultText other)
+                          other ->
+                              Ui.Chat.Broke ("Not answered: " ++ faultText other)
+                    ]
 
                 ChatFailedReply failed ->
-                    Ui.Chat.Broke failed.reason
+                    [ Ui.Chat.Broke failed.reason ]
 
                 ChatWorkspaces found ->
-                    Ui.Chat.WorkspaceChoices
-                        { project = found.project
-                        , choices = List.map (\target -> { label = target.label, path = target.path, open = event (OpenWorkspace target.path) }) found.choices
-                        , folder = model.folder
-                        , onFolder = event << WorkspaceFolder
-                        , openFolder = event (OpenWorkspace model.folder)
-                        }
+                    [ Ui.Chat.WorkspaceChoices
+                          { project = found.project
+                          , choices = List.map (\target -> { label = target.label, path = target.path, open = event (OpenWorkspace target.path) }) found.choices
+                          , folder = model.folder
+                          , onFolder = event << WorkspaceFolder
+                          , openFolder = event (OpenWorkspace model.folder)
+                          }
+                    ]
 
                 ChatEdited edited ->
-                    Ui.Chat.Edited
-                        { files = drawn.files edited.diff
-                        , open = event (OpenedDiff edited.diff)
-                        }
+                    [ Ui.Chat.Edited
+                          { files = drawn.files edited.diff
+                          , open = event (OpenedDiff edited.diff)
+                          }
+                    ]
 
                 ChatOffered offered ->
-                    Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) }
+                    [ Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) } ]
 
                 ChatMade made ->
-                    let
-                        name =
-                            Protocol.widgetIdToString made.widget
+                    [ let
+                          name =
+                              Protocol.widgetIdToString made.widget
 
-                        tile =
-                            "tab:doc:widget:" ++ name
-                    in
-                    Ui.Chat.Made
-                        { widget = name
-                        , name = Maybe.withDefault name made.title
-                        , open = event (OpenedWidget tile)
-                        , pin =
-                            Maybe.withDefault (Ui.Chat.OffHome (event (Pinned tile)))
-                                (Maybe.map (\_ -> Ui.Chat.OnHome (event (Unpinned tile))) (List.head (List.filter ((==) tile) drawn.home)))
-                        }
+                          tile =
+                              "tab:doc:widget:" ++ name
+                      in
+                      Ui.Chat.Made
+                          { widget = name
+                          , name = Maybe.withDefault name made.title
+                          , open = event (OpenedWidget tile)
+                          , pin =
+                              Maybe.withDefault (Ui.Chat.OffHome (event (Pinned tile)))
+                                  (Maybe.map (\_ -> Ui.Chat.OnHome (event (Unpinned tile))) (List.head (List.filter ((==) tile) drawn.home)))
+                          }
+                    ]
 
         stood state =
             case state of
@@ -856,23 +1138,28 @@ view event drawn =
                         ]
                         (Maybe.map (\( _, choice ) -> [ Ui.Chat.You { text = choice, attached = [] }, Ui.Chat.Doing "Sending your answer" ]) (List.head (List.filter (\( decision, _ ) -> decision == id) model.answering)))
 
+                ChatNeedsRun asked ->
+                    [ Ui.Chat.Trust
+                        { project = Maybe.withDefault thisName (Maybe.map .name shownProject)
+                        , folder = tilde asked.folder
+                        , runs = Ui.Chat.Commands asked.commands
+                        , allow = event (RunAnswered asked.ask Protocol.RunAllowed)
+                        , later = event (RunAnswered asked.ask Protocol.RunNotNow)
+                        }
+                    ]
+
                 ChatWorking working ->
                     let
                         step =
                             Maybe.withDefault "Preparing the request" working.step
 
                         stopping =
-                            case ( working.question, selectedChat model ) of
+                            case ( working.question, working.goal ) of
                                 ( Just question, _ ) ->
                                     Ui.Chat.Reading { step = step, stop = event (StopQuestion question), stopLabel = "Stop answer" }
 
-                                ( Nothing, Just { session } ) ->
-                                    case session of
-                                        GoalSession goal ->
-                                            Ui.Chat.Reading { step = step, stop = event (StopGoal goal.goal), stopLabel = "Stop request" }
-
-                                        ThreadSession _ ->
-                                            Ui.Chat.Doing step
+                                ( Nothing, Just goal ) ->
+                                    Ui.Chat.Reading { step = step, stop = event (StopGoal goal), stopLabel = "Stop request" }
 
                                 ( Nothing, Nothing ) ->
                                     Ui.Chat.Doing step
@@ -918,9 +1205,9 @@ view event drawn =
 
                 Untrusted asked ->
                     Ui.Chat.Trust
-                        { project = Maybe.withDefault "this project" (Maybe.map .name drawn.here)
-                        , folder = asked.folder
-                        , runs = asked.runs
+                        { project = Maybe.withDefault thisName (Maybe.map .name shownProject)
+                        , folder = tilde asked.folder
+                        , runs = Ui.Chat.Programs asked.runs
                         , allow = event (Trusted asked.runs)
                         , later = event TrustLater
                         }
@@ -936,23 +1223,37 @@ view event drawn =
                 Sending message ->
                     [ Ui.Chat.You { text = message.text, attached = drafted message.uploads }, Ui.Chat.Doing "Sending" ]
 
+                Filing message ->
+                    [ Ui.Chat.You { text = message.text, attached = drafted message.uploads }, Ui.Chat.Doing "Finding where this chat belongs" ]
+
                 Refused message refusal ->
                     [ Ui.Chat.You { text = message.text, attached = drafted message.uploads }, blocked refusal ]
 
-        arrivalWorkspace =
-            case model.arrival of
-                OpenedWorkspace ->
-                    drawn.here
+        mainOf project =
+            Maybe.map (workspaceOf project project.kind)
+                (List.head (List.filter (\checkout -> checkout.kind == Protocol.MainFolder) project.checkouts ++ project.checkouts))
 
-                NewConversation ->
-                    Nothing
+        freshPlace target =
+            let
+                found wanted =
+                    Maybe.withDefault Ui.Chat.Unfiled (Maybe.map Ui.Chat.Placed (Maybe.andThen mainOf (List.head (List.filter wanted projects.listed))))
+            in
+            case target of
+                Anywhere ->
+                    Ui.Chat.Unfiled
+
+                Here ->
+                    found (\project -> project.key == projects.this)
+
+                Into folder ->
+                    found (\project -> project.folder == folder)
 
         invitation =
-            case arrivalWorkspace of
-                Just workspace ->
-                    Ui.Chat.Invitation ("Opened " ++ workspace.name ++ ". Ask a question about this workspace or start work here.")
+            case model.arrival of
+                OpenedWorkspace ->
+                    Ui.Chat.Invitation ("Opened " ++ thisName ++ ". Ask a question about this workspace or start work here.")
 
-                Nothing ->
+                NewConversation ->
                     Ui.Chat.Invitation "Ask a question, open a workspace, or tell an agent what to do."
 
         ( title, turns ) =
@@ -960,11 +1261,13 @@ view event drawn =
                 Unpicked ->
                     ( "New chat", [ invitation ] )
 
-                Fresh Writing ->
-                    ( "New chat", [ invitation ] )
+                Fresh fresh ->
+                    case fresh.saying of
+                        Writing ->
+                            ( "New chat", [ invitation ] )
 
-                Fresh saying ->
-                    ( "New chat", sayingTurns saying )
+                        saying ->
+                            ( "New chat", sayingTurns saying )
 
                 Showing shown ->
                     Maybe.withDefault
@@ -972,7 +1275,7 @@ view event drawn =
                         (Maybe.map
                             (\thread ->
                                 ( thread.title
-                                , List.map entry
+                                , List.concatMap entry
                                     (List.filter
                                         (\found ->
                                             case ( found, shown.saying ) of
@@ -997,10 +1300,94 @@ view event drawn =
         currentWorkspace =
             case model.pane of
                 Showing shown ->
-                    drawn.workspace (Just shown.session)
+                    Maybe.withDefault
+                        (Maybe.withDefault Ui.Chat.Unfiled (Maybe.map (\row -> placeOf row.place row.filing) (List.head (List.filter (\row -> row.session == shown.session) model.rows))))
+                        (Maybe.map (\thread -> placeOf thread.place thread.filing) shown.thread)
+
+                Fresh fresh ->
+                    freshPlace fresh.target
+
+                Unpicked ->
+                    Ui.Chat.Unfiled
+
+        change =
+            case ( currentWorkspace, shownProject, Maybe.andThen .place shownThread ) of
+                ( Ui.Chat.Placed _, Just project, Just place ) ->
+                    if project.kind == Protocol.GeneralProject then
+                        Nothing
+
+                    else
+                        case model.menu of
+                            MenuShut ->
+                                Just (Ui.Chat.MenuClosed (event ChangeOpened))
+
+                            MenuShown ->
+                                let
+                                    pick checkout =
+                                        { title =
+                                            case checkout.kind of
+                                                Protocol.MainFolder ->
+                                                    "Main folder"
+
+                                                Protocol.LinkedWorktree ->
+                                                    "Worktree " ++ lastPart checkout.path
+                                        , detail =
+                                            String.join " · "
+                                                (Maybe.withDefault [] (Maybe.map (\branch -> [ "branch " ++ branch ]) (branchOf checkout.head))
+                                                    ++ [ tilde checkout.path ]
+                                                    ++ (case checkout.owner of
+                                                            Protocol.MadeForChat made ->
+                                                                if Just made.chat == Maybe.map .session shownThread then
+                                                                    [ "Made by TeaIDE for this chat" ]
+
+                                                                else
+                                                                    [ "Made by TeaIDE for another chat" ]
+
+                                                            Protocol.PersonsCheckout ->
+                                                                []
+                                                       )
+                                                )
+                                        , chosen =
+                                            if checkout.path == place.checkout.path then
+                                                Ui.Chat.RunsHere
+
+                                            else
+                                                Ui.Chat.RunsElsewhere
+                                        , onPick = event (Placed (Protocol.ChangeCheckout { path = checkout.path }))
+                                        }
+
+                                    base =
+                                        Maybe.withDefault "HEAD" (Maybe.andThen (.head >> branchOf) (List.head (List.filter (\checkout -> checkout.kind == Protocol.MainFolder) project.checkouts)))
+
+                                    slug =
+                                        String.left 24 (String.join "-" (List.take 3 <| String.words (String.toLower (String.filter (\letter -> Char.isAlphaNum letter || letter == ' ') (Maybe.withDefault "chat" (Maybe.map .title shownThread))))))
+                                in
+                                Just
+                                    (Ui.Chat.MenuOpen
+                                        { picks = List.map pick project.checkouts
+                                        , worktree =
+                                            { detail = "From " ++ base ++ "; TeaIDE removes it when the chat's work is merged or discarded"
+                                            , onPick =
+                                                event
+                                                    (Placed
+                                                        (Protocol.ChangeNewWorktree
+                                                            { name =
+                                                                if String.isEmpty slug then
+                                                                    "chat"
+
+                                                                else
+                                                                    slug
+                                                            , base = base
+                                                            }
+                                                        )
+                                                    )
+                                            }
+                                        , close = event ChangeClosed
+                                        }
+                                    )
 
                 _ ->
-                    arrivalWorkspace
+                    Nothing
 
         navigation =
             case ( selectedChat model, model.workspaceStatus ) of
@@ -1042,18 +1429,55 @@ view event drawn =
         { list =
             Ui.Chat.list
                 { picked = Maybe.map key pickedSession
-                , rows = List.map (\row -> { key = key row.session, title = row.title, standing = standing row.state, workspace = drawn.workspace (Just row.session), mark = mark row, onPick = event (Picked row.session) }) model.rows
-                , onNew = event Started
-                , onNewHere = event StartedHere
-                , here = drawn.here
-                , panel =
-                    case model.pane of
-                        Unpicked ->
-                            Ui.Chat.ListShown
+                , folders =
+                    let
+                        general =
+                            List.filter (\project -> project.kind == Protocol.GeneralProject) projects.listed
 
-                        _ ->
-                            Ui.Chat.ThreadShown model.panel
-                , onBack = event Back
+                        here =
+                            List.filter (\project -> project.key == projects.this && project.kind /= Protocol.GeneralProject) projects.listed
+
+                        others =
+                            List.filter (\project -> project.key /= projects.this && project.kind /= Protocol.GeneralProject) projects.listed
+
+                        generalKey =
+                            Maybe.map .key (List.head general)
+
+                        home row =
+                            case ( row.filing, row.place ) of
+                                ( Just Protocol.FilingUnfiled, _ ) ->
+                                    generalKey
+
+                                ( _, Just place ) ->
+                                    Just place.project
+
+                                ( _, Nothing ) ->
+                                    Just projects.this
+
+                        rowOf row =
+                            { key = key row.session, title = row.title, standing = standing row.state, place = placeOf row.place row.filing, mark = mark row, onPick = event (Picked row.session) }
+                    in
+                    List.filterMap
+                        (\project ->
+                            Maybe.map
+                                (\workspace ->
+                                    { workspace =
+                                        { workspace
+                                            | path =
+                                                if project.kind == Protocol.GeneralProject then
+                                                    "no project"
+
+                                                else
+                                                    tilde project.folder
+                                        }
+                                    , rows = List.map rowOf (List.filter (\row -> home row == Just project.key) model.rows)
+                                    , onNew = event (StartedIn project.folder)
+                                    }
+                                )
+                                (mainOf project)
+                        )
+                        (general ++ here ++ others)
+                , onNew = event Started
                 }
         , thread =
             Ui.Chat.thread
@@ -1074,6 +1498,8 @@ view event drawn =
                         , onAttach = event << Attached
                         , onRemove = event << Unattached
                         , runs = currentWorkspace
+                        , change = change
+                        , refusal = model.refusal
                         , delivery =
                             case model.pane of
                                 Showing shown ->

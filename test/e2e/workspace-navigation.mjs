@@ -45,7 +45,9 @@ const draft = "Keep the source chat draft";
 const editRequest = "Add a greeting helper to lib/greet.ml";
 const replay = join(source, ".teaide", "replay.json");
 const sessions = JSON.parse(readFileSync(new URL("../../demo/agents/sessions.json", import.meta.url), "utf8"));
+const filed = (words) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project: source }), "```"] }] });
 writeFileSync(replay, JSON.stringify({
+  filings: [filed(request), filed(editRequest)],
   goals: [{
     goal: request,
     planner: [{
@@ -85,7 +87,7 @@ try {
   assert.equal(await page.getByRole("button", { name: "Workspaces", exact: true }).count(), 0);
   await page.locator("[data-chat-new]").click();
   const message = page.locator("#ch-say");
-  assert.equal(await page.locator(".ch-title .ch-workspace").innerText(), "Without a workspace");
+  assert.equal(await page.locator(".ch-title .ch-workspace").innerText(), "Not in a project yet");
   await message.fill(request);
   await message.press("Enter");
   await page.getByText(request, { exact: true }).first().waitFor();
@@ -109,7 +111,6 @@ try {
   assert.equal(events.some(event => event.kind === "widget.made"), false);
   console.log("A registered project opens in Chats and Back restores the source chat and draft.");
 
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
   await message.press("Enter");
@@ -117,7 +118,6 @@ try {
   await page.getByRole("button", { name: "Back to chat", exact: true }).click();
   await page.waitForURL(url => url.origin === sourceUrl.origin);
 
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   await page.locator("[data-chat-new]").click();
   await message.fill(editRequest);
   await message.press("Enter");
@@ -151,9 +151,8 @@ try {
     await phone.close();
   }
   console.log("A staged agent edit opens inline and in Review. Back restores the expanded diff and draft.");
-  await page.getByRole("button", { name: "All chats", exact: true }).click();
   const group = page.locator(".ch-list section").filter({ hasText: request }).first();
-  assert.equal(await group.locator("h2").innerText(), "Without a workspace");
+  assert.equal(await group.locator("h2 strong").innerText(), "source");
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
   await message.press("Enter");

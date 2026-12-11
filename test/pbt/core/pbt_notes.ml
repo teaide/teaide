@@ -82,6 +82,8 @@ let () =
               | Unix.WEXITED 0 -> ()
               | _ -> failwith ("git " ^ String.concat " " arguments))
             [ [ "init"; "-q" ]; [ "add"; ".gitignore" ]; [ "-c"; "user.name=t"; "-c"; "user.email=t@t"; "commit"; "-q"; "-m"; "start" ] ];
+          Unix.putenv "TEAIDE_CONFIG" (Filename.concat dir "config");
+          Result.get_ok (Trust.grant ~project:dir);
           let log, mounts, agents = agents_in dir Self.Catalogue.unseen in
           let found = List.init matches (fun line -> { Scheme.path = "src/a.ml"; line = line + 1; text = "needle" }) in
           Servers.Mounts.mounted mounts ~name:"big" ~handle:"big" Reads ~heard:ignore
@@ -101,7 +103,7 @@ let () =
             at 0
           in
           let cut description = contains description "stopped before the end" && contains description why in
-          match Agents.start agents ~context:[] ~by:None "Look through the big mount" with
+          match Agents.start agents ~where:Core_folder ~context:[] ~by:None "Look through the big mount" with
           | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
           | Ok _ -> (
               match Lwt_main.run (until ~seconds:60. (fun () -> match stepped cut && stepped (String.equal ignored) with true -> Some () | false -> None)) with

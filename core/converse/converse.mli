@@ -51,14 +51,15 @@ val exported : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem
 val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
-val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> string -> unit Lwt.t) -> unit Lwt.t
+val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
 val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
+val thread_goal : t -> Protocol.conversation_id -> Protocol.goal_id option
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 val projects : t -> Yojson.Safe.t Lwt.t
-val opened : t -> author:Chat.Author.t -> string -> (Protocol.conversation_id, Protocol.problem) result
+val opened : t -> author:Chat.Author.t -> attachments:Protocol.chat_attachment list -> string -> (Protocol.conversation_id, Protocol.problem) result
 val settled : t -> Protocol.conversation_id -> Protocol.new_chat_place -> string -> (unit, Protocol.problem) result Lwt.t
-val release : t -> (Protocol.session_ref -> string -> unit Lwt.t) -> unit Lwt.t
+val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
 val placed : t -> Protocol.session_ref -> Protocol.place_change -> (unit, Protocol.problem) result Lwt.t
 val retired : t -> string -> Protocol.worktree_work -> (unit, Protocol.problem) result Lwt.t
 

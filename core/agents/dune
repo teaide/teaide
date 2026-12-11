@@ -27,6 +27,7 @@
   studio
   widgets
   project_command
+  projects
   telemetry
   trace.core
   lwt

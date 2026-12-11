@@ -16,7 +16,10 @@ type merged =
 
 val excluded : project:string -> unit Lwt.t
 
-val opened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
+(** What a goal's branch starts from: the [HEAD] of the project's folder, or a branch or commit. *)
+type base = Head | At of string
+
+val opened : project:string -> base:base -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 val branched : t -> name:string -> (t, [> `Worktree of error ]) result Lwt.t
 
 val reopened : project:string -> name:string -> (t, [> `Worktree of error ]) result Lwt.t

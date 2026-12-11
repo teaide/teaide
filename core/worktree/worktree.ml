@@ -43,7 +43,9 @@ let ignored ~common =
 let excluded ~project =
   Lwt.map (Result.iter (fun common -> ignored ~common)) (succeeded ~cwd:project [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ])
 
-let opened ~project ~name =
+type base = Head | At of string
+
+let opened ~project ~base ~name =
   let open Lwt_result.Syntax in
   let* top =
     Lwt.map
@@ -53,7 +55,7 @@ let opened ~project ~name =
   let* common = succeeded ~cwd:top [ "rev-parse"; "--path-format=absolute"; "--git-common-dir" ] in
   ignored ~common;
   let directory = List.fold_left Filename.concat top [ ".teaide"; "worktrees"; name ] and branch = "teaide/" ^ name in
-  let+ _ = exclusive ~cwd:top [ "worktree"; "add"; "-b"; branch; directory; "HEAD" ] in
+  let+ _ = exclusive ~cwd:top [ "worktree"; "add"; "-b"; branch; directory; (match base with Head -> "HEAD" | At name -> name) ] in
   { directory; branch }
 
 let branched t ~name =

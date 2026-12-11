@@ -25,6 +25,7 @@ val name : t -> string
 val chosen : t -> string
 
 val absent : t
+val working_in : t -> folder:string -> t
 type chat_transport = Native | Hosted
 val chat_transport : t -> chat_transport
 val actions : t -> Protocol.provider_action list

@@ -588,6 +588,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                     Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> say (Info { info = Folder_trusted })) ~error:problem)
                 | Launch, Untrusted now -> say (Trust_asked { runs = now; folder = Some commands.folder })
                 | (Phone _ | Member _), (Trusted | Untrusted _) -> problem Owner_only)
+          | Protocol.Run_answer { answer; _ }, _, _ ->
+              Some
+                (match (principal, answer, commands.standing ()) with
+                | Launch, Run_allowed, Untrusted _ -> Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> commands.handle ~by:speaker ~reply:say command) ~error:problem)
+                | Launch, (Run_allowed | Run_not_now), _ -> commands.handle ~by:speaker ~reply:say command
+                | (Phone _ | Member _), _, _ -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
               Lwt.cancel !following;

@@ -10,6 +10,7 @@ type error =
   | Empty
   | Too_large of int  (** Its bytes, over [most]. *)
   | Unwritable of { path : string; report : string }
+  | Missing of string  (** A kept file, by its name, that is no longer there. *)
 
 (** A kept file: its media type, what it is, and where it lies. *)
 type found = { media : string; kind : kind; path : string }
@@ -20,5 +21,6 @@ val folder : project:string -> string
 val kept : folder:string -> Protocol.chat_upload -> (Protocol.chat_attachment, [> `Attachment of error ]) result
 
 val found : folder:string -> string -> found option
+val carried : from:string -> into:string -> Protocol.chat_attachment -> (unit, [> `Attachment of error ]) result
 
 val explained : error -> string
