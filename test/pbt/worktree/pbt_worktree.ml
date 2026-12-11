@@ -67,7 +67,7 @@ let () =
                (Printf.sprintf
                   "cd %s && git init -q -b main && git -c user.name=T -c user.email=t@example.com add -A && git -c user.name=T -c user.email=t@example.com commit -qm base"
                   (Filename.quote repo)));
-          let goal = ok (Worktree.opened ~project:repo ~name:"g1") in
+          let goal = ok (Worktree.opened ~project:repo ~base:Head ~name:"g1") in
           let one = ok (Worktree.branched goal ~name:"g1-a1") and two = ok (Worktree.branched goal ~name:"g1-a2") in
           apply (Worktree.directory one) first;
           apply (Worktree.directory two) second;
@@ -105,7 +105,7 @@ let () =
                (Printf.sprintf
                   "cd %s && git init -q -b main && git -c user.name=T -c user.email=t@example.com add -A && git -c user.name=T -c user.email=t@example.com commit -qm base"
                   (Filename.quote repo)));
-          let goal = ok (Worktree.opened ~project:repo ~name:"g1") in
+          let goal = ok (Worktree.opened ~project:repo ~base:Head ~name:"g1") in
           let trees =
             ok
               (Lwt.map

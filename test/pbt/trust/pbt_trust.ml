@@ -140,4 +140,25 @@ let claude_shown =
               && List.for_all2 (fun shown run -> shown = run || shown = "<TeaIDE's system prompt>" && run = ran.prefix.file) (Claude.command claude) ran.argv
               && (List.mem "--dangerously-skip-permissions" args = false || not (List.exists (fun run -> carries run "--dangerously-skip-permissions") runs))))
 
-let () = Pbt.run [ follows; moved; allow_list; claude_shown ]
+let gate =
+  let reading = [ "cat src/sql_parser.mly"; "ls -la"; "grep -rn find_column src"; "head -n 20 README.md"; "git log --oneline -5"; "wc -l test/sql/cte.sql" ] in
+  let running = [ "dune test"; "dune exec test/run.exe"; "make"; "./configure"; "npm test"; "rm -rf _build"; "echo x > out.txt"; "_build/default/src/cli.exe" ] in
+  Test.make ~name:"an agent's command waits for the person only when it runs something in a folder not trusted, and runs nothing more once put off"
+    ~count:(Pbt.count 500)
+    Gen.(
+      quad
+        (oneof [ map (fun command -> (`Reads, command)) (oneof_list reading); map (fun command -> (`Runs, command)) (oneof_list running) ])
+        (oneof [ pure Trust.Trusted; map (fun runs -> Trust.Untrusted runs) (list_size (int_range 0 3) (oneof_list [ "the model command"; "builds" ])) ])
+        (oneof_list Trust.[ Unasked; Put_off ])
+        (oneof_list [ ""; " && dune build"; " | head" ]))
+    ~print:(fun ((_, command), _, earlier, tail) -> Printf.sprintf "%S%s, %s" command tail (match earlier with Trust.Unasked -> "unasked" | Put_off -> "put off"))
+    (fun ((kind, command), standing, earlier, tail) ->
+      let script = command ^ tail in
+      let runs = match (kind, tail) with `Reads, (" | head" | "") -> `Reads | `Reads, _ | `Runs, _ -> `Runs in
+      Trust.gate standing earlier script
+      = (match (runs, standing, earlier) with
+        | `Reads, _, _ | `Runs, Trusted, _ -> Trust.Runs
+        | `Runs, Untrusted _, Unasked -> Asks
+        | `Runs, Untrusted _, Put_off -> Refused))
+
+let () = Pbt.run [ follows; moved; allow_list; claude_shown; gate ]

@@ -6,6 +6,7 @@ type error =
   | Empty
   | Too_large of int
   | Unwritable of { path : string; report : string }
+  | Missing of string
 
 type found = { media : string; kind : kind; path : string }
 
@@ -29,6 +30,28 @@ let known =
 
 let most = 20 * 1024 * 1024
 let folder ~project = List.fold_left Filename.concat (Chat.Home.resolve project) [ ".teaide"; "chat"; "attachments" ]
+
+let stored ~folder ~file bytes =
+  let path = Filename.concat folder file in
+  let rec made dir =
+    match Unix.mkdir dir 0o700 with
+    | () | (exception Unix.Unix_error (Unix.EEXIST, _, _)) -> ()
+    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
+        made (Filename.dirname dir);
+        made dir
+  in
+  match Sys.file_exists path with
+  | true -> Ok ()
+  | false -> (
+      let partial = Printf.sprintf "%s.%d.part" path (Unix.getpid ()) in
+      try
+        made folder;
+        Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 partial (fun channel -> Out_channel.output_string channel bytes);
+        Sys.rename partial path;
+        Ok ()
+      with Sys_error report | Unix.Unix_error (_, _, report) ->
+        (try Sys.remove partial with Sys_error _ -> ());
+        Error (`Attachment (Unwritable { path; report })))
 
 let kept ~folder (upload : Protocol.chat_upload) =
   let ( let* ) = Result.bind in
@@ -54,26 +77,7 @@ let kept ~folder (upload : Protocol.chat_upload) =
   let* bytes = Result.map_error (fun (`Msg _) -> `Attachment Undecodable) (Base64.decode data) in
   let* () = match String.length bytes with 0 -> refuse Empty | size when size > most -> refuse (Too_large size) | _ -> Ok () in
   let file = Digestif.SHA256.(to_hex (digest_string bytes)) ^ "." ^ extension in
-  let path = Filename.concat folder file in
-  let rec made dir =
-    match Unix.mkdir dir 0o700 with
-    | () | (exception Unix.Unix_error (Unix.EEXIST, _, _)) -> ()
-    | exception Unix.Unix_error (Unix.ENOENT, _, _) ->
-        made (Filename.dirname dir);
-        made dir
-  in
-  match Sys.file_exists path with
-  | true -> Ok { Protocol.file; name; media }
-  | false -> (
-      let partial = Printf.sprintf "%s.%d.part" path (Unix.getpid ()) in
-      try
-        made folder;
-        Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 partial (fun channel -> Out_channel.output_string channel bytes);
-        Sys.rename partial path;
-        Ok { Protocol.file; name; media }
-      with Sys_error report | Unix.Unix_error (_, _, report) ->
-        (try Sys.remove partial with Sys_error _ -> ());
-        refuse (Unwritable { path; report }))
+  Result.map (fun () -> { Protocol.file; name; media }) (stored ~folder ~file bytes)
 
 let found ~folder file =
   match String.split_on_char '.' file with
@@ -85,6 +89,14 @@ let found ~folder file =
           if Sys.file_exists path then Some { media; kind; path } else None)
   | _ -> None
 
+let carried ~from ~into (attachment : Protocol.chat_attachment) =
+  match found ~folder:from attachment.file with
+  | None -> Error (`Attachment (Missing attachment.name))
+  | Some kept -> (
+      match In_channel.with_open_bin kept.path In_channel.input_all with
+      | bytes -> stored ~folder:into ~file:attachment.file bytes
+      | exception Sys_error report -> Error (`Attachment (Unwritable { path = kept.path; report })))
+
 let explained = function
   | Unsupported "" -> "TeaIDE cannot tell what kind of file this is."
   | Unsupported media -> "TeaIDE does not keep files of type " ^ media ^ "."
@@ -92,3 +104,4 @@ let explained = function
   | Empty -> "The file is empty."
   | Too_large size -> Printf.sprintf "The file has %d MB; TeaIDE keeps files up to %d MB." (size / 1_048_576) (most / 1_048_576)
   | Unwritable { path; report } -> "TeaIDE could not keep the file in " ^ path ^ ": " ^ report
+  | Missing name -> "TeaIDE no longer has " ^ name ^ "."

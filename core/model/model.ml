@@ -247,6 +247,7 @@ let chosen t =
   | Absent -> "none"
 
 let absent = { provider = Absent; tape = None; cwd = None }
+let working_in t ~folder = { t with cwd = Some folder }
 
 type chat_transport = Native | Hosted
 

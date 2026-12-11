@@ -1,5 +1,13 @@
 type standing = Trusted | Untrusted of string list
 type error = Unwritable of { path : string; report : string }
+type earlier = Unasked | Put_off
+type gate = Runs | Asks | Refused
+
+let gate standing earlier command =
+  match (Shell_reach.of_script command, standing, earlier) with
+  | Reads, _, _ | Changes _, Trusted, _ -> Runs
+  | Changes _, Untrusted _, Unasked -> Asks
+  | Changes _, Untrusted _, Put_off -> Refused
 
 (** One folder this person trusted, as it was then. *)
 type entry = { path : string; root : string; fingerprint : string }

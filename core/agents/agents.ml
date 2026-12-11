@@ -11,6 +11,7 @@ type run = {
   settings : Sessions.Settings.t;
   context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
+  root : string;  (** The checkout the goal started from, named when its commands wait for the person's yes. *)
   trunk : Worktree.t;
   child : name:string -> (Os.t -> (Os.t, string) result) -> Job.t;
   meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
@@ -77,6 +78,11 @@ type code = { engine : Code.Search.engine Lazy.t; indexes : (string, Code.Index.
 (** A running goal's time waiting on the person: closed waits, and open ones since the first began. *)
 type waiting = Idle of float | Waiting of { open_ : int; since : float; waited : float }
 
+type where = Core_folder | Checkout of Projects.Checkout.t
+
+(** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
+type held = Open_ask of { ask : Protocol.decision_id; commands : string list ref; answer : Protocol.run_reply Lwt.t } | Held_off
+
 type t = {
   log : Log.t;
   session : Protocol.session_id;
@@ -102,6 +108,7 @@ type t = {
   waits : (string, waiting) Hashtbl.t;  (** Each running goal's waits on the person, by goal. *)
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
   callers : (string, Os.t) Hashtbl.t;  (** The OS each running agent's calls run in, by the agent's id, its caller's name. *)
+  held : (string, held) Hashtbl.t;  (** Each goal's ask to run code from a folder not trusted yet, by goal. *)
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -166,7 +173,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -179,6 +186,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
+let root t = function Core_folder -> t.project | Checkout (checkout : Projects.Checkout.t) -> checkout.path
 
 let noticed t agent signal =
   let watch, transitions = Watch.signal !(t.watch) agent ~at:(Unix.gettimeofday ()) signal in
@@ -943,7 +951,42 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   steer.unread := max 0 (!(steer.unread) - 1);
                   performed)
                 (inner.perform tool sources state)
-          | Shell command ->
+          | Shell command -> (
+              let (Protocol.Goal_id key) = run.goal in
+              let earlier = match Hashtbl.find_opt t.held key with Some Held_off -> Trust.Put_off | Some (Open_ask _) | None -> Unasked in
+              let* permitted =
+                match Trust.gate (Trust.standing ~project:t.project) earlier command with
+                | Runs -> Lwt.return_ok ()
+                | Refused -> Lwt.return_error "the person has not let TeaIDE run code from this project yet; explain and edit, but run nothing"
+                | Asks -> (
+                    let answer =
+                      match Hashtbl.find_opt t.held key with
+                      | Some (Open_ask held) ->
+                          held.commands := List.sort_uniq String.compare (command :: !(held.commands));
+                          append t (Run_asked { ask = held.ask; agent; commands = !(held.commands); folder = run.root });
+                          held.answer
+                      | Some Held_off | None ->
+                          let ask = Protocol.Decision_id (fresh t "r") and from = Log.last t.log in
+                          let answer = Log.awaited t.log ~from (function Run_answered answered when answered.ask = ask -> Some answered.answer | _ -> None) in
+                          Hashtbl.replace t.held key (Open_ask { ask; commands = ref [ command ]; answer });
+                          append t (Run_asked { ask; agent; commands = [ command ]; folder = run.root });
+                          answer
+                    in
+                    let* answered = waited_on_person t run.goal agent (Lwt.protected answer) in
+                    match (answered, Trust.standing ~project:t.project) with
+                    | Run_allowed, Trusted ->
+                        Hashtbl.remove t.held key;
+                        Lwt.return_ok ()
+                    | Run_allowed, Untrusted _ ->
+                        Hashtbl.remove t.held key;
+                        Lwt.return_error "TeaIDE could not record that the person trusts this project"
+                    | Run_not_now, _ ->
+                        Hashtbl.replace t.held key Held_off;
+                        Lwt.return_error "the person did not let TeaIDE run code from this project now; explain and edit, but run nothing")
+              in
+              match permitted with
+              | Error why -> Lwt.return (Handler.Performed (Error (Device.refused ~name:"shell" why), state))
+              | Ok () ->
               Lwt.bind (inner.perform tool sources state) (function
                 | Handler.Performed (ran, after) ->
                     (match ran with
@@ -960,7 +1003,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                         | [] -> Handler.Performed (ran, after)
                         | ignored -> Handler.Performed (ran, Handler.Overlay.after after tool (List.filter (among ignored) (Handler.Overlay.since after state))))
                       (Staging.trackable ~root:(Worktree.directory tree) fresh)
-                | (Blocked | Exhausted) as step -> Lwt.return step)
+                | (Blocked | Exhausted) as step -> Lwt.return step))
           | Read _ | Write _ | Edit _ | Grep _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state)
             (fun () ->
               noticed t agent Heard;
@@ -1318,9 +1361,10 @@ let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
   in
   append t (Workspace_suggested { goal; project; choices; direct })
 
-let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
+let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
+  Hashtbl.remove t.held goal_key;
   Hashtbl.replace t.goals goal_key halt;
   let model, maker, settings =
     match (opening, settings.model) with
@@ -2027,7 +2071,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           let* () = Integration.Hub.connected t.hub in
           match
             match opening with
-            | `Fresh Route.Project | `Followed { course = Coding _; _ } -> Toolchain.readiness t.toolchain t.project
+            | `Fresh Route.Project | `Followed { course = Coding _; _ } -> Toolchain.readiness t.toolchain (root t where)
             | `Fresh (Route.Workspace _ | Unclear) | `Raised _ | `Followed _ -> Unchecked
           with
           | Missing { switch; libraries = first, rest } -> ended (Toolchain_missing { switch; missing = first :: rest })
@@ -2058,12 +2102,19 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           | `Fresh (Route.Workspace { surface = Layer; _ } | Project | Unclear) | `Raised _ | `Followed { course = Layering | Coding _; _ } -> (
               let* opened =
                 match opening with
-                | `Fresh _ -> Worktree.opened ~project:t.project ~name:goal_key
+                | `Fresh _ ->
+                    let base : Worktree.base =
+                      match where with
+                      | Checkout { head = Branch name; _ } -> At name
+                      | Checkout { head = Detached commit; _ } -> At commit
+                      | Checkout { head = Unversioned; _ } | Core_folder -> Head
+                    in
+                    Worktree.opened ~project:t.project ~base ~name:goal_key
                 | `Raised _ -> Worktree.reopened ~project:t.project ~name:goal_key
                 | `Followed _ ->
                     Lwt.bind (Worktree.reopened ~project:t.project ~name:goal_key) (function
                       | Ok tree -> Lwt.return_ok tree
-                      | Error _ -> Worktree.opened ~project:t.project ~name:goal_key)
+                      | Error _ -> Worktree.opened ~project:t.project ~base:Head ~name:goal_key)
               in
               match opened with
               | Error (`Worktree error) -> ended (Isolation_failed { report = Worktree.report error })
@@ -2097,7 +2148,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                         incr merged;
                         append t (Diff_merged { diff; goal; commit }))
                   in
-                  let run = { model; settings; context; goal; trunk = goal_tree; child; meter = metered; merge } in
+                  let run = { model; settings; context; goal; root = root t where; trunk = goal_tree; child; meter = metered; merge } in
                   let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
                     let steps = ref taken in
                     let rec round number notes recorded =
@@ -2306,7 +2357,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Hashtbl.remove t.goals goal_key;
           Lwt.return_unit))
 
-let start t ~context ~by text =
+let start t ~where ~context ~by text =
   let created () =
     let goal = Protocol.Goal_id (fresh t "g") in
     append t (Goal_created { goal; text });
@@ -2338,14 +2389,14 @@ let start t ~context ~by text =
           | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
           | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
           | Unclear -> ());
-          launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
+          launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
           goal)
         (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
         | Ok model, _ -> Ok model
         | Error _, Some _ -> Ok Model.absent
         | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
-let summon t ~by text = Option.map (fun _ -> start t ~context:[] ~by text) (summoned t (Log.since t.log 0) ~within:None text)
+let summon t ~by text = Option.map (fun _ -> start t ~where:Core_folder ~context:[] ~by text) (summoned t (Log.since t.log 0) ~within:None text)
 
 let continue_goal t ~by goal ~budget =
   Result.bind
@@ -2360,7 +2411,7 @@ let continue_goal t ~by goal ~budget =
       Result.map
         (fun model ->
           append t (Goal_budget_raised { goal; previous = raised.from.budget; budget; by });
-          launch t ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
+          launch t ~where:Core_folder ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal)))))
 
 let stop_agent t (Protocol.Agent_id key as agent) =
@@ -2552,7 +2603,7 @@ let followed t ~context ~author ~comment goal ~target ~chosen said =
           let parent = match addressed with Some agent -> Some agent | None -> Option.map (fun (first : known) -> first.agent) (List.nth_opt spawned 0) in
           let title = Option.fold ~none:(Plan.Task.title_of said) ~some:(fun (known : known) -> known.title) continued in
           append t (Goal_followed { goal; turn = followable.next; text = said; target; by = author; comment });
-          launch t ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
+          launch t ~where:Core_folder ~model ~settings ~context ~goal ~text:opening ~opening:(`Followed { said; course; before; parent; title; chosen }) ~by:author;
           Followed { goal; turn = followable.next })
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal))))
 
@@ -2623,9 +2674,9 @@ let send t ~by ~author ~context ~to_ ~mixed text =
           in
           let follow () = followed t ~context ~author ~comment:None goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
           match (Self.Summoning.opening_project said, summoned t events ~within:(Some goal) said, routed) with
-          | Some _, _, _ -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
+          | Some _, _, _ -> Result.map (fun started -> Started { goal = started }) (start t ~where:Core_folder ~context ~by:author said)
           | None, Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
-          | None, Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
+          | None, Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~where:Core_folder ~context ~by:author said)
           | None, None, _ -> (
               match (Route.hinted (configured t goal).tuning.hints said, routed, mixed) with
               | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
@@ -2815,11 +2866,12 @@ let stop_question t question =
       Ok ()
   | None -> Error (Protocol.Question_not_running { question })
 
-let ask t ~thread ~recalled ~context ?action text =
+let ask t ~where ~thread ~recalled ~context ?action text =
   let session = Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread in
+  let folder = root t where in
   let model =
     Result.bind
-      (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project session))
+      (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Result.map (fun model -> Model.working_in model ~folder) (Model.read_for ~project:t.project session)))
       (fun model ->
         match action with
         | Some action when not (List.mem action (Model.actions model)) -> Error (Protocol.Provider_action_unavailable { action })
@@ -2840,14 +2892,14 @@ let ask t ~thread ~recalled ~context ?action text =
            });
       let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
       let apis = usable t settings in
-      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:t.project ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
+      let os = Os.spaced settings.tuning.space.agent (Os.only [ Os.Read; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub))) in
       let workspace = Os.workspace os in
       let job =
         Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
           (Servers.Meter.quota ~tokens:settings.budget)
       in
       Hashtbl.add t.question_jobs question job;
-      let stable = lazy (mapped t ~root:t.project ~task:text ~budget:settings.tuning.caps.map ~apis) in
+      let stable = lazy (mapped t ~root:folder ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
       let attaching history =
         let folder = Attachments.folder ~project:t.project in
@@ -2980,7 +3032,7 @@ let ask t ~thread ~recalled ~context ?action text =
               Lwt.bind
                 (Lwt.bind (Lazy.force stable) (fun map ->
                      let model =
-                       Option.map (function `Chat model | `Project model -> model)
+                       Option.map (function `Chat model | `Project model -> Model.working_in model ~folder)
                          (Option.bind session (Model.turn_selection ~project:t.project))
                      in
                      progressed "Waiting for the model";

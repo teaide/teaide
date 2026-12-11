@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Attached, Checkout(..), Choice, Delivery(..), Mark(..), Pane(..), Panel(..), Picture(..), Pin(..), Row, Standing(..), Turn(..), Workspace, composer, list, thread, view)
+module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Folder, Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Turn(..), Workspace, composer, list, thread, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -41,17 +41,58 @@ type Standing
     | Idle
 
 
-{-| Where a chat runs in its project: the main folder on its branch, or a worktree.
+{-| Where a chat runs in its project: the main folder on its branch, a worktree, or General's scratch folder.
 -}
 type Checkout
     = MainFolder (Maybe String)
     | Worktree { name : String, branch : String }
+    | Scratch
 
 
 {-| A project a chat belongs to: its id, its name, its folder and the checkout the chat runs in.
 -}
 type alias Workspace =
     { project : String, name : String, path : String, checkout : Checkout }
+
+
+{-| Where a chat is: not in a project yet (its first message decides), or in a project's checkout.
+-}
+type Place
+    = Unfiled
+    | Placed Workspace
+
+
+{-| A project in the list as a folder: the project, its chats, and what its + does.
+-}
+type alias Folder msg =
+    { workspace : Workspace, rows : List (Row msg), onNew : msg }
+
+
+{-| What running code from a folder lets run: the agent's own commands, or the programs the folder brings.
+-}
+type Runs
+    = Commands (List String)
+    | Programs (List String)
+
+
+{-| A checkout the Change menu offers: its words, where it is and who made it, whether the chat runs there, and what picking it does.
+-}
+type alias Pick msg =
+    { title : String, detail : String, chosen : Chosen, onPick : msg }
+
+
+{-| Whether the chat runs in a checkout the menu offers.
+-}
+type Chosen
+    = RunsHere
+    | RunsElsewhere
+
+
+{-| The Change menu under the composer: closed, with what opens it, or open with the checkouts, a new worktree, and what closes it.
+-}
+type Change msg
+    = MenuClosed msg
+    | MenuOpen { picks : List (Pick msg), worktree : { detail : String, onPick : msg }, close : msg }
 
 
 {-| The mark of the model that answered a chat last, or the plain chat glyph when it is not known.
@@ -64,7 +105,7 @@ type Mark
 {-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, and what picking it does.
 -}
 type alias Row msg =
-    { key : String, title : String, workspace : Maybe Workspace, standing : Standing, mark : Mark, onPick : msg }
+    { key : String, title : String, place : Place, standing : Standing, mark : Mark, onPick : msg }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -113,7 +154,8 @@ type Turn msg
     | WorkspaceChoices { project : String, choices : List { label : String, path : String, open : msg }, folder : String, onFolder : String -> msg, openFolder : msg }
     | Edited { files : List Protocol.Hunk, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
-    | Trust { project : String, folder : String, runs : List String, allow : msg, later : msg }
+    | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
+    | Filed { text : String, keep : Maybe (Choice msg) }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
@@ -140,6 +182,23 @@ view pane drawn =
 tone : Workspace -> String
 tone workspace =
     let
+        hue =
+            case modBy 5 slot of
+                0 ->
+                    "purple"
+
+                1 ->
+                    "teal"
+
+                2 ->
+                    "amber"
+
+                3 ->
+                    "green"
+
+                _ ->
+                    "magenta"
+
         slot =
             workspace.project
                 |> String.dropLeft 1
@@ -147,21 +206,12 @@ tone workspace =
                 |> Maybe.map (\number -> number - 1)
                 |> Maybe.withDefault (String.foldl (\letter value -> 31 * value + Char.toCode letter) 0 workspace.name)
     in
-    case modBy 5 slot of
-        0 ->
-            "purple"
-
-        1 ->
-            "teal"
-
-        2 ->
-            "amber"
-
-        3 ->
-            "green"
+    case workspace.checkout of
+        Scratch ->
+            "neutral"
 
         _ ->
-            "magenta"
+            hue
 
 
 picture : String -> Attached -> Html msg
@@ -179,12 +229,9 @@ picture kind attached =
         []
 
 
-list : { picked : Maybe String, rows : List (Row msg), onNew : msg, onNewHere : msg, here : Maybe Workspace, panel : Pane, onBack : msg } -> Html msg
+list : { picked : Maybe String, folders : List (Folder msg), onNew : msg } -> Html msg
 list shown =
     let
-        named workspace =
-            Maybe.map (\known -> ( known.project, known.name )) workspace
-
         checkoutWords checkout =
             case checkout of
                 MainFolder (Just branch) ->
@@ -194,19 +241,14 @@ list shown =
                     "Main folder"
 
                 Worktree worktree ->
-                    "worktree " ++ worktree.name
-
-        groups =
-            List.foldl
-                (\workspace found ->
-                    if List.member (named workspace) (List.map named found) then
-                        found
+                    if worktree.name == worktree.branch then
+                        "worktree " ++ worktree.name
 
                     else
-                        found ++ [ workspace ]
-                )
-                []
-                (List.map .workspace shown.rows ++ Maybe.withDefault [] (Maybe.map (\here -> [ Just here ]) shown.here))
+                        "worktree " ++ worktree.name ++ " · " ++ worktree.branch
+
+                Scratch ->
+                    "No project"
 
         chat row =
             let
@@ -267,54 +309,51 @@ list shown =
                 ]
                 [ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
                 , Html.span [ class "ch-row-word" ]
-                    (Html.text (Maybe.withDefault "No project" (Maybe.map (.checkout >> checkoutWords) row.workspace)) :: status)
+                    (Html.text
+                        (case row.place of
+                            Unfiled ->
+                                "Not in a project yet"
+
+                            Placed workspace ->
+                                checkoutWords workspace.checkout
+                        )
+                        :: status
+                    )
                 ]
 
-        heading workspace =
-            Html.h2 [ class "ch-workspace" ]
-                (case workspace of
-                    Nothing ->
-                        [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Without a workspace" ]
-
-                    Just known ->
-                        [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone known) ] []
-                        , Html.strong [] [ Html.text known.name ]
-                        , Html.code [] [ Html.text known.path ]
+        folder found =
+            Html.section [ attribute "data-project" found.workspace.project ]
+                (Html.h2 [ class "ch-workspace" ]
+                    [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone found.workspace) ] []
+                    , Html.strong [] [ Html.text found.workspace.name ]
+                    , Html.code [] [ Html.text found.workspace.path ]
+                    , Html.button
+                        [ attribute "type" "button"
+                        , attribute "data-chat-new-in" found.workspace.project
+                        , attribute "aria-label" ("New chat in " ++ found.workspace.name)
+                        , Html.Events.onClick found.onNew
                         ]
-                            ++ (if named workspace == named shown.here then
-                                    [ Html.button
-                                        [ attribute "type" "button"
-                                        , attribute "data-chat-new-here" ""
-                                        , attribute "aria-label" ("New chat in " ++ known.name)
-                                        , Html.Events.onClick shown.onNewHere
-                                        ]
-                                        [ Ui.Os.glyph "add" ]
-                                    ]
+                        [ Ui.Os.glyph "add" ]
+                    ]
+                    :: (case found.rows of
+                            [] ->
+                                [ Html.p [ class "ch-list-empty" ] [ Html.text "No chats yet" ] ]
 
-                                else
-                                    []
-                               )
+                            rows ->
+                                List.map chat rows
+                       )
                 )
     in
-    Html.nav [ class "ch-list", attribute "aria-label" "Chats" ]
+    Html.nav [ class "ch-list", attribute "aria-label" "Projects and chats" ]
         (Html.header [ class "ch-list-head" ]
-            [ case shown.panel of
-                ListShown ->
-                    Html.h1 [ class "ch-large" ] [ Html.text "All chats" ]
-
-                ThreadShown _ ->
-                    Html.button [ class "ch-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "chat", Html.text "All chats" ]
-            , Html.button [ class "hs-secondary ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick shown.onNew ] [ Html.text "+ New chat" ]
+            [ Html.h1 [ class "ch-large" ] [ Html.text "Chats" ]
+            , Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick shown.onNew ] [ Html.text "New chat" ]
             ]
-            :: List.map
-                (\workspace ->
-                    Html.section [] (heading workspace :: List.map chat (List.filter (\row -> named row.workspace == named workspace) shown.rows))
-                )
-                groups
+            :: List.map folder shown.folders
         )
 
 
-thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Maybe Workspace, turns : List (Turn msg), composer : Html msg } -> Html msg
+thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg } -> Html msg
 thread shown =
     let
         button kind choice =
@@ -489,21 +528,32 @@ thread shown =
 
                 Trust trust ->
                     let
-                        commands =
-                            case List.reverse trust.runs of
+                        listed words =
+                            case List.reverse words of
                                 last :: (_ :: _ as earlier) ->
-                                    String.join ", " (List.reverse earlier) ++ " and " ++ last
+                                    List.intersperse [ Html.text ", " ] (List.reverse earlier) ++ [ [ Html.text " and " ], last ]
 
                                 _ ->
-                                    String.concat trust.runs
+                                    words
+
+                        commands =
+                            case trust.runs of
+                                Commands named ->
+                                    List.concat (listed (List.map (\command -> [ Html.code [] [ Html.text command ] ]) named))
+
+                                Programs named ->
+                                    List.concat (listed (List.map (\program -> [ Html.text program ]) named))
                     in
                     Html.section [ class "ch-trust", placed, attribute "aria-label" ("Run code from " ++ trust.project) ]
                         [ Html.h3 [] [ Html.text ("Let TeaIDE run code from " ++ trust.project ++ "?") ]
                         , Html.p []
-                            [ Html.text ("To go on, the agent wants to run " ++ commands ++ " in ")
-                            , Html.code [] [ Html.text trust.folder ]
-                            , Html.text " on this computer. TeaIDE has not run anything from this project before."
-                            ]
+                            (Html.text "To go on, the agent wants to run "
+                                :: commands
+                                ++ [ Html.text " in "
+                                   , Html.code [] [ Html.text trust.folder ]
+                                   , Html.text " on this computer. TeaIDE has not run anything from this project before."
+                                   ]
+                            )
                         , Html.p [ class "ch-trust-small" ] [ Html.text "Reading and editing files does not need this. Without it the agent explains and edits, but runs nothing. Allowed projects are listed in Settings › Projects." ]
                         , Html.div [ class "ch-decision-actions" ]
                             [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-trust-allow", Html.Events.onClick trust.allow ] [ Html.text ("Allow running code in " ++ trust.project) ]
@@ -517,6 +567,12 @@ thread shown =
                             :: Html.p [ class "ch-blocked-body" ] [ Html.text blocked.body ]
                             :: List.map (\snippet -> Html.code [ class "ch-blocked-code" ] [ Html.text snippet ]) blocked.snippets
                             ++ Maybe.withDefault [] (Maybe.map (\way -> [ Html.div [ class "ch-decision-actions" ] [ button "hs-primary" way ] ]) blocked.way)
+                        )
+
+                Filed filed ->
+                    Html.div [ class "ch-agent", placed, attribute "data-filed" "" ]
+                        (Html.p [] [ Html.text filed.text ]
+                            :: Maybe.withDefault [] (Maybe.map (\keep -> [ Html.div [ class "ch-decision-actions" ] [ button "hs-secondary" keep ] ]) filed.keep)
                         )
 
                 Invitation text ->
@@ -533,7 +589,7 @@ thread shown =
                 [ Html.h1 [] [ Html.text shown.title ]
                 , Html.span [ class "ch-workspace" ]
                     (case shown.workspace of
-                        Just workspace ->
+                        Placed workspace ->
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone workspace) ] []
                             , Html.text
                                 (workspace.name
@@ -547,12 +603,15 @@ thread shown =
 
                                             Worktree worktree ->
                                                 "Worktree " ++ worktree.name ++ " · branch " ++ worktree.branch
+
+                                            Scratch ->
+                                                "No project"
                                        )
                                 )
                             ]
 
-                        Nothing ->
-                            [ Html.text "Without a workspace" ]
+                        Unfiled ->
+                            [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
                     )
                 ]
             , Html.button
@@ -594,7 +653,9 @@ composer :
     , onAttach : { name : String, media : String, data : String } -> msg
     , onRemove : Int -> msg
     , delivery : Delivery msg
-    , runs : Maybe Workspace
+    , runs : Place
+    , change : Maybe (Change msg)
+    , refusal : Maybe String
     }
     -> Html msg
 composer field =
@@ -741,7 +802,92 @@ composer field =
                     ( "Tell the agent something. It hears you at its next step.", "Tell the agent something…" )
 
                 _ ->
-                    Maybe.withDefault ( "Ask anything…", "Ask anything…" ) (Maybe.map (\workspace -> ( "Message " ++ workspace.name ++ "…", "Message " ++ workspace.name ++ "…" )) field.runs)
+                    case field.runs of
+                        Unfiled ->
+                            ( "Ask anything, or say what to work on…", "Ask anything, or say what to work on…" )
+
+                        Placed { checkout, name } ->
+                            case checkout of
+                                Scratch ->
+                                    ( "Ask anything…", "Ask anything…" )
+
+                                _ ->
+                                    ( "Message " ++ name ++ "…", "Message " ++ name ++ "…" )
+
+        runsLine =
+            case field.runs of
+                Unfiled ->
+                    "Not in a project yet. Your first message decides: a general question stays in General, work on a project moves the chat there, a repository link opens or clones it."
+
+                Placed workspace ->
+                    case workspace.checkout of
+                        Scratch ->
+                            "Runs in General, a scratch folder outside your projects"
+
+                        MainFolder _ ->
+                            "Runs in " ++ workspace.name ++ " · Main folder (" ++ workspace.path ++ ")"
+
+                        Worktree worktree ->
+                            "Runs in " ++ workspace.name ++ " · Worktree " ++ worktree.name ++ " (" ++ workspace.path ++ ")"
+
+        menu change =
+            case change of
+                MenuClosed open ->
+                    [ Html.button [ class "ch-change", attribute "type" "button", attribute "aria-haspopup" "menu", attribute "aria-expanded" "false", Html.Events.onClick open ] [ Html.text "Change" ] ]
+
+                MenuOpen opened ->
+                    let
+                        row kind pick title detail =
+                            Html.button
+                                ([ class kind, attribute "type" "button", Html.Events.onClick pick ] ++ title)
+                                detail
+                    in
+                    [ Html.button [ class "ch-change", attribute "type" "button", attribute "aria-haspopup" "menu", attribute "aria-expanded" "true", Html.Events.onClick opened.close ] [ Html.text "Change" ]
+                    , Html.div
+                        [ class "ch-menu"
+                        , attribute "role" "menu"
+                        , attribute "aria-label" "Where this chat runs"
+                        , Html.Events.on "keydown"
+                            (Json.Decode.andThen
+                                (\key ->
+                                    if key == "Escape" then
+                                        Json.Decode.succeed opened.close
+
+                                    else
+                                        Json.Decode.fail "Not Escape"
+                                )
+                                (Json.Decode.field "key" Json.Decode.string)
+                            )
+                        ]
+                        (List.map
+                            (\pick ->
+                                row
+                                    (case pick.chosen of
+                                        RunsHere ->
+                                            "ch-menu-row ch-on"
+
+                                        RunsElsewhere ->
+                                            "ch-menu-row"
+                                    )
+                                    pick.onPick
+                                    [ attribute "role" "menuitemradio"
+                                    , attribute "aria-checked"
+                                        (case pick.chosen of
+                                            RunsHere ->
+                                                "true"
+
+                                            RunsElsewhere ->
+                                                "false"
+                                        )
+                                    ]
+                                    [ Html.strong [] [ Html.text pick.title ], Html.small [] [ Html.text pick.detail ] ]
+                            )
+                            opened.picks
+                            ++ [ Html.hr [] []
+                               , row "ch-menu-row" opened.worktree.onPick [ attribute "role" "menuitem" ] [ Html.strong [] [ Html.text "New worktree for this chat…" ], Html.small [] [ Html.text opened.worktree.detail ] ]
+                               ]
+                        )
+                    ]
     in
     Html.div [ class "ch-composer" ]
         (messages
@@ -777,28 +923,6 @@ composer field =
                     _ ->
                         []
                )
-            ++ Maybe.withDefault []
-                (Maybe.map
-                    (\workspace ->
-                        [ Html.p [ class "ch-runs" ]
-                            [ Html.text
-                                ("Runs in "
-                                    ++ workspace.name
-                                    ++ " · "
-                                    ++ (case workspace.checkout of
-                                            MainFolder _ ->
-                                                "Main folder"
-
-                                            Worktree worktree ->
-                                                "Worktree " ++ worktree.name
-                                       )
-                                    ++ " ("
-                                    ++ workspace.path
-                                    ++ ")"
-                                )
-                            ]
-                        ]
-                    )
-                    field.runs
-                )
+            ++ [ Html.div [ class "ch-runs" ] (Html.span [] [ Html.text runsLine ] :: Maybe.withDefault [] (Maybe.map menu field.change)) ]
+            ++ Maybe.withDefault [] (Maybe.map (\report -> [ Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ]) field.refusal)
         )

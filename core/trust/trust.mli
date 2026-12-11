@@ -11,6 +11,15 @@ type standing = Trusted | Untrusted of string list
 
 type error = Unwritable of { path : string; report : string }
 
+(** Whether the person put off running the folder's code earlier in this turn. *)
+type earlier = Unasked | Put_off
+
+(** What an agent's command needs before it runs: nothing, when it only reads or the folder is trusted; the person's
+    yes; or nothing more this turn, when they put it off. *)
+type gate = Runs | Asks | Refused
+
+val gate : standing -> earlier -> string -> gate
+
 val standing : project:string -> standing
 
 (** Records the folder as it is now as trusted by this person. *)

@@ -44,13 +44,18 @@ type answered = { answer : string; sources : Protocol.citation list; tokens : in
 
 val answering : Integration.Hub.t -> apis:Api.t list -> asked:(Device.question -> Device.consent Lwt.t) -> Device.question -> Device.consent Lwt.t
 
-val start : t -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
+(** Where a goal's or a question's agents work: the core's own folder, or the checkout of its project a chat runs in. *)
+type where = Core_folder | Checkout of Projects.Checkout.t
+
+val start :
+  t -> where:where -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
 
 val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
 val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
 val stop_question : t -> Protocol.question_id -> (unit, Protocol.problem) result
 val ask :
   t ->
+  where:where ->
   thread:thread option ->
   recalled:string ->
   context:Assist.Context.resolved list ->

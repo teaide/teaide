@@ -220,7 +220,7 @@ let () =
                 ])
           in
           let log, agents = agents_in dir in
-          match Agents.start agents ~context:[] ~by:None words with
+          match Agents.start agents ~where:Core_folder ~context:[] ~by:None words with
           | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
           | Ok goal -> (
               match Lwt_main.run (asked dir (match stop with On_first -> 1 | On_second _ -> 2)) with
@@ -337,7 +337,7 @@ let () =
                 | _ -> false)
               (Log.since log 0)
           in
-          match Agents.start agents ~context:[] ~by:None "Rename the helpers in every module" with
+          match Agents.start agents ~where:Core_folder ~context:[] ~by:None "Rename the helpers in every module" with
           | Error problem -> Test.fail_reportf "refused: %s" (Yojson.Safe.to_string (Protocol.problem_to_json problem))
           | Ok goal -> (
               match Lwt_main.run (asked dir (match halt with Goal_at at | Part_then_goal { at; _ } -> at)) with

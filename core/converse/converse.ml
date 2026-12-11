@@ -111,6 +111,62 @@ let resolved t context =
         (Result.map_error (fun (`Context error) -> Protocol.Context_refused { error = Assist.Context.json_of_error error }))
         (Assist.Context.resolve ~project:t.project ~hub:t.hub ~recall:(recall t) t.log items)
 
+let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path
+let chat_of t session : Projects.Places.chat = { project = Projects.Project.key t.this; session }
+
+let described_project places project =
+  let+ listed = Projects.Project.checkouts project in
+  let agents = List.fold_left Filename.concat (real (Projects.Project.folder project)) [ ".teaide"; "worktrees"; "" ] in
+  let checkouts =
+    List.filter
+      (fun (checkout : Projects.Checkout.t) -> not (String.starts_with ~prefix:agents (real checkout.path)))
+      (Result.value ~default:[ Projects.Checkout.unversioned (Projects.Project.folder project) ] listed)
+  in
+  let protocol (checkout : Projects.Checkout.t) =
+    Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)))
+  in
+  ( checkouts,
+    ({
+       key = Projects.Project.key project;
+       name = Projects.Project.name project;
+       folder = Projects.Project.folder project;
+       kind = Projects.Project.kind project;
+       checkouts = List.map protocol checkouts;
+     }
+      : Protocol.chat_project) )
+
+let placing t =
+  let places = Projects.Places.read ~home:t.machine.data in
+  let+ checkouts, project = described_project places t.this in
+  let here = real t.project in
+  let standing =
+    Option.value ~default:(Projects.Checkout.unversioned here)
+      (List.find_map Fun.id
+         [
+           List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = here) checkouts;
+           List.find_opt (fun (checkout : Projects.Checkout.t) -> checkout.kind = Main_folder) checkouts;
+         ])
+  in
+  let place session =
+    let chat = chat_of t session in
+    let checkout = Projects.Places.runs_in places chat ~standing checkouts in
+    ( ({
+         project = project.key;
+         name = project.name;
+         kind = project.kind;
+         checkout = Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)));
+       }
+        : Protocol.chat_location),
+      Projects.Places.filing places chat,
+      checkout )
+  in
+  (project, place)
+
+let where t session =
+  let+ _, place = placing t in
+  let _, _, checkout = place session in
+  Agents.Checkout checkout
+
 let posted t ~author ~context ?action destination text =
   let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
   match String.trim text with
@@ -123,7 +179,8 @@ let posted t ~author ~context ?action destination text =
       | Ok context -> (
           let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
           let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
-          match Agents.ask t.agents ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context ?action text with
+          let* where = match destination with Opening _ -> Lwt.return Agents.Core_folder | Following _ -> where t (Thread_session { conversation }) in
+          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context ?action text with
           | Error problem -> Lwt.return_error problem
           | Ok (_, outcome) -> (
               let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ [ said ]) in
@@ -502,63 +559,14 @@ let chats t =
   Chats.of_events (Log.since t.log 0)
     (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
 
-let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path
-let chat_of t session : Projects.Places.chat = { project = Projects.Project.key t.this; session }
-
-let described_project places project =
-  let+ listed = Projects.Project.checkouts project in
-  let checkouts = Result.value ~default:[ Projects.Checkout.unversioned (Projects.Project.folder project) ] listed in
-  let protocol (checkout : Projects.Checkout.t) =
-    Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)))
-  in
-  ( checkouts,
-    ({
-       key = Projects.Project.key project;
-       name = Projects.Project.name project;
-       folder = Projects.Project.folder project;
-       kind = Projects.Project.kind project;
-       checkouts = List.map protocol checkouts;
-     }
-      : Protocol.chat_project) )
-
-let placing t =
-  let places = Projects.Places.read ~home:t.machine.data in
-  let+ checkouts, project = described_project places t.this in
-  let here = real t.project in
-  let standing =
-    Option.value ~default:(Projects.Checkout.unversioned here)
-      (List.find_map Fun.id
-         [
-           List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = here) checkouts;
-           List.find_opt (fun (checkout : Projects.Checkout.t) -> checkout.kind = Main_folder) checkouts;
-         ])
-  in
-  let place session =
-    let chat = chat_of t session in
-    let checkout =
-      Option.value ~default:standing
-        (Option.bind (Projects.Places.checkout places chat) (fun path ->
-             List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = real path) checkouts))
-    in
-    ( ({
-         project = project.key;
-         name = project.name;
-         kind = project.kind;
-         checkout = Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)));
-       }
-        : Protocol.chat_place),
-      Projects.Places.filing places chat )
-  in
-  (project, place)
-
 let chat_rows t =
   let+ project, place = placing t in
   let rows =
     List.filter_map
       (fun (row : Protocol.chat_row) ->
         match place row.session with
-        | _, Some (Filing_left _) -> None
-        | where, filing -> Some { row with place = Some where; filing })
+        | _, Some (Filing_left _), _ -> None
+        | where, filing, _ -> Some { row with place = Some where; filing })
       (Chats.rows (chats t))
   in
   Result.iter_error
@@ -577,7 +585,7 @@ let chat t (session : Protocol.session_ref) =
       | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
     (Option.map
        (fun (thread : Protocol.chat_thread) ->
-         let where, filing = place session in
+         let where, filing, _ = place session in
          Protocol.chat_thread_to_json { thread with place = Some where; filing })
        (Chats.shown (chats t) session))
 
@@ -585,8 +593,9 @@ let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
   | Ok _ ->
+      let* where = where t (Thread_session { conversation }) in
       Lwt.map
-        (fun context -> Result.bind context (fun context -> Agents.start t.agents ~context ~by:(Some by) text))
+        (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
         (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
 
 let refused (refusal : Protocol.place_refusal) =
@@ -614,7 +623,7 @@ let noted t entries =
             (Projects.Places.append ~home:t.machine.data entry)))
     (Ok ()) entries
 
-let opened t ~author text =
+let opened t ~author ~attachments text =
   match String.trim text with
   | "" -> Error Protocol.Turn_empty
   | text when String.length text > 16_384 -> Error (Protocol.Turn_too_long { length = String.length text })
@@ -628,7 +637,7 @@ let opened t ~author text =
         (fun () ->
           Result.map
             (fun () -> conversation)
-            (noted t [ Held { chat = chat_of t session; text }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
+            (noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
 
 let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
   match session with
@@ -638,23 +647,43 @@ let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
       | Error problem, _ -> Lwt.return_error problem
       | Ok _, Error (`Project path) -> Lwt.return_error (refused (Unknown_folder { path }))
       | Ok c, Ok destination -> (
+          let here = chat_of t session in
+          let places = Projects.Places.read ~home:t.machine.data in
+          let from =
+            match (Projects.Places.filing places here, by, Projects.Project.of_folder ~general:t.machine.general t.machine.general) with
+            | Some Filing_unfiled, Moved_by_model, Ok general -> general
+            | (Some (Filing_unfiled | Filing_kept | Filing_arrived _ | Filing_left _) | None), (Moved_by_model | Moved_by_person), (Ok _ | Error (`Project _)) -> t.this
+          in
+          let arrived : Protocol.chat_filing =
+            match Projects.Project.key from = Projects.Project.key destination with
+            | true -> Filing_kept
+            | false -> Filing_arrived { from = Projects.Project.key from; from_kind = Projects.Project.kind from; by }
+          in
           match Projects.Project.key destination = Projects.Project.key t.this with
-          | true -> Lwt.return (noted t [ Filed { chat = chat_of t session; filing = Filing_kept } ])
+          | true -> Lwt.return (noted t [ Filed { chat = here; filing = arrived } ])
           | false -> (
-              let here = chat_of t session and there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
-              let held = Projects.Places.held (Projects.Places.read ~home:t.machine.data) here in
-              match Chat.Store.deliver ~home:(Chat.Home.resolve (Projects.Project.folder destination)) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id) with
-              | Error error -> Lwt.return_error (unwritable error)
-              | Ok () ->
+              let there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
+              let held = Projects.Places.held places here in
+              let carried =
+                List.fold_left
+                  (fun carried (attachment : Protocol.chat_attachment) ->
+                    Result.bind carried (fun () ->
+                        Result.map_error
+                          (fun (`Attachment error) -> Protocol.Attachment_refused { name = attachment.name; report = Attachments.explained error })
+                          (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
+                  (Ok ())
+                  (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
+              in
+              match (carried, Chat.Store.deliver ~home:(Chat.Home.resolve (Projects.Project.folder destination)) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id)) with
+              | Error problem, _ -> Lwt.return_error problem
+              | Ok (), Error error -> Lwt.return_error (unwritable error)
+              | Ok (), Ok () ->
                   Lwt.return
                     (Result.map
                        (fun () -> ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by })))
                        (noted t
-                          (Option.fold ~none:[] ~some:(fun text -> [ Projects.Places.Held { chat = there; text } ]) held
-                          @ [
-                              Filed { chat = there; filing = Filing_arrived { from = Projects.Project.key t.this; from_kind = Projects.Project.kind t.this; by } };
-                              Filed { chat = here; filing = Filing_left { into = Projects.Project.key destination } };
-                            ]))))))
+                          (Option.fold ~none:[] ~some:(fun message -> [ Projects.Places.Held { chat = there; message } ]) held
+                          @ [ Filed { chat = there; filing = arrived }; Filed { chat = here; filing = Filing_left { into = Projects.Project.key destination } } ]))))))
 
 let settled t conversation (place : Protocol.new_chat_place) text =
   let filed () =
@@ -737,13 +766,13 @@ let release t send =
   in
   t.releasing <- List.map (fun ((chat : Projects.Places.chat), _) -> chat.session) ready @ t.releasing;
   Lwt_list.iter_s
-    (fun ((chat : Projects.Places.chat), text) ->
-      Result.fold ~error:(fun _ -> Lwt.return_unit) ~ok:(fun () -> send chat.session text) (noted t [ Released { chat } ]))
+    (fun ((chat : Projects.Places.chat), message) ->
+      Result.fold ~error:(fun _ -> Lwt.return_unit) ~ok:(fun () -> send chat.session message) (noted t [ Released { chat } ]))
     ready
 
 let checked_out t session =
   let+ _, place = placing t in
-  ignore (Log.append t.log ~session:t.session (Chat_placed { session; place = fst (place session) }))
+  ignore (Log.append t.log ~session:t.session (Chat_placed { session; place = (let where, _, _ = place session in where) }))
 
 let placed t (session : Protocol.session_ref) (change : Protocol.place_change) =
   let known = match session with Thread_session { conversation } -> Result.map ignore (found t conversation) | Goal_session { goal } -> Option.to_result ~none:(Protocol.Goal_not_found { goal }) (Option.map ignore (chat_state t session)) in
@@ -808,7 +837,12 @@ let projects t =
       (List.filter_map (fun folder -> Result.to_option (Projects.Project.of_folder ~general:t.machine.general folder)) folders)
   in
   let+ described = Lwt_list.map_s (fun project -> Lwt.map snd (described_project places project)) projects in
-  `Assoc [ ("projects", `List (List.map Protocol.chat_project_to_json described)) ]
+  `Assoc
+    [
+      ("projects", `List (List.map Protocol.chat_project_to_json described));
+      ("this", `String (Projects.Project.key t.this));
+      ("home", `String (Option.value ~default:"" (Sys.getenv_opt "HOME")));
+    ]
 
 let watch t ~owner ~arrived =
   let rec imported () =

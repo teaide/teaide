@@ -362,7 +362,7 @@ homeEditsDecoder =
         (Decode.field "added" (Decode.list startTileDecoder))
 
 type alias ChatRow =
-    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatPlace, filing : Maybe ChatFiling }
+    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatLocation, filing : Maybe ChatFiling }
 
 chatRowDecoder : Decode.Decoder ChatRow
 chatRowDecoder =
@@ -372,7 +372,7 @@ chatRowDecoder =
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
         (Decode.oneOf [ Decode.field "last_model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatPlaceDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
 
 type alias WorkspaceChoice =
@@ -410,11 +410,11 @@ chatProjectDecoder =
         (Decode.field "kind" projectKindDecoder)
         (Decode.field "checkouts" (Decode.list checkoutDecoder))
 
-type alias ChatPlace =
+type alias ChatLocation =
     { project : String, name : String, kind : ProjectKind, checkout : Checkout }
 
-chatPlaceDecoder : Decode.Decoder ChatPlace
-chatPlaceDecoder =
+chatLocationDecoder : Decode.Decoder ChatLocation
+chatLocationDecoder =
     Decode.map4
         (\project name kind checkout ->  { project = project, name = name, kind = kind, checkout = checkout })
         (Decode.field "project" Decode.string)
@@ -455,7 +455,7 @@ chatAttachmentDecoder =
         (Decode.field "media" Decode.string)
 
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatPlace, filing : Maybe ChatFiling }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
@@ -466,7 +466,7 @@ chatThreadDecoder =
         (Decode.field "state" chatStateDecoder)
         (Decode.field "entries" (Decode.list chatEntryDecoder))
         (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
-        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatPlaceDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
 
 type alias ProjectModels =
@@ -2438,6 +2438,26 @@ chatFilingDecoder =
                         Decode.fail ("unknown chat_filing " ++ tag)
             )
 
+type RunReply
+    = RunAllowed
+    | RunNotNow
+
+runReplyDecoder : Decode.Decoder RunReply
+runReplyDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "allowed" ->
+                        Decode.succeed RunAllowed
+
+                    "not_now" ->
+                        Decode.succeed RunNotNow
+
+                    _ ->
+                        Decode.fail ("unknown run_reply " ++ tag)
+            )
+
 type NewChatPlace
     = NewUnfiled
     | NewInProject { folder : String }
@@ -2624,6 +2644,7 @@ placeRefusalDecoder =
 
 type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
+    | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId }
     | ChatDone
     | ChatFailed
@@ -2641,6 +2662,13 @@ chatStateDecoder =
                             (Decode.field "decision" (Decode.map DecisionId Decode.string))
                             (Decode.field "question" Decode.string)
                             (Decode.field "options" (Decode.list Decode.string))
+
+                    "needs_run" ->
+                        Decode.map3
+                            (\ask commands folder -> ChatNeedsRun { ask = ask, commands = commands, folder = folder })
+                            (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                            (Decode.field "commands" (Decode.list Decode.string))
+                            (Decode.field "folder" Decode.string)
 
                     "working" ->
                         Decode.map2
@@ -2671,6 +2699,7 @@ type ChatEntry
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
     | ChatOffered { text : String }
+    | ChatFiledLine { decision : FilingDecision }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -2726,6 +2755,11 @@ chatEntryDecoder =
                         Decode.map
                             (\text -> ChatOffered { text = text })
                             (Decode.field "text" Decode.string)
+
+                    "filed" ->
+                        Decode.map
+                            (\decision -> ChatFiledLine { decision = decision })
+                            (Decode.field "decision" filingDecisionDecoder)
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
@@ -5415,6 +5449,16 @@ encodeChatDelivery value =
             Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
 
+encodeRunReply : RunReply -> Encode.Value
+encodeRunReply value =
+    case value of
+        RunAllowed ->
+            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+
+        RunNotNow ->
+            Encode.object [ ( "tag", Encode.string "not_now" ) ]
+
+
 encodeNewChatPlace : NewChatPlace -> Encode.Value
 encodeNewChatPlace value =
     case value of
@@ -5811,9 +5855,11 @@ type Body
     | ChatQueueStarted { number : Int }
     | ChatQueueFinished { number : Int, failure : Maybe String }
     | ChatFiled { conversation : ConversationId, decision : FilingDecision }
-    | ChatPlaced { session : SessionRef, place : ChatPlace }
+    | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | WorktreeRetired { path : String, work : WorktreeWork }
+    | RunAsked { ask : DecisionId, agent : AgentId, commands : List String, folder : String }
+    | RunAnswered { ask : DecisionId, answer : RunReply }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
@@ -5880,7 +5926,7 @@ type Command
     | ConversationFork { conversation : ConversationId, turn : String }
     | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload) }
     | ChatStart { conversation : ConversationId, text : String }
-    | ChatNew { text : String, place : NewChatPlace }
+    | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | WorktreeRetire { path : String, work : WorktreeWork }
     | ModelSettings { session : Maybe SessionRef }
@@ -5899,6 +5945,7 @@ type Command
     | AccessAnswer { access : AccessId, answer : AccessAnswer, note : String }
     | TrustGrant { runs : List String }
     | TrustReview { session : Maybe SessionRef }
+    | RunAnswer { ask : DecisionId, answer : RunReply }
     | EvidenceExport { scope : EvidenceScope }
 
 type Reply
@@ -6595,7 +6642,7 @@ bodyDecoder kind =
             Decode.map2
                 (\session place -> ChatPlaced { session = session, place = place })
                 (Decode.field "session" sessionRefDecoder)
-                (Decode.field "place" chatPlaceDecoder)
+                (Decode.field "place" chatLocationDecoder)
         "chat.moved" ->
             Decode.map3
                 (\session into by -> ChatMoved { session = session, into = into, by = by })
@@ -6607,6 +6654,18 @@ bodyDecoder kind =
                 (\path work -> WorktreeRetired { path = path, work = work })
                 (Decode.field "path" Decode.string)
                 (Decode.field "work" worktreeWorkDecoder)
+        "run.asked" ->
+            Decode.map4
+                (\ask agent commands folder -> RunAsked { ask = ask, agent = agent, commands = commands, folder = folder })
+                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "commands" (Decode.list Decode.string))
+                (Decode.field "folder" Decode.string)
+        "run.answered" ->
+            Decode.map2
+                (\ask answer -> RunAnswered { ask = ask, answer = answer })
+                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                (Decode.field "answer" runReplyDecoder)
         "goal.rewound" ->
             Decode.map2
                 (\goal turn -> GoalRewound { goal = goal, turn = turn })
@@ -7088,7 +7147,7 @@ encodeCommand command =
         ChatNew payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.new" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ) ] )
                 ]
         ChatPlace payload ->
             Encode.object
@@ -7179,6 +7238,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "trust.review" )
                 , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                ]
+        RunAnswer payload ->
+            Encode.object
+                [ ( "kind", Encode.string "run.answer" )
+                , ( "payload", Encode.object [ ( "ask", Encode.string (decisionIdToString payload.ask) ), ( "answer", (encodeRunReply payload.answer) ) ] )
                 ]
         EvidenceExport payload ->
             Encode.object

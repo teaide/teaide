@@ -73,7 +73,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
   in
   let fire (s : schedule) =
     let firing : Protocol.firing =
-      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents ~context:[] ~by:None s.text)
+      Result.fold ~ok:(fun goal -> Protocol.Started { goal }) ~error:(fun problem -> Protocol.Refused { problem }) (Agents.start agents ~where:Core_folder ~context:[] ~by:None s.text)
     in
     ignore (Log.append log ~session (Schedule_fired { schedule = Schedule_id s.id; firing }));
     firing
@@ -474,7 +474,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                     (Result.fold
                        ~ok:(fun (Protocol.Goal_id goal) -> Ok (`Assoc [ ("goal", `String goal) ]))
                        ~error:(fun refused -> Error (problem refused))
-                       (Agents.start agents ~context ~by:(caller arguments) text)))));
+                       (Agents.start agents ~where:Core_folder ~context ~by:(caller arguments) text)))));
       tool "summon" "Shows, hides or moves a panel of TeaIDE by its name, as the start prompt does (show integrations, покажи интеграции); other words start nothing and answer not_a_summon."
         Integration.Client.Changes
         [ ("text", Text, "The words.") ]

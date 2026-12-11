@@ -98,6 +98,7 @@ git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "comm
 const question = "Where is the settings test?";
 for (const profile of ["first", "second"]) {
   writeFileSync(join(project, profile + ".json"), JSON.stringify({
+    filings: [{ words: question, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }],
     questions: [{
       question,
       turns: [

@@ -193,6 +193,15 @@ let retired =
       && (gone = expected || Test.fail_reportf "removed: %b, expected %b" gone expected)
       && (Projects.Places.owner (Projects.Places.read ~home) made.path = if gone then Persons else Made_for made))
 
+let attachments =
+  let open Gen in
+  list_size (int_range 0 3)
+    (map3
+       (fun digest name media -> ({ file = String.make 64 digest ^ ".png"; name; media } : Protocol.chat_attachment))
+       (oneof_list [ 'a'; '0'; 'f' ])
+       (oneof_list [ "terminal.png"; "notes é.txt"; "a b.json" ])
+       (oneof_list [ "image/png"; "text/plain"; "application/json" ]))
+
 let entry =
   let open Gen in
   let chat = map2 (fun project session -> { Projects.Places.project; session }) (oneof_list [ "/r/.git"; "/home/t/launcher" ]) session in
@@ -213,7 +222,7 @@ let entry =
     [
       map2 (fun chat path -> Projects.Places.Checked_out { chat; path }) chat (oneof_list [ "/w/a"; "/w/b c" ]);
       map2 (fun chat filing -> Projects.Places.Filed { chat; filing }) chat filing;
-      map2 (fun chat text -> Projects.Places.Held { chat; text }) chat Pbt.utf8;
+      map3 (fun chat text attachments -> Projects.Places.Held { chat; message = { text; attachments } }) chat Pbt.utf8 attachments;
       map (fun chat -> Projects.Places.Released { chat }) chat;
       map (fun path -> Projects.Places.Retired { path }) (oneof_list [ "/w/a"; "/w/b c" ]);
     ]
@@ -238,7 +247,7 @@ let places =
            (fun chat ->
              let filing = last (function Projects.Places.Filed found when found.chat = chat -> Some found.filing | _ -> None) in
              let held =
-               Option.join (last (function Projects.Places.Held found when found.chat = chat -> Some (Some found.text) | Released sent when sent.chat = chat -> Some None | _ -> None))
+               Option.join (last (function Projects.Places.Held found when found.chat = chat -> Some (Some found.message) | Released sent when sent.chat = chat -> Some None | _ -> None))
              in
              Projects.Places.checkout t chat = last (function Projects.Places.Checked_out found when found.chat = chat -> Some found.path | _ -> None)
              && Projects.Places.filing t chat = filing
@@ -285,7 +294,7 @@ let wire =
       (oneof_list Protocol.[ Main_folder; Linked_worktree ])
   in
   let place =
-    map2 (fun checkout kind -> ({ project = "/r/.git"; name = "sqlgg"; kind; checkout } : Protocol.chat_place)) checkout (oneof_list Protocol.[ General_project; Folder_project ])
+    map2 (fun checkout kind -> ({ project = "/r/.git"; name = "sqlgg"; kind; checkout } : Protocol.chat_location)) checkout (oneof_list Protocol.[ General_project; Folder_project ])
   in
   let change =
     oneof_list
@@ -294,7 +303,20 @@ let wire =
   in
   oneof
     [
-      map2 (fun text place -> `Command (Protocol.Chat_new { text; place })) Pbt.utf8 (oneof_list Protocol.[ New_unfiled; New_in_project { folder = "/r" } ]);
+      map3
+        (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments }))
+        Pbt.utf8
+        (oneof_list Protocol.[ New_unfiled; New_in_project { folder = "/r" } ])
+        (option (list_size (int_range 0 2) (map2 (fun name data -> ({ name; media = "image/png"; data } : Protocol.chat_upload)) Pbt.utf8 Pbt.utf8)));
+      map2 (fun ask answer -> `Command (Protocol.Run_answer { ask = Decision_id ask; answer })) (oneof_list [ "r1"; "r12" ]) (oneof_list Protocol.[ Run_allowed; Run_not_now ]);
+      map2
+        (fun commands folder -> `Event (Protocol.Run_asked { ask = Decision_id "r3"; agent = Agent_id "a2"; commands; folder }))
+        (list_size (int_range 1 3) (oneof_list [ "dune test"; "dune exec test/run.exe"; "make -j" ]))
+        (oneof_list [ "/w/sqlgg"; "/w/b c" ]);
+      map (fun answer -> `Event (Protocol.Run_answered { ask = Decision_id "r3"; answer })) (oneof_list Protocol.[ Run_allowed; Run_not_now ]);
+      map
+        (fun commands -> `Thread ({ session = Thread_session { conversation = Conversation_id "01JD" }; title = "t"; state = Chat_needs_run { ask = Decision_id "r3"; commands; folder = "/w/sqlgg" }; entries = [ Chat_filed_line { decision = Filed_project { folder = "/w/sqlgg" } } ]; queued = None; place = None; filing = Some Filing_unfiled } : Protocol.chat_thread))
+        (list_size (int_range 0 2) (oneof_list [ "dune test"; "make" ]));
       map2 (fun session change -> `Command (Protocol.Chat_place { session; change })) session change;
       map (fun work -> `Command (Protocol.Worktree_retire { path = "/w/a"; work })) (oneof_list Protocol.[ Work_merged; Work_discarded ]);
       map2 (fun session place -> `Event (Protocol.Chat_placed { session; place })) session place;
@@ -320,7 +342,75 @@ let protocol =
     | `Event body ->
         let event : Protocol.event = { seq = 7; ts = 1.5; session = Session_id "s1"; body } in
         Protocol.event_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.event_to_json event))) = Ok event
-    | `Row row -> Protocol.chat_row_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_row_to_json row))) = Ok row)
+    | `Row row -> Protocol.chat_row_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_row_to_json row))) = Ok row
+    | `Thread thread -> Protocol.chat_thread_of_json (Yojson.Safe.from_string (Yojson.Safe.to_string (Protocol.chat_thread_to_json thread))) = Ok thread)
+
+let runs_in =
+  let checkout path kind = Projects.Checkout.of_porcelain (Printf.sprintf "worktree %s\nHEAD %s\nbranch refs/heads/%s\n\n" path (String.make 40 '1') kind) in
+  let listed =
+    List.concat_map
+      (fun (path, branch) -> match checkout path branch with Ok read -> read | Error (`Checkout _) -> [])
+      [ ("/w/sqlgg", "master"); ("/w/sqlgg-fix", "fix-cte"); ("/w/sqlgg-ts", "ts-gen") ]
+  in
+  Test.make ~name:"a chat's next turn runs in the checkout last chosen for it while git still lists it, else where its core runs"
+    ~count:(Pbt.count 500)
+    Gen.(pair (list_size (int_range 0 12) (pair session (oneof_list [ "/w/sqlgg"; "/w/sqlgg-fix"; "/w/sqlgg-ts"; "/w/gone" ]))) session)
+    (fun (chosen, asked) ->
+      let chat session = { Projects.Places.project = "/w/sqlgg/.git"; session } in
+      let t = List.fold_left (fun t (session, path) -> Projects.Places.add t (Checked_out { chat = chat session; path })) Projects.Places.empty chosen in
+      let standing = List.hd listed in
+      let latest = List.fold_left (fun found (session, path) -> if session = asked then Some path else found) None chosen in
+      let expected = Option.value ~default:standing (Option.bind latest (fun path -> List.find_opt (fun (c : Projects.Checkout.t) -> c.path = path) listed)) in
+      Projects.Places.runs_in t (chat asked) ~standing listed = expected
+      && Projects.Places.runs_in t { (chat asked) with project = "/elsewhere/.git" } ~standing listed = standing)
+
+let runs_in_worktree =
+  Test.make ~name:"a worktree chosen for a chat is found again among the checkouts git lists, however its path was written" ~count:(Pbt.count 10)
+    Gen.(pair session (oneof_list [ `Real; `Slashed; `Dotted ]))
+    (fun (session, written) ->
+      scratch "teaide-pbt-runs-in" @@ fun dir ->
+      let repo = repository dir in
+      let tree = Filename.concat dir "fix-cte" in
+      run (Printf.sprintf "cd %s && %s worktree add -q -b fix-cte %s" (q repo) tool (q tree));
+      let project = project ~general:(Filename.concat dir "general") repo in
+      let listed = match Lwt_main.run (Projects.Project.checkouts project) with Ok listed -> listed | Error _ -> Test.fail_report "unlisted" in
+      let path = match written with `Real -> tree | `Slashed -> tree ^ "/" | `Dotted -> Filename.concat (Filename.concat dir "fix-cte") "." in
+      let chat = { Projects.Places.project = Projects.Project.key project; session } in
+      let standing = List.find (fun (c : Projects.Checkout.t) -> c.kind = Main_folder) listed in
+      let chosen = Projects.Places.runs_in (Projects.Places.add Projects.Places.empty (Checked_out { chat; path })) chat ~standing listed in
+      real chosen.path = real tree && chosen.kind = Worktree && chosen.head = Branch "fix-cte")
+
+let carried =
+  Test.make ~name:"a held first message keeps its files through filing: read back from the journal, they are found in the destination with the same bytes"
+    ~count:(Pbt.count 30)
+    Gen.(pair Pbt.utf8 (list_size (int_range 1 3) (pair (oneof_list [ "terminal.png"; "notes.txt"; "plan.md" ]) (string_size ~gen:printable (int_range 1 200)))))
+    (fun (text, files) ->
+      scratch "teaide-pbt-carried" @@ fun dir ->
+      let from = Filename.concat dir "a" and into = Filename.concat dir "b" and home = Filename.concat dir "home" in
+      let media name = match Filename.extension name with ".png" -> "image/png" | ".md" -> "text/markdown" | _ -> "text/plain" in
+      let attachments =
+        List.map
+          (fun (name, bytes) ->
+            match Attachments.kept ~folder:from { name; media = media name; data = Base64.encode_string bytes } with
+            | Ok attachment -> (attachment, bytes)
+            | Error (`Attachment error) -> Test.fail_report (Attachments.explained error))
+          files
+      in
+      let here = { Projects.Places.project = "/r/.git"; session = Thread_session { conversation = Conversation_id "01JD0000000000000000000000" } } in
+      let message : Projects.Places.message = { text; attachments = List.map fst attachments } in
+      (match Projects.Places.append ~home (Held { chat = here; message }) with Ok () -> () | Error (`Places _) -> Test.fail_report "unwritten");
+      let held = Projects.Places.held (Projects.Places.read ~home) here in
+      List.iter
+        (fun (attachment : Protocol.chat_attachment) ->
+          match Attachments.carried ~from ~into attachment with Ok () -> () | Error (`Attachment error) -> Test.fail_report (Attachments.explained error))
+        (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held);
+      held = Some message
+      && List.for_all
+           (fun ((attachment : Protocol.chat_attachment), bytes) ->
+             match Attachments.found ~folder:into attachment.file with
+             | Some found -> In_channel.with_open_bin found.path In_channel.input_all = bytes
+             | None -> false)
+           attachments)
 
 let delivered =
   Test.make ~name:"a thread moved through another store's inbox arrives whole, once, and the inbox is emptied" ~count:(Pbt.count 20)
@@ -364,4 +454,4 @@ let listing =
       List.sort compare (List.map (fun ((project : Protocol.chat_project), rows) -> (project.key, List.map (fun (row : Protocol.chat_row) -> row.session) rows)) (Projects.Listing.read ~home))
       = List.sort compare latest)
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; delivered; listing ]
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing ]
