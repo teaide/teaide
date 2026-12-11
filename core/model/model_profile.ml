@@ -25,17 +25,21 @@ let read path =
 let text key json =
   match Yojson.Safe.Util.member key json with `String value -> nonempty value | _ -> None
 
-let anthropic_key ~project =
+let stored_key ~project ~file ~variable =
   let stored =
-    try In_channel.with_open_bin (local_file ~project "anthropic-key") (fun channel -> nonempty (In_channel.input_all channel))
+    try In_channel.with_open_bin (local_file ~project file) (fun channel -> nonempty (In_channel.input_all channel))
     with Sys_error _ -> None
   in
-  match stored with Some _ -> stored | None -> Option.bind (Sys.getenv_opt "ANTHROPIC_API_KEY") nonempty
+  match stored with Some _ -> stored | None -> Option.bind (Sys.getenv_opt variable) nonempty
+
+let anthropic_key ~project = stored_key ~project ~file:"anthropic-key" ~variable:"ANTHROPIC_API_KEY"
+let openai_key ~project = stored_key ~project ~file:"openai-key" ~variable:"OPENAI_API_KEY"
 
 let provider = function
   | Codex_model _ -> "codex"
   | Claude_model _ -> "claude"
   | Anthropic_model _ -> "anthropic"
+  | Openai_model _ -> "openai"
   | Replay_model _ -> "replay"
 
 let fields = function
@@ -45,12 +49,14 @@ let fields = function
       [ ("provider", `String "claude"); ("model", `String model) ]
   | Anthropic_model { model } ->
       [ ("provider", `String "anthropic"); ("model", `String model) ]
+  | Openai_model { base_url; model } ->
+      [ ("provider", `String "openai"); ("base_url", `String base_url); ("model", `String model) ]
   | Replay_model { script } ->
       [ ("provider", `String "replay"); ("script", `String script) ]
 
 let settings ~project =
   let label = function
-    | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } -> model
+    | Codex_model { model; _ } | Claude_model { model } | Anthropic_model { model } | Openai_model { model; _ } -> model
     | Replay_model _ -> "Replay"
   in
   let json = Option.value ~default:(`Assoc []) (read (project_file project)) in
@@ -61,6 +67,7 @@ let settings ~project =
         Option.map (fun model -> Codex_model { model; effort = Option.value ~default:"xhigh" (text "effort" json) }) model
     | Some "claude" -> Option.map (fun model -> Claude_model { model }) model
     | Some "anthropic" -> Some (Anthropic_model { model = Option.value ~default:"claude-opus-5-5" model })
+    | Some "openai" -> Option.bind (text "base_url" json) (fun base_url -> Option.map (fun model -> Openai_model { base_url; model }) model)
     | Some "replay" -> Some (Replay_model { script = Option.value ~default:".teaide/model.json" (text "script" json) })
     | Some _ | None -> None
   in
@@ -111,6 +118,11 @@ let configure ~project choice key =
             | None -> None))
     | Claude_model { model } -> missing (Option.map (fun model -> Claude_model { model }) (nonempty model))
     | Anthropic_model { model } -> missing (Option.map (fun model -> Anthropic_model { model }) (nonempty model))
+    | Openai_model { base_url; model } ->
+        Result.bind (missing (Option.bind (nonempty model) (fun model -> Option.map (fun base_url -> (base_url, model)) (nonempty base_url)))) (fun (base_url, model) ->
+            match List.exists (fun scheme -> String.starts_with ~prefix:scheme base_url) [ "http://"; "https://" ] with
+            | true -> Ok (Openai_model { base_url; model })
+            | false -> Error "Enter the endpoint's base URL, starting with http:// or https://.")
     | Replay_model { script } ->
         Result.bind (missing (nonempty script)) (fun script ->
             let path = if Filename.is_relative script then Filename.concat project script else script in
@@ -119,12 +131,13 @@ let configure ~project choice key =
   in
   Result.bind parsed (fun choice ->
       let key =
-        match choice with Anthropic_model _ -> Option.bind key nonempty | Codex_model _ | Claude_model _ | Replay_model _ -> None
+        match choice with Anthropic_model _ | Openai_model _ -> Option.bind key nonempty | Codex_model _ | Claude_model _ | Replay_model _ -> None
       in
       let kept_key =
         match (choice, key, anthropic_key ~project) with
         | Anthropic_model _, Some key, _ -> write (local_file ~project "anthropic-key") key
         | Anthropic_model _, None, None -> Error "Enter an Anthropic API key."
+        | Openai_model _, Some key, _ -> write (local_file ~project "openai-key") key
         | _ -> Ok ()
       in
       Result.bind kept_key (fun () ->
@@ -133,7 +146,7 @@ let configure ~project choice key =
           let profiles = choice :: List.filter (fun old -> provider old <> provider choice) (settings ~project).profiles in
           let managed = ("profiles", `List (List.map configured_model_to_json profiles)) :: fields choice in
           let retained =
-            List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "command"; "args"; "output"; "effort"; "script" ])) existing
+            List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "base_url"; "command"; "args"; "output"; "effort"; "script" ])) existing
           in
           Result.map (fun () -> settings ~project)
             (Trust.rewrite ~project (fun () -> write path (Yojson.Safe.pretty_to_string (`Assoc (managed @ retained)) ^ "\n")))))

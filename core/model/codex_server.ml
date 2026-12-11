@@ -3,7 +3,7 @@ open Lwt.Syntax
 type steer = string -> (unit, string) result Lwt.t
 type operation = Prompt of { text : string; images : string list } | Review_working_tree
 
-let turn ~cwd ~model ~effort ~operation ~heard ~control =
+let turn ~cwd ~model ~effort ~tools ~operation ~heard ~control =
   let obj fields = `Assoc fields and str value = `String value in
   let field key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let string key json = Yojson.Safe.Util.to_string_option (field key json) in
@@ -127,7 +127,34 @@ let turn ~cwd ~model ~effort ~operation ~heard ~control =
     let* () = write [ ("method", str "initialized") ] in
     let*? opened =
       request "thread/start"
-        (obj [ ("cwd", str cwd); ("model", str model); ("approvalPolicy", str "never"); ("sandbox", str "read-only"); ("ephemeral", `Bool true) ])
+        (obj
+           [
+             ("cwd", str cwd);
+             ("model", str model);
+             ("approvalPolicy", str "never");
+             ("sandbox", str "read-only");
+             ("ephemeral", `Bool true);
+             ( "config",
+               obj
+                 [
+                   ("web_search", str "disabled");
+                   ( "mcp_servers",
+                     obj
+                       (Option.fold ~none:[]
+                          ~some:(fun (command, args) ->
+                            [
+                              ( "teaide",
+                                obj
+                                  [
+                                    ("command", str command);
+                                    ("args", `List (List.map str args));
+                                    ("startup_timeout_sec", `Int 30);
+                                    ("tool_timeout_sec", `Int 3600);
+                                  ] );
+                            ])
+                          tools) );
+                 ] );
+           ])
     in
     let*? thread_id = Lwt.return (Option.to_result ~none:"Codex did not identify its thread." (string "id" (field "thread" opened))) in
     thread := Some thread_id;

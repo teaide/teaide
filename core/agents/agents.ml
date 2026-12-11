@@ -3263,6 +3263,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     (inner.perform tool sources state));
         }
       in
+      let handler = reading (Handler.staged workspace Contained) in
       let world =
         {
           Driver.ask =
@@ -3286,7 +3287,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
           approve = (fun _ -> Lwt.return Driver.Discard);
           person = answering t.hub ~apis ~standing:reach ~asked:(fun _ -> Lwt.return Device.Declines);
-          handler = reading (Handler.staged workspace Contained);
+          handler;
           commit = (fun _ -> Lwt.return_ok ());
           keep = (fun ~name:_ _ -> Lwt.return_ok ());
           os;
@@ -3327,6 +3328,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Job.Spent _ | Overtime | Exhausted _ -> Protocol.Ask_stopped { cause = Budget_spent }
           | Killed _ -> Ask_stopped { cause = Person_stopped }
         in
+        let instructed =
+          "Read and search the project first; nothing can be changed. If the answer needs what this turn cannot reach, such as \
+           the web, ask the person for it with Capabilities.request. Then reply in plain text, without a program: start with a \
+           direct answer and support it with project observations, citing the files as path:line in Markdown."
+        in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
           let+ report =
@@ -3336,9 +3342,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                  @ [
                      ("The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.");
                      (match recalled with "" -> "Question: " | _ -> "Follow-up, given the conversation above: ") ^ text;
-                     "Read and search the project first; nothing can be changed. If the answer needs what this turn cannot reach, such as \
-                      the web, ask the person for it with Capabilities.request. Then reply in plain text, without a program: start with a \
-                      direct answer and support it with project observations, citing the files as path:line in Markdown.";
+                     instructed;
                    ]))
           in
           Result.map_error
@@ -3373,13 +3377,37 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                          @ [
                              briefing;
                              "The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.";
-                             "Read and search the project. Start with a direct answer and cite the files it rests on as path:line.";
+                             instructed;
                            ])
                     in
                     progressed "Waiting for the model";
                     (system, attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
               in
-              let+ result = Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ~system history in
+              let* hosted =
+                match action with
+                | Some Review_working_tree -> Lwt.return_none
+                | None ->
+                    Lwt.map
+                      (function
+                        | Ok hosted -> Some hosted
+                        | Error report ->
+                            prerr_endline ("teaide: this turn has no TeaIDE tools, its MCP server did not start: " ^ report);
+                            None)
+                      (Integration.Mcp_host.opened
+                         (Integration.Hub.surface t.hub ~skipped:settings.skipped)
+                         (fun (entry : Integration.Surface.entry) arguments ->
+                           Lwt.map
+                             (function
+                               | Handler.Performed (result, _) -> result
+                               | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
+                             (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)))
+              in
+              let tools = Option.map (fun hosted -> let command, args = Integration.Mcp_host.relay hosted in { Model.command; args }) hosted in
+              let+ result =
+                Lwt.finalize
+                  (fun () -> Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ?tools ~system history)
+                  (fun () -> Option.fold ~none:Lwt.return_unit ~some:Integration.Mcp_host.closed hosted)
+              in
               Result.map (fun (reply : Llm.reply) -> reply.text)
                 (Result.map_error
                    (function

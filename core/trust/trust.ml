@@ -138,7 +138,17 @@ let runs project =
             let claude =
               if text "provider" json = Some "claude" || List.mem "claude_model" managed then Some "Claude Code for model calls, isolated from the project" else None
             in
-            match List.filter_map Fun.id [ codex; claude ] with [] -> None | programs -> Some (String.concat "; " programs))
+            let endpoint =
+              Option.map
+                (fun base_url -> "the OpenAI-compatible endpoint " ^ base_url ^ " for model calls, sent the project's text")
+                (match text "provider" json with
+                | Some "openai" -> text "base_url" json
+                | Some _ | None ->
+                    List.find_map
+                      (fun profile -> match text "tag" profile with Some "openai_model" -> text "base_url" profile | Some _ | None -> None)
+                      (match member "profiles" json with `List profiles -> profiles | _ -> []))
+            in
+            match List.filter_map Fun.id [ codex; claude; endpoint ] with [] -> None | programs -> Some (String.concat "; " programs))
   in
   let allowed =
     Option.bind (json "agents.json") (fun json ->

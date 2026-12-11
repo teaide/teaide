@@ -20,6 +20,9 @@ val adopted : from:string -> into:string -> (unit, string) result
 val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of Protocol.model_setup ]) result
 val carry : from:string -> into:string -> Protocol.session_ref -> (unit, string) result
 val key_state : project:string -> Protocol.model_key
+
+(** Whether an OpenAI-compatible endpoint has a key, kept or in the environment; a local one needs none. *)
+val endpoint_key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option
 val settings_command : project:string -> Protocol.command -> Protocol.reply option
 val name : t -> string
@@ -28,6 +31,12 @@ val chosen : t -> string
 
 val absent : t
 val working_in : t -> folder:string -> t
+
+(** TeaIDE's tools for a native turn: an MCP server the agent starts over stdio, a program and its arguments. *)
+type tools = { command : string; args : string list }
+
+(** How a chat's turn reaches TeaIDE's tools: as MCP calls of a CLI agent that runs natively (Codex's app server), or
+    as the calls of a teagent program (every other provider). *)
 type chat_transport = Native | Hosted
 val chat_transport : t -> chat_transport
 val actions : t -> Protocol.provider_action list
@@ -49,7 +58,7 @@ type answer = { reply : Llm.reply; counted : counted; thinking : string }
 
 (** One turn, its reply cut at [limit] tokens written; [heard] gets its thinking and text as they stream. [stable] is
     the start of the system prompt that stays the same from one ask to the next, before [system]: the API caches it,
-    the conversation's first message and the conversation after it. *)
+    the conversation's first message and the conversation after it. [tools] is TeaIDE's MCP server for a native turn. *)
 val turn :
   t ->
   cue:cue ->
@@ -57,6 +66,7 @@ val turn :
   ?heard:(Streaming.Event.t -> unit) ->
   ?control:((string -> (unit, string) result Lwt.t) option -> unit) ->
   ?action:Protocol.provider_action ->
+  ?tools:tools ->
   limit:int ->
   system:string ->
   Llm.message list ->

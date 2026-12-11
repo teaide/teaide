@@ -1242,6 +1242,7 @@ type ConfiguredModel
     = CodexModel { model : String, effort : String }
     | ClaudeModel { model : String }
     | AnthropicModel { model : String }
+    | OpenaiModel { baseUrl : String, model : String }
     | ReplayModel { script : String }
 
 configuredModelDecoder : Decode.Decoder ConfiguredModel
@@ -1264,6 +1265,12 @@ configuredModelDecoder =
                     "anthropic_model" ->
                         Decode.map
                             (\model -> AnthropicModel { model = model })
+                            (Decode.field "model" Decode.string)
+
+                    "openai_model" ->
+                        Decode.map2
+                            (\baseUrl model -> OpenaiModel { baseUrl = baseUrl, model = model })
+                            (Decode.field "base_url" Decode.string)
                             (Decode.field "model" Decode.string)
 
                     "replay_model" ->
@@ -5499,6 +5506,9 @@ encodeConfiguredModel value =
 
         AnthropicModel fields ->
             Encode.object [ ( "tag", Encode.string "anthropic_model" ), ( "model", Encode.string fields.model ) ]
+
+        OpenaiModel fields ->
+            Encode.object [ ( "tag", Encode.string "openai_model" ), ( "base_url", Encode.string fields.baseUrl ), ( "model", Encode.string fields.model ) ]
 
         ReplayModel fields ->
             Encode.object [ ( "tag", Encode.string "replay_model" ), ( "script", Encode.string fields.script ) ]

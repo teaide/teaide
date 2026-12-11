@@ -81,6 +81,7 @@ module Meter : sig
     ?stable:string ->
     ?control:((string -> (unit, string) result Lwt.t) option -> unit) ->
     ?action:Protocol.provider_action ->
+    ?tools:Model.tools ->
     system:string ->
     Llm.message list ->
     (Llm.reply, [> `Model of Protocol.model_fault | `Killed of string ]) result Lwt.t

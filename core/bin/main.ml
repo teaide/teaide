@@ -412,7 +412,7 @@ let () =
             | None, Question _ -> answered (Converse.ask converse ~author:owner ~context text)
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
-            | Some (Thread_session { conversation } as session), reading -> (
+            | Some (Thread_session { conversation } as session), _ -> (
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:owner conversation text
@@ -426,14 +426,7 @@ let () =
                 | Answer -> (
                   match steering () with
                   | Some sent -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                  | None -> (
-                    match (Result.map Model.chat_transport (Model.read_for ~project:root_dir (Some session)), reading, Self.Summoning.opening_project text) with
-                    | Ok Native, (Setting _ | Addressed _ | Follow _), opening | Ok Native, Question _, (Some _ as opening) ->
-                        let kind = Option.fold ~none:Projects.Lookup.Same_work ~some:(fun _ -> Projects.Lookup.New_work) opening in
-                        Lwt.bind (Converse.worked converse ~by { thread = conversation; kind; asked = { text; attachments } }) (function
-                          | Ok () -> opened session
-                          | Error problem -> refused problem)
-                    | Ok Native, Question _, None | (Ok Hosted | Error _), _, _ -> answered (Converse.reply converse ~author:owner ~context conversation text))))
+                  | None -> answered (Converse.reply converse ~author:owner ~context conversation text)))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem

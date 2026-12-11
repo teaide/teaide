@@ -1151,6 +1151,9 @@ view event drawn =
                 Just (Protocol.AnthropicModel chosen) ->
                     Ui.Chat.Brand { brand = "claude", model = chosen.model }
 
+                Just (Protocol.OpenaiModel chosen) ->
+                    named chosen.model
+
                 Just (Protocol.ReplayModel _) ->
                     Ui.Chat.Plain
 

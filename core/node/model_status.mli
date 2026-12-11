@@ -2,6 +2,7 @@
 
 type provider =
   | Anthropic of { model : string }
+  | Endpoint of { base_url : string; model : string }  (** An OpenAI-compatible endpoint, such as Qwen's. *)
   | Command of { command : string }  (** A local program that reads the prompt on stdin. *)
   | Replay of { script : string }  (** Recorded turns; no tokens are spent. *)
 
