@@ -603,7 +603,7 @@ let protocol =
             [
               named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
               named "needs_run" "chat_needs_run" [ field "ask" (Id "decision"); field "commands" (List String); field "folder" String ];
-              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")) ];
+              named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")) ];
               named "done" "chat_done" [];
               named "failed" "chat_failed" [];
               named "idle" "chat_idle" [];

@@ -574,6 +574,8 @@ let chat_rows t =
     (Projects.Listing.write ~home:t.machine.data project rows);
   `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows)) ]
 
+let thread_goal t conversation = Chats.thread_goal (chats t) conversation
+
 let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 
 let chat t (session : Protocol.session_ref) =

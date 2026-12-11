@@ -1154,17 +1154,12 @@ view event drawn =
                             Maybe.withDefault "Preparing the request" working.step
 
                         stopping =
-                            case ( working.question, selectedChat model ) of
+                            case ( working.question, working.goal ) of
                                 ( Just question, _ ) ->
                                     Ui.Chat.Reading { step = step, stop = event (StopQuestion question), stopLabel = "Stop answer" }
 
-                                ( Nothing, Just { session } ) ->
-                                    case session of
-                                        GoalSession goal ->
-                                            Ui.Chat.Reading { step = step, stop = event (StopGoal goal.goal), stopLabel = "Stop request" }
-
-                                        ThreadSession _ ->
-                                            Ui.Chat.Doing step
+                                ( Nothing, Just goal ) ->
+                                    Ui.Chat.Reading { step = step, stop = event (StopGoal goal), stopLabel = "Stop request" }
 
                                 ( Nothing, Nothing ) ->
                                     Ui.Chat.Doing step

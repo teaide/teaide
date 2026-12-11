@@ -274,6 +274,9 @@ let of_events events threads =
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
+let thread_goal t conversation =
+  Option.map (fun (g : goal) -> g.id) (List.nth_opt (List.rev (List.filter (fun (g : goal) -> g.owner = Some conversation) t.goals)) 0)
+
 let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
 
 let goal_part t (g : goal) =
@@ -292,9 +295,9 @@ let goal_part t (g : goal) =
             (fun latest (a : agent) ->
               match (a.phase, latest) with
               | Working { at; _ }, { state = Chat_working { step = Some _; _ }; at = newest } when at < newest -> latest
-              | Working { step; at }, _ -> { state = Chat_working { step = Some step; question = None }; at }
+              | Working { step; at }, _ -> { state = Chat_working { step = Some step; question = None; goal = Some g.id }; at }
               | (Spawned | Settled), _ -> latest)
-            { state = Chat_working { step = None; question = None }; at = g.touched }
+            { state = Chat_working { step = None; question = None; goal = Some g.id }; at = g.touched }
             mine)
     ~some:(fun (w : waiting) ->
       {
@@ -311,8 +314,8 @@ let thread_standing t (c : Chat.Conversation.t) =
     match List.find_opt (fun (q : question) -> q.conversation = Some (conversation c) && q.answering = Pending) (List.rev t.questions) with
     | Some q ->
         Option.fold
-          ~none:{ state = Chat_working { step = None; question = Some q.asked }; at = q.since }
-          ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked }; at })
+          ~none:{ state = Chat_working { step = None; question = Some q.asked; goal = None }; at = q.since }
+          ~some:(fun (at, step) -> { state = Chat_working { step = Some step; question = Some q.asked; goal = None }; at })
           q.step
     | None ->
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }
