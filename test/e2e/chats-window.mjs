@@ -5,7 +5,7 @@
 // Usage: node chats-window.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -37,9 +37,9 @@ const replay = join(scratch, "replay.json");
 writeFileSync(replay, JSON.stringify({
   filings: [{ words: general, turns: [{ reply: ["```json", JSON.stringify({ chat: "general" }), "```"] }] }],
   questions: [
-    { question: general, turns: [{ reply: generalAnswer }] },
-    { question: asked, turns: [{ reply: askedAnswer }] },
-    { question: followUp, turns: [{ reply: followAnswer }] },
+    { question: general, turns: [{ reply: generalAnswer }, { reply: generalAnswer }, { reply: generalAnswer }] },
+    { question: asked, turns: [{ reply: askedAnswer }, { reply: askedAnswer }, { reply: askedAnswer }] },
+    { question: followUp, turns: [{ reply: followAnswer }, { reply: followAnswer }, { reply: followAnswer }] },
   ],
 }));
 const model = (folder) => {
@@ -121,6 +121,11 @@ try {
   await phone.locator(".ch-thread").getByText(followAnswer).waitFor({ timeout: 20000 });
   check("on a phone a chat of another project opens with its answers", true);
   if (screenshots) await phone.screenshot({ path: join(screenshots, "window-beta-390.png") });
+  const journal = (folder) => readFileSync(join(folder, ".teaide/chat/journal.jsonl"), "utf8");
+  check(
+    "each answer is kept by the core of its chat's project, not by the window's",
+    journal(join(home, "launcher")).includes(generalAnswer) && journal(beta).includes(followAnswer) && !journal(alpha).includes(generalAnswer) && !journal(alpha).includes(followAnswer),
+  );
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;
