@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TeaIDE OS · Settings · Model</title>
+<link rel="stylesheet" href="./icons.css">
+<script>
+const preview = new URLSearchParams(location.search);
+if (preview.get('icons') === 'draft' || preview.get('workspace') === 'draft') document.documentElement.dataset.previewIcons = '';
+</script>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -96,6 +101,8 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
 .chip:hover { background: var(--hover); }
 .chip span { font-size: 18px; }
 .chip .chip-scope { color: var(--helper); font-size: 12px; }
+.home-model-entry { flex-direction: column; align-items: flex-start; }
+.home-model-note { margin: 0; padding-inline: 16px; color: var(--helper); font-size: 12px; line-height: 16px; }
 .working { display: inline-flex; align-items: center; gap: 8px; color: var(--secondary); }
 .working::before { content: '◐'; color: var(--accent); }
 .picker { position: fixed; inset: auto auto var(--picker-bottom) var(--picker-left); width: min(360px, 100% - 32px); max-width: none; max-height: calc(100dvh - 24px); margin: 0; padding: 0; color: var(--text); background: var(--layer); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 14px 40px #0009; }
@@ -150,12 +157,123 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
   .phone-home { position: fixed; left: 50%; bottom: max(8px, env(safe-area-inset-bottom)); transform: translateX(-50%); width: 134px; height: 5px; border-radius: 3px; background: var(--text); display: block; pointer-events: none; }
 }
 </style>
+<style>
+.quick-editor { min-height: 100dvh; display: grid; grid-template-rows: 52px 32px minmax(0, 1fr) 24px; }
+.quick-bar, .quick-tabs, .quick-status { display: flex; align-items: center; gap: 8px; padding-inline: 16px; border-bottom: 1px solid var(--line); }
+.quick-bar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; }
+.quick-bar h1 { margin: 0; font: 400 14px/20px 'IBM Plex Sans', sans-serif; }
+.quick-bar-side { display: flex; align-items: center; gap: 4px; }
+.quick-bar-side:last-child { justify-self: end; }
+.quick-bar .back { min-height: 32px; gap: 6px; padding: 6px 10px; font-size: 13px; }
+.quick-agent { padding: 6px 10px; color: var(--helper); font-size: 12px; white-space: nowrap; }
+.quick-agent::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
+.quick-key, .quick-status { color: var(--helper); font-size: 12px; }
+.quick-bar .quick-key { font-size: 12px; }
+.quick-tabs { background: var(--layer); font: 400 14px/20px 'IBM Plex Mono', monospace; }
+.quick-file-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 8px; }
+.quick-file-actions .back { min-height: 32px; padding: 0 8px; font: 400 14px/20px 'IBM Plex Sans', sans-serif; }
+.quick-file-actions .back:last-child { justify-self: end; }
+.quick-code { margin: 0; padding: 16px; overflow: auto; color: var(--secondary); font: 400 14px/20px 'IBM Plex Mono', monospace; }
+.quick-code strong { color: var(--accent); font-weight: 400; }
+.quick-status { border-top: 1px solid var(--line); border-bottom: 0; }
+.quick-switch { display: none; }
+.quick-modal { position: fixed; inset: 80px 0 auto; width: min(640px, 100% - 32px); max-width: none; max-height: calc(100dvh - 96px); margin: 0 auto; padding: 0; overflow: auto; color: var(--text); background: var(--layer); border: 1px solid var(--line); box-shadow: 0 2px 6px #0009; }
+.quick-modal::backdrop { background: #0006; }
+.quick-modal header { display: flex; align-items: center; gap: 8px; padding: 8px 16px; }
+.quick-modal header h2 { flex: 1; font-size: 16px; line-height: 24px; font-weight: 500; }
+.quick-modal header .back { min-height: 32px; padding-inline: 8px; }
+.quick-modal h2[tabindex]:focus { outline: 0; }
+.quick-search { width: 100%; min-height: 32px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--border); border-radius: 0; background: #393939; color: var(--text); }
+.quick-search::placeholder { color: var(--helper); opacity: 1; }
+.quick-row { display: grid; grid-template-columns: minmax(0, 1fr) 16px; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 4px 16px; border: 0; border-top: 1px solid var(--line); background: transparent; text-align: left; font: 400 14px/20px 'IBM Plex Sans', sans-serif; }
+.quick-row > [aria-hidden] { color: var(--accent); }
+.quick-row:hover, .quick-row:focus-visible { background: var(--hover); }
+.quick-command-row { min-height: 32px; font-size: 14px; line-height: 18px; }
+.quick-row small { display: block; color: var(--helper); font-size: 12px; line-height: 16px; }
+.quick-note { padding: 0 16px 12px; color: var(--secondary); font-size: 14px; }
+.quick-empty { padding-block: 12px; }
+.quick-hints { margin: 0; padding: 4px 16px; border-top: 1px solid var(--line); color: var(--helper); font-size: 12px; }
+@media (max-width: 700px) {
+  .quick-editor { grid-template-rows: 32px minmax(0, 1fr) 80px; }
+  .quick-editor:has(.quick-file-actions) { grid-template-rows: 48px minmax(0, 1fr) 80px; }
+  .quick-file-actions .back { min-height: 48px; }
+  .quick-editor .quick-bar { display: none; }
+  .quick-status { align-items: flex-start; padding-top: 8px; }
+  .quick-switch { display: grid; place-items: center; position: fixed; inset: auto 0 0; width: 100%; min-height: 44px; padding: 0; border: 0; background: transparent; touch-action: none; }
+  .quick-switch::after { content: ''; width: 134px; height: 5px; border-radius: 3px; background: var(--text); }
+  .quick-modal { inset: auto 0 0; width: 100%; max-height: calc(100dvh - 48px); padding-bottom: max(24px, env(safe-area-inset-bottom)); border-radius: 18px 18px 0 0; box-shadow: 0 -16px 48px #0008; }
+  .quick-modal .picker-grab { margin-bottom: 8px; }
+  .quick-modal header { padding-top: 0; }
+  .quick-modal header .back { min-width: 48px; min-height: 48px; }
+  .quick-search, .quick-command-row { min-height: 48px; }
+  .quick-hints { display: none; }
+}
+</style>
 </helmet>
 
+<sc-if value="{{ showQuick }}">
+  <main class="quick-editor">
+    <header class="quick-bar">
+      <div class="quick-bar-side"><button type="button" class="back icon-label" onClick="{{ goHome }}"><span class="chat-icon chat-icon--home icon-draft" aria-hidden="true"></span>Home</button><button type="button" class="back icon-label" aria-label="Switch apps" onClick="{{ openSwitcher }}"><span class="chat-icon chat-icon--switcher icon-draft" aria-hidden="true"></span>{{ switchKey }}</button></div>
+      <h1>{{ appTitle }}</h1>
+      <div class="quick-bar-side"><button type="button" id="quick-desktop" class="back icon-label" aria-keyshortcuts="{{ shortcut }}" onClick="{{ openCommands }}"><span class="chat-icon chat-icon--command icon-draft" aria-hidden="true"></span>Commands <span class="quick-key">{{ shortcutLabel }}</span></button><span class="quick-agent">0 agents working</span></div>
+    </header>
+    <sc-if value="{{ showEditor }}">
+    <sc-if value="{{ showFileActions }}">
+      <nav class="quick-tabs quick-file-actions" aria-label="File actions">
+        <button type="button" class="back" onClick="{{ goFiles }}">‹ Files</button>
+        <span>route.ts</span>
+        <button type="button" class="back" onClick="{{ closeFile }}">Close file</button>
+      </nav>
+    </sc-if>
+    <sc-if value="{{ showPlainTab }}"><div class="quick-tabs">route.ts</div></sc-if>
+    <pre class="quick-code"><strong>export async function</strong> GET() {
+  <strong>const</strong> posts = <strong>await</strong> db.post.findMany();
+  <strong>return</strong> Response.json(posts);
+}</pre>
+    </sc-if>
+    <sc-if value="{{ showFiles }}">
+      <div class="quick-tabs">Files</div>
+      <nav class="quick-code" aria-label="Project files"><button type="button" class="back" id="quick-file" onClick="{{ goEditor }}">route.ts</button></nav>
+    </sc-if>
+    <sc-if value="{{ showQuickHome }}">
+      <div class="quick-tabs">Taxonomy</div>
+      <nav class="quick-code" aria-label="Home apps"><button type="button" class="back icon-label" onClick="{{ goEditor }}"><span class="chat-icon chat-icon--editor icon-draft" aria-hidden="true"></span>Editor</button></nav>
+    </sc-if>
+    <div class="quick-status" role="status">{{ receipt }}</div>
+    <button type="button" class="quick-switch" id="quick-phone" aria-label="Home. Hold to switch apps" onClick="{{ indicatorClick }}" onPointerDown="{{ beginSwipe }}" onPointerUp="{{ endSwipe }}" onPointerCancel="{{ cancelSwipe }}"></button>
+    <sc-if value="{{ showQuickDialog }}">
+      <dialog class="quick-modal" id="quick-dialog" aria-label="{{ dialogLabel }}" onCancel="{{ dismiss }}" onClick="{{ dismissOutside }}" onKeyDown="{{ navigate }}">
+        <div class="picker-grab" aria-hidden="true"></div>
+        <sc-if value="{{ showSwitcher }}">
+          <header><h2 id="quick-heading" tabindex="-1">App switcher</h2><button type="button" class="back icon-label" onClick="{{ closeQuick }}"><span class="chat-icon chat-icon--close icon-draft" aria-hidden="true"></span>Close</button></header>
+          <button type="button" class="quick-row" data-quick-row onClick="{{ openCommands }}"><span class="icon-label"><span class="chat-icon chat-icon--command icon-draft" aria-hidden="true"></span>Commands</span><span aria-hidden="true">›</span></button>
+          <button type="button" class="quick-row" data-quick-row onClick="{{ closeQuick }}"><span>Editor<small>route.ts</small></span><span class="quick-key">Current app</span></button>
+        </sc-if>
+        <sc-if value="{{ showCommands }}">
+          <sc-if value="{{ showCommandBack }}"><header><button type="button" class="back" onClick="{{ openSwitcher }}">‹ App switcher</button></header></sc-if>
+          <input type="search" id="quick-filter" class="quick-search" aria-label="Search commands" placeholder="Search commands…" value="{{ query }}" onInput="{{ filter }}">
+          <sc-if value="{{ showCommand }}"><button type="button" class="quick-row quick-command-row" data-quick-row onClick="{{ chooseScope }}">Change model <span aria-hidden="true">›</span></button></sc-if>
+          <sc-if value="{{ showNoCommand }}"><p class="quick-note quick-empty">No matching commands</p></sc-if>
+          <p class="quick-hints">↑↓ choose · ↵ open · Esc close</p>
+        </sc-if>
+        <sc-if value="{{ showQuickChoices }}">
+          <header><button type="button" class="back icon-label" onClick="{{ goBackQuick }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Back</button><h2 id="quick-heading" tabindex="-1">{{ dialogLabel }}</h2><button type="button" class="back icon-label" onClick="{{ closeQuick }}"><span class="chat-icon chat-icon--close icon-draft" aria-hidden="true"></span>Close</button></header>
+          <p class="quick-note">{{ quickNote }}</p>
+          <sc-for list="{{ quickRows }}" as="row">
+            <button type="button" class="quick-row" data-quick-row aria-current="{{ row.current }}" onClick="{{ row.choose }}"><span>{{ row.title }}<small>{{ row.detail }}</small></span><span aria-hidden="true">{{ row.mark }}</span></button>
+          </sc-for>
+        </sc-if>
+      </dialog>
+    </sc-if>
+  </main>
+</sc-if>
+
+<sc-if value="{{ showModelBoard }}">
 <div class="shell">
   <sc-if value="{{ showSettings }}">
     <header class="bar">
-      <button class="back" onClick="{{ goBack }}"><span aria-hidden="true">‹</span>{{ origin }}</button>
+      <button class="back icon-label" onClick="{{ goBack }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹</span>{{ origin }}</button>
       <span>Settings</span>
     </header>
     <main class="settings">
@@ -224,7 +342,7 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
         </div>
         <div class="actions">
           <button class="secondary" type="button" onClick="{{ goBack }}">Cancel</button>
-          <button class="primary" type="submit">Save project default</button>
+          <button class="primary icon-label" type="submit"><span class="chat-icon chat-icon--save icon-draft" aria-hidden="true"></span>Save project default</button>
         </div>
       </form>
     </main>
@@ -240,7 +358,7 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
       </header>
       <div class="chat-app {{ chatView }}">
         <nav class="chat-list" aria-label="Chats">
-          <button class="chat-row new" onClick="{{ newChat }}">+ New chat</button>
+          <button class="chat-row new icon-label" onClick="{{ newChat }}"><span class="chat-icon chat-icon--new icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">+ </span>New chat</button>
           <sc-for list="{{ threads }}" as="thread">
             <button class="chat-row" aria-current="{{ thread.selected }}" onClick="{{ thread.open }}"><span>{{ thread.title }}</span><small>{{ thread.status }}</small></button>
           </sc-for>
@@ -256,7 +374,7 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
           </div>
           <form class="composer" onSubmit="{{ send }}">
             <input class="draft" id="draft" aria-label="Message" value="{{ draft }}" placeholder="Ask or tell the agent what to do…" onInput="{{ write }}">
-            <div class="entry"><button class="chip" id="chat-model" type="button" aria-haspopup="dialog" aria-expanded="{{ expanded }}" onClick="{{ openPicker }}">{{ chipLabel }}<span class="chip-scope">{{ chipScope }}</span><span aria-hidden="true">⌄</span></button></div>
+            <div class="entry"><button class="chip icon-label" id="chat-model" type="button" aria-haspopup="dialog" aria-expanded="{{ expanded }}" onClick="{{ openPicker }}"><span class="chat-icon chat-icon--model icon-draft" aria-hidden="true"></span>{{ chipLabel }}<span class="chip-scope">{{ chipScope }}</span><span aria-hidden="true">⌄</span></button></div>
           </form>
         </main>
       </div>
@@ -265,9 +383,12 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
       <main class="source home">
         <form class="composer" onSubmit="{{ send }}">
           <input class="draft" id="draft" aria-label="Message" value="{{ draft }}" placeholder="Tell an agent what to do…" onInput="{{ write }}">
-          <div class="entry"><button class="chip" type="button" onClick="{{ openSettings }}">{{ homeLabel }}<span aria-hidden="true">›</span></button></div>
+          <div class="entry home-model-entry">
+            <button class="chip" type="button" aria-describedby="{{ homeDescription }}" onClick="{{ openSettings }}">{{ homeLabel }}<span aria-hidden="true">›</span></button>
+            <sc-if value="{{ showHomeReplay }}"><p class="home-model-note" id="home-model-note">Uses recorded replies.</p></sc-if>
+          </div>
         </form>
-        <nav class="home-dock" aria-label="Home apps"><button class="dock-app" onClick="{{ toChat }}">Chats</button><button class="dock-app" onClick="{{ openSettings }}">Settings</button></nav>
+        <nav class="home-dock" aria-label="Home apps"><button class="dock-app icon-label" onClick="{{ toChat }}"><span class="chat-icon chat-icon--chat icon-draft" aria-hidden="true"></span>Chats</button><button class="dock-app icon-label" onClick="{{ openSettings }}"><span class="chat-icon chat-icon--settings icon-draft" aria-hidden="true"></span>Settings</button></nav>
       </main>
     </sc-if>
   </sc-if>
@@ -280,28 +401,191 @@ h1 { font-size: 32px; line-height: 40px; font-weight: 400; }
         <sc-for list="{{ chatModels }}" as="option">
           <button class="picker-row" type="button" aria-pressed="{{ option.selected }}" onClick="{{ option.pick }}"><span>{{ option.title }}<small>{{ option.description }}</small></span><span class="tick" aria-hidden="true">{{ option.mark }}</span></button>
         </sc-for>
-        <button class="picker-row picker-settings" type="button" onClick="{{ openSettings }}"><span>Project model settings</span><span aria-hidden="true">›</span></button>
+        <button class="picker-row picker-settings" type="button" onClick="{{ openSettings }}"><span class="icon-label"><span class="chat-icon chat-icon--settings icon-draft" aria-hidden="true"></span>Project model settings</span><span aria-hidden="true">›</span></button>
       </div>
       <div class="picker-indicator" aria-hidden="true"></div>
     </dialog>
   </sc-if>
   <div class="phone-home" aria-hidden="true"></div>
 </div>
+</sc-if>
 </x-dc>
 
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class QuickSwitch extends DCLogic {
+  constructor(props, options) {
+    super(props);
+    this.linkedChat = options.get('chat') === 'none' ? null : 'Posts API crash';
+    this.fileActions = options.get('navigation') === 'draft';
+    this.usesCommand = /Mac|iPhone|iPad/.test(navigator.platform ?? '');
+    this.state = {
+      panel: 'editor',
+      app: 'editor',
+      entry: 'desktop',
+      scope: 'project',
+      query: '',
+      project: 'GPT-6.2 Astra',
+      chat: null,
+      receipt: ''
+    };
+    document.addEventListener('keydown', event => {
+      const modifier = this.usesCommand ? event.metaKey : event.ctrlKey;
+      if (modifier && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 'k') {
+        event.preventDefault();
+        this.openCommands();
+      }
+    });
+    if (options.get('step') === 'scope') queueMicrotask(() => this.chooseScope());
+  }
+
+  go(panel, patch = {}, caret) {
+    document.getElementById('quick-dialog')?.close();
+    this.setState({ panel, ...patch });
+    const dialog = document.getElementById('quick-dialog');
+    if (!dialog) {
+      document.getElementById(matchMedia('(max-width: 700px)').matches ? 'quick-phone' : 'quick-desktop')?.focus();
+      return;
+    }
+    dialog.showModal();
+    const filter = document.getElementById('quick-filter');
+    if (filter) {
+      filter.focus();
+      if (caret != null) filter.setSelectionRange(caret, caret);
+    } else {
+      document.getElementById('quick-heading')?.focus();
+    }
+  }
+
+  openCommands() {
+    this.go('commands', { query: '', entry: this.state.panel === 'switcher' ? 'switcher' : 'desktop' });
+  }
+
+  chooseScope() {
+    if (this.linkedChat && this.state.app === 'editor') this.go('scope');
+    else this.go('models', { scope: 'project' });
+  }
+
+  renderVals() {
+    const state = this.state;
+    const closeQuick = () => this.go('editor');
+    const openSwitcher = () => this.go('switcher');
+    const showCommand = 'change model'.includes(state.query.trim().toLowerCase().replace(/^>\s*/, ''));
+    const scoped = state.scope === 'chat';
+    const chosen = scoped ? state.chat : state.project;
+    const modelRow = (title, detail, model) => ({
+      title, detail, current: chosen === model, mark: chosen === model ? '✓' : '',
+      choose: () => {
+        const scope = scoped ? this.linkedChat : 'Project default';
+        const receipt = model ? scope + ' now uses ' + model + '.' : scope + ' now follows the project default.';
+        this.go('editor', scoped ? { chat: model, receipt } : { project: model, receipt });
+      }
+    });
+    const models = ['GPT-6 Luna', 'GPT-6.2 Astra', 'GPT-6.2 Sol'].map(model => modelRow(model, 'Codex CLI', model));
+    const scopes = [
+      { title: 'Current chat', detail: this.linkedChat + ' · ' + (state.chat ?? state.project), current: false, mark: '›', choose: () => this.go('models', { scope: 'chat' }) },
+      { title: 'Project default', detail: 'Taxonomy · ' + state.project, current: false, mark: '›', choose: () => this.go('models', { scope: 'project' }) }
+    ];
+    return {
+      showQuick: true,
+      showEditor: state.app === 'editor',
+      showFileActions: this.fileActions,
+      showPlainTab: !this.fileActions,
+      showFiles: state.app === 'files',
+      showQuickHome: state.app === 'home',
+      appTitle: state.app === 'home' ? 'Home' : 'Editor',
+      goHome: () => this.go('editor', { app: 'home' }),
+      goEditor: () => this.go('editor', { app: 'editor' }),
+      goFiles: () => {
+        this.go('editor', { app: 'files', receipt: '' });
+        document.getElementById('quick-file')?.focus();
+      },
+      closeFile: () => {
+        this.go('editor', { app: 'files', receipt: 'route.ts closed.' });
+        document.getElementById('quick-file')?.focus();
+      },
+      shortcut: this.usesCommand ? 'Meta+K' : 'Control+K',
+      shortcutLabel: this.usesCommand ? '⌘K' : 'Ctrl+K',
+      switchKey: this.usesCommand ? '⌥Tab' : 'Alt+Tab',
+      receipt: state.receipt,
+      dialogLabel: state.panel === 'switcher' ? 'App switcher' : state.panel === 'commands' ? 'Commands' :
+        state.panel === 'scope' ? 'Change model' : scoped ? 'Model for this chat' : 'Project default',
+      showQuickDialog: state.panel !== 'editor',
+      showSwitcher: state.panel === 'switcher',
+      showCommands: state.panel === 'commands',
+      showCommandBack: state.entry === 'switcher',
+      showQuickChoices: state.panel === 'scope' || state.panel === 'models',
+      showCommand,
+      showNoCommand: !showCommand,
+      query: state.query,
+      quickRows: state.panel === 'scope' ? scopes : scoped ? [modelRow('Use project default', state.project, null), ...models] : models,
+      quickNote: state.panel === 'scope' ? 'Where should this change apply?' :
+        scoped ? this.linkedChat + ' · Applies to the next model call.' : 'Taxonomy · Chats that use the project default follow this choice.',
+      openCommands: () => this.openCommands(),
+      openSwitcher,
+      closeQuick,
+      chooseScope: () => this.chooseScope(),
+      goBackQuick: () => state.panel === 'models' && this.linkedChat && state.app === 'editor' ? this.go('scope') : this.go('commands'),
+      filter: event => this.go('commands', { query: event.target.value }, event.target.selectionStart),
+      dismiss: event => { event.preventDefault(); closeQuick(); },
+      dismissOutside: event => {
+        if (event.target !== event.currentTarget) return;
+        const bounds = event.currentTarget.getBoundingClientRect();
+        if (event.clientX < bounds.left || event.clientX > bounds.right || event.clientY < bounds.top || event.clientY > bounds.bottom) closeQuick();
+      },
+      indicatorClick: () => {
+        if (this.state.panel === 'switcher') return;
+        if (this.state.app === 'home') openSwitcher();
+        else this.go('editor', { app: 'home' });
+      },
+      beginSwipe: event => {
+        this.swipeY = event.clientY;
+        this.holdStart = performance.now();
+        event.currentTarget.setPointerCapture(event.pointerId);
+      },
+      endSwipe: event => {
+        if (this.swipeY - event.clientY >= 24 || performance.now() - this.holdStart >= 400) openSwitcher();
+      },
+      cancelSwipe: () => { this.holdStart = 0; },
+      navigate: event => {
+        if (event.key === 'Escape') {
+          event.preventDefault();
+          closeQuick();
+          return;
+        }
+        const rows = Array.from(event.currentTarget.querySelectorAll('[data-quick-row]'));
+        if (rows.length === 0) return;
+        if (event.key === 'Enter' && event.target.id === 'quick-filter') {
+          event.preventDefault();
+          rows[0].click();
+        }
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+          event.preventDefault();
+          const index = rows.indexOf(document.activeElement);
+          const next = event.key === 'ArrowDown'
+            ? (index + 1) % rows.length
+            : (index < 0 ? rows.length - 1 : (index + rows.length - 1) % rows.length);
+          rows[next].focus();
+        }
+      }
+    };
+  }
+}
+
 class Component extends DCLogic {
   constructor(props) {
     super(props);
     const options = new URLSearchParams(location.search);
+    if (options.get('start') === 'quick') return new QuickSwitch(props, options);
     const origin = options.get('from') === 'home' ? 'home' : 'chat';
-    const configured = options.get('model') === 'configured' ? { provider: 'codex', model: 'GPT-6.2 Astra', effort: 'Extra high' } : null;
+    const configured = options.get('model') === 'configured' ? { provider: 'codex', model: 'GPT-6.2 Astra', effort: 'Extra high' }
+      : options.get('model') === 'replay' ? { provider: 'replay', replay: 'demo/agents/taxonomy.json' } : null;
+    this.homeModelCopy = options.get('copy') === 'draft';
     const draft = 'Check why the posts API returns 500.';
     this.state = {
       origin,
       screen: options.get('start') === 'source' ? 'source' : 'settings',
       saved: configured,
-      profiles: configured ? { codex: configured } : {},
+      profiles: configured ? { [configured.provider]: configured } : {},
       selected: 'codex',
       homeDraft: '',
       activeChat: 'posts',
@@ -398,6 +682,7 @@ class Component extends DCLogic {
       )
     ];
     return {
+      showModelBoard: true,
       origin: state.origin === 'home' ? 'Home' : 'Chats',
       showSettings: state.screen === 'settings',
       showSource: state.screen === 'source',
@@ -429,7 +714,9 @@ class Component extends DCLogic {
       hasKey: state.profiles.anthropic,
       showReplay: state.selected === 'replay',
       showModel: picked.models.length > 0,
-      homeLabel: label || 'Choose a model',
+      homeLabel: label ? (this.homeModelCopy ? 'Model: ' : '') + label : 'Choose a model',
+      showHomeReplay: this.homeModelCopy && saved?.provider === 'replay',
+      homeDescription: this.homeModelCopy && saved?.provider === 'replay' ? 'home-model-note' : undefined,
       chipLabel: chatLabel || 'Choose a model',
       chipScope: !chatLabel ? '' : active.selection ? 'This chat' : 'Project default',
       expanded: state.picker === 'open',

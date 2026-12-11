@@ -7,7 +7,7 @@ These rules are for every coding agent (Codex, Claude Code, Cursor, Gemini) and 
 - **Priority 1:** [`docs/home.md`](docs/home.md), the home screen and apps. Rule 0 is in §3: the agent always talks.
 - **Everything else asked for:** [`docs/roadmap.md`](docs/roadmap.md).
 - **The design system:** [`docs/design/DESIGN.md`](docs/design/DESIGN.md) gives the laws (Law 0 in §14), the closed Carbon set, and the `Ui` components.
-- **Mock-ups:** [`docs/design/mockups/README.md`](docs/design/mockups/README.md) lists the boards, with their status.
+- **Mock-ups:** [`docs/design/mockups/index.html`](docs/design/mockups/index.html) opens the interactive gallery. [`docs/design/mockups/README.md`](docs/design/mockups/README.md) lists approval status.
 - **Build, run, the pinned Dartea:** [`docs/dev.md`](docs/dev.md).
 - **Past decisions:** [`docs/decisions.md`](docs/decisions.md). The Store is in [`docs/store.md`](docs/store.md).
 - **Half-finished work:** branch notes in `docs/status/*.md`, when present.
@@ -46,8 +46,10 @@ To lower the Law 0 baseline after a count falls: `dune exec shell/law0/main.exe 
 ## Process
 
 - Everything in the repo is in English: code, UI text, demo data, docs, commits.
-- Commits and PRs carry no AI attribution lines (no `Co-Authored-By`, no "Generated with").
+- Every commit has one author: `Gleb <10594395+jongleb@users.noreply.github.com>` (GitHub `jongleb`). Verify the active Git identity before committing. Commits and PRs carry no co-author trailers or AI attribution.
+- Route requests for Dartea and teagent through the maintainer. Prepare the request using [`docs/requests.md`](docs/requests.md) and give it to the maintainer to pass on.
 - Test and live runs work on a clone in a scratch folder. Never touch a person's real projects, `~/.config/teaide`, or this repo's `.teaide/`.
+- Share a local preview from a scratch clone at intermediate UI milestones.
 - Live model runs need the maintainer's yes; tests use replay.
 - No force-push. Merge to `main` only after the gates pass.
 - Mock-ups and slides are edited in place; don't add a new one to clarify an old one.

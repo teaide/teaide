@@ -19,7 +19,9 @@ document.addEventListener("DOMContentLoaded", () => {
     const kids = (s) => [...node.childNodes].flatMap((child) => build(child, s));
     if (name === "sc-if") return pick(node.getAttribute("value").replace(/[{}]/g, ""), scope) ? kids(scope) : [];
     if (name === "sc-for") { const list = pick(node.getAttribute("list").replace(/[{}]/g, ""), scope) || []; const as = node.getAttribute("as"); return list.flatMap((item) => kids({ ...scope, [as]: item })); }
-    const made = document.createElement(name);
+    const made = node.namespaceURI === "http://www.w3.org/2000/svg"
+      ? document.createElementNS(node.namespaceURI, node.localName)
+      : document.createElement(name);
     for (const attr of node.attributes) {
       if (/^on/i.test(attr.name)) { const fn = pick(attr.value.replace(/[{}]/g, ""), scope); if (typeof fn === "function") made.addEventListener(attr.name.slice(2).toLowerCase(), fn); continue; }
       made.setAttribute(attr.name, fill(attr.value, scope));

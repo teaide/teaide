@@ -2,10 +2,23 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TeaIDE OS · an app open: Chats</title>
-<script src="./support.js"></script>
+<link rel="stylesheet" href="./icons.css">
+<script>
+const preview = new URLSearchParams(location.search);
+if (preview.get('scope') === 'draft') document.documentElement.dataset.previewChatScope = '';
+if (preview.get('icons') === 'draft' || preview.get('workspace') === 'draft' || preview.get('scope') === 'draft') document.documentElement.dataset.previewIcons = '';
+</script>
+<script src="./support.js?v=svg"></script>
 </head>
 <body>
+<!-- Model marks by Lobe Icons. See model-icons/LICENSE. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="chat-model-openai" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path></symbol>
+<symbol id="chat-model-claude" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></symbol>
+<symbol id="chat-model-qwen" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M19.713 2.825h-5.907c0-.251-.066-.503-.196-.728L12.819.728A1.46 1.46 0 0 0 11.559 0h-1.58c-.52 0-1 .275-1.26.728l-2.42 4.19a1.45 1.45 0 0 0 0 1.453l.791 1.37c.26.448.74.727 1.26.727h11.36c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-.79-1.37a1.46 1.46 0 0 0-1.26-.728zM.195 9.905l2.951 5.115a1.46 1.46 0 0 0-.531.531l-.791 1.37a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h4.84c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451L5.086 7.083a1.46 1.46 0 0 0-1.26-.728h-1.58c-.52 0-1 .276-1.26.728l-.79 1.37a1.45 1.45 0 0 0 0 1.452m15.888 13.367 2.951-5.115c.217.125.469.196.728.196h1.582c.52 0 1-.275 1.26-.728l.79-1.37a1.45 1.45 0 0 0 0-1.451l-2.42-4.191a1.46 1.46 0 0 0-1.259-.728h-1.582c-.52 0-1 .276-1.259.728l-5.678 9.838a1.45 1.45 0 0 0 0 1.452l.79 1.37c.26.448.74.727 1.26.727h1.582c.52 0 1-.275 1.26-.728z"></path></symbol>
+</svg>
 <x-dc>
 <helmet>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&amp;family=IBM+Plex+Mono:wght@400&amp;display=swap" rel="stylesheet">
@@ -13,6 +26,7 @@
 body{margin:0;background:#161616}
 .row{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:4px;width:100%;padding:12px 16px;border-radius:10px;transition:background .11s}
 .row:hover,.row.on{background:#262626}
+.row[data-chat]:not(:last-child){border-block-end:1px solid #393939}
 .msg{animation:in .3s cubic-bezier(0,0,.3,1)}
 @keyframes in{from{opacity:0;transform:translateY(8px)}}
 .pop{animation:fade .15s ease-out}
@@ -36,26 +50,204 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .row:focus-visible,.pri:focus-visible,.sec:focus-visible,.gh:focus-visible,.btn:focus-visible,.tray:focus-visible,.stop:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){.msg,.pop{animation:none}.spin{animation-duration:3s}}
+
+.delivery-board{position:absolute;inset:0;z-index:100;background:#161616;display:grid;grid-template-rows:52px minmax(0,1fr);color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif}
+.delivery-board{inset:52px 0 0 320px} .delivery-bar{padding:0 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #393939;font-size:14px}
+.delivery-thread{margin:0 auto;width:min(720px,calc(100% - 32px));display:flex;flex-direction:column;min-height:0;padding:16px 0 24px;box-sizing:border-box;gap:12px}
+.delivery-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;justify-content:safe end;gap:16px}
+.delivery-you{align-self:flex-end;background:#262626;border-radius:14px;padding:10px 14px;margin:0;font-size:15px;line-height:22px;max-width:80%;overflow-wrap:anywhere}
+.delivery-history{border:1px solid #393939;border-radius:12px;font-size:15px;line-height:22px}
+.delivery-history summary{padding:10px 14px;cursor:pointer;font-weight:500}
+.delivery-history ol{list-style:none;margin:0;padding:0 14px 8px}
+.delivery-history li{padding:6px 0;color:#c6c6c6;border-top:1px solid #393939;overflow-wrap:anywhere}
+.delivery-current{display:flex;gap:10px;align-items:center;padding:4px 0;margin:0;color:#78a9ff;font-size:15px;line-height:22px}
+.delivery-queue{padding:10px 14px;background:#262626;border-radius:10px}
+.delivery-queue h2{font-size:14px;line-height:20px;margin:0;font-weight:500}
+.delivery-queue ol{list-style:none;padding:0;margin:4px 0 0;max-height:100px;overflow:auto}
+.delivery-queue li{font-size:14px;line-height:20px;padding:6px 0;border-top:1px solid #393939;overflow-wrap:anywhere}
+.delivery-composer{display:flex;gap:8px}
+.delivery-composer input{flex:1;min-width:0;padding:0 12px;height:44px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit}
+.delivery-composer button{min-height:44px;white-space:nowrap}
+.delivery-shortcut{margin:0;color:#a8a8a8;font-size:13px;line-height:18px}
+
+[data-preview-chat-scope] .workspace-board{position:fixed;inset:0}
+.media-tools,.media-files{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.media-tools .btn,.media-file .btn{min-height:32px}
+.media-files{padding:0;margin:0;list-style:none}
+.media-file{display:flex;align-items:center;gap:8px;max-width:100%;padding:4px 8px;border-radius:8px;background:#262626;color:#f4f4f4;font-size:14px;overflow-wrap:anywhere}
+.media-file img{width:40px;height:40px;object-fit:cover;border-radius:4px}
+.workspace-board .delivery-bar{display:grid;grid-template-columns:1fr auto 1fr;gap:6px}
+.workspace-board .delivery-bar .btn:last-child{justify-self:end}
+.workspace-screen{display:flex;flex-direction:column;gap:16px;padding-top:8px;min-height:0;flex:1}
+.workspace-screen h1{font-size:20px;line-height:26px;margin:0}
+.workspace-tabs{display:flex;gap:6px;border-bottom:1px solid #393939}
+.workspace-tabs button{min-height:44px}
+.workspace-tabs button[aria-current="page"]{border-bottom:2px solid #78a9ff;color:#f4f4f4;border-radius:0}
+.workspace-choice{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #393939;font-size:15px}
+.workspace-context{font:inherit;color:#c6c6c6;margin:4px 0 0}
+.workspace-board .delivery-bar button{min-height:44px}
+.workspace-board .workspace-composer input{width:100%;box-sizing:border-box}
+.scope-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.scope-heading h1{font-size:24px;line-height:32px}
+.scope-context{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:0 12px;background:#262626}
+.scope-context-label,.scope-label{display:flex;align-items:center;gap:10px;min-width:0;overflow-wrap:anywhere}
+.scope-context .btn{flex:none;min-height:44px;padding-block:0;color:#78a9ff}
+.scope-picker{overflow:auto;gap:16px}
+.scope-options{display:grid;border-top:1px solid #393939}
+.scope-option.btn{box-sizing:border-box;width:100%;min-height:48px;justify-content:space-between;border-radius:0;border-bottom:1px solid #393939;padding:8px 12px;color:#f4f4f4;font-size:14px}
+.scope-option.btn[aria-pressed="true"]{background:#262626}
+.scope-option.btn:hover,.scope-context .btn:hover{background:#393939}
+.scope-option .scope-checkout{color:#c6c6c6;font-size:13px}
+.scope-option .scope-selected{color:#a6c8ff;font-size:13px}
+.scope-create{display:grid;gap:12px;align-content:start}
+.scope-create .sec{justify-self:start}
+.scope-create input{box-sizing:border-box;width:100%;height:44px;padding:0 12px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit}
+.scope-create input:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.scope-create [role="alert"]{margin:0;color:#ff8389}
+
+.chats-draft{position:fixed;inset:0;z-index:110;display:grid;grid-template:52px minmax(0,1fr) / var(--chat-panel-track,0px) minmax(0,1fr);background:var(--cds-background,#161616);color:var(--cds-text-primary,#f4f4f4);font:15px 'IBM Plex Sans',system-ui,sans-serif;--chat-line:var(--cds-border-subtle-00,#393939);--chat-layer:var(--cds-layer-01,#262626);--chat-secondary:var(--cds-text-secondary,#c6c6c6);--chat-selected:var(--cds-background-selected,#262626)}
+.chats-draft.light{--cds-background:#f4f4f4;--cds-text-primary:#161616;--cds-border-subtle-00:#e0e0e0;--cds-layer-01:#fff;--cds-text-secondary:#525252;--cds-background-selected:#e0e0e0;--cds-focus:#0f62fe;--cds-interactive:#0f62fe;--cds-support-error:#da1e28}
+.chats-draft .btn,.chats-draft .sec{color:inherit;text-decoration:none}
+.chats-draft .btn:hover{background:var(--chat-selected)}
+.chats-draft :is(button,input,summary):focus-visible{outline:2px solid var(--cds-focus,#fff);outline-offset:-2px}
+.chats-chrome,.chats-body{display:grid;grid-column:1 / -1;grid-template-columns:subgrid}
+.chats-chrome{align-items:center;border-bottom:1px solid var(--chat-line)}
+.chats-chrome-home{grid-area:1 / 1 / 2 / -1;justify-self:start;margin-inline-start:16px}
+.chats-chrome strong{grid-area:1 / 2;justify-self:center;font-weight:500}
+@media (min-width:720px){
+  .chats-draft:not(.phone):has(> .chats-body.with-panel){--chat-panel-track:clamp(16rem,24vi,20rem)}
+}
+.chats-body{grid-template-rows:minmax(0,1fr);min-height:0;--chat-toolbar-height:60px}
+.chats-directory{grid-column:1 / -1;min-width:0;overflow:auto;padding:40px 24px}
+.chats-directory-inner{max-width:880px;margin:0 auto}
+.chats-directory-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:20px}
+.chats-directory-head h1{font-size:28px;line-height:36px;font-weight:500;margin:0}
+.chats-group{margin-block:16px 0;border-bottom:1px solid var(--chat-line)}
+.chats-group-head,.chat-choice{display:grid;grid-template-columns:16px minmax(0,1fr) auto;align-items:center;column-gap:12px;padding-inline:16px}
+.chats-group-head{min-height:48px}
+.chats-group-head h2{display:flex;align-items:baseline;flex-wrap:wrap;column-gap:8px;min-width:0;margin:0;font-size:16px;font-weight:600;overflow-wrap:anywhere}
+.chat-checkout,.chat-meta{color:var(--chat-secondary);font-size:13px;font-weight:400}
+.chats-group ul{list-style:none;margin:0;padding:0;border-top:1px solid var(--chat-line)}
+.chats-group li+li{border-top:1px solid var(--chat-line)}
+.chat-choice{box-sizing:border-box;font:inherit;color:inherit;border:0;background:none;min-height:64px;width:100%;text-align:left;padding-block:8px;cursor:pointer}
+.chat-choice:hover,.chat-choice[aria-current="page"]{background:var(--chat-selected)}
+.chat-choice[aria-current="page"]{box-shadow:inset 3px 0 var(--cds-interactive,#4589ff)}
+.chat-choice-text{display:flex;flex-direction:column;gap:4px;min-width:0;overflow-wrap:anywhere}
+.chat-choice-text strong{font-weight:500}
+.chats-directory.chats-panel{grid-column:1;box-sizing:border-box;border-right:1px solid var(--chat-line);padding:0 12px 24px}
+.chats-panel .chats-directory-head{box-sizing:border-box;height:var(--chat-toolbar-height);margin:0 -12px;padding:0 12px;border-bottom:1px solid var(--chat-line)}
+.chats-panel .chats-directory-head .btn{min-height:36px;box-sizing:border-box;font-size:15px;line-height:20px;padding-inline:12px}
+.chats-panel .chats-directory-head .sec{gap:8px}
+.chats-body.with-panel .chats-thread-list-back{visibility:hidden}
+.chats-draft.phone .chats-body.with-panel .chats-thread-list-back{visibility:visible}
+.chats-panel .chats-group-head h2{font-size:14px}
+.chats-panel .chat-choice{min-height:56px}
+.chats-thread-pane{grid-column:2;display:grid;grid-template:auto minmax(0,1fr) / minmax(0,1fr);min-width:0}
+.chats-thread-head{display:grid;grid-template-columns:minmax(108px,1fr) minmax(0,2fr) minmax(108px,1fr);align-items:center;gap:8px;min-height:var(--chat-toolbar-height);box-sizing:border-box;padding:0 16px;border-bottom:1px solid var(--chat-line)}
+.chats-thread-head .btn:last-child{justify-self:end}
+.chats-thread-title{text-align:center;min-width:0}
+.chats-thread-title h1{font-size:16px;font-weight:600;margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.chats-thread-title p{margin:2px 0 0;color:var(--chat-secondary);font-size:13px}
+.chats-draft .delivery-thread{font:inherit}
+.chats-draft .delivery-you,.chats-draft .delivery-queue,.chats-draft .delivery-composer input{background:var(--chat-layer);color:inherit}
+.chats-draft .delivery-history,.chats-draft .delivery-history li,.chats-draft .delivery-queue li{border-color:var(--chat-line);color:var(--chat-secondary)}
+.chats-draft .delivery-current{color:var(--chat-secondary)}
+.chats-draft .stream-current{align-items:baseline;margin:0 14px;font-size:14px;line-height:20px}
+.stream-current .spin{align-self:flex-start;margin-top:5px}
+.chats-draft .delivery-shortcut{color:var(--chat-secondary)}
+.chats-draft .delivery-messages p:not(.delivery-you){margin:0;line-height:24px}
+.chats-draft.phone{max-width:390px;margin-inline:auto}
+.chats-draft.phone{grid-template-rows:48px minmax(0,1fr)}
+.chats-draft.phone .chats-chrome-home{margin-inline-start:8px}
+.chats-draft.phone .chats-directory{padding:22px 16px}
+.chats-draft.phone .chats-panel-toggle,.chats-draft.phone .chats-panel{display:none}
+.chats-draft.phone .chats-thread-head{padding-inline:8px;grid-template-columns:minmax(92px,1fr) minmax(0,2fr) minmax(92px,1fr)}
+.chats-draft.phone .delivery-thread{padding-bottom:16px}
+@media (max-width:719px){
+  .chats-draft{grid-template-rows:48px minmax(0,1fr)}
+  .chats-draft .chats-chrome-home{margin-inline-start:8px}
+  .chats-draft .chats-thread-head{padding-inline:8px}
+  .chats-draft .chats-thread-head{grid-template-columns:minmax(92px,1fr) minmax(0,2fr) minmax(92px,1fr)}
+  .chats-draft .chats-directory{padding:22px 16px}
+  .chats-draft .chats-panel-toggle,.chats-draft .chats-panel{display:none}
+  .chats-body.with-panel .chats-thread-list-back{visibility:visible}
+  .chats-draft .delivery-thread{padding-bottom:16px}
+}
+
+.chats-draft,.workspace-board{--workspace-teal-ink:#3ddbd9;--workspace-purple-ink:#be95ff;--workspace-amber-ink:#f1c21b;--workspace-green-ink:#42be65;--workspace-magenta-ink:#ff7eb6;--workspace-gray-ink:#c6c6c6}
+.chats-draft.light{--workspace-teal-ink:#005d5d;--workspace-purple-ink:#6929c4;--workspace-amber-ink:#684e00;--workspace-green-ink:#0e6027;--workspace-magenta-ink:#9f1853;--workspace-gray-ink:#171414}
+.chat-tone-teal{--workspace-ink:var(--workspace-teal-ink)}
+.chat-tone-purple{--workspace-ink:var(--workspace-purple-ink)}
+.chat-tone-amber{--workspace-ink:var(--workspace-amber-ink)}
+.chat-tone-green{--workspace-ink:var(--workspace-green-ink)}
+.chat-tone-magenta{--workspace-ink:var(--workspace-magenta-ink)}
+.chat-tone-gray{--workspace-ink:var(--workspace-gray-ink)}
+.chats-group .scope-ask{box-sizing:border-box;min-height:44px;margin-inline-end:-8px;padding:0 8px;color:var(--chat-secondary);white-space:nowrap}
+.chats-group .scope-ask:hover{color:inherit}
+.chats-group-head>.chat-icon{color:var(--workspace-ink,var(--chat-secondary))}
+.scope-context-label>.chat-icon,.scope-option .scope-label>.chat-icon{color:var(--workspace-ink,#c6c6c6)}
+.chat-choice>.chat-icon,.chat-model-icon{color:var(--chat-secondary)}
+.chat-model-icon{display:block;fill:currentColor}
+.chats-draft .chat-choice[aria-current="page"]>.chat-icon:first-child{color:var(--workspace-ink)}
+.chats-draft .sec,.chats-thread-title p{display:inline-flex;align-items:center;gap:6px}
+.chats-draft .chats-thread-title p{color:var(--workspace-ink,var(--chat-secondary))}
+.chats-draft .chats-thread-head .btn{white-space:nowrap}
+
+.chat-patch{border:1px solid var(--chat-line);border-radius:8px;min-width:0;flex:none;--patch-add:var(--cds-support-success,#42be65);--patch-remove:var(--cds-support-error,#ff8389);--patch-token:var(--cds-syntax-keyword,#be95ff)}
+.chats-draft.light .chat-patch{--patch-add:#198038;--patch-remove:#da1e28;--patch-token:#6929c4}
+.chat-patch-summary{list-style:none;display:flex;flex-wrap:wrap;min-height:44px;gap:8px;align-items:center;padding:6px 12px;box-sizing:border-box;cursor:pointer}
+.chat-patch-summary::-webkit-details-marker{display:none}
+.chat-patch-summary:hover{background:var(--chat-selected)}
+.chat-patch-summary .chat-icon--next{margin-inline-start:auto}
+.chat-patch[open] .chat-patch-summary .chat-icon--next{transform:rotate(90deg)}
+.chat-patch-path{font:500 14px 'IBM Plex Mono',monospace;overflow-wrap:anywhere}
+.chat-patch-stats{display:inline-flex;gap:8px;font:14px 'IBM Plex Mono',monospace;font-variant-numeric:tabular-nums;white-space:nowrap}
+.chat-patch-plus{color:var(--patch-add)}
+.chat-patch-minus{color:var(--patch-remove)}
+.chat-patch-scroll{overflow:auto;max-height:260px;border-top:1px solid var(--chat-line);background:var(--chat-layer)}
+.chat-patch-lines{list-style:none;min-width:100%;width:max-content;margin:0;padding:0}
+.chat-patch-line{display:grid;grid-template-columns:42px 42px 24px auto;min-height:26px;box-sizing:border-box;align-items:center;font:13px/22px 'IBM Plex Mono',monospace;padding-inline:0 12px}
+.chat-patch-line code{color:inherit;background:none;font:inherit;padding:0;white-space:pre}
+.chat-patch-line .chat-line-no{text-align:end;padding-inline-end:6px;color:var(--chat-secondary);font-variant-numeric:tabular-nums}
+.chat-patch-line .chat-line-sign{text-align:center}
+.chat-patch-line.added{box-shadow:inset 3px 0 var(--patch-add);background:color-mix(in srgb,var(--patch-add) 13%,var(--chat-layer))}
+.chat-patch-line.removed{box-shadow:inset 3px 0 var(--patch-remove);background:color-mix(in srgb,var(--patch-remove) 13%,var(--chat-layer))}
+.chat-patch-line.added .chat-line-sign{color:var(--patch-add)}
+.chat-patch-line.removed .chat-line-sign{color:var(--patch-remove)}
+.chat-patch-keyword{color:var(--patch-token)}
+.chat-patch-line mark{color:inherit;background:transparent}
+.chat-patch-line.added mark{background:color-mix(in srgb,var(--patch-add) 28%,transparent)}
+.chat-patch-line.removed mark{background:color-mix(in srgb,var(--patch-remove) 28%,transparent)}
+.chat-patch-footer{display:flex;justify-content:flex-end;padding-inline:8px;border-top:1px solid var(--chat-line)}
+.chat-patch-footer .btn{min-height:44px}
+.chat-diff-page{flex:1;min-height:0;overflow:auto;padding:24px 16px}
+.chat-diff-page .chat-patch-scroll{max-height:none}
+.chat-diff-page .chat-patch{max-width:960px;margin:0 auto}
+@media (max-width:719px){
+  .chat-patch-line{grid-template-columns:34px 34px 20px auto}
+  .chat-patch-summary{gap:6px}
+}
 </style>
 </helmet>
+<sc-if value="{{ baseChats }}">
 <div style="width:1440px;height:900px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
 
 <header style="position:absolute;top:0;left:0;right:0;height:52px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;box-sizing:border-box;border-bottom:1px solid #262626">
 <span style="display:flex;align-items:center;gap:2px">
-<button class="btn" onClick="{{ home }}" aria-label="Home"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 7l6-5 6 5v7H2z"/></svg>Home</button>
-<button class="btn" onClick="{{ back }}" style="{{ backStyle }}" aria-label="Back">‹</button>
-<button class="btn" onClick="{{ fwd }}" style="{{ fwdStyle }}" aria-label="Forward">›</button>
+<button class="btn" onClick="{{ home }}" aria-label="Home"><span class="chat-icon chat-icon--home icon-draft" aria-hidden="true"></span><svg class="icon-fallback" width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M2 7l6-5 6 5v7H2z"/></svg>Home</button>
+<button class="btn icon-label" onClick="{{ back }}" style="{{ backStyle }}" aria-label="Back"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹</span></button>
+<button class="btn icon-label" onClick="{{ fwd }}" style="{{ fwdStyle }}" aria-label="Forward"><span class="chat-icon chat-icon--next icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">›</span></button>
 </span>
 <span style="font-size:14px">Chats</span>
 <button class="btn" onClick="{{ openWorking }}" style="font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveDot }}"></span>{{ live }}</button>
 </header>
 
 <nav aria-label="Chats" style="position:absolute;top:52px;left:0;bottom:0;width:320px;box-sizing:border-box;padding:16px 12px;border-right:1px solid #262626;display:flex;flex-direction:column;gap:2px">
-<button class="row" onClick="{{ newChat }}" style="color:#78a9ff;font-size:14px">+ New chat</button>
+<button class="row icon-label" onClick="{{ newChat }}" style="color:#78a9ff;font-size:14px"><span aria-hidden="true">+ </span>New chat</button>
 <sc-for list="{{ chats }}" as="c" hint-placeholder-count="4">
-<button class="{{ c.cls }}" onClick="{{ c.open }}">
-<span style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ c.title }}</span>
-<span style="font-size:12px;color:{{ c.color }}">{{ c.mark }} {{ c.word }}</span>
+<button class="{{ c.cls }}" data-chat="" onClick="{{ c.open }}">
+<span class="icon-label" style="font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis"><span class="chat-icon chat-icon--chat icon-draft" aria-hidden="true"></span>{{ c.title }}</span>
+<sc-if value="{{ c.hasStatus }}"><span style="font-size:12px;color:{{ c.color }}">{{ c.mark }} {{ c.word }}</span></sc-if>
 </button>
 </sc-for>
 </nav>
@@ -66,7 +258,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <span style="font-size:16px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ title }}</span>
 <span style="font-size:12px;color:{{ stateColor }}">{{ stateWord }}</span>
 <span style="flex:1"></span>
-<button class="btn" onClick="{{ toggleInfo }}" aria-label="Details" aria-expanded="{{ info }}">ⓘ</button>
+<button class="btn icon-label" onClick="{{ toggleInfo }}" aria-label="Details" aria-expanded="{{ info }}"><span class="chat-icon chat-icon--info icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">ⓘ</span></button>
 </div>
 </div>
 <sc-if value="{{ info }}" hint-placeholder-val="{{ false }}">
@@ -94,7 +286,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <p class="msg" style="margin:8px 0 0;display:flex;gap:12px;font-size:15px;line-height:24px;color:{{ m.textColor }}"><span style="color:{{ m.glyphColor }};width:14px;text-align:center">{{ m.glyph }}</span>{{ m.text }}</p>
 </sc-if>
 <sc-if value="{{ m.live }}" hint-placeholder-val="{{ false }}">
-<div class="msg" style="margin-top:14px;display:flex;align-items:center;gap:10px;font-size:13px;color:#c6c6c6"><span class="spin" aria-hidden="true"></span><span>{{ m.text }}</span><span style="flex:1"></span><button class="stop" onClick="{{ m.stop }}"><span style="width:8px;height:8px;background:currentColor"></span>Stop</button></div>
+<div class="msg" style="margin-top:14px;display:flex;align-items:center;gap:10px;font-size:13px;color:#c6c6c6"><span class="spin" aria-hidden="true"></span><span>{{ m.text }}</span><span style="flex:1"></span><button class="stop" onClick="{{ m.stop }}"><span class="icon-fallback" style="width:8px;height:8px;background:currentColor"></span><span class="chat-icon chat-icon--stop icon-draft" aria-hidden="true"></span>Stop</button></div>
 </sc-if>
 <sc-if value="{{ m.actions }}" hint-placeholder-val="{{ false }}">
 <div class="msg" style="margin-top:16px;display:flex;gap:8px"><button class="pri" onClick="{{ m.yes }}">{{ m.yesLabel }}</button><button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button></div>
@@ -109,14 +301,14 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ m.changes }}" hint-placeholder-val="{{ false }}">
 <section class="msg" aria-label="Changes" style="margin-top:16px;padding:16px;border:1px solid #393939;border-radius:14px;display:flex;align-items:center;gap:16px">
 <span style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-size:15px">{{ m.text }}</span><span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#a8a8a8">{{ m.files }}</span></span>
-<button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button><button class="pri" onClick="{{ m.yes }}">Review</button>
+<button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button><button class="pri icon-label" onClick="{{ m.yes }}"><span class="chat-icon chat-icon--review icon-draft" aria-hidden="true"></span>Review</button>
 </section>
 </sc-if>
 <sc-if value="{{ m.widget }}" hint-placeholder-val="{{ false }}">
 <div class="msg" style="margin-top:16px;display:flex;gap:16px;align-items:center;padding:14px;border:1px solid #393939;border-radius:14px">
 <span style="width:120px;height:72px;border-radius:10px;background:#262626;display:flex;flex-direction:column;justify-content:center;padding:0 12px;box-sizing:border-box"><span style="font-size:11px;color:#a8a8a8">QueryLab</span><span style="font-size:16px">2 queries</span></span>
 <span style="flex:1;font-size:14px;color:#c6c6c6">{{ m.text }}</span>
-<button class="gh" onClick="{{ m.no }}">Open</button><button class="sec" onClick="{{ m.yes }}">{{ m.yesLabel }}</button>
+<button class="gh icon-label" onClick="{{ m.no }}"><span class="chat-icon chat-icon--open icon-draft" aria-hidden="true"></span>Open</button><button class="sec icon-label" onClick="{{ m.yes }}"><span class="chat-icon chat-icon--pin icon-draft" aria-hidden="true"></span>{{ m.yesLabel }}</button>
 </div>
 </sc-if>
 <sc-if value="{{ m.note }}" hint-placeholder-val="{{ false }}">
@@ -131,15 +323,276 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 </div>
 </main>
 
+<sc-if value="{{ showingWidget }}">
+<section aria-label="QueryLab" style="position:absolute;inset:0;z-index:14;background:#161616">
+<header style="height:52px;border-bottom:1px solid #393939;padding:0 16px;display:grid;grid-template-columns:1fr auto 1fr;align-items:center">
+<div><button class="btn icon-label" onClick="{{ closeWidget }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Back to chat</button><button class="btn icon-label" onClick="{{ home }}"><span class="chat-icon chat-icon--home icon-draft" aria-hidden="true"></span>Home</button></div>
+<span>QueryLab</span>
+</header>
+<p style="padding:16px;color:#c6c6c6">2 queries</p>
+</section>
+</sc-if>
+
 <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
 <p class="pop" style="position:absolute;bottom:96px;left:calc(50% + 160px);transform:translateX(-50%);margin:0;padding:10px 16px;background:#393939;border-radius:18px;font-size:13px;z-index:15">{{ toastText }}</p>
 </sc-if>
 </div>
+</sc-if>
+
+<sc-if value="{{ chatDirectoryDraft }}">
+<section class="{{ chatShellClass }}" aria-label="Chats app">
+<header class="chats-chrome">
+<div class="chats-chrome-home"><a class="btn" href="Home.dc.html"><span class="chat-icon chat-icon--home" aria-hidden="true"></span>Home</a></div>
+<strong>Chats</strong>
+</header>
+<div class="{{ chatBodyClass }}">
+<sc-if value="{{ showChatList }}">
+<nav class="{{ chatListClass }}" aria-label="All chats">
+<div class="chats-directory-inner">
+<div class="chats-directory-head">
+<sc-if value="{{ showDirectoryHeading }}"><h1>All chats</h1></sc-if>
+<sc-if value="{{ showPanelDirectoryButton }}"><button class="btn" onClick="{{ directoryBack }}"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span>All chats<span class="chat-icon chat-icon--next" aria-hidden="true"></span></button></sc-if>
+<button class="sec" id="directory-new-chat" onClick="{{ directoryNew }}"><span aria-hidden="true">+</span> New chat</button>
+</div>
+<sc-for list="{{ chatGroups }}" as="group">
+<section class="chats-group {{ group.tone }}">
+<div class="chats-group-head">
+<span class="chat-icon chat-icon--{{ group.icon }}" aria-hidden="true"></span>
+<h2><span class="chat-workspace-title">{{ group.name }}</span><sc-if value="{{ group.checkout }}"><span class="chat-checkout">{{ group.checkout }}</span></sc-if></h2>
+<sc-if value="{{ group.canAsk }}"><button class="btn scope-ask" aria-label="{{ group.askLabel }}" onClick="{{ group.ask }}">+ New chat</button></sc-if>
+</div>
+<sc-if value="{{ group.hasChats }}">
+<ul>
+<sc-for list="{{ group.chats }}" as="chat">
+<li><button class="chat-choice" aria-current="{{ chat.current }}" onClick="{{ chat.open }}">
+<sc-if value="{{ chat.modelName }}"><svg class="chat-model-icon" width="16" height="16" viewBox="0 0 24 24" focusable="false" aria-hidden="true"><title>{{ chat.modelName }}</title><use href="#chat-model-{{ chat.modelIcon }}"></use></svg></sc-if>
+<sc-if value="{{ chat.genericIcon }}"><span class="chat-icon chat-icon--chat" aria-hidden="true"></span></sc-if>
+<span class="chat-choice-text"><strong>{{ chat.title }}</strong><span class="chat-meta">{{ chat.preview }}</span><sc-if value="{{ chat.modelName }}"><span class="sr">Model: {{ chat.modelName }}</span></sc-if></span>
+<span class="chat-icon chat-icon--next" aria-hidden="true"></span>
+</button></li>
+</sc-for>
+</ul>
+</sc-if>
+</section>
+</sc-for>
+</div>
+</nav>
+</sc-if>
+<sc-if value="{{ showChatThread }}">
+<main class="chats-thread-pane" aria-label="{{ chatThreadLabel }}">
+<header class="chats-thread-head">
+<div><sc-if value="{{ showDirectoryListBack }}"><button class="btn chats-thread-list-back" onClick="{{ directoryBack }}"><span class="chat-icon chat-icon--back" aria-hidden="true"></span>All chats</button></sc-if>
+<sc-if value="{{ showFullDiff }}"><button class="btn" onClick="{{ closeFullDiff }}"><span class="chat-icon chat-icon--back" aria-hidden="true"></span>Back to chat</button></sc-if></div>
+<div class="chats-thread-title {{ directoryTone }}"><h1>{{ directoryTitle }}</h1><p><span class="chat-icon chat-icon--{{ directoryIcon }}" aria-hidden="true"></span>{{ directoryContext }}</p></div>
+<sc-if value="{{ showDirectoryListBack }}"><button class="btn chats-panel-toggle" onClick="{{ directoryToggle }}" aria-expanded="{{ directoryPanel }}"><span class="chat-icon chat-icon--{{ directoryToggleIcon }}" aria-hidden="true"></span>{{ directoryToggleLabel }}</button></sc-if>
+</header>
+<sc-if value="{{ deliveryDraft }}">
+<div class="delivery-thread">
+<div class="delivery-messages">
+<sc-for list="{{ deliveryMessages }}" as="message"><p class="delivery-you">{{ message.text }}</p></sc-for>
+<details class="delivery-history" open>
+<summary>Work activity</summary>
+<ol><li>Prepared the widget draft</li><li>Built the widget</li><li>Opened the preview</li></ol>
+</details>
+</div>
+<p class="delivery-current"><span class="spin" aria-hidden="true"></span>{{ deliveryStatus }}</p>
+<sc-if value="{{ deliveryHasQueue }}"><section class="delivery-queue" aria-label="Message queue">
+<h2>{{ deliveryQueueTitle }}</h2>
+<ol><sc-for list="{{ deliveryQueue }}" as="message"><li>{{ message.text }}</li></sc-for></ol>
+</section></sc-if>
+<div class="delivery-composer">
+<label for="delivery-input" class="sr">Message</label>
+<input id="delivery-input" value="{{ directoryDraft }}" placeholder="Reply…" onKeyDown="{{ deliveryEnter }}" aria-describedby="delivery-shortcut">
+<button class="sec" onClick="{{ deliveryNow }}"><span class="chat-icon chat-icon--send" aria-hidden="true"></span>Send now</button>
+</div>
+<p class="delivery-shortcut" id="delivery-shortcut">Enter queues a message. Press Enter again or use Send now to send it.</p>
+</div>
+</sc-if>
+<sc-if value="{{ directoryOrdinaryThread }}">
+<div class="delivery-thread">
+<div class="delivery-messages">
+<sc-if value="{{ directoryHasAnswer }}">
+<p class="delivery-you">{{ directoryQuestion }}</p>
+<sc-if value="{{ streamPreview }}">
+<details class="delivery-history">
+<summary>Work activity</summary>
+<ol>
+<li>Read the telemetry query.</li>
+<li>Found where the bucket interval is calculated.</li>
+<sc-if value="{{ streamFinished }}"><li>Verified where the query gets its resolution.</li></sc-if>
+</ol>
+</details>
+<sc-if value="{{ streamActive }}"><p class="delivery-current stream-current" role="status"><span class="spin" aria-hidden="true"></span>Verifying where the query gets its resolution…</p></sc-if>
+</sc-if>
+<sc-if value="{{ showInlineDiff }}">
+<details id="chat-patch-preview" class="chat-patch">
+<summary class="chat-patch-summary">
+<span class="chat-icon chat-icon--editor" aria-hidden="true"></span><span>Edited <span class="chat-patch-path">telemetry.ml</span></span>
+<span class="chat-patch-stats" aria-label="1 line added, 1 line removed"><span class="chat-patch-plus" aria-hidden="true">+1</span><span class="chat-patch-minus" aria-hidden="true">−1</span></span>
+<span class="chat-icon chat-icon--next" aria-hidden="true"></span>
+</summary>
+<div class="chat-patch-scroll" tabindex="0" role="region" aria-label="Changes to telemetry.ml">
+<ol class="chat-patch-lines">
+<sc-for list="{{ patchLines }}" as="line"><li class="chat-patch-line {{ line.change }}">
+<span class="chat-line-no" aria-hidden="true">{{ line.before }}</span><span class="chat-line-no" aria-hidden="true">{{ line.after }}</span><span class="chat-line-sign">{{ line.sign }}</span><code><span>{{ line.indent }}</span><span class="chat-patch-keyword">{{ line.keyword }}</span>{{ line.prefix }}<mark>{{ line.changed }}</mark>{{ line.tail }}</code>
+</li></sc-for>
+</ol>
+</div>
+<div class="chat-patch-footer"><button class="btn" onClick="{{ openFullDiff }}">Open full diff<span class="chat-icon chat-icon--open" aria-hidden="true"></span></button></div>
+</details>
+</sc-if>
+<sc-if value="{{ directoryShowAnswer }}"><p>{{ directoryAnswer }}</p></sc-if>
+</sc-if>
+</div>
+<div class="delivery-composer">
+<label for="directory-reply" class="sr">Message</label>
+<input id="directory-reply" value="{{ directoryDraft }}" placeholder="Message…" onInput="{{ directoryType }}">
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ showFullDiff }}">
+<section class="chat-diff-page" aria-label="Full diff">
+<div class="chat-patch">
+<header class="chat-patch-summary"><span class="chat-icon chat-icon--editor" aria-hidden="true"></span><strong class="chat-patch-path">src/telemetry.ml</strong><span class="chat-patch-stats" aria-label="1 line added, 1 line removed"><span class="chat-patch-plus" aria-hidden="true">+1</span><span class="chat-patch-minus" aria-hidden="true">−1</span></span></header>
+<div class="chat-patch-scroll" tabindex="0" role="region" aria-label="Changes to telemetry.ml">
+<ol class="chat-patch-lines">
+<sc-for list="{{ patchLines }}" as="line"><li class="chat-patch-line {{ line.change }}">
+<span class="chat-line-no" aria-hidden="true">{{ line.before }}</span><span class="chat-line-no" aria-hidden="true">{{ line.after }}</span><span class="chat-line-sign">{{ line.sign }}</span><code><span>{{ line.indent }}</span><span class="chat-patch-keyword">{{ line.keyword }}</span>{{ line.prefix }}<mark>{{ line.changed }}</mark>{{ line.tail }}</code>
+</li></sc-for>
+</ol>
+</div>
+</div>
+</section>
+</sc-if>
+</main>
+</sc-if>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ workspaceDraft }}">
+<section class="delivery-board workspace-board" aria-label="Workspace navigation">
+<header class="delivery-bar">
+<sc-if value="{{ chatScopeDraft }}"><button class="btn icon-label" onClick="{{ scopeBack }}"><span class="chat-icon chat-icon--back" aria-hidden="true"></span>{{ scopeBackLabel }}</button></sc-if>
+<sc-if value="{{ workspaceNavigation }}"><button class="btn icon-label" onClick="{{ workspaceBack }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Back</button></sc-if><strong style="grid-column:2">{{ workspaceTitle }}</strong>
+<sc-if value="{{ workspaceNavigation }}"><button class="btn icon-label" onClick="{{ workspaceList }}"><span class="chat-icon chat-icon--folder icon-draft" aria-hidden="true"></span>Workspaces</button></sc-if>
+</header>
+<div class="delivery-thread">
+<sc-if value="{{ scopeCompose }}">
+<div class="workspace-screen">
+<div class="scope-heading"><h1>New chat</h1></div>
+<div class="scope-context">
+<span class="scope-context-label {{ chatScopeTone }}"><span class="chat-icon chat-icon--{{ chatScopeIcon }}" aria-hidden="true"></span>{{ chatScopeLabel }}</span>
+<sc-if value="{{ scopeCanChange }}"><button class="btn" onClick="{{ scopeOpen }}" aria-label="Change workspace">Change</button></sc-if>
+</div>
+<sc-if value="{{ chatScopeSent }}"><p class="delivery-you">{{ chatScopeMessage }}</p></sc-if>
+<sc-for list="{{ sentFiles }}" as="file"><p class="delivery-you media-file"><sc-if value="{{ file.image }}"><img src="{{ file.image }}" alt=""></sc-if><span>{{ file.name }}</span></p></sc-for>
+</div>
+<sc-if value="{{ mediaDraft }}">
+<ul class="media-files" aria-label="Draft attachments">
+<sc-for list="{{ mediaFiles }}" as="file">
+<li class="media-file"><sc-if value="{{ file.image }}"><img src="{{ file.image }}" alt=""></sc-if><span>{{ file.name }}</span><button class="btn" aria-label="{{ file.removeLabel }}" onClick="{{ file.remove }}">×</button></li>
+</sc-for>
+</ul>
+</sc-if>
+<div class="delivery-composer workspace-composer" onDragOver="{{ mediaOver }}" onDrop="{{ mediaDrop }}">
+<label for="scope-message" class="sr">Message</label>
+<input id="scope-message" placeholder="What would you like to do?" value="{{ chatScopeText }}" onKeyDown="{{ chatScopeSend }}" onPaste="{{ mediaPaste }}">
+<button class="sec" onClick="{{ chatScopeSend }}">Send</button>
+</div>
+<sc-if value="{{ mediaDraft }}">
+<div class="media-tools">
+<input id="media-files" type="file" multiple hidden onChange="{{ mediaPick }}">
+<button class="btn" onClick="{{ mediaBrowse }}">Attach files</button>
+<a class="btn" href="{{ recorderPreview }}">Record audio</a>
+</div>
+</sc-if>
+</sc-if>
+<sc-if value="{{ scopeChoose }}">
+<div class="workspace-screen scope-picker">
+<div class="scope-heading"><h1 tabindex="-1" id="scope-picker-title">Choose a workspace</h1></div>
+<div class="scope-options" role="group" aria-labelledby="scope-picker-title">
+<sc-for list="{{ chatScopeChoices }}" as="item">
+<button class="btn scope-option {{ item.tone }}" aria-pressed="{{ item.selected }}" onClick="{{ item.pick }}">
+<span class="scope-label"><span class="chat-icon chat-icon--{{ item.icon }}" aria-hidden="true"></span>{{ item.name }}<sc-if value="{{ item.checkout }}"><span class="scope-checkout">{{ item.checkout }}</span></sc-if></span>
+<sc-if value="{{ item.current }}"><span class="scope-selected" aria-hidden="true">Selected</span></sc-if>
+</button>
+</sc-for>
+<button class="btn scope-option" onClick="{{ scopeNew }}"><span class="scope-label"><span class="chat-icon chat-icon--folder-add" aria-hidden="true"></span>Create workspace</span><span class="chat-icon chat-icon--next" aria-hidden="true"></span></button>
+</div>
+</div>
+</sc-if>
+<sc-if value="{{ scopeCreate }}">
+<div class="workspace-screen scope-picker">
+<div class="scope-heading"><h1>Create workspace</h1></div>
+<form class="scope-create" onSubmit="{{ scopeSave }}">
+<label for="scope-workspace-name">Workspace name</label>
+<input id="scope-workspace-name" name="workspace" required maxlength="80" value="{{ scopeName }}">
+<sc-if value="{{ scopeError }}"><p role="alert">{{ scopeError }}</p></sc-if>
+<button class="sec" type="submit">Create and use</button>
+</form>
+</div>
+</sc-if>
+<sc-if value="{{ workspaceOrigin }}">
+<div class="workspace-screen"><h1>New chat</h1></div>
+<div class="delivery-composer workspace-composer">
+<label for="workspace-ask" class="sr">Message</label>
+<input id="workspace-ask" value="{{ workspaceDraftText }}" onKeyDown="{{ workspaceOpen }}">
+<button class="sec icon-label" onClick="{{ workspaceOpen }}"><span class="chat-icon chat-icon--open icon-draft" aria-hidden="true"></span>Open</button>
+</div>
+</sc-if>
+<sc-if value="{{ workspaceChoosing }}">
+<div class="workspace-screen"><h1>sqlgg</h1>
+<sc-for list="{{ workspaceChoices }}" as="item">
+<button class="btn workspace-choice" onClick="{{ item.open }}"><strong class="icon-label"><span class="chat-icon chat-icon--{{ item.icon }} icon-draft" aria-hidden="true"></span>{{ item.name }}</strong><span class="icon-label">{{ item.checkout }}<span class="icon-fallback" aria-hidden="true"> ›</span><span class="chat-icon chat-icon--next icon-draft" aria-hidden="true"></span></span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ workspaceAttached }}">
+<nav class="workspace-tabs" aria-label="Workspace apps">
+<sc-for list="{{ workspaceApps }}" as="tab">
+<button class="btn icon-label" aria-current="{{ tab.current }}" onClick="{{ tab.open }}"><span class="chat-icon chat-icon--{{ tab.icon }} icon-draft" aria-hidden="true"></span>{{ tab.label }}</button>
+</sc-for>
+</nav>
+<div class="workspace-screen">
+<sc-if value="{{ workspaceChat }}">
+<p class="delivery-you">{{ workspaceDraftText }}</p>
+<p class="workspace-context">{{ workspaceOpened }}</p>
+</sc-if>
+<sc-if value="{{ workspaceIsApp }}"><h1>{{ workspaceView }}</h1></sc-if>
+<sc-if value="{{ workspaceHasMessage }}"><p class="delivery-you">{{ workspaceMessage }}</p></sc-if>
+</div>
+<sc-if value="{{ workspaceChat }}">
+<div class="delivery-composer workspace-composer">
+<label for="workspace-reply" class="sr">Message</label>
+<input id="workspace-reply" placeholder="Ask about sqlgg…" value="{{ workspaceReplyDraft }}" onKeyDown="{{ workspaceSend }}">
+</div>
+<p class="workspace-context icon-label"><span class="chat-icon chat-icon--worktree icon-draft" aria-hidden="true"></span>{{ workspaceContext }}</p>
+</sc-if>
+</sc-if>
+</div>
+</section>
+</sc-if>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [] }; }
+  constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
+      stream: preview.get('activity'),
+      directory: preview.get('scope') === 'draft' || preview.get('chats') === 'draft' || preview.get('delivery') === 'draft' || preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')),
+      directoryThread: preview.get('diff') === 'draft' || ['live', 'done'].includes(preview.get('activity')) ? 'telemetry' : preview.get('delivery') === 'draft' ? 'calculator' : null,
+      fullDiff: false,
+      directoryPanel: new URLSearchParams(location.search).get('panel') !== 'hidden',
+      directoryDrafts: {},
+      deliveryQueue: ['Add keyboard input', 'Show the result above the keypad'],
+      workspace: new URLSearchParams(location.search).get('workspace') === 'draft',
+      scope: preview.get('scope') === 'draft' && preview.get('start') !== 'list' ? 'compose' : null,
+      media: preview.get('media') === 'draft', mediaFiles: [], sentFiles: [],
+      chatScope: preview.get('from') === 'editor' ? 'Taxonomy · main' : 'Without a workspace',
+      chatScopeText: '', chatScopeMessage: '', createdScopes: [],
+      workspaceStack: [{ screen: 'origin' }], workspaceDraftText: 'Open the sqlgg project',
+      deliveryMessages: ['Build a simple calculator widget'], deliveryStatus: 'Checking the widget layout' }; }
   componentDidMount() {
+    if (this.state.directory || this.state.workspace) return;
     this.timer = setInterval(() => {
       const s = this.state, t = s.tick + 1, n = { tick: t };
       if (s.phase === 'reading' && t - s.t0 >= 4) Object.assign(n, { phase: 'answered' });
@@ -193,21 +646,252 @@ class Component extends DCLogic {
     const ql = [{ you: true, text: 'Make a widget that runs sqlgg on my query and shows the result.' }, { agent: true, text: 'Writing it as a small app with a widget for your home screen.' }];
     ql.push(...tray('ql', '3 steps · 3 min', ['Wrote QueryLab.elm', 'Typechecked', 'Design check at 390 and 1440'].map(done)));
     ql.push({ agent: true, text: 'QueryLab is ready. It shows each query with its typed inputs and outputs.' });
-    ql.push({ widget: true, text: 'In your apps now.', yesLabel: s.pinned ? 'On home ✓' : 'Add to home', yes: () => set({ pinned: !s.pinned }), no: () => say('Opens QueryLab full screen') });
+    ql.push({ widget: true, text: 'In your apps now.', yesLabel: s.pinned ? 'On home ✓' : 'Add to home', yes: () => set({ pinned: !s.pinned }), no: () => set({ showingWidget: true }) });
 
-    const tsWord = { reading: ['◐', 'working', '#78a9ff'], answered: ['✓', 'answered', '#c6c6c6'], working: ['◐', 'working', '#78a9ff'], done: ['●', 'ready to review', '#42be65'], stopped: ['■', 'stopped', '#c6c6c6'] }[s.phase];
+    const tsWord = { reading: ['◐', 'working', '#78a9ff'], answered: ['', '', ''], working: ['◐', 'working', '#78a9ff'], done: ['●', 'ready to review', '#42be65'], stopped: ['', '', ''] }[s.phase];
     const data = [
       { title: 'How long would TypeScript support take?', w: tsWord, items: ts, model: 'Claude Code', turns: 10 },
       { title: 'Posts API crash', w: s.crash === null ? ['▲', 'needs you', '#ff7eb6'] : ['◐', 'working', '#78a9ff'], items: crash, model: 'Claude Code', turns: 4 },
       { title: 'Tests for flip', w: ['◐', 'working', '#78a9ff'], items: flip, model: 'Claude Code', turns: 6 },
-      { title: 'QueryLab for sqlgg', w: ['✓', 'done', '#c6c6c6'], items: ql, model: 'Claude Code', turns: 12 }
+      { title: 'QueryLab for sqlgg', w: ['', '', ''], items: ql, model: 'Claude Code', turns: 12 }
     ].concat(s.extra.map((e) => ({ title: e, w: ['◐', 'working', '#78a9ff'], items: [{ you: true, text: e }, { live: true, text: 'Reading the question', stop: () => say('Stopped.') }], model: 'Claude Code', turns: 1 })));
     const at = Math.min(s.at, data.length - 1), cur = data[at];
     const go = (i) => { const h = s.hist.slice(0, s.pos + 1).concat([i]); set({ at: i, hist: h, pos: h.length - 1, info: false }); };
     const working = data.filter((c) => c.w[1] === 'working').length;
     const working0 = data.findIndex((c) => c.w[1] === 'working');
+    const deliver = (input, mode) => {
+      const text = input?.value.trim();
+      if (!text && mode === 'now' && s.deliveryQueue.length) {
+        set({ deliveryMessages: s.deliveryMessages.concat(s.deliveryQueue[0]), deliveryQueue: s.deliveryQueue.slice(1), deliveryStatus: 'Applying your instructions' });
+        return;
+      }
+      if (!text) return;
+      input.value = '';
+      delete s.directoryDrafts.calculator;
+      if (mode === 'now') set({ deliveryMessages: s.deliveryMessages.concat(text), deliveryStatus: 'Applying your instructions' });
+      else set({ deliveryQueue: s.deliveryQueue.concat(text) });
+      document.getElementById('delivery-input')?.focus();
+    };
+    const params = new URLSearchParams(location.search);
+    const phone = params.get('device') === 'phone';
+    const scopeFlow = params.get('scope') === 'draft';
+    const general = 'Without a workspace';
+    const scopeKey = group => group.checkout ? group.name + ' · ' + group.checkout : group.name;
+    const projectPalette = ['chat-tone-purple', 'chat-tone-teal', 'chat-tone-amber', 'chat-tone-green', 'chat-tone-magenta'];
+    const projectTones = Object.fromEntries(['Taxonomy', 'sqlgg', 'TeaIDE'].map((name, index) => [name, projectPalette[index]]));
+    const models = {
+      openai: { icon: 'openai', name: 'GPT-6 Luna · Codex CLI' },
+      claude: { icon: 'claude', name: 'Claude Sonnet · Claude Code' },
+      qwen: { icon: 'qwen', name: 'Qwen3-Coder' },
+    };
+    const groups = [
+      { name: 'sqlgg', checkout: 'fix-parser', tone: projectTones.sqlgg, icon: 'worktree', chats: [
+        { id: 'parser', model: models.openai, title: 'Parser regression', preview: 'Where are named parameters parsed?', answer: 'The parser records named parameters before the generator resolves their types.' },
+        { id: 'tests', model: models.claude, title: 'SQL fixtures', preview: 'Which fixtures cover nullable columns?', answer: 'Start with the nullable query fixtures and compare the generated signatures.' },
+      ] },
+      { name: 'sqlgg', checkout: 'main', tone: projectTones.sqlgg, icon: 'folder', chats: [
+        { id: 'readme', model: models.qwen, title: 'CLI documentation', preview: 'Where are the generator options documented?', answer: 'The README introduces the generators. The CLI help lists the available flags.' },
+      ] },
+      { name: 'TeaIDE', checkout: 'main', tone: projectTones.TeaIDE, icon: 'folder', chats: [
+        { id: 'telemetry', model: models.claude, title: 'Configurable query resolution', preview: 'Use the configured resolution in telemetry queries.', answer: 'The query now uses the configured resolution when it builds the time buckets.' },
+        { id: 'navigation', model: models.openai, title: 'Workspace navigation', preview: 'Where should Back return from Editor?', answer: 'Back returns to the conversation and restores its draft.' },
+      ] },
+      { name: 'Without a workspace', checkout: '', tone: 'chat-tone-gray', icon: 'chat', chats: [
+        { id: 'calculator', model: models.openai, title: 'Calculator widget', preview: 'Build a simple calculator widget' },
+        { id: 'ideas', model: models.qwen, title: 'Ideas for Home', preview: 'What would help me get back to my work?', answer: 'Put the last workspace and the conversations you used most recently within reach.' },
+      ] },
+    ];
+    if (scopeFlow) groups.unshift({ name: 'Taxonomy', checkout: 'main', tone: projectTones.Taxonomy, icon: 'folder', chats: [] });
+    groups.splice(groups.length - 1, 0, ...s.createdScopes);
+    const activeGroup = groups.find(group => group.chats.some(chat => chat.id === s.directoryThread));
+    const activeChat = activeGroup?.chats.find(chat => chat.id === s.directoryThread);
+    const openingThread = s.directoryThread !== null;
+    const makingCalculator = s.directoryThread === 'calculator';
+    const patchLines = [
+      { before: 28, after: 28, prefix: 'let query ~resolution client =' },
+      { before: 29, after: 29, indent: '  ', keyword: 'let', prefix: ' timeout = Time.seconds 15 in' },
+      { before: 30, sign: '−', change: 'removed', indent: '  ', keyword: 'let', prefix: ' resolution = Some ', changed: '(Time.minutes 1)', tail: ' in' },
+      { after: 30, sign: '+', change: 'added', indent: '  ', keyword: 'let', prefix: ' resolution = Some ', changed: 'resolution', tail: ' in' },
+      { before: 31, after: 31, prefix: '  fetch_buckets client ~timeout ?resolution' },
+    ];
+    const draftId = makingCalculator ? 'delivery-input' : 'directory-reply';
+    const navigateDirectory = (patch) => {
+      const draft = document.getElementById(draftId);
+      const drafts = draft ? { ...s.directoryDrafts, [s.directoryThread]: draft.value } : s.directoryDrafts;
+      set({ directoryDrafts: drafts, fullDiff: false, ...patch });
+    };
+    const current = s.workspaceStack.at(-1);
+    const route = current.screen;
+    const keepScreen = (state) => {
+      set({ workspaceStack: s.workspaceStack.slice(0, -1).concat({ ...current, ...state }) });
+    };
+    const show = (screen, details = {}) => {
+      const input = document.getElementById('workspace-reply');
+      const stack = input ? s.workspaceStack.slice(0, -1).concat({ ...current, draft: input.value }) : s.workspaceStack;
+      set({ workspaceStack: stack.concat({ screen, ...details }) });
+    };
+    const openWorkspace = (e) => {
+      if (e.type === 'keydown' && (e.key !== 'Enter' || e.isComposing)) return;
+      const draft = document.getElementById('workspace-ask').value;
+      if (draft.trim()) set({ workspaceDraftText: draft, workspaceStack: s.workspaceStack.concat({ screen: 'attached', checkout: 'main', view: 'Chats' }) });
+    };
+    const attached = files => {
+      const entries = Array.from(files || []);
+      if (entries.length) {
+        set({ chatScopeText: document.getElementById('scope-message').value, mediaFiles: s.mediaFiles.concat(entries.map(file => ({
+          name: file.name,
+          image: ['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type) ? URL.createObjectURL(file) : '',
+        }))) });
+      }
+    };
+    const scopeFocus = (patch, id) => {
+      set(patch);
+      document.getElementById(id)?.focus();
+    };
+    const beginScope = (chatScope) => {
+      for (const file of s.mediaFiles.concat(s.sentFiles)) {
+        if (file.image) URL.revokeObjectURL(file.image);
+      }
+      scopeFocus({ scope: 'compose', chatScope, chatScopeText: '', chatScopeMessage: '', mediaFiles: [], sentFiles: [] }, 'scope-message');
+    };
+    const chosen = groups.find(group => scopeKey(group) === s.chatScope);
+    const scopePick = chatScope => scopeFocus({ scope: 'compose', chatScope }, 'scope-message');
     return {
-      chats: data.map((c, i) => ({ title: c.title, mark: c.w[0], word: c.w[1], color: c.w[2], cls: i === at ? 'row on' : 'row', open: () => go(i) })),
+      mediaDraft: s.media,
+      mediaFiles: s.mediaFiles.map((file, index) => ({ ...file, removeLabel: 'Remove ' + file.name, remove: () => {
+        if (file.image) URL.revokeObjectURL(file.image);
+        set({ chatScopeText: document.getElementById('scope-message').value, mediaFiles: s.mediaFiles.filter((_, at) => at !== index) });
+      } })),
+      sentFiles: s.sentFiles,
+      recorderPreview: 'ConsentSheet.dc.html?microphone=draft' + (phone ? '&device=phone' : ''),
+      mediaBrowse: () => document.getElementById('media-files').click(),
+      mediaPick: e => { attached(e.target.files); e.target.value = ''; },
+      mediaOver: e => { if (s.media && Array.from(e.dataTransfer.types).includes('Files')) e.preventDefault(); },
+      mediaDrop: e => { if (s.media && e.dataTransfer.files.length) { e.preventDefault(); attached(e.dataTransfer.files); } },
+      mediaPaste: e => { if (s.media && e.clipboardData.files.length) { e.preventDefault(); attached(e.clipboardData.files); } },
+      chatScopeDraft: s.scope !== null, workspaceNavigation: s.workspace,
+      scopeCompose: s.scope === 'compose', scopeChoose: s.scope === 'choose', scopeCreate: s.scope === 'create',
+      scopeCanChange: !s.chatScopeMessage && s.sentFiles.length === 0,
+      scopeBackLabel: s.scope === 'compose' ? 'All chats' : 'Back',
+      scopeBack: () => {
+        if (s.scope === 'create') scopeFocus({ scope: 'choose' }, 'scope-picker-title');
+        else if (s.scope === 'choose') scopePick(s.chatScope);
+        else scopeFocus({ scope: null, directoryThread: null }, 'directory-new-chat');
+      },
+      chatScopeText: s.chatScopeText, chatScopeMessage: s.chatScopeMessage, chatScopeSent: !!s.chatScopeMessage,
+      chatScopeLabel: s.chatScope, chatScopeIcon: chosen?.icon ?? 'chat', chatScopeTone: chosen?.tone ?? 'chat-tone-gray',
+      scopeOpen: () => scopeFocus({ scope: 'choose', chatScopeText: document.getElementById('scope-message').value }, 'scope-picker-title'),
+      chatScopeChoices: [groups.at(-1), ...groups.slice(0, -1)].map(group => {
+        const label = scopeKey(group);
+        return { ...group, selected: String(label === s.chatScope), current: label === s.chatScope, pick: () => scopePick(label) };
+      }),
+      scopeNew: () => scopeFocus({ scope: 'create', scopeName: '', scopeError: '' }, 'scope-workspace-name'),
+      scopeName: s.scopeName, scopeError: s.scopeError,
+      scopeSave: event => {
+        event.preventDefault();
+        const name = String(new FormData(event.currentTarget).get('workspace') ?? '').trim();
+        const scopeError = !name ? 'Enter a workspace name.'
+          : groups.some(group => group.name.toLowerCase() === name.toLowerCase()) ? 'A workspace with this name already exists.' : '';
+        if (scopeError) {
+          scopeFocus({ scopeName: name, scopeError }, 'scope-workspace-name');
+          return;
+        }
+        const index = Object.keys(projectTones).length + s.createdScopes.length;
+        const workspace = { name, checkout: '', tone: projectPalette[index % projectPalette.length], icon: 'folder', chats: [] };
+        scopeFocus({ createdScopes: s.createdScopes.concat(workspace), chatScope: name, scope: 'compose' }, 'scope-message');
+      },
+      chatScopeSend: (e) => {
+        if (e.type === 'keydown' && (e.key !== 'Enter' || e.isComposing)) return;
+        const message = document.getElementById('scope-message').value.trim();
+        if (message || s.mediaFiles.length) {
+          s.sentFiles.forEach(file => { if (file.image) URL.revokeObjectURL(file.image); });
+          set({ chatScopeMessage: message, chatScopeText: '', sentFiles: s.mediaFiles, mediaFiles: [] });
+        }
+      },
+      workspaceDraft: s.workspace || s.scope !== null, workspaceTitle: s.scope !== null ? 'Chats' : route === 'attached' ? 'sqlgg · ' + current.checkout : route === 'choosing' ? 'Workspaces' : 'Chats',
+      workspaceOrigin: !s.scope && route === 'origin', workspaceChoosing: route === 'choosing', workspaceAttached: route === 'attached',
+      workspaceBack: () => s.workspaceStack.length > 1 && set({ workspaceStack: s.workspaceStack.slice(0, -1) }),
+      workspaceList: () => route !== 'choosing' && show('choosing'),
+      workspaceOpen: openWorkspace, workspaceDraftText: s.workspaceDraftText,
+      workspaceChoices: ['main', 'fix-parser'].map(checkout => ({
+        name: checkout, icon: checkout === 'main' ? 'folder' : 'worktree', checkout: checkout === 'main' ? 'Project folder' : 'Worktree',
+        open: () => show('attached', { checkout, view: 'Chats' }),
+      })),
+      workspaceApps: ['Chats', 'Editor', 'Terminal'].map(label => ({
+        label, icon: { Chats: 'chat', Editor: 'editor', Terminal: 'terminal' }[label], current: current.view === label ? 'page' : 'false', open: () => current.view !== label && show('attached', { ...current, view: label }),
+      })),
+      workspaceChat: current.view === 'Chats', workspaceIsApp: current.view !== 'Chats', workspaceView: current.view,
+      workspaceOpened: 'Opened sqlgg · ' + current.checkout,
+      workspaceContext: 'sqlgg · ' + current.checkout, workspaceHasMessage: !!current.message && current.view === 'Chats',
+      workspaceMessage: current.message, workspaceReplyDraft: current.draft || '',
+      workspaceSend: (e) => {
+        if (e.key === 'Enter' && !e.isComposing && e.target.value.trim()) keepScreen({ message: e.target.value.trim(), draft: '' });
+      },
+      baseChats: !s.directory,
+      chatDirectoryDraft: s.directory && s.scope === null,
+      chatShellClass: ['chats-draft', phone ? 'phone' : '', params.get('theme') === 'g10' ? 'light' : ''].join(' '),
+      chatBodyClass: openingThread && s.directoryPanel && !phone ? 'chats-body with-panel' : 'chats-body',
+      showChatList: !openingThread || (s.directoryPanel && !phone),
+      showDirectoryHeading: !openingThread, showPanelDirectoryButton: openingThread,
+      chatListClass: openingThread ? 'chats-directory chats-panel' : 'chats-directory',
+      showChatThread: openingThread, chatThreadLabel: makingCalculator ? 'Message delivery' : 'Conversation',
+      chatGroups: groups.map(group => ({ ...group,
+        canAsk: scopeFlow && group.name !== general,
+        hasChats: group.chats.length > 0,
+        askLabel: 'New chat in ' + scopeKey(group),
+        ask: () => beginScope(scopeKey(group)),
+        chats: group.chats.map(chat => ({
+        ...chat, current: chat.id === s.directoryThread ? 'page' : 'false',
+        modelIcon: chat.model?.icon, modelName: chat.model?.name, genericIcon: !chat.model,
+        open: () => navigateDirectory({ directoryThread: chat.id }),
+      })) })),
+      directoryTitle: s.fullDiff ? 'telemetry.ml' : activeChat?.title ?? 'New chat',
+      showInlineDiff: s.directoryThread === 'telemetry' && !['live', 'done'].includes(s.stream), showFullDiff: s.fullDiff,
+      showDirectoryListBack: !s.fullDiff,
+      patchLines: s.fullDiff ? [
+        { before: 26, after: 26, prefix: '(* Requests to the telemetry service. *)' },
+        { before: 27, after: 27 },
+        ...patchLines,
+        { before: 32, after: 32 },
+        { before: 33, after: 33, prefix: 'let healthy client = ping client' },
+      ] : patchLines,
+      openFullDiff: () => {
+        const scroll = document.getElementById('chat-patch-preview').closest('.delivery-messages');
+        navigateDirectory({ fullDiff: true, patchScroll: scroll.scrollTop });
+      },
+      closeFullDiff: () => {
+        set({ fullDiff: false });
+        const preview = document.getElementById('chat-patch-preview');
+        if (preview) {
+          preview.open = true;
+          preview.closest('.delivery-messages').scrollTop = s.patchScroll;
+          preview.querySelector('summary').focus({ preventScroll: true });
+        }
+      },
+      directoryContext: activeGroup?.checkout ? activeGroup.name + ' · ' + activeGroup.checkout : 'Without a workspace',
+      directoryTone: activeGroup?.tone ?? 'chat-tone-gray', directoryIcon: activeGroup?.icon ?? 'chat',
+      directoryBack: () => navigateDirectory({ directoryThread: null }),
+      directoryNew: () => scopeFlow ? beginScope(general) : navigateDirectory({ directoryThread: 'new' }),
+      directoryPanel: s.directoryPanel, directoryToggleLabel: s.directoryPanel ? 'Hide panel' : 'Show panel',
+      directoryToggleIcon: s.directoryPanel ? 'collapse' : 'expand',
+      directoryToggle: () => navigateDirectory({ directoryPanel: !s.directoryPanel }),
+      directoryOrdinaryThread: openingThread && !makingCalculator && !s.fullDiff,
+      directoryHasAnswer: Boolean(activeChat?.answer), directoryQuestion: activeChat?.preview, directoryAnswer: activeChat?.answer,
+      streamPreview: activeChat?.id === 'telemetry' && ['live', 'done'].includes(s.stream),
+      streamActive: activeChat?.id === 'telemetry' && s.stream === 'live',
+      streamFinished: s.stream === 'done',
+      directoryShowAnswer: activeChat?.id !== 'telemetry' || s.stream !== 'live',
+      directoryDraft: s.directoryDrafts[s.directoryThread] ?? '',
+      directoryType: (e) => { s.directoryDrafts[s.directoryThread] = e.target.value; },
+      deliveryDraft: makingCalculator, deliveryStatus: s.deliveryStatus,
+      deliveryHasQueue: s.deliveryQueue.length > 0,
+      deliveryQueueTitle: 'Queued · ' + s.deliveryQueue.length,
+      deliveryQueue: s.deliveryQueue.map(text => ({ text })),
+      deliveryMessages: s.deliveryMessages.map(text => ({ text })),
+      deliveryNow: () => deliver(document.getElementById('delivery-input'), 'now'),
+      deliveryEnter: (e) => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) deliver(e.target, e.target.value.trim() ? 'queue' : 'now'); },
+      showingWidget: s.showingWidget, closeWidget: () => set({ showingWidget: false }),
+      chats: data.map((c, i) => ({ title: c.title, hasStatus: c.w[1] !== '', mark: c.w[0], word: c.w[1], color: c.w[2], cls: i === at ? 'row on' : 'row', open: () => go(i) })),
       items: cur.items, title: cur.title, stateWord: cur.w[0] + ' ' + cur.w[1], stateColor: cur.w[2],
       info: s.info, toggleInfo: () => set({ info: !s.info }),
       details: [{ k: 'Model', v: cur.model }, { k: 'Turns', v: String(cur.turns) }, { k: 'Tokens', v: '276k of 400k' }, { k: 'Branch', v: 'teaide/g130' }, { k: 'Started', v: '16:00' }],

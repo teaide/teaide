@@ -3,6 +3,15 @@
 <head>
 <meta charset="utf-8">
 <title>TeaIDE OS · H · a chat thread on the phone</title>
+<link rel="stylesheet" href="./icons.css">
+<script>
+const preview = new URLSearchParams(location.search);
+if (preview.get('scope') === 'draft') {
+  preview.set('device', 'phone');
+  location.replace('Chats.dc.html?' + preview);
+}
+if (preview.get('icons') === 'draft' || preview.get('workspace') === 'draft') document.documentElement.dataset.previewIcons = '';
+</script>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -36,15 +45,47 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 .row:focus-visible,.pri:focus-visible,.sec:focus-visible,.gh:focus-visible,.btn:focus-visible,.tray:focus-visible,.stop:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
 @media (prefers-reduced-motion:reduce){.msg,.pop{animation:none}.spin{animation-duration:3s}}
+
+.delivery-board{position:absolute;inset:0;z-index:100;background:#161616;display:grid;grid-template-rows:52px minmax(0,1fr);color:#f4f4f4;font-family:'IBM Plex Sans',system-ui,sans-serif}
+.delivery-bar{padding:0 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #393939;font-size:14px}
+.delivery-thread{margin:0 auto;width:min(720px,calc(100% - 32px));display:flex;flex-direction:column;min-height:0;padding:16px 0 24px;box-sizing:border-box;gap:12px}
+.delivery-messages{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;justify-content:safe end;gap:16px}
+.delivery-you{align-self:flex-end;background:#262626;border-radius:14px;padding:10px 14px;margin:0;font-size:15px;line-height:22px;max-width:80%;overflow-wrap:anywhere}
+.delivery-history{border:1px solid #393939;border-radius:12px;font-size:15px;line-height:22px}
+.delivery-history summary{padding:10px 14px;cursor:pointer;font-weight:500}
+.delivery-history ol{list-style:none;margin:0;padding:0 14px 8px}
+.delivery-history li{padding:6px 0;color:#c6c6c6;border-top:1px solid #393939;overflow-wrap:anywhere}
+.delivery-current{display:flex;gap:10px;align-items:center;padding:4px 0;margin:0;color:#78a9ff;font-size:15px;line-height:22px}
+.delivery-queue{padding:10px 14px;background:#262626;border-radius:10px}
+.delivery-queue h2{font-size:14px;line-height:20px;margin:0;font-weight:500}
+.delivery-queue ol{list-style:none;padding:0;margin:4px 0 0;max-height:100px;overflow:auto}
+.delivery-queue li{font-size:14px;line-height:20px;padding:6px 0;border-top:1px solid #393939;overflow-wrap:anywhere}
+.delivery-composer{display:flex;gap:8px}
+.delivery-composer input{flex:1;min-width:0;padding:0 12px;height:44px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit}
+.delivery-composer button{min-height:44px;white-space:nowrap}
+.delivery-shortcut{margin:0;color:#a8a8a8;font-size:13px;line-height:18px}
+.delivery-thread{padding-bottom:34px;width:calc(100% - 24px)} .delivery-history summary{min-height:44px;box-sizing:border-box}
+
+.workspace-board .delivery-bar{display:grid;grid-template-columns:1fr auto 1fr;gap:6px}
+.workspace-board .delivery-bar .btn:last-child{justify-self:end}
+.workspace-screen{display:flex;flex-direction:column;gap:16px;padding-top:8px;min-height:0;flex:1}
+.workspace-screen h1{font-size:20px;line-height:26px;margin:0}
+.workspace-tabs{display:flex;gap:6px;border-bottom:1px solid #393939}
+.workspace-tabs button{min-height:44px}
+.workspace-tabs button[aria-current="page"]{border-bottom:2px solid #78a9ff;color:#f4f4f4;border-radius:0}
+.workspace-choice{min-height:48px;display:flex;align-items:center;justify-content:space-between;gap:12px;border-bottom:1px solid #393939;font-size:15px}
+.workspace-context{font:inherit;color:#c6c6c6;margin:4px 0 0}
+.workspace-board .delivery-bar button{min-height:44px}
+.workspace-board .workspace-composer input{width:100%;box-sizing:border-box}
 </style>
 </helmet>
 <div style="width:390px;height:844px;position:relative;overflow:hidden;background:#161616;font-family:'IBM Plex Sans',system-ui,sans-serif;color:#f4f4f4">
 <div aria-hidden="true" style="position:absolute;top:0;left:0;right:0;height:54px;display:flex;justify-content:space-between;align-items:center;padding:0 30px 0 36px;box-sizing:border-box;font-size:15px;font-weight:600;z-index:20"><span>9:41</span><span style="font-size:12px">●●● ▮</span></div>
 <button class="btn" onClick="{{ openWorking }}" style="position:absolute;top:11px;left:50%;transform:translateX(-50%);height:37px;width:126px;box-sizing:border-box;background:#000;border-radius:22px;z-index:30;justify-content:center;font-size:12px"><span style="width:6px;height:6px;border-radius:50%;background:{{ liveDot }}"></span>{{ live }}</button>
 <header style="position:absolute;top:54px;left:0;right:0;height:48px;display:flex;align-items:center;gap:4px;padding:0 8px;box-sizing:border-box;border-bottom:1px solid #262626">
-<button class="btn" onClick="{{ back }}" style="font-size:15px;color:#78a9ff" aria-label="Back to chats">‹ Chats</button>
+<button class="btn icon-label" onClick="{{ back }}" style="font-size:15px;color:#78a9ff" aria-label="Back to chats"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Chats</button>
 <span style="flex:1;min-width:0;display:flex;flex-direction:column;align-items:center"><span style="font-size:14px;font-weight:500;max-width:200px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">{{ title }}</span><span style="font-size:11px;color:{{ stateColor }}">{{ stateWord }}</span></span>
-<button class="btn" onClick="{{ toggleInfo }}" aria-label="Details" style="font-size:16px">ⓘ</button>
+<button class="btn icon-label" onClick="{{ toggleInfo }}" aria-label="Details" style="font-size:16px"><span class="chat-icon chat-icon--info icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">ⓘ</span></button>
 </header>
 <sc-if value="{{ info }}" hint-placeholder-val="{{ false }}">
 <section class="pop" aria-label="Details" style="position:absolute;left:0;right:0;bottom:0;box-sizing:border-box;padding:12px 20px 40px;background:#262626;border-radius:20px 20px 0 0;box-shadow:0 -16px 48px rgba(0,0,0,.5);z-index:40;font-size:14px;line-height:28px;color:#c6c6c6">
@@ -72,7 +113,7 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <p class="msg" style="margin:8px 0 0;display:flex;gap:12px;font-size:15px;line-height:24px;color:{{ m.textColor }}"><span style="color:{{ m.glyphColor }};width:14px;text-align:center">{{ m.glyph }}</span>{{ m.text }}</p>
 </sc-if>
 <sc-if value="{{ m.live }}" hint-placeholder-val="{{ false }}">
-<div class="msg" style="margin-top:14px;display:flex;align-items:center;gap:10px;font-size:13px;color:#c6c6c6"><span class="spin" aria-hidden="true"></span><span>{{ m.text }}</span><span style="flex:1"></span><button class="stop" onClick="{{ m.stop }}"><span style="width:8px;height:8px;background:currentColor"></span>Stop</button></div>
+<div class="msg" style="margin-top:14px;display:flex;align-items:center;gap:10px;font-size:13px;color:#c6c6c6"><span class="spin" aria-hidden="true"></span><span>{{ m.text }}</span><span style="flex:1"></span><button class="stop" onClick="{{ m.stop }}"><span class="icon-fallback" style="width:8px;height:8px;background:currentColor"></span><span class="chat-icon chat-icon--stop icon-draft" aria-hidden="true"></span>Stop</button></div>
 </sc-if>
 <sc-if value="{{ m.actions }}" hint-placeholder-val="{{ false }}">
 <div class="msg" style="margin-top:16px;display:flex;gap:8px"><button class="pri" onClick="{{ m.yes }}">{{ m.yesLabel }}</button><button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button></div>
@@ -87,14 +128,14 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <sc-if value="{{ m.changes }}" hint-placeholder-val="{{ false }}">
 <section class="msg" aria-label="Changes" style="margin-top:16px;padding:16px;border:1px solid #393939;border-radius:14px;display:flex;align-items:center;gap:16px">
 <span style="flex:1;display:flex;flex-direction:column;gap:4px"><span style="font-size:15px">{{ m.text }}</span><span style="font-family:'IBM Plex Mono',monospace;font-size:12px;color:#a8a8a8">{{ m.files }}</span></span>
-</section><div class="msg" style="display:flex;gap:8px;margin-top:8px"><button class="pri" onClick="{{ m.yes }}" style="flex:1">Review</button><button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button></div><section style="display:none">
+</section><div class="msg" style="display:flex;gap:8px;margin-top:8px"><button class="pri icon-label" onClick="{{ m.yes }}" style="flex:1"><span class="chat-icon chat-icon--review icon-draft" aria-hidden="true"></span>Review</button><button class="gh" onClick="{{ m.no }}">{{ m.noLabel }}</button></div><section style="display:none">
 </section>
 </sc-if>
 <sc-if value="{{ m.widget }}" hint-placeholder-val="{{ false }}">
 <div class="msg" style="margin-top:16px;display:flex;gap:16px;align-items:center;padding:14px;border:1px solid #393939;border-radius:14px">
 <span style="width:120px;height:72px;border-radius:10px;background:#262626;display:flex;flex-direction:column;justify-content:center;padding:0 12px;box-sizing:border-box"><span style="font-size:11px;color:#a8a8a8">QueryLab</span><span style="font-size:16px">2 queries</span></span>
 <span style="flex:1;font-size:14px;color:#c6c6c6">{{ m.text }}</span>
-<button class="gh" onClick="{{ m.no }}">Open</button><button class="sec" onClick="{{ m.yes }}">{{ m.yesLabel }}</button>
+<button class="gh icon-label" onClick="{{ m.no }}"><span class="chat-icon chat-icon--open icon-draft" aria-hidden="true"></span>Open</button><button class="sec icon-label" onClick="{{ m.yes }}"><span class="chat-icon chat-icon--pin icon-draft" aria-hidden="true"></span>{{ m.yesLabel }}</button>
 </div>
 </sc-if>
 <sc-if value="{{ m.note }}" hint-placeholder-val="{{ false }}">
@@ -108,15 +149,103 @@ code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:#262626;pad
 <input id="say" placeholder="{{ placeholder }}" onKeyDown="{{ say }}" style="width:100%;height:44px;box-sizing:border-box;padding:0 16px;border:1px solid #393939;border-radius:22px;background:#262626;color:#f4f4f4;font:inherit;font-size:15px">
 </div>
 <div aria-hidden="true" style="position:absolute;bottom:8px;left:50%;transform:translateX(-50%);width:134px;height:5px;border-radius:3px;background:#f4f4f4"></div>
+<sc-if value="{{ showingWidget }}">
+<section aria-label="QueryLab" style="position:absolute;inset:48px 0 28px;z-index:14;background:#161616">
+<header style="height:52px;border-bottom:1px solid #393939;padding:0 16px;display:flex;justify-content:space-between;align-items:center">
+<button class="btn icon-label" style="min-height:44px;box-sizing:border-box" onClick="{{ closeWidget }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Back to chat</button><span>QueryLab</span>
+</header>
+<p style="padding:16px;color:#c6c6c6">2 queries</p>
+</section>
+</sc-if>
 <sc-if value="{{ toast }}" hint-placeholder-val="{{ false }}">
 <p class="pop" style="position:absolute;bottom:92px;left:50%;transform:translateX(-50%);margin:0;padding:10px 16px;background:#393939;border-radius:18px;font-size:13px;z-index:15;white-space:nowrap">{{ toastText }}</p>
 </sc-if>
 </div>
+
+<sc-if value="{{ deliveryDraft }}">
+<section class="delivery-board" aria-label="Message delivery">
+<header class="delivery-bar"><a class="btn" href="Chats.dc.html?chats=draft&amp;device=phone">‹ All chats</a><strong>Calculator widget</strong><span></span></header>
+<div class="delivery-thread">
+<div class="delivery-messages">
+<sc-for list="{{ deliveryMessages }}" as="message"><p class="delivery-you">{{ message.text }}</p></sc-for>
+<details class="delivery-history" open>
+<summary>Work activity</summary>
+<ol><li>Prepared the widget draft</li><li>Built the widget</li><li>Opened the preview</li></ol>
+</details>
+</div>
+<p class="delivery-current"><span class="spin" aria-hidden="true"></span>{{ deliveryStatus }}</p>
+<sc-if value="{{ deliveryHasQueue }}"><section class="delivery-queue" aria-label="Message queue">
+<h2>{{ deliveryQueueTitle }}</h2>
+<ol><sc-for list="{{ deliveryQueue }}" as="message"><li>{{ message.text }}</li></sc-for></ol>
+</section></sc-if>
+<div class="delivery-composer">
+<label for="delivery-input" class="sr">Message</label>
+<input id="delivery-input" placeholder="Reply…" onKeyDown="{{ deliveryEnter }}" aria-describedby="delivery-shortcut">
+<button class="sec icon-label" onClick="{{ deliveryNow }}"><span class="chat-icon chat-icon--send icon-draft" aria-hidden="true"></span>Send now</button>
+</div>
+<p class="delivery-shortcut" id="delivery-shortcut">Enter queues a message. Press Enter again or use Send now to send it.</p>
+</div>
+</section>
+</sc-if>
+
+<sc-if value="{{ workspaceDraft }}">
+<section class="delivery-board workspace-board" aria-label="Workspace navigation">
+<header class="delivery-bar">
+<sc-if value="{{ workspaceNavigation }}"><button class="btn icon-label" onClick="{{ workspaceBack }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Back</button></sc-if><strong style="grid-column:2">{{ workspaceTitle }}</strong>
+<sc-if value="{{ workspaceNavigation }}"><button class="btn icon-label" onClick="{{ workspaceList }}"><span class="chat-icon chat-icon--folder icon-draft" aria-hidden="true"></span>Workspaces</button></sc-if>
+</header>
+<div class="delivery-thread">
+<sc-if value="{{ workspaceOrigin }}">
+<div class="workspace-screen"><h1>New chat</h1></div>
+<div class="delivery-composer workspace-composer">
+<label for="workspace-ask" class="sr">Message</label>
+<input id="workspace-ask" value="{{ workspaceDraftText }}" onKeyDown="{{ workspaceOpen }}">
+<button class="sec icon-label" onClick="{{ workspaceOpen }}"><span class="chat-icon chat-icon--open icon-draft" aria-hidden="true"></span>Open</button>
+</div>
+</sc-if>
+<sc-if value="{{ workspaceChoosing }}">
+<div class="workspace-screen"><h1>sqlgg</h1>
+<sc-for list="{{ workspaceChoices }}" as="item">
+<button class="btn workspace-choice" onClick="{{ item.open }}"><strong class="icon-label"><span class="chat-icon chat-icon--{{ item.icon }} icon-draft" aria-hidden="true"></span>{{ item.name }}</strong><span class="icon-label">{{ item.checkout }}<span class="icon-fallback" aria-hidden="true"> ›</span><span class="chat-icon chat-icon--next icon-draft" aria-hidden="true"></span></span></button>
+</sc-for>
+</div>
+</sc-if>
+<sc-if value="{{ workspaceAttached }}">
+<nav class="workspace-tabs" aria-label="Workspace apps">
+<sc-for list="{{ workspaceApps }}" as="tab">
+<button class="btn icon-label" aria-current="{{ tab.current }}" onClick="{{ tab.open }}"><span class="chat-icon chat-icon--{{ tab.icon }} icon-draft" aria-hidden="true"></span>{{ tab.label }}</button>
+</sc-for>
+</nav>
+<div class="workspace-screen">
+<sc-if value="{{ workspaceChat }}">
+<p class="delivery-you">{{ workspaceDraftText }}</p>
+<p class="workspace-context">{{ workspaceOpened }}</p>
+</sc-if>
+<sc-if value="{{ workspaceIsApp }}"><h1>{{ workspaceView }}</h1></sc-if>
+<sc-if value="{{ workspaceHasMessage }}"><p class="delivery-you">{{ workspaceMessage }}</p></sc-if>
+</div>
+<sc-if value="{{ workspaceChat }}">
+<div class="delivery-composer workspace-composer">
+<label for="workspace-reply" class="sr">Message</label>
+<input id="workspace-reply" placeholder="Ask about sqlgg…" value="{{ workspaceReplyDraft }}" onKeyDown="{{ workspaceSend }}">
+</div>
+<p class="workspace-context icon-label"><span class="chat-icon chat-icon--worktree icon-draft" aria-hidden="true"></span>{{ workspaceContext }}</p>
+</sc-if>
+</sc-if>
+</div>
+</section>
+</sc-if>
 </x-dc>
 <script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
 class Component extends DCLogic {
-  constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [] }; }
+  constructor(props) { super(props); this.state = { tick: 0, at: 0, hist: [0], pos: 0, phase: 'reading', t0: 0, open: {}, said: [], crash: null, pinned: false, info: false, toast: '', toastAt: 0, extra: [],
+      delivery: new URLSearchParams(location.search).get('delivery') === 'draft',
+      deliveryQueue: ['Add keyboard input', 'Show the result above the keypad'],
+      workspace: new URLSearchParams(location.search).get('workspace') === 'draft',
+      workspaceStack: [{ screen: 'origin' }], workspaceDraftText: 'Open the sqlgg project',
+      deliveryMessages: ['Build a simple calculator widget'], deliveryStatus: 'Checking the widget layout' }; }
   componentDidMount() {
+    if (this.state.delivery || this.state.workspace) return;
     this.timer = setInterval(() => {
       const s = this.state, t = s.tick + 1, n = { tick: t };
       if (s.phase === 'reading' && t - s.t0 >= 4) Object.assign(n, { phase: 'answered' });
@@ -170,20 +299,75 @@ class Component extends DCLogic {
     const ql = [{ you: true, text: 'Make a widget that runs sqlgg on my query and shows the result.' }, { agent: true, text: 'Writing it as a small app with a widget for your home screen.' }];
     ql.push(...tray('ql', '3 steps · 3 min', ['Wrote QueryLab.elm', 'Typechecked', 'Design check at 390 and 1440'].map(done)));
     ql.push({ agent: true, text: 'QueryLab is ready. It shows each query with its typed inputs and outputs.' });
-    ql.push({ widget: true, text: 'In your apps now.', yesLabel: s.pinned ? 'On home ✓' : 'Add to home', yes: () => set({ pinned: !s.pinned }), no: () => say('Opens QueryLab full screen') });
+    ql.push({ widget: true, text: 'In your apps now.', yesLabel: s.pinned ? 'On home ✓' : 'Add to home', yes: () => set({ pinned: !s.pinned }), no: () => set({ showingWidget: true }) });
 
-    const tsWord = { reading: ['◐', 'working', '#78a9ff'], answered: ['✓', 'answered', '#c6c6c6'], working: ['◐', 'working', '#78a9ff'], done: ['●', 'ready to review', '#42be65'], stopped: ['■', 'stopped', '#c6c6c6'] }[s.phase];
+    const tsWord = { reading: ['◐', 'working', '#78a9ff'], answered: ['', '', ''], working: ['◐', 'working', '#78a9ff'], done: ['●', 'ready to review', '#42be65'], stopped: ['', '', ''] }[s.phase];
     const data = [
       { title: 'How long would TypeScript support take?', w: tsWord, items: ts, model: 'Claude Code', turns: 10 },
       { title: 'Posts API crash', w: s.crash === null ? ['▲', 'needs you', '#ff7eb6'] : ['◐', 'working', '#78a9ff'], items: crash, model: 'Claude Code', turns: 4 },
       { title: 'Tests for flip', w: ['◐', 'working', '#78a9ff'], items: flip, model: 'Claude Code', turns: 6 },
-      { title: 'QueryLab for sqlgg', w: ['✓', 'done', '#c6c6c6'], items: ql, model: 'Claude Code', turns: 12 }
+      { title: 'QueryLab for sqlgg', w: ['', '', ''], items: ql, model: 'Claude Code', turns: 12 }
     ].concat(s.extra.map((e) => ({ title: e, w: ['◐', 'working', '#78a9ff'], items: [{ you: true, text: e }, { live: true, text: 'Reading the question', stop: () => say('Stopped.') }], model: 'Claude Code', turns: 1 })));
     const at = Math.min(s.at, data.length - 1), cur = data[at];
     const go = (i) => { const h = s.hist.slice(0, s.pos + 1).concat([i]); set({ at: i, hist: h, pos: h.length - 1, info: false }); };
     const working = data.filter((c) => c.w[1] === 'working').length;
     const working0 = data.findIndex((c) => c.w[1] === 'working');
+    const deliver = (input, mode) => {
+      const text = input?.value.trim();
+      if (!text && mode === 'now' && s.deliveryQueue.length) {
+        set({ deliveryMessages: s.deliveryMessages.concat(s.deliveryQueue[0]), deliveryQueue: s.deliveryQueue.slice(1), deliveryStatus: 'Applying your instructions' });
+        return;
+      }
+      if (!text) return;
+      input.value = '';
+      if (mode === 'now') set({ deliveryMessages: s.deliveryMessages.concat(text), deliveryStatus: 'Applying your instructions' });
+      else set({ deliveryQueue: s.deliveryQueue.concat(text) });
+      document.getElementById('delivery-input')?.focus();
+    };
+    const current = s.workspaceStack.at(-1);
+    const route = current.screen;
+    const keepScreen = (state) => {
+      set({ workspaceStack: s.workspaceStack.slice(0, -1).concat({ ...current, ...state }) });
+    };
+    const show = (screen, details = {}) => {
+      const input = document.getElementById('workspace-reply');
+      const stack = input ? s.workspaceStack.slice(0, -1).concat({ ...current, draft: input.value }) : s.workspaceStack;
+      set({ workspaceStack: stack.concat({ screen, ...details }) });
+    };
+    const openWorkspace = (e) => {
+      if (e.type === 'keydown' && (e.key !== 'Enter' || e.isComposing)) return;
+      const draft = document.getElementById('workspace-ask').value;
+      if (draft.trim()) set({ workspaceDraftText: draft, workspaceStack: s.workspaceStack.concat({ screen: 'attached', checkout: 'main', view: 'Chats' }) });
+    };
     return {
+      workspaceNavigation: s.workspace,
+      workspaceDraft: s.workspace, workspaceTitle: route === 'attached' ? 'sqlgg · ' + current.checkout : route === 'choosing' ? 'Workspaces' : 'Chats',
+      workspaceOrigin: route === 'origin', workspaceChoosing: route === 'choosing', workspaceAttached: route === 'attached',
+      workspaceBack: () => s.workspaceStack.length > 1 && set({ workspaceStack: s.workspaceStack.slice(0, -1) }),
+      workspaceList: () => route !== 'choosing' && show('choosing'),
+      workspaceOpen: openWorkspace, workspaceDraftText: s.workspaceDraftText,
+      workspaceChoices: ['main', 'fix-parser'].map(checkout => ({
+        name: checkout, icon: checkout === 'main' ? 'folder' : 'worktree', checkout: checkout === 'main' ? 'Project folder' : 'Worktree',
+        open: () => show('attached', { checkout, view: 'Chats' }),
+      })),
+      workspaceApps: ['Chats', 'Editor', 'Terminal'].map(label => ({
+        label, icon: { Chats: 'chat', Editor: 'editor', Terminal: 'terminal' }[label], current: current.view === label ? 'page' : 'false', open: () => current.view !== label && show('attached', { ...current, view: label }),
+      })),
+      workspaceChat: current.view === 'Chats', workspaceIsApp: current.view !== 'Chats', workspaceView: current.view,
+      workspaceOpened: 'Opened sqlgg · ' + current.checkout,
+      workspaceContext: 'sqlgg · ' + current.checkout, workspaceHasMessage: !!current.message && current.view === 'Chats',
+      workspaceMessage: current.message, workspaceReplyDraft: current.draft || '',
+      workspaceSend: (e) => {
+        if (e.key === 'Enter' && !e.isComposing && e.target.value.trim()) keepScreen({ message: e.target.value.trim(), draft: '' });
+      },
+      deliveryDraft: s.delivery, deliveryStatus: s.deliveryStatus,
+      deliveryHasQueue: s.deliveryQueue.length > 0,
+      deliveryQueueTitle: 'Queued · ' + s.deliveryQueue.length,
+      deliveryQueue: s.deliveryQueue.map(text => ({ text })),
+      deliveryMessages: s.deliveryMessages.map(text => ({ text })),
+      deliveryNow: () => deliver(document.getElementById('delivery-input'), 'now'),
+      deliveryEnter: (e) => { if (e.key === 'Enter' && !e.isComposing && !e.repeat) deliver(e.target, e.target.value.trim() ? 'queue' : 'now'); },
+      showingWidget: s.showingWidget, closeWidget: () => set({ showingWidget: false }),
       chats: data.map((c, i) => ({ title: c.title, mark: c.w[0], word: c.w[1], color: c.w[2], cls: i === at ? 'row on' : 'row', open: () => go(i) })),
       items: cur.items, title: cur.title, stateWord: cur.w[0] + ' ' + cur.w[1], stateColor: cur.w[2],
       info: s.info, toggleInfo: () => set({ info: !s.info }),

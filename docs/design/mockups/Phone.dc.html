@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>TeaIDE OS · phone</title>
+<link rel="stylesheet" href="./icons.css">
+<script>
+const preview = new URLSearchParams(location.search);
+if (preview.get('icons') === 'draft' || preview.get('workspace') === 'draft') document.documentElement.dataset.previewIcons = '';
+</script>
 <script src="./support.js"></script>
 </head>
 <body>
@@ -96,7 +101,7 @@ body{margin:0;background:#161616}
 
 <nav aria-label="Dock" style="position:absolute;left:12px;right:12px;bottom:26px;height:92px;border-radius:32px;background:rgba(57,57,57,.55);backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px);display:flex;justify-content:space-around;align-items:center;padding:0 10px">
 <sc-for list="{{ dock }}" as="d" hint-placeholder-count="4">
-<button class="dockic" onClick="{{ d.go }}" aria-label="{{ d.label }}" style="{{ d.tone }}"><svg width="28" height="28" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="{{ d.icon }}"/></svg></button>
+<button class="dockic" onClick="{{ d.go }}" aria-label="{{ d.label }}" style="{{ d.tone }}"><span class="icon-slot"><span class="chat-icon chat-icon--{{ d.glyph }} icon-draft" aria-hidden="true"></span></span><svg class="icon-fallback" width="28" height="28" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><path d="{{ d.icon }}"/></svg></button>
 </sc-for>
 </nav>
 </sc-if>
@@ -113,7 +118,7 @@ body{margin:0;background:#161616}
 </sc-if>
 <sc-if value="{{ inThread }}" hint-placeholder-val="{{ false }}">
 <div class="push" style="position:absolute;top:54px;left:0;right:0;bottom:0;background:#161616">
-<div style="display:flex;align-items:center;height:44px;padding:0 12px;border-bottom:1px solid #262626"><button class="back" onClick="{{ closeThread }}">‹ Chats</button><span style="flex:1;text-align:center;font-size:16px;font-weight:600;margin-right:64px">{{ thread.title }}</span></div>
+<div style="display:flex;align-items:center;height:44px;padding:0 12px;border-bottom:1px solid #262626"><button class="back icon-label" onClick="{{ closeThread }}"><span class="chat-icon chat-icon--back icon-draft" aria-hidden="true"></span><span class="icon-fallback" aria-hidden="true">‹ </span>Chats</button><span style="flex:1;text-align:center;font-size:16px;font-weight:600;margin-right:64px">{{ thread.title }}</span></div>
 <div style="position:absolute;top:44px;left:0;right:0;bottom:100px;display:flex;flex-direction:column;justify-content:flex-end;gap:14px;padding:16px 20px;box-sizing:border-box">
 <sc-for list="{{ thread.msgs }}" as="m" hint-placeholder-count="3">
 <p style="{{ m.style }}">{{ m.text }}</p>
@@ -191,7 +196,7 @@ class Component extends DCLogic {
       swipeStart: (e) => { this.x0 = e.clientX; },
       swipeEnd: (e) => { const dx = e.clientX - (this.x0 === undefined ? e.clientX : this.x0); if (dx < -40 && s.page < 1) this.setState({ page: 1 }); if (dx > 40 && s.page > 0) this.setState({ page: 0 }); },
       pages: [0, 1].map((i) => ({ label: i === 0 ? 'Page 1' : 'Page 2, widgets', go: () => this.setState({ page: i }), dot: 'width:7px;height:7px;border-radius:50%;background:' + (s.page === i ? '#f4f4f4' : '#6f6f6f') })),
-      dock: Object.keys(ICON).map((k) => ({ label: k + (k === 'Chats' && !s.done ? ', 1 needs you' : ''), icon: ICON[k], tone: k === 'Chats' && !s.done ? 'box-shadow:inset 0 0 0 2px #ff7eb6' : '', go: go(k) })),
+      dock: Object.keys(ICON).map((k) => ({ label: k + (k === 'Chats' && !s.done ? ', 1 needs you' : ''), icon: ICON[k], glyph: { Chats: 'chat', QueryLab: 'folder', Editor: 'editor', Review: 'review', Terminal: 'terminal', Store: 'store' }[k], tone: k === 'Chats' && !s.done ? 'box-shadow:inset 0 0 0 2px #ff7eb6' : '', go: go(k) })),
       needsYou: !s.done, calm: s.done,
       answer: () => this.setState({ done: true }),
       ask: (e) => { if (e.key === 'Enter') e.target.value = ''; },

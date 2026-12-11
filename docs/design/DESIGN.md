@@ -76,6 +76,8 @@ Only Carbon spacing tokens (`layout.mjs` fails on anything else):
 
 In board J the no-model callout and the composer share the chat column's edge. Indent the callout copy, message field and model chip by 16 px. Use 12 px from the callout to the field and 8 px from the field to the chip. The callout uses 12 px vertical padding, 8 px from title to description and 12 px before its action.
 
+Draft refinements in boards F and J place the desktop widget page's prompt on the same first two columns as the grid and keep the first page's 560 px prompt centered. The Home model chip labels the value as `Model: <name>`; Replay adds the helper `Uses recorded replies.`. The Editor file actions go in the local app bar, with `‹ Files` at the leading edge and `Close file` at the trailing edge.
+
 Heights are not spacing (C-SPACE-7, C-SPACE-8): a row, a bar or a control is one of Carbon's component sizes, `xs` 24, `sm` 32, `md` 40, `lg` 48 px, set explicitly on every Carbon component, whose defaults differ (48 for buttons and tables, 40 for fields, C-COMP-1, C-SPACE-9). Rows and trees are `xs` (the status bar is 24 px too); pane headers, tab strips, review file headers and the terminal strip are `sm`; document bars (the review bar, a screen's page bar) are `md`; the header and the rail are Carbon's 48 px UI shell (C-SHELL-1). Controls in the workbench are `sm` (32 px) or `xs` (24 px); `md` only inside modals; `lg` only in the Mobile arrangement (44 px touch targets). One size per row (C-SPACE-10).
 
 ### Off the scale by design
@@ -127,6 +129,8 @@ The workbench applies them with one rule (`workbench.css`, "The inset"): the pan
 
 Carbon icons through `x-icon` (`elements/js/icon.js` registers each glyph; add new ones there). 16 px in content, bars and the status bar; 20 px in the header; the rail draws 16 px glyphs in 48 px items. Icons are `$icon-secondary`, `$icon-primary` on hover or selection. Only status icons are coloured: `checkmark--filled` success, `error--filled` error, `warning--alt--filled` needs you, `in-progress` running (info), `circle-dash` idle or not run. A status icon at zero is `$icon-secondary` (or the idle glyph): "0 errors" is not red.
 
+The OS navigation draft uses the same Carbon glyph wherever a destination or action recurs. Pair it with text when the target needs a name. Give icon-only controls an accessible name. In Chats, a workspace tile can use a Carbon tag color to identify its project across checkouts. Status remains a separate icon and word. Use text for choices authored for an individual conversation.
+
 ## 7. Components
 
 ### Header (48 px)
@@ -164,6 +168,8 @@ Everything an agent made carries Carbon's inline AI label (C-AI-GEN-1), and only
 
 ### Palette
 Opens on the command centre: its own `sm` (32 px) field lies exactly over the header's, its left edge on the field's left edge, as wide as the field and 30 rem at least; if that runs past the window its right edge goes on the field's right edge, and with no room for either it takes the window less the 16 px gutter (CSS anchor positioning with two `position-try` fallbacks; without anchors it is centred, 40 rem). No heading. Rows are 32 px: a file's **name first** in `body-compact-01`, its folder after it in `code-01` `$text-secondary`, cut in the middle when long (the folder's head shrinks before its last segment), the matched letters in 600 weight with no background; commands and symbols read the same way, keys as chips at the right. One line of key hints (`↑↓ choose · ↵ open · > commands · @ symbols here · # everywhere · : line`), gone when the palette is under 30 rem. It lists only paths inside the project: a library file opened read-only (D97) never becomes a recent entry. Fades and moves 4 px in 150 ms.
+
+**Quick model switching in board J.** The `Change model` command follows a programmer into any open app. The command leads to an explicit choice between the linked chat and the project default. Without a linked chat it opens the project choices directly. Give the desktop palette its existing 32 px command row, then 48 px rows for the two-line scope and model choices. On a phone, Commands in the app switcher opens the same flow in a bottom sheet. Use the OS sheet's handle and Carbon's 16 px content inset and 8 px gaps. A choice closes the palette and returns to the same app.
 
 ### Review queue (modal)
 To become a wide tearsheet (C-X-TEARSHEET, `surfaces.md`) with the items in its influencer; until the mock-ups land, a Carbon `md`/`lg` modal: a label ("Review queue · 1 of 8"), the heading, a low-contrast source filter, the body, and Carbon's footer pair. It is the one place a decision is modal; everywhere else it is a callout or a bar.
@@ -218,11 +224,10 @@ states before agents have done anything. Mode: Operate. The job: in a few second
 open the project to give it in), knowing what is missing (a repository, a model) and where the result will come back
 (the review). Everything is IBM Carbon v11 (g100 and g10) and IBM Plex; nothing here is a new component.
 
-### The start surface is a layout
+### The launcher and project start surfaces
 
-The start is the prompt alone. In a project it is the canvas of **Agents** (§13) until the first goal; with no
-project, and as a variant in a project, it is the Classic IDE's **Chat only**
-layout, whose centre is `Welcome "start"` (`core/widgets/lib/Desktop.elm`: the documents area, showing a view of the
+The launcher opens on Home with its dock. The project field takes the place of the agent prompt until a project is open. In the optional Classic IDE pack, the project start is
+the canvas of **Agents** (§13) until the first goal. Its **Chat only** layout is a project variant whose centre is `Welcome "start"` (`core/widgets/lib/Desktop.elm`: the documents area, showing a view of the
 desktop while no document is open), and that view is an ordinary pack widget, `packs/classic-ide/IdeStart.elm`:
 
 ```elm
@@ -242,10 +247,8 @@ two variants are two more layouts of two more widgets:
 So everything the workspace does to a layout works here: the Layout menu and the palette switch them, the choice and
 any dock shown on them are kept per person and device (the layout store), Save the layout as code writes them out,
 and editing the widgets' Elm (or a layer's) changes them; Agents and Diff (§13), then Code, Review and Screens, are the
-layouts for work. A project opened with no layout picked opens on Agents; the window with no project opens on Chat
-only; with no project open the pack offers
-only the three starts (`ClassicIde.elm`, `Window`), no status items (so no status bar) and a header of the Layout
-menu and notifications. A phone's first inbox is the same prompt. A suite that drives the IDE asks for `layout=Code`
+layouts for work in the Classic IDE pack. Projects default to Home. The launcher has no Layout menu
+or project status bar. A phone's first inbox uses the same prompt component. A suite that drives the IDE asks for `layout=Code`
 in the address, which counts until the person picks a layout.
 
 Code: the prompt `shell/src/Prompt.elm`; with no project its answers `shell/src/Home.elm` (what was typed is read by
