@@ -21,4 +21,5 @@ type scope = Standalone | Conversation
 
 val read : ?scope:scope -> string -> t
 val lowered : string -> string
+val unordered : string -> string list
 val tokens : string -> int option

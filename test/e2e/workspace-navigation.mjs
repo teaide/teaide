@@ -108,13 +108,16 @@ try {
   await message.press("Enter");
   await page.getByText(request, { exact: true }).first().waitFor();
   await page.locator(".ch-thread").getByText("Checking the local workspace registry.", { exact: true }).waitFor();
-  assert.equal(await page.getByRole("button", { name: "Stop request", exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).isVisible(), true);
+  assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
+  assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);
   await message.fill(draft);
   const opened = page.locator(".ch-thread [data-opened]");
   await opened.waitFor({ timeout: 30000 });
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   assert.match(await page.locator(".ch-thread").innerText(), /Opened destination/);
-  assert.match(await opened.innerText(), /destination is open in this window/);
+  assert.match(await page.locator(".ch-thread").innerText(), /destination is open\./);
+  assert.doesNotMatch(await page.locator(".ch-thread").innerText(), /is open in this window/);
   assert.equal(await message.inputValue(), draft);
   assert.equal(await page.locator(".ch-list section h2 strong").filter({ hasText: /^destination$/ }).count(), 1);
   if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-opened-1440.png") });
@@ -179,7 +182,7 @@ try {
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
   await message.press("Enter");
-  await page.getByRole("button", { name: "Stop request", exact: true }).click();
+  await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).click();
   await page.locator(".ch-thread").getByText("Request stopped.", { exact: true }).waitFor();
 
   await message.fill(openDirect);

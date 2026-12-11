@@ -56,14 +56,20 @@ let tokens text =
       | true -> Some (int_of_float (Float.round amount))
       | false -> None)
 
+let spoken text =
+  List.map
+    (fun word ->
+      if String.ends_with ~suffix:"." word && String.length word > 1 && not (String.contains (String.sub word 0 (String.length word - 1)) '.') then
+        String.sub word 0 (String.length word - 1)
+      else word)
+    (List.filter (fun word -> word <> "")
+       (String.split_on_char ' ' (String.map (function ',' | ';' | '!' | '?' | '"' | '(' | ')' | '\n' | '\t' -> ' ' | c -> c) (lowered text))))
+
+let unordered text = List.sort String.compare (spoken text)
+
 let read ?(scope = Standalone) text =
   let trimmed = String.trim text in
-  let low = lowered trimmed in
-  let words =
-    List.filter (fun word -> word <> "")
-      (String.split_on_char ' ' (String.map (function ',' | ';' | '!' | '?' | '"' | '(' | ')' | '\n' | '\t' -> ' ' | c -> c) low))
-  in
-  let words = List.map (fun word -> if String.ends_with ~suffix:"." word && String.length word > 1 && not (String.contains (String.sub word 0 (String.length word - 1)) '.') then String.sub word 0 (String.length word - 1) else word) words in
+  let words = spoken trimmed in
   let spaced = " " ^ String.concat " " words ^ " " in
   let has piece =
     let n = String.length piece in

@@ -401,7 +401,7 @@ let () =
         Gen.(
           triple
             (map (String.concat "") (list_size (int_range 2 10) (oneof_list [ "s"; "q"; "l"; "g"; "x"; "-"; "1" ])))
-            (oneof_list [ `Open_named; `Open_project; `Russian; `Russian_typo ])
+            (oneof_list [ `Open_named; `Open_project; `Russian; `Russian_typo; `Russian_verb_last; `Project_open ])
             (list_size (int_range 0 4) (oneof_list [ `Work; `Opening ])))
         (fun (name, phrasing, history) ->
           let words =
@@ -410,6 +410,8 @@ let () =
             | `Open_project -> "Open project " ^ name
             | `Russian -> "открой " ^ name ^ " проект"
             | `Russian_typo -> "открой проект " ^ name
+            | `Russian_verb_last -> name ^ " проект Открой"
+            | `Project_open -> "project " ^ name ^ " open"
           in
           let log =
             List.concat
@@ -431,6 +433,46 @@ let () =
           |> function
           | [ (Follow _, None); (Question _, None); (Setting _, None); (_, Some "destination") ] -> true
           | _ -> false);
+      Test.make ~name:"chats: an answered question stays in the thread as the agent's words, right before the person's answer"
+        ~count:(Pbt.count 200)
+        Gen.(
+          quad (int_range 0 3)
+            (string_size ~gen:(oneof_list [ 'w'; 'h'; 'e'; 'r'; ' '; '?' ]) (int_range 1 30))
+            (list_size (int_range 0 3) (string_size ~gen:(oneof_list [ 'a'; 'b' ]) (int_range 1 4)))
+            (pair (string_size ~gen:(oneof_list [ 'x'; 'y'; ' ' ]) (int_range 1 12)) (int_range 0 3)))
+        (fun (g, question, options, (choice, steps)) ->
+          let at seq body : Protocol.event = { seq; ts = 5000. +. float_of_int seq; session = Session_id "s"; body } in
+          let decision = Protocol.Decision_id "d1" in
+          let asked =
+            [ Protocol.Goal_created { goal = goal g; text = "open hidden project" }; Agent_spawned { agent = agent 1; goal = goal g; parent = None; task = "t"; title = None; role = None } ]
+            @ List.init steps (fun step -> Protocol.Agent_step { agent = agent 1; step; description = "looking" })
+            @ [ Decision_asked { decision; agent = agent 1; question; options; elsewhere = None } ]
+          in
+          let entries body = Option.fold ~none:[] ~some:(fun (shown : Protocol.chat_thread) -> shown.entries) (Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal g })) in
+          let rec adjacent = function
+            | Protocol.Chat_answered { text } :: Chat_said { text = said; _ } :: _ when text = question && said = choice -> true
+            | _ :: rest -> adjacent rest
+            | [] -> false
+          in
+          (not (List.mem (Protocol.Chat_answered { text = question }) (entries asked)))
+          && adjacent (entries (asked @ [ Decision_answered { decision; choice } ])));
+      Test.make ~name:"chats: the live line never repeats the model's words, nor a step the model has spoken after"
+        ~count:(Pbt.count 200)
+        Gen.(
+          triple (int_range 0 3)
+            (string_size ~gen:(oneof_list [ 'f'; 'o'; 'u'; 'n'; 'd'; ' ' ]) (int_range 1 20))
+            (oneof_list [ `Said_then_step; `Step_then_spoken; `Step_alone ]))
+        (fun (g, words, order) ->
+          let at seq body : Protocol.event = { seq; ts = 6000. +. float_of_int seq; session = Session_id "s"; body } in
+          let said turn text = Protocol.Agent_message { agent = agent 1; turn; text } and stepped = Protocol.Agent_step { agent = agent 1; step = 1; description = words } in
+          let body =
+            [ Protocol.Goal_created { goal = goal g; text = "open sqlgg project" }; Agent_spawned { agent = agent 1; goal = goal g; parent = None; task = "t"; title = None; role = None } ]
+            @ (match order with `Said_then_step -> [ said 1 words; stepped ] | `Step_then_spoken -> [ stepped; said 2 "Opening" ] | `Step_alone -> [ stepped ])
+          in
+          match (order, Option.map (fun (shown : Protocol.chat_thread) -> shown.state) (Chats.shown (Chats.of_events (List.mapi at body) []) (Goal_session { goal = goal g }))) with
+          | (`Said_then_step | `Step_then_spoken), Some (Chat_working { step = Some step; _ }) -> step <> words
+          | `Step_alone, Some (Chat_working { step = Some step; _ }) -> step = words
+          | _, _ -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in

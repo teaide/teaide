@@ -31,6 +31,7 @@ import locked from "@carbon/icons/es/locked/16.js";
 import documentView from "@carbon/icons/es/document--view/16.js";
 import renew from "@carbon/icons/es/renew/16.js";
 import stopFilled from "@carbon/icons/es/stop--filled/16.js";
+import stopFilledAlt from "@carbon/icons/es/stop--filled--alt/16.js";
 import branch from "@carbon/icons/es/branch/16.js";
 import commit from "@carbon/icons/es/commit/16.js";
 import plug from "@carbon/icons/es/plug/16.js";
@@ -164,6 +165,7 @@ const icons = {
   "document--view": documentView,
   "renew": renew,
   "stop--filled": stopFilled,
+  "stop--filled--alt": stopFilledAlt,
   "branch": branch,
   "commit": commit,
   "plug": plug,

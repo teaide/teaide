@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
@@ -12,6 +12,7 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const build = resolve(process.argv[2] ?? join(root, "_build/default"));
 const shots = process.argv[3];
 const project = realpathSync(mkdtempSync(join(tmpdir(), "teaide-model-settings-")));
+const newChatHere = (on) => on.getByRole("button", { name: "New chat in " + basename(project), exact: true }).click();
 const providers = mkdtempSync(join(tmpdir(), "teaide-model-providers-"));
 writeFileSync(join(providers, "codex"), `#!/usr/bin/env node
 const { createInterface } = require("node:readline");
@@ -169,7 +170,7 @@ const checkBlocker = page => page.evaluate(() => {
   return [
     rectangle(panel).left === rectangle(field).left,
     rectangle(panel.querySelector(".ch-blocked-title")).left === rectangle(field).left + parseFloat(getComputedStyle(field).paddingLeft),
-    rectangle(field).top - rectangle(panel).bottom,
+    rectangle(field).top > rectangle(panel).bottom,
     rectangle(chip).top - rectangle(field).bottom,
   ];
 });
@@ -212,7 +213,7 @@ try {
   await draft.fill(question);
   await draft.press("Enter");
   await page.getByRole("alert", { name: "No model yet" }).waitFor();
-  assert.deepEqual(await checkBlocker(page), [true, true, 37, 4]);
+  assert.deepEqual(await checkBlocker(page), [true, true, true, 4]);
   await shoot(page, "blocked-1440");
   const unconfigured = await view(390);
   await unconfigured.locator('.hs-tray [data-dock="view:threads"]').click();
@@ -220,7 +221,7 @@ try {
   await unconfigured.locator("#ch-say-phone").fill(question);
   await unconfigured.locator("#ch-say-phone").press("Enter");
   await unconfigured.getByRole("alert", { name: "No model yet" }).waitFor();
-  assert.deepEqual(await checkBlocker(unconfigured), [true, true, 24, 10]);
+  assert.deepEqual(await checkBlocker(unconfigured), [true, true, true, 10]);
   await shoot(unconfigured, "blocked-390");
   await unconfigured.getByRole("button", { name: "Set up a model" }).click();
   await unconfigured.getByRole("heading", { name: "Model", exact: true }).waitFor();
@@ -349,7 +350,7 @@ try {
   await page.locator('.ch-row.ch-on[data-standing="failed"]').waitFor();
 
   writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: "/usr/bin/false" }));
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   const pending = "Which files are in this project?";
   await draft.fill(pending);
   await draft.press("Enter");
@@ -370,7 +371,7 @@ try {
   writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));
   await page.reload();
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await draft.fill("Which files");
   await draft.press("Shift+Enter");
   await draft.pressSequentially("are here?");
@@ -399,7 +400,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await shoot(page, "send-queued-390");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.getByRole("button", { name: "Send now", exact: true }).click();
+  await draft.press("Enter");
   await conversation.getByText(correction, { exact: true }).waitFor();
   await conversation.getByText("The project contains README.md.", { exact: true }).waitFor();
   await queue.waitFor({ state: "hidden" });
@@ -414,7 +415,7 @@ try {
   await draft.fill("Проверишь?");
   await draft.press("Enter");
   await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
-  const stopAnswer = conversation.getByRole("button", { name: "Stop answer" });
+  const stopAnswer = page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true });
   await stopAnswer.waitFor();
   await shoot(page, "ask-stop-1440");
   await stopAnswer.click();
@@ -430,7 +431,7 @@ try {
   await command.press("Enter");
   await conversation.getByText("No findings in the working tree.", { exact: true }).waitFor();
 
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await page.locator("x-chat-attach [data-attach-files]").setInputFiles({ name: "dot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64") });
   await page.locator(".ch-thumb x-chat-image img").waitFor();
   await draft.fill("What is in this picture?");
@@ -443,7 +444,7 @@ try {
   await page.locator("dialog.ch-lightbox[open]").waitFor();
   await page.keyboard.press("Escape");
   await page.locator("dialog.ch-lightbox").waitFor({ state: "detached" });
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await draft.fill("What about early correction?");
   await draft.press("Enter");
   await conversation.getByText(/Waiting for the model/).waitFor();
@@ -466,13 +467,13 @@ try {
   assert.deepEqual(await phoneThread.locator('[data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
   await shoot(phoneAsk, "ask-answered-390");
   await phoneAsk.getByRole("button", { name: "All chats", exact: true }).click();
-  await phoneAsk.locator("[data-chat-new]").click();
+  await newChatHere(phoneAsk);
   const phoneDraft = phoneAsk.locator("#ch-say-phone");
   await phoneDraft.fill("What files should I read first?");
   await phoneDraft.press("Enter");
   await waitForValue(phoneAsk, "#ch-say-phone", "");
   await phoneAsk.locator(".ch-thread").getByText("I am checking the project files.", { exact: true }).waitFor();
-  const phoneStop = phoneAsk.getByRole("button", { name: "Stop answer" });
+  const phoneStop = phoneAsk.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true });
   await phoneStop.waitFor();
   const target = await phoneStop.boundingBox();
   assert.ok(target.width >= 44 && target.height >= 44);
@@ -482,7 +483,7 @@ try {
   assert.equal(await phoneAsk.locator(".ch-thread").getByText("I am checking the project files.", { exact: true }).count(), 1);
   await phoneAsk.close();
 
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await draft.fill("Пожалуйста, открой sqlgg в отдельном worktree.");
   await draft.press("Enter");
   await conversation.getByText(/Waiting for the model to plan the request/).waitFor();

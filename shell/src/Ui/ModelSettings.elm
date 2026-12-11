@@ -258,8 +258,37 @@ label choice =
 
                 ReplayModel _ ->
                     "Replay"
+
+        capital word =
+            String.toUpper (String.left 1 word) ++ String.dropLeft 1 word
+
+        number part =
+            not (String.isEmpty part) && String.all Char.isDigit part
+
+        spoken =
+            case String.split "-" (Maybe.withDefault name_ (List.head (String.split "[" name_))) of
+                [ word ] ->
+                    if String.all Char.isAlpha word && List.member (provider choice) [ Claude, Anthropic ] then
+                        Maybe.withDefault ("Claude " ++ capital word) (List.head (List.filter (String.contains (" " ++ capital word ++ " ")) (List.map Tuple.second (models Claude))))
+
+                    else
+                        name_
+
+                "claude" :: kind :: major :: rest ->
+                    if String.all Char.isAlpha kind && number major then
+                        "Claude "
+                            ++ capital kind
+                            ++ " "
+                            ++ major
+                            ++ Maybe.withDefault "" (Maybe.andThen (\minor -> if number minor && String.length minor <= 2 then Just ("." ++ minor) else Nothing) (List.head rest))
+
+                    else
+                        name_
+
+                _ ->
+                    name_
     in
-    Maybe.withDefault name_ (List.head (List.filterMap (\( key, words ) -> if key == name_ then Just words else Nothing) (models (provider choice))))
+    Maybe.withDefault spoken (List.head (List.filterMap (\( key, words ) -> if key == name_ then Just words else Nothing) (models (provider choice))))
 
 
 named : String -> ConfiguredModel -> ConfiguredModel
@@ -434,16 +463,22 @@ chip event origin session model anchor =
                 Nothing ->
                     Ui.Os.glyph "bot"
 
-        scope =
+        trail =
             case ( origin, choice, defaultLabel model ) of
                 ( FromChats, Just _, _ ) ->
-                    [ Html.span [ class "ms-scope" ] [ Html.text "This chat" ] ]
+                    [ Html.span [ class "ms-scope hs-sr" ] [ Html.text "This chat" ] ]
 
                 ( FromChats, Nothing, Just _ ) ->
-                    [ Html.span [ class "ms-scope" ] [ Html.text "Project default" ] ]
+                    [ Html.span [ class "ms-scope hs-sr" ] [ Html.text "Project default" ] ]
 
-                _ ->
+                ( FromChats, Nothing, Nothing ) ->
                     []
+
+                ( FromHome, _, _ ) ->
+                    [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "›" ] ]
+
+                ( FromCommands, _, _ ) ->
+                    [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "⌄" ] ]
     in
     Html.button
         [ type_ "button"
@@ -451,7 +486,7 @@ chip event origin session model anchor =
         , id anchor
         , onClick (event (if origin == FromHome then Open FromHome else PickIn session))
         ]
-        ([ mark, Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
+        ([ mark, Html.text title ] ++ trail)
 
 
 form : (Event -> msg) -> Model -> Html msg

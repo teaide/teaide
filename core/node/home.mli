@@ -14,3 +14,4 @@ val bundles : t -> string
 
 val launcher : t -> string
 val general : t -> string
+val readied : t -> string -> string option

@@ -135,7 +135,8 @@ let configure ~project choice key =
           let retained =
             List.filter (fun (key, _) -> not (List.mem key [ "profiles"; "provider"; "model"; "command"; "args"; "output"; "effort"; "script" ])) existing
           in
-          Result.map (fun () -> settings ~project) (write path (Yojson.Safe.pretty_to_string (`Assoc (managed @ retained)) ^ "\n"))))
+          Result.map (fun () -> settings ~project)
+            (Trust.rewrite ~project (fun () -> write path (Yojson.Safe.pretty_to_string (`Assoc (managed @ retained)) ^ "\n")))))
 
 let session_key = function
   | Goal_session { goal = Goal_id goal } -> "goal:" ^ goal
@@ -145,23 +146,24 @@ let choice ~project session =
   let path = local_file ~project "chats.json" in
   Option.bind (read path) (fun json -> Result.to_option (configured_model_of_json (Yojson.Safe.Util.member (session_key session) json)))
 
-let choose ~project session selection =
+let record ~project session selected =
   let path = local_file ~project "chats.json" in
-  let choices = match read path with Some (`Assoc rows) -> rows | _ -> [] in
-  let allowed =
-    match selection with
-    | None -> Some (List.remove_assoc (session_key session) choices)
-    | Some profile ->
-        Option.map
-          (fun configured ->
-            let selected = match (configured, profile) with
-              | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
-              | Replay_model _, Replay_model _ -> configured
-              | _ -> profile
-            in
-            (session_key session, configured_model_to_json selected) :: List.remove_assoc (session_key session) choices)
-          (List.find_opt (fun configured -> provider configured = provider profile) (settings ~project).profiles)
-  in
-  match allowed with
-  | None -> Error "Configure this provider in project model settings first."
-  | Some rows -> write path (Yojson.Safe.pretty_to_string (`Assoc rows) ^ "\n")
+  let others = match read path with Some (`Assoc rows) -> List.remove_assoc (session_key session) rows | _ -> [] in
+  write path
+    (Yojson.Safe.pretty_to_string
+       (`Assoc (Option.fold ~none:others ~some:(fun selected -> (session_key session, configured_model_to_json selected) :: others) selected))
+    ^ "\n")
+
+let choose ~project session selection =
+  match selection with
+  | None -> record ~project session None
+  | Some profile ->
+      Option.fold ~none:(Error "Configure this provider in project model settings first.")
+        ~some:(fun configured ->
+          record ~project session
+            (Some
+               (match (configured, profile) with
+               | Codex_model { effort; _ }, Codex_model { model; _ } -> Codex_model { model; effort }
+               | Replay_model _, Replay_model _ -> configured
+               | _ -> profile)))
+        (List.find_opt (fun configured -> provider configured = provider profile) (settings ~project).profiles)
