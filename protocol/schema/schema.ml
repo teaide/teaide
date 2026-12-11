@@ -558,6 +558,15 @@ let protocol =
             ];
         };
         { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
+        { name = "turn_capability"; cases = [ named "web" "capability_web" [] ] };
+        {
+          name = "capability_reply";
+          cases = [ named "once" "capability_once" []; named "always" "capability_always" []; named "not_now" "capability_not_now" [] ];
+        };
+        {
+          name = "capability_asker";
+          cases = [ named "agent" "asked_by_agent" [ field "agent" (Id "agent") ]; named "question" "asked_by_question" [ field "question" (Id "question") ] ];
+        };
         { name = "new_chat_place"; cases = [ named "unfiled" "new_unfiled" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
         {
           name = "place_change";
@@ -603,6 +612,7 @@ let protocol =
             [
               named "needs_you" "chat_needs_you" [ field "decision" (Id "decision"); field "question" String; field "options" (List String) ];
               named "needs_run" "chat_needs_run" [ field "ask" (Id "decision"); field "commands" (List String); field "folder" String ];
+              named "needs_capability" "chat_needs_capability" [ field "ask" (Id "decision"); field "capability" (Variant "turn_capability"); field "why" String ];
               named "working" "chat_working" [ field "step" (Option String); field "question" (Option (Id "question")); field "goal" (Option (Id "goal")) ];
               named "done" "chat_done" [];
               named "failed" "chat_failed" [];
@@ -639,6 +649,8 @@ let protocol =
               named "looked" "action_looked" [ field "name" String; field "within" (List String); field "found" (List String) ];
               named "listed" "action_listed" [ field "path" String; field "folders" Int ];
               named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
+              named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
+              named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
             ];
         };
         {
@@ -1482,6 +1494,11 @@ let protocol =
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "run.asked"; fields = [ field "ask" (Id "decision"); field "agent" (Id "agent"); field "commands" (List String); field "folder" String ] };
         { kind = "run.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
+        {
+          kind = "capability.asked";
+          fields = [ field "ask" (Id "decision"); field "asker" (Variant "capability_asker"); field "capability" (Variant "turn_capability"); field "why" String ];
+        };
+        { kind = "capability.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
         { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
         { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
@@ -1652,6 +1669,7 @@ let protocol =
         { kind = "trust.grant"; fields = [ field "runs" (List String) ] };
         { kind = "trust.review"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "run.answer"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
+        { kind = "capability.answer"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "capability_reply") ] };
         { kind = "evidence.export"; fields = [ field "scope" (Variant "evidence_scope") ] };
       ];
     replies =

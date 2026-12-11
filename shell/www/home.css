@@ -404,7 +404,7 @@
   .ch-say { inline-size: 100%; block-size: 44px; padding: 0 14px; font-size: 16px; }
   .ch-decision, .ch-blocked { border-radius: 20px; }
   .ch-decision-question { font-size: 16px; line-height: 24px; }
-  .ch-decision-actions :is(.hs-primary, .hs-secondary) { flex: 1; block-size: 48px; padding: 0 8px; font-size: 15px; text-align: center; }
+  .ch-decision-actions :is(.hs-primary, .hs-secondary) { flex: 1 1 auto; block-size: 48px; padding: 0 8px; font-size: 15px; text-align: center; }
   .ch-made { flex-wrap: wrap; gap: 12px; }
   .ch-made-text { flex: 1 1 120px; }
   .ch-pin { flex: 1 0 100%; block-size: 44px; }

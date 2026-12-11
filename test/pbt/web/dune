@@ -1,0 +1,3 @@
+(test
+ (name pbt_web)
+ (libraries pbt capability web unix yojson qcheck-core))

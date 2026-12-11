@@ -284,6 +284,10 @@ let () =
             (Node.Served.host hub ~project:root_dir ~room);
           Result.iter_error
             (fun (`Hub problem) ->
+              prerr_endline ("teaide: the web integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Web.host hub (Web.backend ()));
+          Result.iter_error
+            (fun (`Hub problem) ->
               prerr_endline ("teaide: the machines integrations did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Machines.Registry.host machines hub);
           Result.iter_error
@@ -467,7 +471,7 @@ let () =
               let ready =
                 List.find_map (fun (item : Chats.Delivery.message) ->
                     match Converse.chat_state converse item.chat with
-                    | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _) -> None
+                    | Some (Chat_working _ | Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _) -> None
                     | Some (Chat_done | Chat_failed | Chat_idle) -> Some (`Send item)
                     | None -> Some (`Gone item.number)) pending
               in

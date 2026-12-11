@@ -189,6 +189,17 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       | Open () -> append (Run_answered { ask; answer })
       | Closed Settled -> problem (Decision_settled { decision = ask })
       | Closed Missing -> problem (Decision_not_found { decision = ask }))
+  | Capability_answer { ask; answer } -> (
+      match
+        pending
+          (function Protocol.Capability_asked asked when asked.ask = ask -> Some () | _ -> None)
+          (function
+            | Protocol.Capability_answered answered when answered.ask = ask -> `Settles
+            | _ -> `Other)
+      with
+      | Open () -> append (Capability_answered { ask; answer })
+      | Closed Settled -> problem (Decision_settled { decision = ask })
+      | Closed Missing -> problem (Decision_not_found { decision = ask }))
   | Widget_drop { widget } -> elsewhere.widget_drop ~widget
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply

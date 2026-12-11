@@ -1,0 +1,76 @@
+(** A capability a turn may lack and ask the person for while it works, from TeaIDE's catalogue. A turn reaches only
+    what its place (a project, or General) remembers and what the person allowed in it; every other tool of the
+    catalogue answers that it needs asking for. *)
+
+type t = Web  (** Searching the web and reading its pages. *)
+
+val catalogue : t list
+val name : t -> string
+val of_protocol : Protocol.turn_capability -> t
+val to_protocol : t -> Protocol.turn_capability
+
+(** A web address a turn may read: http or https, with a host. *)
+module Url : sig
+  type t
+
+  val of_string : string -> t option
+  val to_string : t -> string
+  val shown : t -> string
+end
+
+(** A tool that needs a capability, its arguments read. *)
+type tool = Search of string  (** A web search for these words. *) | Fetch of Url.t  (** One page read as text. *)
+
+val needs : tool -> t
+
+(** A call of the model that concerns a capability: asking for one, or using a tool that needs one. *)
+type call = Request of { capability : t; why : string } | Use of tool
+
+(** Why a call is not a capability call TeaIDE can act on. *)
+type error =
+  | Not_a_capability_call  (** A tool of another integration. *)
+  | Unknown_capability of string
+  | Missing of string  (** An argument the tool needs. *)
+  | Not_a_url of string
+
+val read : integration:string -> tool:string -> Yojson.Safe.t -> (call, error) result
+
+(** What the person answered when a turn asked. *)
+type reply =
+  | Once  (** For the rest of this turn. *)
+  | Always_here  (** For this turn and every later one in the same place. *)
+  | Refused  (** Not now: the turn goes on without it. *)
+
+val reply_of_protocol : Protocol.capability_reply -> reply
+val reply_to_protocol : reply -> Protocol.capability_reply
+
+(** What one turn may reach: what its place remembers, and what the person answered in it. *)
+type standing
+
+val standing : remembered:t list -> standing
+val answered : standing -> t -> reply -> standing
+
+(** Why a tool does not run now. *)
+type refusal = Not_requested of t | Put_off of t
+
+(** A tool the turn may run; holding one is the evidence that it may. *)
+type allowed
+
+val reach : standing -> tool -> (allowed, refusal) result
+val allowed : allowed -> tool
+
+(** What a request needs: the person's answer, or nothing more because the turn already has it or was told no. *)
+type asking = Granted_already | Refused_already | Ask
+
+val requested : standing -> t -> asking
+
+val explained : refusal -> string
+
+(** Capabilities the person always allows, per place (a project's key or General's), in [capabilities.json] of their
+    TeaIDE config, mode 0600. *)
+module Remembered : sig
+  type error = Unwritable of { path : string; report : string }
+
+  val read : place:string -> t list
+  val keep : place:string -> t -> (unit, [> `Capability of error ]) result
+end

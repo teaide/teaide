@@ -1,0 +1,4 @@
+(library
+ (name web)
+ (public_name teaide.web)
+ (libraries capability integration teagent.api yojson lwt lwt.unix unix))

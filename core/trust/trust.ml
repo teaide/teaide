@@ -23,15 +23,13 @@ let shown words =
          | word -> Filename.quote word)
        words)
 
-let record () =
-  let home = Option.value (Sys.getenv_opt "HOME") ~default:"." in
-  let config =
-    match (Sys.getenv_opt "TEAIDE_CONFIG", Sys.getenv_opt "XDG_CONFIG_HOME") with
-    | Some config, _ when config <> "" -> config
-    | _, Some config when config <> "" -> Filename.concat config "teaide"
-    | _ -> List.fold_left Filename.concat home [ ".config"; "teaide" ]
-  in
-  Filename.concat config "trust.json"
+let config () =
+  match (Sys.getenv_opt "TEAIDE_CONFIG", Sys.getenv_opt "XDG_CONFIG_HOME") with
+  | Some config, _ when config <> "" -> config
+  | _, Some config when config <> "" -> Filename.concat config "teaide"
+  | _ -> List.fold_left Filename.concat (Option.value (Sys.getenv_opt "HOME") ~default:".") [ ".config"; "teaide" ]
+
+let record () = Filename.concat (config ()) "trust.json"
 
 let folders = [ "_opam"; ".venv" ]
 let read file = match In_channel.with_open_bin file In_channel.input_all with text -> Some text | exception Sys_error _ -> None
