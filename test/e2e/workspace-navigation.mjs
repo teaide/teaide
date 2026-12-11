@@ -76,7 +76,7 @@ writeFileSync(join(unregistered, ".teaide", "model.json"), JSON.stringify({ prov
 
 let browser;
 try {
-  const openedTarget = JSON.parse(invoke(["open", target, "--json"])).project.url;
+  invoke(["open", target, "--json"]);
   const openedSource = JSON.parse(invoke(["open", source, "--json"])).project.url;
   const sourceUrl = new URL(openedSource);
   sourceUrl.searchParams.set("workspace", "home");
@@ -94,29 +94,36 @@ try {
   await page.locator(".ch-thread").getByText("Checking the local workspace registry.", { exact: true }).waitFor();
   assert.equal(await page.getByRole("button", { name: "Stop request", exact: true }).isVisible(), true);
   await message.fill(draft);
-  await page.waitForURL(url => url.origin === new URL(openedTarget).origin && url.searchParams.get("from-chat") === "1", { timeout: 30000 });
-  await message.waitFor();
+  const opened = page.locator(".ch-thread [data-opened]");
+  await opened.waitFor({ timeout: 30000 });
+  assert.equal(new URL(page.url()).origin, sourceUrl.origin);
+  assert.match(await page.locator(".ch-thread").innerText(), /Opened destination/);
+  assert.match(await opened.innerText(), /destination is open in this window/);
+  assert.equal(await message.inputValue(), draft);
+  assert.equal(await page.locator(".ch-list section h2 strong").filter({ hasText: /^destination$/ }).count(), 1);
+  if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-opened-1440.png") });
+  await opened.getByRole("button", { name: "New chat in destination", exact: true }).click();
   assert.equal(await message.inputValue(), "");
   await page.locator(".ch-thread").getByText(/Opened destination/).waitFor();
   assert.match(await page.locator(".ch-title .ch-workspace").innerText(), /destination/);
   assert.equal(await page.getByRole("button", { name: "Back to chat", exact: true }).count(), 1);
   if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-open-1440.png") });
   await page.getByRole("button", { name: "Back to chat", exact: true }).click();
-  await page.waitForURL(url => url.origin === sourceUrl.origin);
   await message.waitFor();
   assert.equal(await message.inputValue(), draft);
+  assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   const events = readFileSync(join(source, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
   assert.ok(events.some(event => event.kind === "agent.step" && event.payload.description === "Looking for destination"));
   assert.equal(events.some(event => event.kind === "widget.made"), false);
-  console.log("A registered project opens in Chats and Back restores the source chat and draft.");
+  console.log("A registered project opens in this window's list and Back restores the source chat and draft.");
 
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
   await message.press("Enter");
-  await page.waitForURL(url => url.origin === new URL(openedTarget).origin && url.searchParams.get("from-chat") === "1", { timeout: 30000 });
-  await page.getByRole("button", { name: "Back to chat", exact: true }).click();
-  await page.waitForURL(url => url.origin === sourceUrl.origin);
+  await page.locator(".ch-thread [data-opened]").waitFor({ timeout: 30000 });
+  await page.locator(".ch-thread [data-opened]").getByRole("button", { name: /^Stay in / }).click();
+  assert.equal(await page.locator(".ch-thread [data-opened]").count(), 0);
 
   await page.locator("[data-chat-new]").click();
   await message.fill(editRequest);
@@ -162,17 +169,14 @@ try {
   const openDirect = "открой destination поект";
   await message.fill(openDirect);
   await message.press("Enter");
-  await page.waitForURL(url => url.origin === new URL(openedTarget).origin && url.searchParams.get("from-chat") === "1");
-  await page.getByRole("button", { name: "Back to chat", exact: true }).click();
-  await page.waitForURL(url => url.origin === sourceUrl.origin);
+  await page.locator(".ch-thread [data-opened]").waitFor({ timeout: 30000 });
   await page.locator(".ch-thread").getByText(openDirect, { exact: true }).waitFor();
   const openUnregistered = "открой проект unregistered";
   await message.fill(openUnregistered);
   await message.press("Enter");
-  await page.waitForURL(url => url.origin !== sourceUrl.origin && url.searchParams.get("from-chat") === "1");
-  await page.locator(".ch-thread").getByText(/Opened unregistered/).waitFor();
-  await page.getByRole("button", { name: "Back to chat", exact: true }).click();
-  await page.waitForURL(url => url.origin === sourceUrl.origin);
+  await page.locator(".ch-thread").getByText(/Opened unregistered/).waitFor({ timeout: 30000 });
+  await page.locator(".ch-list section h2 strong").filter({ hasText: /^unregistered$/ }).waitFor({ timeout: 20000 });
+  assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   await page.locator(".ch-thread").getByText(openUnregistered, { exact: true }).waitFor();
   await message.fill("открой проект puppetx");
   await message.press("Enter");
@@ -185,7 +189,7 @@ try {
     assert.ok(directEvents.some(event => event.kind === "workspace.suggested" && event.payload.goal === goal));
     assert.ok(!directEvents.some(event => event.kind === "agent.spawned" && event.payload.goal === goal));
   }
-  console.log("Explicit requests open registered and unregistered repositories without starting an agent.");
+  console.log("Explicit requests open registered and unregistered repositories in this window without starting an agent.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}
