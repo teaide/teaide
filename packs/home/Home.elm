@@ -11,7 +11,6 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Layer
 import Live
-import Tests
 import Widget exposing (TileSize(..))
 
 
@@ -21,7 +20,6 @@ type alias Model =
     , decisions : List Bus.Decision
     , goals : List Bus.Goal
     , checkout : Checkout
-    , tests : Testing
     , core : Layer.Core
     }
 
@@ -41,22 +39,12 @@ type Upstream
     | Gone String
 
 
-{-| The project's last test run, if any: still running, or finished with its counts.
--}
-type Testing
-    = Unlisted
-    | NeverRan
-    | Running { passed : Int, failed : Int }
-    | Finished { passed : Int, failed : Int, skipped : Int }
-
-
 type Msg
     = GotWidgets (List Bus.Hosted)
     | GotBudget Bus.Budget
     | GotDecisions (List Bus.Decision)
     | GotGoals (List Bus.Goal)
     | GotStatus Decode.Value
-    | GotRuns Decode.Value
     | GotCore Layer.Core
 
 
@@ -67,7 +55,7 @@ main =
 
 starter : Layer.Base Model Msg
 starter =
-    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], goals = [], checkout = Unread, tests = Unlisted, core = Layer.unknown }, Cmd.none )
+    { init = ( { widgets = [], budget = { tokens = 0, running = 0, waiting = 0 }, decisions = [], goals = [], checkout = Unread, core = Layer.unknown }, Cmd.none )
     , update = update
     , desktop = desktop
     , facts =
@@ -90,7 +78,6 @@ starter =
                 , Bus.on Bus.decisions GotDecisions
                 , Bus.on Bus.goals GotGoals
                 , Git.gitStatusFeed (Encode.object []) GotStatus
-                , Tests.testsRunsFeed (Encode.object []) GotRuns
                 , Layer.listen GotCore
                 ]
     }
@@ -137,27 +124,6 @@ update msg model =
                         (Decode.oneOf [ Decode.field "files" (Decode.list (Decode.field "path" Decode.string)), Decode.succeed [] ])
             in
             ( { model | checkout = Result.withDefault model.checkout (Decode.decodeValue read value) }, Cmd.none )
-
-        GotRuns value ->
-            let
-                run =
-                    Decode.map4
-                        (\state passed failed skipped ->
-                            if state == "running" || state == "watching" then
-                                Running { passed = passed, failed = failed }
-
-                            else
-                                Finished { passed = passed, failed = failed, skipped = skipped }
-                        )
-                        (Decode.field "state" Decode.string)
-                        (Decode.field "passed" Decode.int)
-                        (Decode.field "failed" Decode.int)
-                        (Decode.oneOf [ Decode.field "skipped" Decode.int, Decode.succeed 0 ])
-
-                read =
-                    Decode.field "runs" (Decode.map (Maybe.withDefault NeverRan << List.head) (Decode.list run))
-            in
-            ( { model | tests = Result.withDefault model.tests (Decode.decodeValue read value) }, Cmd.none )
 
 
 desktop : Layer.Context -> Model -> Desktop.Desktop Msg
@@ -305,54 +271,6 @@ desktop context model =
                             )
                         )
 
-        testing =
-            let
-                counts passed failed =
-                    [ Widget.tonedStat
-                        (if failed > 0 then
-                            Widget.Danger
-
-                         else
-                            Widget.Normal
-                        )
-                        "failed"
-                        (String.fromInt failed)
-                    , Widget.stat "passed" (String.fromInt passed)
-                    ]
-
-                said =
-                    case model.tests of
-                        Unlisted ->
-                            [ Widget.label "Tests", Widget.skeleton 1 ]
-
-                        NeverRan ->
-                            [ Widget.label "No test run yet", Widget.muted "Runs from the terminal show here" ]
-
-                        Running run ->
-                            counts run.passed run.failed ++ [ Widget.muted "Running…" ]
-
-                        Finished run ->
-                            counts run.passed run.failed
-                                ++ [ Widget.muted
-                                        (if run.failed > 0 then
-                                            "Last run failed"
-
-                                         else if run.skipped > 0 then
-                                            "Last run passed · " ++ String.fromInt run.skipped ++ " skipped"
-
-                                         else
-                                            "Last run passed"
-                                        )
-                                   ]
-            in
-            Drawn
-                (Widget.liveTile
-                    { badge = Nothing
-                    , faces = [ ( Medium, [ Widget.column said ] ), ( Wide, [ Widget.column said ] ), ( Large, [ Widget.column said ] ) ]
-                    }
-                    (Widget.column (Widget.paneBar [ Widget.iconButton Widget.TerminalIcon "Open the terminal" (Show "terminal") ] :: said))
-                )
-
         views =
             [ view "explorer" "Editor" Widget.FolderIcon (WidgetNamed "IdeExplorer")
             , view "search" "Search" Widget.SearchIcon (shipped [ "Search" ] "IdeSearch")
@@ -377,7 +295,7 @@ desktop context model =
             , view "problems" "Problems" Widget.FailureIcon (System Problems)
             , view "outline" "Outline" Widget.ListIcon (System Outline)
             , view "debug" "Run and debug" Widget.DebugIcon (shipped [ "Debugger" ] "IdeDebugger")
-            , view "tests" "Tests" Widget.TestIcon (Maybe.withDefault testing (Maybe.map WidgetNamed (List.head (List.filter has [ "TestExplorer", "TestRunner" ]))))
+            , view "tests" "Tests" Widget.TestIcon (shipped [ "TestExplorer", "TestRunner" ] "HomeTests")
             , view "output" "Output" Widget.ListIcon (widgetOr [ "DevServer", "Build", "Requests" ] "No output" "The dev server's or the build's output shows here.")
             , view "timeline" "Timeline" Widget.HistoryIcon (shipped [ "Timeline" ] "IdeTimeline")
             , view "widgets" "Widgets" Widget.DashboardIcon (WidgetNamed "IdeWidgets")
