@@ -301,7 +301,6 @@ let clipped text limit =
     String.sub text 0 (boundary limit) ^ "…"
 
 let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) list) =
-  let lower = String.lowercase_ascii (module_name config.name) in
   let described ((tool : Client.tool), example) =
     let open Yojson.Safe.Util in
     let required = List.filter_map to_string_option (Option.value ~default:[] (to_option to_list (member "required" tool.schema))) in
@@ -337,7 +336,7 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
   let functions =
     List.concat_map
       (fun (((tool : Client.tool), _) as described_tool) ->
-        let name = function_name tool.name and call = lower ^ "." ^ tool.name in
+        let name = function_name tool.name and call = Surface.call_name ~module_name:(module_name config.name) tool.name in
         let action =
           Printf.sprintf "{-| %s\n-}\n%s : Encode.Value -> Task String Decode.Value\n%s arguments =\n    Elm.Kernel.Agent.call %S arguments\n"
             (described described_tool) name name call
@@ -372,7 +371,7 @@ let generated (config : Config.t) (tools : (Client.tool * Yojson.Safe.t option) 
     ~calls:
       (List.map
          (fun ((tool : Client.tool), _) ->
-           ( lower ^ "." ^ tool.name,
+           ( Surface.call_name ~module_name:(module_name config.name) tool.name,
              match tool.access with
              | Reads -> Value.Pure
              | Changes -> Value.Irreversible { question = config.name ^ ": " ^ tool.name; declined = Value.V_string "The person did not allow the call." } ))
@@ -965,6 +964,15 @@ let apis t =
       | Ready { service = Rest api; _ } -> Some (Openapi.api api)
       | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _ -> None)
     t.entries
+
+let surface t ~skipped =
+  Surface.of_integrations
+    (List.filter_map
+       (fun entry ->
+         match (List.mem entry.config.name skipped, entry.link) with
+         | false, Ready { service = Mcp { tools; _ } | Core { tools; _ }; _ } -> Some (module_name entry.config.name, tools)
+         | true, _ | false, (Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _) -> None)
+       t.entries)
 
 let untrusted t =
   List.concat_map
