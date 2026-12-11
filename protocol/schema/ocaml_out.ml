@@ -34,7 +34,9 @@ let fields_type (fields : Schema.field list) =
   String.concat "; " (List.map (fun (field : Schema.field) -> field.name ^ " : " ^ ty field.ty) fields)
 
 let constructor (message : Schema.message) =
-  Printf.sprintf "  | %s of { %s }" (Names.ocaml_constructor message.kind) (fields_type message.fields)
+  match message.fields with
+  | [] -> Printf.sprintf "  | %s" (Names.ocaml_constructor message.kind)
+  | fields -> Printf.sprintf "  | %s of { %s }" (Names.ocaml_constructor message.kind) (fields_type fields)
 
 let case_constructor (case : Schema.case) = String.capitalize_ascii case.constructor
 
@@ -137,9 +139,11 @@ let to_json name (messages : Schema.message list) =
     (String.concat "\n"
        (List.map
           (fun (message : Schema.message) ->
-            Printf.sprintf "  | %s { %s } ->\n      (%S, `Assoc [ %s ])"
+            Printf.sprintf "  | %s%s ->\n      (%S, `Assoc [ %s ])"
               (Names.ocaml_constructor message.kind)
-              (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) message.fields))
+              (match message.fields with
+              | [] -> ""
+              | fields -> Printf.sprintf " { %s }" (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields)))
               message.kind
               (String.concat "; "
                  (List.map
@@ -157,11 +161,14 @@ let bound (fields : Schema.field list) build =
 
 let of_json name (messages : Schema.message list) =
   let case (message : Schema.message) =
-    Printf.sprintf "  | %S, `Assoc fields ->\n      %s" message.kind
-      (bound message.fields
-         (Printf.sprintf "Ok (%s { %s })"
-            (Names.ocaml_constructor message.kind)
-            (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) message.fields))))
+    match message.fields with
+    | [] -> Printf.sprintf "  | %S, `Assoc _ ->\n      Ok %s" message.kind (Names.ocaml_constructor message.kind)
+    | fields ->
+        Printf.sprintf "  | %S, `Assoc fields ->\n      %s" message.kind
+          (bound fields
+             (Printf.sprintf "Ok (%s { %s })"
+                (Names.ocaml_constructor message.kind)
+                (String.concat "; " (List.map (fun (field : Schema.field) -> field.name) fields))))
   in
   Printf.sprintf
     "let %s kind payload =\n  match (kind, payload) with\n%s\n  | kind, json when List.mem kind [ %s ] -> mismatch kind json\n  | kind, _ -> Error (`Protocol (Unknown_kind { kind }))\n"

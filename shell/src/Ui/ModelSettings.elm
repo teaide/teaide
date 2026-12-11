@@ -22,9 +22,23 @@ type Provider
     | Replay
 
 
+{-| A row of the provider list: a chat model's provider, or dictation.
+-}
+type Section
+    = Chatting Provider
+    | Dictating
+
+
+{-| What the settings panel edits: the project's chat model, or the cloud recogniser dictation uses (an empty base URL leaves dictation to the browser or this machine).
+-}
+type Panel
+    = ModelPanel
+    | DictationPanel { baseUrl : String, model : String }
+
+
 type Screen
     = Closed
-    | Settings { origin : Origin, choice : ConfiguredModel, key : String, phase : EditPhase }
+    | Settings { origin : Origin, choice : ConfiguredModel, key : String, phase : EditPhase, panel : Panel }
     | Picking SessionRef (Maybe String)
     | Quick { project : String, page : QuickPage, phase : EditPhase }
 
@@ -59,6 +73,7 @@ type Event
     | PickIn (Maybe SessionRef)
     | Close
     | ProviderPicked Provider
+    | DictationPicked
     | ModelPicked String
     | EffortPicked String
     | KeyEntered String
@@ -335,6 +350,7 @@ update event model =
                         , choice = Maybe.withDefault (baseline Codex) (Maybe.andThen .defaultChoice model.current)
                         , key = ""
                         , phase = Reading
+                        , panel = ModelPanel
                         }
               }
             , Just (Protocol.ModelSettings { session = Nothing })
@@ -358,6 +374,25 @@ update event model =
         ( Close, _ ) ->
             ( { model | screen = Closed }, Nothing )
 
+        ( DictationPicked, Settings edit ) ->
+            ( { model
+                | screen =
+                    Settings
+                        { edit
+                            | key = ""
+                            , phase = Drafting Nothing
+                            , panel =
+                                case Maybe.map .dictation model.current of
+                                    Just (Protocol.DictationCloud cloud) ->
+                                        DictationPanel { baseUrl = cloud.baseUrl, model = cloud.model }
+
+                                    _ ->
+                                        DictationPanel { baseUrl = "", model = "" }
+                        }
+              }
+            , Nothing
+            )
+
         ( ProviderPicked kind, Settings edit ) ->
             ( { model
                 | screen =
@@ -368,13 +403,19 @@ update event model =
                                     (Maybe.andThen (\current -> List.head (List.filter (\profile -> provider profile == kind) current.profiles)) model.current)
                             , key = ""
                             , phase = Drafting Nothing
+                            , panel = ModelPanel
                         }
               }
             , Nothing
             )
 
         ( ModelPicked name_, Settings edit ) ->
-            ( { model | screen = Settings { edit | choice = named name_ edit.choice, phase = Drafting Nothing } }, Nothing )
+            case edit.panel of
+                DictationPanel cloud ->
+                    ( { model | screen = Settings { edit | panel = DictationPanel { cloud | model = name_ }, phase = Drafting Nothing } }, Nothing )
+
+                ModelPanel ->
+                    ( { model | screen = Settings { edit | choice = named name_ edit.choice, phase = Drafting Nothing } }, Nothing )
 
         ( EffortPicked effort, Settings edit ) ->
             case edit.choice of
@@ -388,8 +429,11 @@ update event model =
             ( { model | screen = Settings { edit | key = key, phase = Drafting Nothing } }, Nothing )
 
         ( BaseUrlEntered url, Settings edit ) ->
-            case edit.choice of
-                OpenaiModel endpoint ->
+            case ( edit.panel, edit.choice ) of
+                ( DictationPanel cloud, _ ) ->
+                    ( { model | screen = Settings { edit | panel = DictationPanel { cloud | baseUrl = url }, phase = Drafting Nothing } }, Nothing )
+
+                ( ModelPanel, OpenaiModel endpoint ) ->
                     ( { model | screen = Settings { edit | choice = OpenaiModel { endpoint | baseUrl = url }, phase = Drafting Nothing } }, Nothing )
 
                 _ ->
@@ -405,7 +449,14 @@ update event model =
 
                 _ ->
                     ( { model | screen = Settings { edit | phase = Saving } }
-                    , Just (Protocol.ModelConfigure { choice = edit.choice, key = if String.isEmpty edit.key then Nothing else Just edit.key })
+                    , Just
+                        (case edit.panel of
+                            DictationPanel cloud ->
+                                Protocol.DictationConfigure { baseUrl = cloud.baseUrl, model = cloud.model, key = if String.isEmpty edit.key then Nothing else Just edit.key }
+
+                            ModelPanel ->
+                                Protocol.ModelConfigure { choice = edit.choice, key = if String.isEmpty edit.key then Nothing else Just edit.key }
+                        )
                     )
 
         ( Use session choice, Picking _ _ ) ->
@@ -526,6 +577,14 @@ form event model =
     case model.screen of
         Settings edit ->
             let
+                section =
+                    case edit.panel of
+                        DictationPanel _ ->
+                            Dictating
+
+                        ModelPanel ->
+                            Chatting kind
+
                 kind =
                     provider edit.choice
 
@@ -533,15 +592,16 @@ form event model =
                     edit.phase == Saving
 
                 providers =
-                    [ ( Codex, "Codex CLI", "Your ChatGPT sign-in" )
-                    , ( Claude, "Claude Code", "Your Claude sign-in" )
-                    , ( Anthropic, "Anthropic API", "Your API key" )
-                    , ( Compatible, "OpenAI-compatible", "Any endpoint, such as Qwen" )
-                    , ( Replay, "Replay", "Recorded replies" )
+                    [ ( Chatting Codex, "Codex CLI", "Your ChatGPT sign-in" )
+                    , ( Chatting Claude, "Claude Code", "Your Claude sign-in" )
+                    , ( Chatting Anthropic, "Anthropic API", "Your API key" )
+                    , ( Chatting Compatible, "OpenAI-compatible", "Any endpoint, such as Qwen" )
+                    , ( Chatting Replay, "Replay", "Recorded replies" )
+                    , ( Dictating, "Dictation", "Speech to text in the composer" )
                     ]
 
                 providerName =
-                    List.head (List.filterMap (\( candidate, title, _ ) -> if candidate == kind then Just title else Nothing) providers)
+                    List.head (List.filterMap (\( candidate, title, _ ) -> if candidate == section then Just title else Nothing) providers)
                         |> Maybe.withDefault ""
 
                 select key title kept options change =
@@ -559,7 +619,34 @@ form event model =
                         ]
 
                 toggle =
-                    case edit.choice of
+                    case ( edit.panel, edit.choice ) of
+                        ( DictationPanel cloud, _ ) ->
+                            [ Html.p [] [ Html.text "Dictation runs on this machine by default (Parakeet, else whisper.cpp). To send your voice to a cloud instead, name an OpenAI-compatible transcription endpoint, such as Groq or OpenAI; leave the base URL empty to stay on this machine." ]
+                            , typed "ms-base" "Base URL" "text" cloud.baseUrl "https://api.groq.com/openai/v1" BaseUrlEntered
+                            , typed "ms-model" "Model" "text" cloud.model "whisper-large-v3-turbo" ModelPicked
+                            , typed "ms-key"
+                                "API key"
+                                "password"
+                                edit.key
+                                (case Maybe.map .dictation model.current of
+                                    Just (Protocol.DictationCloud { key }) ->
+                                        if key == KeyAvailable then
+                                            "Key already set"
+
+                                        else
+                                            "Enter an API key"
+
+                                    _ ->
+                                        "Or set GROQ_API_KEY or OPENAI_API_KEY"
+                                )
+                                KeyEntered
+                            ]
+
+                        ( ModelPanel, _ ) ->
+                            panelFor edit.choice
+
+                panelFor choice =
+                    case choice of
                         CodexModel codex ->
                             [ Html.p [] [ Html.text "Uses the Codex CLI sign-in on the project’s machine." ]
                             , select "ms-model" "Model" codex.model (models kind) ModelPicked
@@ -638,7 +725,20 @@ form event model =
                                     :: List.map
                                         (\( candidate, title, description ) ->
                                             Html.label [ class "ms-provider" ]
-                                                [ Html.input [ type_ "radio", name "provider", checked (candidate == kind), on "change" (Decode.succeed (event (ProviderPicked candidate))) ] []
+                                                [ Html.input [ type_ "radio", name "provider", checked (candidate == section)
+                                                    , on "change"
+                                                        (Decode.succeed
+                                                            (event
+                                                                (case candidate of
+                                                                    Chatting picked ->
+                                                                        ProviderPicked picked
+
+                                                                    Dictating ->
+                                                                        DictationPicked
+                                                                )
+                                                            )
+                                                        )
+                                                     ] []
                                                 , Html.span [] [ Html.strong [] [ Html.text title ], Html.small [] [ Html.text description ] ]
                                                 ]
                                         )
@@ -658,7 +758,18 @@ form event model =
                         , Html.div [ class "ms-actions" ]
                             [ Html.button [ type_ "button", class "hs-secondary", onClick (event Close) ] [ Html.text "Cancel" ]
                             , Html.button [ type_ "submit", class "hs-primary", disabled saving ]
-                                [ Html.text (if saving then "Saving…" else "Save project default") ]
+                                [ Html.text
+                                    (case ( saving, edit.panel ) of
+                                        ( True, _ ) ->
+                                            "Saving…"
+
+                                        ( False, DictationPanel _ ) ->
+                                            "Save dictation"
+
+                                        ( False, ModelPanel ) ->
+                                            "Save project default"
+                                    )
+                                ]
                             ]
                         ]
                     ]

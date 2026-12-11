@@ -1449,7 +1449,10 @@ update msg model =
                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.placing change model.chats))
 
                 Chats.Wrote text ->
-                    ( { model | chats = Chats.wrote text model.chats }, Cmd.none )
+                    ( { model | chats = Chats.typed text model.chats }, Cmd.none )
+
+                Chats.Dictated told ->
+                    Tuple.mapBoth (\chats -> { model | chats = chats }) (Maybe.withDefault Cmd.none << Maybe.map send) (Chats.dictated told model.chats)
 
                 Chats.Attached upload ->
                     ( { model | chats = Chats.attached upload model.chats }, Cmd.none )
@@ -1968,6 +1971,12 @@ update msg model =
                 Protocol.ChatPlaceRefused placeRefused ->
                     ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
 
+                Protocol.DictationUnavailable _ ->
+                    ( { model | chats = Chats.unheard (problemText reply.problem) model.chats }, Cmd.none )
+
+                Protocol.DictationFailed _ ->
+                    ( { model | chats = Chats.unheard (problemText reply.problem) model.chats }, Cmd.none )
+
                 _ ->
                     case
                         Chats.refused
@@ -2373,6 +2382,12 @@ update msg model =
                 , Cmd.none
                 )
                 (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.trustAsked { runs = asked.runs, folder = Maybe.withDefault "" asked.folder } model.chats))
+
+        FromSocket (Received (Replied (Protocol.DictationOffered dictation))) ->
+            ( { model | chats = Chats.offered dictation.offer model.chats }, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.DictationHeard heard))) ->
+            ( { model | chats = Chats.transcribed heard model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ModelSettingsRead read))) ->
             ( { model | models = Ui.ModelSettings.changed read model.models }, Cmd.none )
@@ -8778,6 +8793,12 @@ problemText problem =
 
         Protocol.ChatPlaceRefused p ->
             p.report
+
+        Protocol.DictationUnavailable p ->
+            Chats.missingWords p.missing
+
+        Protocol.DictationFailed p ->
+            "Dictation failed: " ++ p.report
 
         Protocol.RelayRefused p ->
             p.report

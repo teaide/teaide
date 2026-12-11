@@ -37,9 +37,12 @@ let rec encoder : Schema.ty -> string -> string =
   | Json -> value
 
 let record (fields : Schema.field list) =
-  Printf.sprintf "{ %s }"
-    (String.concat ", "
-       (List.map (fun (field : Schema.field) -> Names.elm_field field.name ^ " : " ^ ty field.ty) fields))
+  match fields with
+  | [] -> "{}"
+  | fields ->
+      Printf.sprintf "{ %s }"
+        (String.concat ", "
+           (List.map (fun (field : Schema.field) -> Names.elm_field field.name ^ " : " ^ ty field.ty) fields))
 
 let custom name (messages : Schema.message list) extra =
   Printf.sprintf "type %s\n    = %s\n" name
@@ -57,7 +60,8 @@ let field_decoder (field : Schema.field) =
 let mapped indent build (fields : Schema.field list) =
   let count = List.length fields in
   let names = List.map (fun (field : Schema.field) -> Names.elm_field field.name) fields in
-  if count > 8 then
+  if count = 0 then Printf.sprintf "%sDecode.succeed (%s {})\n" indent build
+  else if count > 8 then
     Printf.sprintf "%s(Decode.succeed\n%s    (\\%s -> %s { %s })\n%s\n%s)\n" indent indent (String.concat " " names) build
       (String.concat ", " (List.map (fun name -> name ^ " = " ^ name) names))
       (String.concat "\n"

@@ -1,0 +1,4 @@
+(library
+ (name dictation)
+ (public_name teaide.dictation)
+ (libraries protocol trust base64 yojson lwt lwt.unix unix curl))

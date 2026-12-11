@@ -471,16 +471,17 @@ chatThreadDecoder =
         (Decode.field "history" chatHistoryDecoder)
 
 type alias ProjectModels =
-    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey }
+    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, dictation : DictationSetting }
 
 projectModelsDecoder : Decode.Decoder ProjectModels
 projectModelsDecoder =
-    Decode.map4
-        (\defaultLabel defaultChoice profiles anthropicKey ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey })
+    Decode.map5
+        (\defaultLabel defaultChoice profiles anthropicKey dictation ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey, dictation = dictation })
         (Decode.oneOf [ Decode.field "default_label" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         (Decode.oneOf [ Decode.field "default_choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
         (Decode.field "profiles" (Decode.list configuredModelDecoder))
         (Decode.field "anthropic_key" modelKeyDecoder)
+        (Decode.field "dictation" dictationSettingDecoder)
 
 type alias LayoutSheet =
     { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen, home : Maybe HomeEdits }
@@ -2623,6 +2624,129 @@ worktreeWorkDecoder =
                         Decode.fail ("unknown worktree_work " ++ tag)
             )
 
+type DictationStage
+    = DictationPartial
+    | DictationWhole
+
+dictationStageDecoder : Decode.Decoder DictationStage
+dictationStageDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "partial" ->
+                        Decode.succeed DictationPartial
+
+                    "whole" ->
+                        Decode.succeed DictationWhole
+
+                    _ ->
+                        Decode.fail ("unknown dictation_stage " ++ tag)
+            )
+
+type DictationMissing
+    = MissingProgram
+    | MissingModel
+
+dictationMissingDecoder : Decode.Decoder DictationMissing
+dictationMissingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "program" ->
+                        Decode.succeed MissingProgram
+
+                    "model" ->
+                        Decode.succeed MissingModel
+
+                    _ ->
+                        Decode.fail ("unknown dictation_missing " ++ tag)
+            )
+
+type DictationStep
+    = TakeStart
+    | TakeChunk { number : Int, pcm : String }
+    | TakeFinish { chunks : Int }
+    | TakeCancel
+
+dictationStepDecoder : Decode.Decoder DictationStep
+dictationStepDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "start" ->
+                        Decode.succeed TakeStart
+
+                    "chunk" ->
+                        Decode.map2
+                            (\number pcm -> TakeChunk { number = number, pcm = pcm })
+                            (Decode.field "number" Decode.int)
+                            (Decode.field "pcm" Decode.string)
+
+                    "finish" ->
+                        Decode.map
+                            (\chunks -> TakeFinish { chunks = chunks })
+                            (Decode.field "chunks" Decode.int)
+
+                    "cancel" ->
+                        Decode.succeed TakeCancel
+
+                    _ ->
+                        Decode.fail ("unknown dictation_step " ++ tag)
+            )
+
+type DictationOffer
+    = OfferCloud
+    | OfferOnDevice
+    | OfferNothing { missing : DictationMissing }
+
+dictationOfferDecoder : Decode.Decoder DictationOffer
+dictationOfferDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "cloud" ->
+                        Decode.succeed OfferCloud
+
+                    "on_device" ->
+                        Decode.succeed OfferOnDevice
+
+                    "nothing" ->
+                        Decode.map
+                            (\missing -> OfferNothing { missing = missing })
+                            (Decode.field "missing" dictationMissingDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown dictation_offer " ++ tag)
+            )
+
+type DictationSetting
+    = DictationCloud { baseUrl : String, model : String, key : ModelKey }
+    | DictationOnDevice
+
+dictationSettingDecoder : Decode.Decoder DictationSetting
+dictationSettingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "cloud" ->
+                        Decode.map3
+                            (\baseUrl model key -> DictationCloud { baseUrl = baseUrl, model = model, key = key })
+                            (Decode.field "base_url" Decode.string)
+                            (Decode.field "model" Decode.string)
+                            (Decode.field "key" modelKeyDecoder)
+
+                    "on_device" ->
+                        Decode.succeed DictationOnDevice
+
+                    _ ->
+                        Decode.fail ("unknown dictation_setting " ++ tag)
+            )
+
 type PlaceRefusal
     = UnknownCheckout { path : String }
     | GoalStays
@@ -3268,6 +3392,8 @@ type Problem
     | TurnNotFound { conversation : ConversationId, turn : String }
     | TurnEmpty
     | ChatPlaceRefused { refusal : PlaceRefusal, report : String }
+    | DictationUnavailable { missing : DictationMissing }
+    | DictationFailed { report : String }
     | RelayRefused { project : String, report : String }
     | TurnTooLong { length : Int }
     | AttachmentRefused { name : String, report : String }
@@ -3758,6 +3884,16 @@ problemDecoder =
                         Decode.map2
                             (\refusal report -> ChatPlaceRefused { refusal = refusal, report = report })
                             (Decode.field "refusal" placeRefusalDecoder)
+                            (Decode.field "report" Decode.string)
+
+                    "dictation_unavailable" ->
+                        Decode.map
+                            (\missing -> DictationUnavailable { missing = missing })
+                            (Decode.field "missing" dictationMissingDecoder)
+
+                    "dictation_failed" ->
+                        Decode.map
+                            (\report -> DictationFailed { report = report })
                             (Decode.field "report" Decode.string)
 
                     "relay_refused" ->
@@ -5625,6 +5761,22 @@ encodeWorktreeWork value =
             Encode.object [ ( "tag", Encode.string "discarded" ) ]
 
 
+encodeDictationStep : DictationStep -> Encode.Value
+encodeDictationStep value =
+    case value of
+        TakeStart ->
+            Encode.object [ ( "tag", Encode.string "start" ) ]
+
+        TakeChunk fields ->
+            Encode.object [ ( "tag", Encode.string "chunk" ), ( "number", Encode.int fields.number ), ( "pcm", Encode.string fields.pcm ) ]
+
+        TakeFinish fields ->
+            Encode.object [ ( "tag", Encode.string "finish" ), ( "chunks", Encode.int fields.chunks ) ]
+
+        TakeCancel ->
+            Encode.object [ ( "tag", Encode.string "cancel" ) ]
+
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -6060,6 +6212,9 @@ type Command
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | ChatRelay { project : String, command : Decode.Value }
+    | DictationPrepare {}
+    | DictationConfigure { baseUrl : String, model : String, key : Maybe String }
+    | DictationAudio { take : String, step : DictationStep }
     | WorktreeRetire { path : String, work : WorktreeWork }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
@@ -6086,6 +6241,8 @@ type Reply
     | Info { info : Info }
     | FileListed { query : String, paths : List String }
     | TrustAsked { runs : List String, folder : Maybe String }
+    | DictationOffered { offer : DictationOffer }
+    | DictationHeard { take : String, text : String, stage : DictationStage }
     | FileOpened { path : String, text : String, version : String, access : FileAccess }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
@@ -6912,6 +7069,16 @@ replyDecoder kind =
                 (\runs folder -> TrustAsked { runs = runs, folder = folder })
                 (Decode.field "runs" (Decode.list Decode.string))
                 (Decode.oneOf [ Decode.field "folder" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "dictation.offered" ->
+            Decode.map
+                (\offer -> DictationOffered { offer = offer })
+                (Decode.field "offer" dictationOfferDecoder)
+        "dictation.heard" ->
+            Decode.map3
+                (\take text stage -> DictationHeard { take = take, text = text, stage = stage })
+                (Decode.field "take" Decode.string)
+                (Decode.field "text" Decode.string)
+                (Decode.field "stage" dictationStageDecoder)
         "file.opened" ->
             Decode.map4
                 (\path text version access -> FileOpened { path = path, text = text, version = version, access = access })
@@ -7298,6 +7465,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.relay" )
                 , ( "payload", Encode.object [ ( "project", Encode.string payload.project ), ( "command", payload.command ) ] )
+                ]
+        DictationPrepare payload ->
+            Encode.object
+                [ ( "kind", Encode.string "dictation.prepare" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        DictationConfigure payload ->
+            Encode.object
+                [ ( "kind", Encode.string "dictation.configure" )
+                , ( "payload", Encode.object [ ( "base_url", Encode.string payload.baseUrl ), ( "model", Encode.string payload.model ), ( "key", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.key)) ) ] )
+                ]
+        DictationAudio payload ->
+            Encode.object
+                [ ( "kind", Encode.string "dictation.audio" )
+                , ( "payload", Encode.object [ ( "take", Encode.string payload.take ), ( "step", (encodeDictationStep payload.step) ) ] )
                 ]
         WorktreeRetire payload ->
             Encode.object

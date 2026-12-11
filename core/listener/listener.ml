@@ -573,7 +573,17 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                 | Phone own when own.id = device ->
                     Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
-          | (Protocol.Model_settings _ | Model_configure _ | Chat_model _), _, _ ->
+          | Protocol.Dictation_prepare, _, _ ->
+              Some (match principal with Launch | Phone _ -> say (Dictation_offered { offer = Dictation.offer () }) | Member _ -> problem Owner_only)
+          | Protocol.Dictation_audio { take; step }, _, _ ->
+              Some
+                (match principal with
+                | Launch | Phone _ ->
+                    Lwt.async (fun () ->
+                        Dictation.listen ~take step ~answer:(Result.fold ~ok:(fun (text, stage) -> say (Dictation_heard { take; text; stage })) ~error:problem));
+                    Lwt.return_unit
+                | Member _ -> problem Owner_only)
+          | (Protocol.Model_settings _ | Model_configure _ | Chat_model _ | Dictation_configure _), _, _ ->
               Some
                 (match principal with
                 | Launch | Phone _ ->
