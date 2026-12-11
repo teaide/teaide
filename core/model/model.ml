@@ -232,6 +232,10 @@ let settings_command ~project (command : Protocol.command) =
   | Model_settings { session } -> Some (settings session)
   | Model_configure { choice; key } ->
       Some (Result.fold ~ok:(fun settings -> Protocol.Model_configured { settings; actions = Some (offered ()) }) ~error:refused (Model_profile.configure ~project choice key))
+  | Dictation_configure { base_url; model; key } ->
+      Some
+        (Result.fold ~ok:(fun () -> Protocol.Model_configured { settings = Model_profile.settings ~project; actions = Some (offered ()) }) ~error:refused
+           (Dictation.configure ~base_url ~model ~key))
   | Chat_model { session; choice } ->
       Some
         (Result.fold ~ok:(fun () -> Protocol.Chat_model_changed { session; choice = Model_profile.choice ~project session }) ~error:refused

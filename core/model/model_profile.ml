@@ -81,6 +81,7 @@ let settings ~project =
     default_choice;
     profiles;
     anthropic_key = (match anthropic_key ~project with None -> Key_required | Some _ -> Key_available);
+    dictation = Dictation.settings ();
   }
 
 let managed ~project =

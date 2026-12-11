@@ -53,8 +53,7 @@
   home.js
   shot.js
   chat-attach.js
-  chat-recorder.mjs
-  microphone.mjs
+  chat-dictation.mjs
   sw.js
   manifest.webmanifest
   (source_tree icons)

@@ -136,6 +136,7 @@ let protocol =
               field "default_choice" (Option (Variant "configured_model"));
               field "profiles" (List (Variant "configured_model"));
               field "anthropic_key" (Variant "model_key");
+              field "dictation" (Variant "dictation_setting");
             ];
         };
         {
@@ -581,6 +582,35 @@ let protocol =
             ];
         };
         { name = "worktree_work"; cases = [ named "merged" "work_merged" []; named "discarded" "work_discarded" [] ] };
+        { name = "dictation_stage"; cases = [ named "partial" "dictation_partial" []; named "whole" "dictation_whole" [] ] };
+        { name = "dictation_missing"; cases = [ named "program" "missing_program" []; named "model" "missing_model" [] ] };
+        {
+          name = "dictation_step";
+          cases =
+            [
+              named "start" "take_start" [];
+              named "chunk" "take_chunk" [ field "number" Int; field "pcm" String ];
+              named "finish" "take_finish" [ field "chunks" Int ];
+              named "cancel" "take_cancel" [];
+            ];
+        };
+        {
+          name = "dictation_offer";
+          cases =
+            [
+              named "cloud" "offer_cloud" [];
+              named "on_device" "offer_on_device" [];
+              named "nothing" "offer_nothing" [ field "missing" (Variant "dictation_missing") ];
+            ];
+        };
+        {
+          name = "dictation_setting";
+          cases =
+            [
+              named "cloud" "dictation_cloud" [ field "base_url" String; field "model" String; field "key" (Variant "model_key") ];
+              named "on_device" "dictation_on_device" [];
+            ];
+        };
         {
           name = "place_refusal";
           cases =
@@ -781,6 +811,8 @@ let protocol =
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
               case "turn_empty" [];
               case "chat_place_refused" [ field "refusal" (Variant "place_refusal"); field "report" String ];
+              case "dictation_unavailable" [ field "missing" (Variant "dictation_missing") ];
+              case "dictation_failed" [ field "report" String ];
               case "relay_refused" [ field "project" String; field "report" String ];
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
@@ -1637,6 +1669,9 @@ let protocol =
         };
         { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
+        { kind = "dictation.prepare"; fields = [] };
+        { kind = "dictation.configure"; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
+        { kind = "dictation.audio"; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };
         { kind = "worktree.retire"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
@@ -1670,6 +1705,8 @@ let protocol =
         { kind = "info"; fields = [ field "info" (Variant "info") ] };
         { kind = "file.listed"; fields = [ field "query" String; field "paths" (List String) ] };
         { kind = "trust.asked"; fields = [ field "runs" (List String); field "folder" (Option String) ] };
+        { kind = "dictation.offered"; fields = [ field "offer" (Variant "dictation_offer") ] };
+        { kind = "dictation.heard"; fields = [ field "take" String; field "text" String; field "stage" (Variant "dictation_stage") ] };
         {
           kind = "file.opened";
           fields = [ field "path" String; field "text" String; field "version" String; field "access" (Variant "file_access") ];

@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, answered, attached, back, changeShown, chatOf, doIt, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -82,6 +82,23 @@ type alias Projects =
     { listed : List Protocol.ChatProject, this : String, home : String }
 
 
+{-| The draft split where dictated words go.
+-}
+type alias Caret =
+    { before : String, after : String }
+
+
+{-| Dictation in the composer: none, asking the core which recogniser to use (with what the browser has), hearing with the browser's recogniser, streaming a take to the core (its id once the microphone opened), waiting for the take's whole words, or why it cannot listen.
+-}
+type Dictation
+    = Silent
+    | Preparing Caret Ui.Chat.Ear
+    | Hearing Caret
+    | Recording Caret (Maybe String)
+    | Transcribing Caret String
+    | Unable String
+
+
 {-| Whether the Change menu under the composer is open.
 -}
 type Menu
@@ -92,7 +109,7 @@ type Menu
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), and the chat and draft Back to chat returns to after a project opened from it.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String } }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off.
@@ -124,11 +141,12 @@ type Event
     | Placed Protocol.PlaceChange
     | DidIt String
     | TrustLater
+    | Dictated Ui.Chat.Dictated
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent }
 
 
 key : SessionRef -> String
@@ -431,12 +449,13 @@ picked chat model =
         , draft = Maybe.withDefault "" (Dict.get (chatKey chat) model.drafts)
         , menu = MenuShut
         , refusal = Nothing
+        , dictation = Silent
     }
 
 
 started : Model -> Model
 started model =
-    { model | pane = Fresh { target = General, saying = Writing }, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, menu = MenuShut, refusal = Nothing, return = Nothing }
+    { model | pane = Fresh { target = General, saying = Writing }, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent }
 
 
 startedIn : String -> Model -> Model
@@ -542,7 +561,7 @@ say delivery model =
                 Just model.attached
 
         cleared next =
-            wrote "" { next | attached = [] }
+            wrote "" { next | attached = [], dictation = Silent }
 
         turning shown =
             { model
@@ -627,6 +646,201 @@ say delivery model =
                 Fresh pending ->
                     fresh pending.target
             )
+
+
+typed : String -> Model -> Model
+typed text model =
+    wrote text { model | dictation = Silent }
+
+
+spoken : Caret -> String -> Model -> Model
+spoken caret words model =
+    let
+        said =
+            String.trim words
+
+        gap edge =
+            if String.isEmpty edge || String.isEmpty said || String.trim edge /= edge then
+                ""
+
+            else
+                " "
+    in
+    wrote
+        (caret.before
+            ++ gap (String.right 1 caret.before)
+            ++ said
+            ++ (if List.member (String.left 1 caret.after) [ ".", ",", "!", "?", ";", ":" ] then
+                    ""
+
+                else
+                    gap (String.left 1 caret.after)
+               )
+            ++ caret.after
+        )
+        model
+
+
+missingWords : Protocol.DictationMissing -> String
+missingWords missing =
+    case missing of
+        Protocol.MissingProgram ->
+            "Dictation needs Parakeet (sherpa-onnx) or whisper.cpp on this machine, or a cloud recogniser in Model settings."
+
+        Protocol.MissingModel ->
+            "Dictation needs a Parakeet or whisper.cpp model on this machine, or a cloud recogniser in Model settings."
+
+
+dictated : Ui.Chat.Dictated -> Model -> ( Model, Maybe Protocol.Command )
+dictated told model =
+    let
+        now dictation =
+            ( { model | dictation = dictation }, Nothing )
+
+        audio take step =
+            Just (Protocol.DictationAudio { take = take, step = step })
+
+        stop =
+            case model.dictation of
+                Preparing _ _ ->
+                    now Silent
+
+                Hearing _ ->
+                    now Silent
+
+                Recording caret take ->
+                    now (Maybe.withDefault Silent (Maybe.map (Transcribing caret) take))
+
+                _ ->
+                    ( model, Nothing )
+    in
+    case ( told, model.dictation ) of
+        ( Ui.Chat.DictationPressed Ui.Chat.BrowserDeaf _, _ ) ->
+            now (Unable "Dictation needs a microphone this browser can use.")
+
+        ( Ui.Chat.DictationPressed ear caret, Silent ) ->
+            ( { model | dictation = Preparing caret ear }, Just (Protocol.DictationPrepare {}) )
+
+        ( Ui.Chat.DictationPressed ear caret, Unable _ ) ->
+            ( { model | dictation = Preparing caret ear }, Just (Protocol.DictationPrepare {}) )
+
+        ( Ui.Chat.DictationPressed _ _, _ ) ->
+            stop
+
+        ( Ui.Chat.DictationStopped, _ ) ->
+            stop
+
+        ( Ui.Chat.DictationHeard words, Hearing caret ) ->
+            ( spoken caret (words.final ++ " " ++ words.interim) model, Nothing )
+
+        ( Ui.Chat.DictationStarted take, Recording caret Nothing ) ->
+            ( { model | dictation = Recording caret (Just take) }, audio take Protocol.TakeStart )
+
+        ( Ui.Chat.DictationChunk chunk, Recording _ (Just take) ) ->
+            ( model
+            , if chunk.take == take then
+                audio take (Protocol.TakeChunk { number = chunk.number, pcm = chunk.pcm })
+
+              else
+                Nothing
+            )
+
+        ( Ui.Chat.DictationFinished finished, Transcribing _ take ) ->
+            ( model
+            , audio finished.take
+                (if finished.take == take then
+                    Protocol.TakeFinish { chunks = finished.chunks }
+
+                 else
+                    Protocol.TakeCancel
+                )
+            )
+
+        ( Ui.Chat.DictationFinished finished, _ ) ->
+            ( model, audio finished.take Protocol.TakeCancel )
+
+        ( Ui.Chat.DictationUnserved, Hearing caret ) ->
+            ( { model | dictation = Preparing caret Ui.Chat.BrowserRecorder }, Just (Protocol.DictationPrepare {}) )
+
+        ( Ui.Chat.DictationFaulted _, Silent ) ->
+            ( model, Nothing )
+
+        ( Ui.Chat.DictationFaulted report, _ ) ->
+            now (Unable report)
+
+        ( Ui.Chat.DictationEnded, Hearing _ ) ->
+            now Silent
+
+        ( Ui.Chat.DictationEnded, Recording _ _ ) ->
+            now Silent
+
+        ( Ui.Chat.DictationEnded, Transcribing _ _ ) ->
+            now Silent
+
+        _ ->
+            ( model, Nothing )
+
+
+offered : Protocol.DictationOffer -> Model -> Model
+offered offer model =
+    case model.dictation of
+        Preparing caret ear ->
+            { model
+                | dictation =
+                    case ( offer, ear ) of
+                        ( Protocol.OfferCloud, _ ) ->
+                            Recording caret Nothing
+
+                        ( Protocol.OfferOnDevice, _ ) ->
+                            Recording caret Nothing
+
+                        ( Protocol.OfferNothing _, Ui.Chat.BrowserSpeech ) ->
+                            Hearing caret
+
+                        ( Protocol.OfferNothing { missing }, _ ) ->
+                            Unable (missingWords missing)
+            }
+
+        _ ->
+            model
+
+
+transcribed : { take : String, text : String, stage : Protocol.DictationStage } -> Model -> Model
+transcribed heard model =
+    case ( heard.stage, model.dictation ) of
+        ( Protocol.DictationPartial, Recording caret (Just take) ) ->
+            if take == heard.take then
+                spoken caret heard.text model
+
+            else
+                model
+
+        ( Protocol.DictationPartial, Transcribing caret take ) ->
+            if take == heard.take then
+                spoken caret heard.text model
+
+            else
+                model
+
+        ( Protocol.DictationWhole, Transcribing caret take ) ->
+            if take == heard.take then
+                spoken caret heard.text { model | dictation = Silent }
+
+            else
+                model
+
+        _ ->
+            model
+
+
+unheard : String -> Model -> Model
+unheard report model =
+    case model.dictation of
+        Silent ->
+            model
+
+        _ ->
+            { model | dictation = Unable report }
 
 
 attached : Protocol.ChatUpload -> Model -> Model
@@ -1699,6 +1913,28 @@ view event drawn =
                         , runs = currentWorkspace
                         , change = Nothing
                         , refusal = model.refusal
+                        , dictation =
+                            { microphone =
+                                case model.dictation of
+                                    Silent ->
+                                        Ui.Chat.MicrophoneOff
+
+                                    Preparing _ _ ->
+                                        Ui.Chat.MicrophoneStarting
+
+                                    Hearing _ ->
+                                        Ui.Chat.MicrophoneHearing
+
+                                    Recording _ _ ->
+                                        Ui.Chat.MicrophoneRecording
+
+                                    Transcribing _ _ ->
+                                        Ui.Chat.MicrophoneWriting
+
+                                    Unable reason ->
+                                        Ui.Chat.MicrophoneUnable reason
+                            , on = event << Dictated
+                            }
                         , delivery =
                             case model.pane of
                                 Showing shown ->

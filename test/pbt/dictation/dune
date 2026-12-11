@@ -1,0 +1,3 @@
+(test
+ (name pbt_dictation)
+ (libraries pbt dictation protocol base64 lwt lwt.unix unix qcheck-core))

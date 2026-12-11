@@ -107,7 +107,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ | Trust_review _ | Model_settings _ | Model_configure _ | Chat_model _ | Chat_relay _ ->
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ | Trust_review _ | Model_settings _ | Model_configure _ | Chat_model _ | Chat_relay _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~by ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));

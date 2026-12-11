@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Folder, Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Turn(..), Workspace, composer, list, thread, view)
+module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Turn(..), Workspace, composer, list, thread, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -120,6 +120,39 @@ type alias Choice msg =
 type Pin msg
     = OnHome msg
     | OffHome msg
+
+
+{-| What the browser can hear with: its own speech recogniser, a microphone it can record, or neither.
+-}
+type Ear
+    = BrowserSpeech
+    | BrowserRecorder
+    | BrowserDeaf
+
+
+{-| What the composer's dictation element tells: the microphone pressed (the browser's ear, and the draft split at the caret), words the browser heard so far, a take for the core opened, one of its numbered chunks of audio, the take finished after so many chunks, the browser's recogniser refusing service, a fault, the recogniser stopping by itself, or Enter or Esc pressed to stop.
+-}
+type Dictated
+    = DictationPressed Ear { before : String, after : String }
+    | DictationHeard { final : String, interim : String }
+    | DictationStarted String
+    | DictationChunk { take : String, number : Int, pcm : String }
+    | DictationFinished { take : String, chunks : Int }
+    | DictationUnserved
+    | DictationFaulted String
+    | DictationEnded
+    | DictationStopped
+
+
+{-| The composer's microphone: off, starting, listening with the browser's recogniser, recording for the core, writing down the last clip, or why it cannot listen.
+-}
+type Microphone
+    = MicrophoneOff
+    | MicrophoneStarting
+    | MicrophoneHearing
+    | MicrophoneRecording
+    | MicrophoneWriting
+    | MicrophoneUnable String
 
 
 {-| Where a picture's bytes are: a file the core keeps for the chat, or a draft's data in the page.
@@ -677,6 +710,7 @@ composer :
     , runs : Place
     , change : Maybe (Change msg)
     , refusal : Maybe String
+    , dictation : { microphone : Microphone, on : Dictated -> msg }
     }
     -> Html msg
 composer field =
@@ -728,9 +762,6 @@ composer field =
                                     ( "image" :: _, _ ) ->
                                         picture "ch-thumb-picture" attached
 
-                                    ( "audio" :: _, Drafted data ) ->
-                                        Html.audio [ attribute "controls" "", attribute "src" data, attribute "aria-label" attached.name ] []
-
                                     _ ->
                                         Html.span [ class "ch-thumb-name" ] [ Html.text attached.name ]
                                 , Html.button
@@ -745,24 +776,108 @@ composer field =
                     )
                 ]
 
-        recorder =
-            Html.node "x-chat-recorder"
-                []
-                [ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-record" "", attribute "aria-label" "Record a voice message" ] [ Ui.Os.glyph "microphone" ]
-                , Html.node "dialog"
-                    [ attribute "aria-labelledby" "ch-recording-title" ]
-                    [ Html.h2 [ id "ch-recording-title" ] [ Html.text "Allow Chats to use your microphone?" ]
-                    , Html.p [] [ Html.text "Start one recording on this device. Stop to attach it to your message." ]
-                    , Html.label [ attribute "for" "ch-recording-input" ] [ Html.text "Microphone" ]
-                    , Html.node "select" [ id "ch-recording-input" ] []
-                    , Html.footer []
-                        [ Html.button [ attribute "type" "button", attribute "data-record-deny" "" ] [ Html.text "Deny" ]
-                        , Html.button [ attribute "type" "button", attribute "data-record-allow" "" ] [ Html.text "Allow once" ]
-                        ]
+        stopping =
+            case field.dictation.microphone of
+                MicrophoneStarting ->
+                    Just (field.dictation.on DictationStopped)
+
+                MicrophoneHearing ->
+                    Just (field.dictation.on DictationStopped)
+
+                MicrophoneRecording ->
+                    Just (field.dictation.on DictationStopped)
+
+                _ ->
+                    Nothing
+
+        microphone =
+            let
+                detail decoder =
+                    Json.Decode.map field.dictation.on (Json.Decode.field "detail" decoder)
+
+                text name =
+                    Json.Decode.field name Json.Decode.string
+
+                told =
+                    [ ( "dictation-pressed"
+                      , detail
+                            (Json.Decode.map3 (\ear before after -> DictationPressed ear { before = before, after = after })
+                                (Json.Decode.map
+                                    (\ear ->
+                                        case ear of
+                                            "speech" ->
+                                                BrowserSpeech
+
+                                            "record" ->
+                                                BrowserRecorder
+
+                                            _ ->
+                                                BrowserDeaf
+                                    )
+                                    (text "ear")
+                                )
+                                (text "before")
+                                (text "after")
+                            )
+                      )
+                    , ( "dictation-heard", detail (Json.Decode.map2 (\final interim -> DictationHeard { final = final, interim = interim }) (text "final") (text "interim")) )
+                    , ( "dictation-started", detail (Json.Decode.map DictationStarted (text "take")) )
+                    , ( "dictation-chunk", detail (Json.Decode.map3 (\take number pcm -> DictationChunk { take = take, number = number, pcm = pcm }) (text "take") (Json.Decode.field "number" Json.Decode.int) (text "pcm")) )
+                    , ( "dictation-finished", detail (Json.Decode.map2 (\take chunks -> DictationFinished { take = take, chunks = chunks }) (text "take") (Json.Decode.field "chunks" Json.Decode.int)) )
+                    , ( "dictation-unserved", Json.Decode.succeed (field.dictation.on DictationUnserved) )
+                    , ( "dictation-failed", detail (Json.Decode.map DictationFaulted (text "report")) )
+                    , ( "dictation-ended", Json.Decode.succeed (field.dictation.on DictationEnded) )
                     ]
-                , Html.p [ class "ch-recording", attribute "data-record-status" "", attribute "role" "status", attribute "hidden" "" ] []
-                , Html.button [ class "hs-secondary ch-stop", attribute "type" "button", attribute "data-record-stop" "", attribute "hidden" "" ] [ Html.text "Stop recording" ]
+
+                live =
+                    [ attribute "aria-label" "Stop dictation", attribute "aria-pressed" "true", attribute "data-recording" "" ]
+
+                ( listen, button ) =
+                    case field.dictation.microphone of
+                        MicrophoneHearing ->
+                            ( [ attribute "data-listen" "speech" ], live )
+
+                        MicrophoneRecording ->
+                            ( [ attribute "data-listen" "record" ], live )
+
+                        MicrophoneStarting ->
+                            ( [], live )
+
+                        MicrophoneWriting ->
+                            ( [], [ attribute "aria-label" "Writing down what you said", Html.Attributes.disabled True ] )
+
+                        _ ->
+                            ( [], [ attribute "aria-label" "Dictate", attribute "aria-pressed" "false" ] )
+            in
+            Html.node "x-chat-dictation"
+                (listen ++ List.map (\( name, decoder ) -> Html.Events.on name decoder) told)
+                [ Html.button ([ class "ch-tool", attribute "type" "button", attribute "data-dictate" "" ] ++ button)
+                    [ Ui.Os.glyph (Maybe.withDefault "microphone" (Maybe.map (\_ -> "stop--filled") stopping)) ]
                 ]
+
+        heard =
+            let
+                line role words =
+                    [ Html.p [ class "ch-runs", attribute "role" role ] [ words ] ]
+            in
+            case field.dictation.microphone of
+                MicrophoneStarting ->
+                    line "status" (Ui.Os.word Ui.Os.Quiet "Starting dictation…")
+
+                MicrophoneHearing ->
+                    line "status" (Ui.Os.word Ui.Os.Quiet "Listening · press the microphone, Enter or Esc to stop")
+
+                MicrophoneRecording ->
+                    line "status" (Ui.Os.word Ui.Os.Quiet "Listening · press the microphone, Enter or Esc to stop")
+
+                MicrophoneWriting ->
+                    line "status" (Ui.Os.word Ui.Os.Quiet "Writing down what you said…")
+
+                MicrophoneUnable reason ->
+                    line "alert" (Ui.Os.word Ui.Os.Bad reason)
+
+                MicrophoneOff ->
+                    []
 
         attaching =
             Json.Decode.at [ "detail" ]
@@ -797,8 +912,14 @@ composer field =
                         (Json.Decode.oneOf [ Json.Decode.field "repeat" Json.Decode.bool, Json.Decode.succeed False ])
                         |> Json.Decode.andThen
                             (\pressed ->
-                                case pressed of
-                                    "Enter" ->
+                                case ( pressed, stopping ) of
+                                    ( "Enter", Just stop ) ->
+                                        Json.Decode.succeed ( stop, True )
+
+                                    ( "Escape", Just stop ) ->
+                                        Json.Decode.succeed ( stop, True )
+
+                                    ( "Enter", Nothing ) ->
                                         Json.Decode.succeed ( enter, True )
 
                                     _ ->
@@ -926,7 +1047,7 @@ composer field =
                         ++ [ Html.div [ class "ch-tools" ]
                                 ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
                                  , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
-                                 , recorder
+                                 , microphone
                                  , Html.span [ class "ch-tools-gap" ] []
                                  , Html.div [ class "ch-model" ] [ field.model, field.picker ]
                                  , Maybe.withDefault
@@ -946,5 +1067,6 @@ composer field =
                     )
                ]
             ++ Maybe.withDefault [] (Maybe.map (\line -> [ Html.div [ class "ch-runs" ] (Html.span [] [ Html.text line ] :: Maybe.withDefault [] (Maybe.map menu field.change)) ]) runsLine)
+            ++ heard
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ]) field.refusal)
         )
