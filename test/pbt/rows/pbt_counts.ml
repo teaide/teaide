@@ -4,7 +4,7 @@ open QCheck2
 type edit = Put of int * string list | Took of int * int
 
 let file size = List.init size (fun at -> Printf.sprintf "let line_%d = %d" at at)
-let text lines = String.concat "\n" lines ^ "\n"
+let text = function [] -> "" | lines -> String.concat "\n" lines ^ "\n"
 
 let applied lines edits =
   List.fold_left
@@ -40,9 +40,8 @@ let () =
               done
             done;
             table.(0).(0) in
-          let side = function [] -> "" | lines -> text lines in
           let common = match (before, after) with [], _ | _, [] -> 0 | _ -> lcs before after in
-          let counted = Staging.counted (hunk (side before) (side after)) in
+          let counted = Staging.counted (hunk (text before) (text after)) in
           (counted.added = List.length after - common && counted.removed = List.length before - common)
           || Test.fail_reportf "+%d -%d, while a shortest diff is +%d -%d" counted.added counted.removed (List.length after - common) (List.length before - common));
       Test.make ~name:"lines only put into a file count as added and none removed, however far apart the places; lines only taken out, the other way"
