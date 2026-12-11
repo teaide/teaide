@@ -1346,7 +1346,7 @@ view event drawn =
                     if program == "codex" || String.startsWith "gpt-" lowered then
                         Ui.Chat.Brand { brand = "openai", model = model_ }
 
-                    else if program == "claude" || String.startsWith "claude-" lowered then
+                    else if program == "claude" || String.startsWith "claude-" lowered || List.member lowered [ "sonnet", "opus", "haiku", "fable" ] then
                         Ui.Chat.Brand { brand = "claude", model = model_ }
 
                     else if String.startsWith "qwen" lowered then
