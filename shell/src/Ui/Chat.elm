@@ -151,7 +151,7 @@ type Turn msg
     | Broke String
     | Answer (Html msg)
     | Decision { id : String, question : String, choices : List (Choice msg) }
-    | WorkspaceChoices { project : String, choices : List { label : String, path : String, open : msg }, folder : String, onFolder : String -> msg, openFolder : msg }
+    | WorkspaceChoices { project : String, first : { label : String, path : String, open : msg }, rest : List { label : String, path : String, open : msg } }
     | Edited { files : List Protocol.Hunk, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
@@ -445,41 +445,18 @@ thread shown =
 
                 WorkspaceChoices found ->
                     Html.section [ class "ch-queued ch-workspace-result", placed, attribute "aria-label" "Workspace choices" ]
-                        (case found.choices of
-                            [] ->
-                                let
-                                    folderId =
-                                        "ch-folder-" ++ String.fromInt at
-                                in
-                                [ Html.strong [] [ Html.text "Workspace not found" ]
-                                , Html.p [] [ Html.text ("TeaIDE couldn’t find a workspace for “" ++ found.project ++ "”. Enter its folder to open it.") ]
-                                , Html.form [ Html.Events.onSubmit found.openFolder ]
-                                    [ Html.label [ attribute "for" folderId ] [ Html.text "Project folder" ]
-                                    , Html.input
-                                        [ id folderId
-                                        , attribute "placeholder" "/path/to/project"
-                                        , property "value" (Json.Encode.string found.folder)
-                                        , Html.Events.onInput found.onFolder
+                        [ Html.strong [] [ Html.text found.project ]
+                        , Html.ol []
+                            (List.map
+                                (\choice ->
+                                    Html.li []
+                                        [ button "hs-ghost" { label = "Open " ++ choice.label, onPress = choice.open }
+                                        , Html.code [] [ Html.text choice.path ]
                                         ]
-                                        []
-                                    , Html.button [ class "hs-secondary", attribute "type" "submit", Html.Attributes.disabled (String.isEmpty (String.trim found.folder)) ] [ Html.text "Open folder" ]
-                                    ]
-                                ]
-
-                            choices ->
-                                [ Html.strong [] [ Html.text found.project ]
-                                , Html.ol []
-                                    (List.map
-                                        (\choice ->
-                                            Html.li []
-                                                [ button "hs-ghost" { label = "Open " ++ choice.label, onPress = choice.open }
-                                                , Html.code [] [ Html.text choice.path ]
-                                                ]
-                                        )
-                                        choices
-                                    )
-                                ]
-                        )
+                                )
+                                (found.first :: found.rest)
+                            )
+                        ]
 
                 Edited edited ->
                     if List.isEmpty edited.files then

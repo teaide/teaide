@@ -1,0 +1,237 @@
+// Opening a project by its name: the model looks for it with the Node tools and opens or clones it in this window, and
+// the thread shows each lookup as one line. One match opens; two make the model ask which; a project only on a remote
+// is cloned after the person allows it; with nothing found the model asks in words, and a vague answer ("somewhere in
+// Home") sends it looking again. Words that open a project never file the chat, and there is no folder field. Replay
+// only, a scratch home: every lookup stays inside it and the remote search answers from a stub file.
+// Usage: node find-project.mjs [build dir] [screenshots dir].
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const build = resolve(process.argv[2] ?? "../../_build/default");
+const screenshots = process.argv[3];
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-find-")));
+const core = join(build, "core/bin/main.exe");
+const home = join(scratch, "home");
+const stub = join(scratch, "commands.json");
+const env = {
+  ...process.env,
+  TEAIDE_HOME: join(scratch, "state"),
+  TEAIDE_CONFIG: join(scratch, "config"),
+  XDG_CONFIG_HOME: join(scratch, "xdg"),
+  TEAIDE_PROJECT_SEARCH_ROOTS: home,
+  TEAIDE_PROJECTS: join(home, "Work"),
+  TEAIDE_COMMAND_STUB: "file://" + stub,
+  TEAIDE_TRUST: "yes",
+  TEAIDE_KEYCHAIN: "off",
+};
+const invoke = (args) => execFileSync(core, args, { env, encoding: "utf8", timeout: 30000 });
+const git = (path, ...args) => execFileSync("git", ["-C", path, ...args], { stdio: "ignore" });
+
+const repository = (...parts) => {
+  const path = join(home, ...parts);
+  mkdirSync(path, { recursive: true });
+  git(path, "init", "-b", "main");
+  git(path, "config", "user.name", "Fixture");
+  git(path, "config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(path, "README.md"), parts.at(-1) + "\n");
+  git(path, "add", "README.md");
+  git(path, "commit", "-m", "Fixture");
+  return path;
+};
+
+const alpha = repository("alpha");
+mkdirSync(join(alpha, ".teaide"));
+const sqlgg = repository("Work", "sqlgg");
+const codeTwin = repository("Code", "twin");
+const workTwin = repository("Work", "twin");
+const hidden = repository("Home", "old", "clients", "2019", "hidden");
+const remote = join(home, "remotes", "cloneme.git");
+mkdirSync(remote, { recursive: true });
+execFileSync("git", ["init", "--bare", "-b", "main", remote], { stdio: "ignore" });
+const seed = repository("seed");
+git(seed, "push", remote, "main");
+execFileSync("rm", ["-rf", seed]);
+const remoteUrl = "file://" + remote;
+const search = (name) => `gh search repos ${name} --json fullName,url --limit 5`;
+writeFileSync(stub, JSON.stringify({
+  commands: [
+    { line: search("cloneme"), code: 0, output: JSON.stringify([{ fullName: "someone/cloneme", url: remoteUrl }]) },
+    { line: search("ghost"), code: 0, output: "[]" },
+  ],
+}));
+
+const program = (said, lines, imports = ["Node"]) => [
+  said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "",
+  "main : Task String String", "main =", ...lines, "```",
+];
+const find = (said, name, under) => program(said, [
+  `    Node.findProject { name = "${name}" } ${under ? `{ under = Just "${under}" }` : "Node.findProjectOptions"}`,
+  '        |> mapErr (\\_ -> "the search failed")',
+]);
+const open = (said, path) => program(said, [`    Node.openProject { path = "${path}" }`, '        |> mapErr (\\_ -> "it did not open")']);
+const ask = (question, answers) => program("Asking.", [
+  `    Person.ask "${question}"`,
+  `        [ ${answers.map((answer) => JSON.stringify(answer)).join(", ")} ]`,
+  '        |> mapErr (\\_ -> "nobody answered")',
+], ["Person"]);
+const written = (question) => program("Asking.", [`    Node.askPerson { question = "${question}" }`, '        |> mapErr (\\_ -> "nobody answered")']);
+const done = (said) => ["```json", JSON.stringify({ target: "project", no_work: said }), "```"];
+const turns = (...replies) => replies.map((reply) => ({ reply }));
+
+const cases = {
+  one: "open sqlgg project",
+  two: "open twin project",
+  remote: "open cloneme project",
+  nothing: "open ghost project",
+  vague: "открой hidden проект",
+};
+const nowhere = "I didn't find ghost on this computer or on GitHub. Tell me where it is: a folder or a link works.";
+const where = "I didn't find hidden on this computer. Where is it?";
+const replay = join(scratch, "replay.json");
+writeFileSync(replay, JSON.stringify({
+  goals: [
+    { goal: cases.one, planner: turns(find("Looking for sqlgg.", "sqlgg"), open("Found it.", sqlgg), done("sqlgg is open.")) },
+    {
+      goal: cases.two,
+      planner: turns(find("Looking for twin.", "twin"), ask("Two projects are called twin. Which one?", [codeTwin, workTwin]), open("Opening it.", workTwin), done("twin is open.")),
+    },
+    {
+      goal: cases.remote,
+      planner: turns(
+        find("Looking for cloneme.", "cloneme"),
+        program("Not on this computer; looking on GitHub.", [`    Node.command { line = "${search("cloneme")}" }`, '        |> mapErr (\\_ -> "the search failed")']),
+        program("cloneme is not on this computer. Found someone/cloneme.", [`    Node.cloneProject { url = "${remoteUrl}" }`, '        |> mapErr (\\_ -> "it did not clone")']),
+        done("Cloned cloneme and opened it."),
+      ),
+    },
+    {
+      goal: cases.nothing,
+      planner: turns(
+        find("Looking for ghost.", "ghost"),
+        program("Looking on GitHub.", [`    Node.command { line = "${search("ghost")}" }`, '        |> mapErr (\\_ -> "the search failed")']),
+        written(nowhere),
+        done("Nothing opened."),
+      ),
+    },
+    {
+      goal: cases.vague,
+      planner: turns(find("Looking for hidden.", "hidden"), written(where), find("Looking in Home.", "hidden", "~/Home"), open("Found it.", hidden), done("hidden is open.")),
+    },
+  ],
+}));
+writeFileSync(join(alpha, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
+
+let browser;
+try {
+  const url = new URL(JSON.parse(invoke(["open", alpha, "--json"])).project.url);
+  url.searchParams.set("workspace", "home");
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  await page.goto(url.href);
+  await page.locator('.hs-dock [data-dock="view:threads"]').click();
+  const message = page.locator("#ch-say");
+  const thread = page.locator(".ch-thread");
+  const shoot = async (name) => {
+    if (!screenshots) return;
+    await page.screenshot({ path: join(screenshots, `${name}-1440.png`) });
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    await phone.goto(url.href);
+    await phone.locator('[data-dock="view:threads"]:visible').click();
+    await phone.locator("[data-chat]").filter({ hasText: cases[name] }).first().click();
+    await phone.locator(".ch-thread").getByText(cases[name], { exact: true }).waitFor();
+    await phone.waitForTimeout(1000);
+    await phone.screenshot({ path: join(screenshots, `${name}-390.png`), animations: "disabled" });
+    await phone.close();
+  };
+  const start = async (words) => {
+    await page.locator("[data-chat-new]").click();
+    await message.fill(words);
+    await message.press("Enter");
+    await thread.getByText(words, { exact: true }).waitFor();
+  };
+  const plain = async () => {
+    const text = await thread.innerText();
+    assert.doesNotMatch(text, /could not ask the model|Workspace not found|Enter its folder/);
+    assert.equal(await page.locator('input[placeholder="/path/to/project"]').count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
+    return text;
+  };
+  const decision = thread.locator(".ch-decision");
+
+  await start(cases.one);
+  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
+  let text = await plain();
+  assert.match(text, /Searched .* for sqlgg — found .*Work\/sqlgg/);
+  assert.match(text, /Opened sqlgg/);
+  assert.match(await thread.locator("[data-opened]").innerText(), /sqlgg is open in this window/);
+  await page.locator(".ch-list section h2 strong").filter({ hasText: /^sqlgg$/ }).waitFor({ timeout: 20000 });
+  await shoot("one");
+  console.log("One match: the search line, then sqlgg opens in this window.");
+
+  await start(cases.two);
+  await decision.waitFor({ timeout: 30000 });
+  assert.match(await decision.innerText(), /Two projects are called twin/);
+  assert.equal(await decision.getByRole("button").count(), 2);
+  await shoot("two");
+  await decision.getByRole("button", { name: workTwin, exact: true }).click();
+  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
+  text = await plain();
+  assert.match(text, /found .*Code\/twin, .*Work\/twin/);
+  assert.match(text, /Opened twin/);
+  console.log("Two matches: the model asks which, and the chosen one opens.");
+
+  await start(cases.remote);
+  await decision.waitFor({ timeout: 30000 });
+  text = await plain();
+  assert.match(text, /Ran gh search repos cloneme/);
+  assert.match(await decision.innerText(), /Clone .*cloneme\.git into .*Work\/cloneme\?/);
+  await shoot("remote");
+  await decision.getByRole("button", { name: /^Clone to / }).click();
+  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
+  text = await plain();
+  assert.match(text, /Cloned .*cloneme\.git — .*Work\/cloneme/);
+  assert.match(text, /Opened cloneme/);
+  assert.equal(execFileSync("git", ["-C", join(home, "Work", "cloneme"), "log", "--format=%s"], { encoding: "utf8" }).trim(), "Fixture");
+  console.log("Only on a remote: the model finds it, TeaIDE asks before cloning, then it opens.");
+
+  await start(cases.nothing);
+  await decision.waitFor({ timeout: 30000 });
+  text = await plain();
+  assert.match(await decision.innerText(), /I didn't find ghost on this computer or on GitHub/);
+  assert.equal(await decision.getByRole("button").count(), 0);
+  await shoot("nothing");
+  await message.fill("never mind");
+  await message.press("Enter");
+  await thread.getByText("Nothing opened.", { exact: true }).waitFor({ timeout: 30000 });
+  await plain();
+  console.log("Nothing anywhere: the model asks in words and the composer answers it.");
+
+  await start(cases.vague);
+  await decision.waitFor({ timeout: 30000 });
+  assert.match(await decision.innerText(), /Where is it\?/);
+  await message.fill("примерно где-то в Home");
+  await message.press("Enter");
+  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
+  text = await plain();
+  assert.match(text, /примерно где-то в Home/);
+  assert.match(text, /Searched .*Home for hidden — found .*Home\/old\/clients\/2019\/hidden/);
+  assert.match(text, /Opened hidden/);
+  await shoot("vague");
+  console.log("A vague answer sends the same goal looking again where it points, and the project opens.");
+
+  const events = readFileSync(join(alpha, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(events.filter((event) => event.kind === "chat.filed").length, 0);
+  for (const words of Object.values(cases)) assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
+  const opened = events.filter((event) => event.kind === "workspace.suggested").map((event) => event.payload.direct);
+  assert.deepEqual(opened.sort(), [sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
+  const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action.tag === "looked" ? [...event.payload.action.within, ...event.payload.action.found] : []));
+  assert.ok(reached.length > 0 && reached.every((path) => path === home || path.startsWith(home + "/")), JSON.stringify(reached));
+  console.log("Words that open a project are never filed, and every lookup stayed inside the scratch home.");
+} finally {
+  if (browser) await browser.close();
+  try { invoke(["daemon", "stop"]); } catch {}
+}

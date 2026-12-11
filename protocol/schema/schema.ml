@@ -636,6 +636,9 @@ let protocol =
               named "read" "action_read" [ field "path" String; field "lines" (Option Int) ];
               named "searched" "action_searched" [ field "pattern" String; field "matches" Int ];
               named "ran" "action_ran" [ field "command" String; field "outcome" (Variant "ran_outcome"); field "output" String ];
+              named "looked" "action_looked" [ field "name" String; field "within" (List String); field "found" (List String) ];
+              named "listed" "action_listed" [ field "path" String; field "folders" Int ];
+              named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
             ];
         };
         {

@@ -1405,9 +1405,6 @@ update msg model =
                         ]
                     )
 
-                Chats.WorkspaceFolder folder ->
-                    ( { model | chats = Chats.workspaceFolder folder model.chats }, Cmd.none )
-
                 Chats.OpenWorkspace folder ->
                     let
                         path = String.trim folder

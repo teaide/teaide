@@ -570,6 +570,23 @@ let () =
            (String.length text < 12 || found = Some expected)
            && Node.Suggestion.marker_of_grep plain = None
            && Node.Suggestion.marker_of_grep in_code = None));
+      Test.make ~name:"project discovery finds a checkout by its origin remote's name and by a glob, in any case"
+        ~count:(Pbt.count 20) Gen.(pair (int_range 1 9999) (oneof_list [ "https://example.com/owner/"; "git@example.com:owner/"; "/srv/repos/" ]))
+        (fun (id, prefix) ->
+          let base = Unix.realpath (Filename.temp_dir "teaide-discovery-" "") in
+          let name = "wanted-" ^ string_of_int id in
+          let fork = Filename.concat base (name ^ "-fork") and plain = Filename.concat base "unrelated" in
+          List.iter (fun path -> Unix.mkdir path 0o700; Unix.mkdir (Filename.concat path ".git") 0o700) [ fork; plain ];
+          Out_channel.with_open_text (List.fold_left Filename.concat fork [ ".git"; "config" ]) (fun channel ->
+              Out_channel.output_string channel
+                (Printf.sprintf "[core]\n\turl = elsewhere\n[remote \"upstream\"]\n\turl = %sother.git\n[remote \"origin\"]\n\turl = %s%s.git\n" prefix prefix name));
+          Fun.protect
+            ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote base)))
+            (fun () ->
+              Node.Discovery.named ~roots:[ (base, 1) ] (String.uppercase_ascii name) = [ fork ]
+              && Node.Discovery.named ~roots:[ (base, 1) ] "WANTED-*" = [ fork ]
+              && Node.Discovery.named ~roots:[ (base, 1) ] "other" = []
+              && Node.Discovery.remote fork = Some (prefix ^ name ^ ".git")));
       Test.make ~name:"project discovery finds distinct checkouts and skips plain folders, hidden folders and symlink loops"
         ~count:(Pbt.count 20) Gen.(pair (int_range 1 9999) bool)
         (fun (id, reverse) ->

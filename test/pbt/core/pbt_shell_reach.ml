@@ -16,6 +16,9 @@ let () =
       "wc -l < README.md";
       "sqlite3 -readonly shop.db .tables";
       "if [ ! -x tool ]; then echo missing; exit 127; fi";
+      "mdfind -onlyin ~ 'kMDItemFSName == sqlgg'";
+      "gh repo list --limit 200 --json name,url";
+      "gh search repos sqlgg --json fullName,url --limit 5";
       "x=$?";
       "[ $x -ne 0 ] && exit $x";
       "cat <<'SQL'\nselect 1;\nSQL";
@@ -43,6 +46,8 @@ let () =
       ("_build/default/src/cli.exe -gen xml -", Runs);
       ("ls $(touch x)", Writes);
       ("python3 -c 'print(1)'", Runs);
+      ("gh repo create sqlgg --public", Runs);
+      ("gh repo view ygrek/sqlgg --web", Runs);
       ("$tool --version", Unfollowed);
       ("echo `id`", Unfollowed);
       ("(cd src && ls)", Unfollowed);

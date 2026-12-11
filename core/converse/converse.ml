@@ -761,7 +761,10 @@ let settled t conversation (place : Protocol.new_chat_place) text =
   let* into, by =
     match place with
     | New_in_project { folder } -> Lwt.return (folder, Protocol.Moved_by_person)
-    | New_unfiled -> Lwt.map (fun folder -> (folder, Protocol.Moved_by_model)) (filed ())
+    | New_unfiled -> (
+        match Self.Summoning.opening_project text with
+        | Some _ -> Lwt.return (t.project, Protocol.Moved_by_person)
+        | None -> Lwt.map (fun folder -> (folder, Protocol.Moved_by_model)) (filed ()))
   in
   moved t (Thread_session { conversation }) ~into ~by
 

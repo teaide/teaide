@@ -396,6 +396,36 @@ let () =
             | None, Some _, _, Question _ -> Within Answer
           in
           Chats.destination (Chats.of_events log []) (thread 0) ~delivery reading words = expected);
+      Test.make ~name:"chats: words that open a project by its name are read as navigation in any thread, so they never file the chat"
+        ~count:(Pbt.count 300)
+        Gen.(
+          triple
+            (map (String.concat "") (list_size (int_range 2 10) (oneof_list [ "s"; "q"; "l"; "g"; "x"; "-"; "1" ])))
+            (oneof_list [ `Open_named; `Open_project; `Russian; `Russian_typo ])
+            (list_size (int_range 0 4) (oneof_list [ `Work; `Opening ])))
+        (fun (name, phrasing, history) ->
+          let words =
+            match phrasing with
+            | `Open_named -> "open " ^ name ^ " project"
+            | `Open_project -> "Open project " ^ name
+            | `Russian -> "открой " ^ name ^ " проект"
+            | `Russian_typo -> "открой проект " ^ name
+          in
+          let log =
+            List.concat
+              (List.mapi
+                 (fun g kind ->
+                   let at seq body : Protocol.event = { seq = (g * 2) + seq; ts = 3000. +. float_of_int ((g * 2) + seq); session = Session_id "s"; body } in
+                   [
+                     at 0 (Protocol.Goal_created { goal = goal g; text = (match kind with `Work -> "Make a widget" | `Opening -> "open beta project") });
+                     at 1 (Goal_contexted { goal = goal g; items = [ { source = Of_conversation { conversation = thread 0 }; fit = Whole; bytes = 1 } ] });
+                   ])
+                 history)
+          in
+          Self.Summoning.opening_project words = Some name
+          && List.for_all
+               (fun delivery -> Chats.destination (Chats.of_events log []) (thread 0) ~delivery (Sessions.Words.read ~scope:Conversation words) words = Navigation)
+               [ None; Some Protocol.After_turn; Some Send_now ]);
       Test.make ~name:"chats: the words of the routing property read as work, a question, a setting and navigation" ~count:1 Gen.unit (fun () ->
           List.map (fun words -> (Sessions.Words.read ~scope:Conversation words, Self.Summoning.opening_project words)) [ "Keep the queue scenario compact."; "why is it red?"; "use a cheaper model"; "открой destination поект" ]
           |> function
