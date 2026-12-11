@@ -641,7 +641,7 @@ thread shown =
 
                             Steps.Folded folded ->
                                 Html.node "details"
-                                    [ class "ch-steps" ]
+                                    [ class "ch-steps", attribute "data-turn" ("steps-" ++ String.fromInt (Tuple.first folded.first)) ]
                                     [ Html.node "summary" [] [ Html.text folded.summary ]
                                     , Html.div [] (List.map drawn (folded.first :: folded.rest))
                                     ]

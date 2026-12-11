@@ -340,8 +340,8 @@ const correction = "Keep the layout compact.";
 await page.locator("textarea.ch-wide").fill(correction);
 await page.locator("textarea.ch-wide").press("Enter");
 const heldBack = page.getByRole("region", { name: "Message queue" }).getByText(correction, { exact: true });
-const heard = page.locator(".ch-thread .ch-you").filter({ hasText: correction });
-await heldBack.or(heard).first().waitFor();
+await settled((said) => !!document.querySelector('[aria-label="Message queue"]')?.textContent.includes(said) ||
+  ([...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said) && ![...document.querySelectorAll('.ch-thread [data-steps="doing"]')].some((line) => line.textContent === "Sending")), correction, 30000);
 if (await heldBack.isVisible()) await page.locator("textarea.ch-wide").press("Enter");
 check("a correction during a widget build appears as a chat message", await page.locator(".ch-thread .ch-you").filter({ hasText: correction }).waitFor().then(() => true, () => false));
 check("a widget asked for in a chat is made there: G's widget card with Pin to home", await settled(() => /Pin to home/.test(document.querySelector('.ch-thread .ch-made[data-made="Game2048"] .ch-pin')?.textContent ?? ""), null, 120000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
