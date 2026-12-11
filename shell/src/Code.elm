@@ -12,6 +12,7 @@ import Debugging
 import Modal
 import Protocol exposing (Command(..))
 import Widget
+import Ui.Content
 import Ui.Notification
 import Ui.Products
 
@@ -2109,7 +2110,7 @@ groups wrap documents model editing laid =
                                     ]
                                     (case ( tab.showing, Dict.get tab.path model.buffers ) of
                                         ( AsDocument, _ ) ->
-                                            [ Widget.icon (Maybe.withDefault "document" (Maybe.map .icon (Dict.get tab.path documents))) [ class "code-dirty" ], Html.text (label tab) ]
+                                            [ Widget.icon (Maybe.withDefault "document" (Maybe.map .icon (Dict.get tab.path documents))) [ class "code-dirty" ], Ui.Content.shortName { key = "tab-" ++ tabKey tab, label = label tab } ]
 
                                         ( _, Just (Open contents) ) ->
                                             case ( contents.access, contents.saving ) of

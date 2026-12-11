@@ -140,7 +140,9 @@ export const probe = ({ pane: selector, inset, top }) => {
         }
         if (node.nodeType !== 1) continue;
         if (node.matches(internals)) {
-          if (node.localName === "svg" && shown(node) && !inside(node, internals.replace("svg, ", ""))) icons.push(node);
+          // Carbon's spinner turns, so its box grows and moves as it turns: an inline loading's glyph stands where its
+          // still frame does
+          if (node.localName === "svg" && shown(node) && !inside(node, internals.replace("svg, ", ""))) icons.push(node.closest(".cds--inline-loading__animation") ?? node);
           continue;
         }
         if (node.localName === "slot" && node.assignedNodes().length > 0) continue;
@@ -151,7 +153,9 @@ export const probe = ({ pane: selector, inset, top }) => {
     visit(pane);
     found.texts += texts.length;
     for (const text of texts) {
-      const lines = new Set(text.rects.map((rect) => Math.round(rect.top / 3))).size;
+      // a line clamp shows its lines and hides the rest behind an ellipsis: a clamped line is not a wrapped one
+      const clamp = Number.parseInt(getComputedStyle(text.owner).webkitLineClamp, 10);
+      const lines = Math.min(new Set(text.rects.map((rect) => Math.round(rect.top / 3))).size, Number.isNaN(clamp) ? Infinity : clamp);
       const characters = text.node.textContent.replace(/\s+/g, " ").trim().length;
       if (lines > 1 && characters / lines < 8 && !text.owner.closest("code, kbd, samp, pre, .w-break")) {
         mark("words", text.owner.getBoundingClientRect());

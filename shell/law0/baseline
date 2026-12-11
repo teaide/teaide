@@ -34,7 +34,7 @@ own-class src/Start.elm 52
 own-class src/Store.elm 79
 own-class src/Threads.elm 12
 own-class src/Tiles.elm 20
-own-class src/Widget.elm 137
+own-class src/Widget.elm 136
 style src/Hosts.elm 13
 style src/Start.elm 6
 style src/Widget.elm 1
@@ -68,7 +68,7 @@ div src/Start.elm 20
 div src/Store.elm 35
 div src/Threads.elm 5
 div src/Tiles.elm 8
-div src/Widget.elm 57
+div src/Widget.elm 56
 span src/Agents.elm 4
 span src/Changes.elm 7
 span src/Chrome.elm 41

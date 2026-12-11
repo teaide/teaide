@@ -63,7 +63,10 @@ done total`, `steps`, `chart kind title points`, `chartWith … marks` (`@carbon
 
 `button label msg` (the one primary of a view), `tonedButton tone label msg`, `iconButton icon label action` (ghost,
 icon-only, tooltip), `act action label` (a ghost text action), `paneBar [ iconButton … ]` (the pane's header actions;
-the shell puts them in the pane's 32 px bar), `toolbar items`, `menu`, `menuOf`, `menuButton`, `dialog`,
+the shell puts them in the pane's 32 px bar, with the pane's title), `toolbar items` (Carbon's table toolbar: a
+`select`, `dropdown`, `comboBox` or `multiSelect` in it is drawn inline, label on its left; a `search`, buttons, icon
+buttons and menus sit in it; any other field stands above it, so put text fields in a `form` or a `column`), `menu`,
+`menuOf`, `menuButton`, `dialog`,
 `dangerDialog` (destructive, Carbon's danger button), `breadcrumb`.
 
 `keys [ ( "ArrowLeft", Move Left ), … ] body`: what is played with the keyboard (a game, a board) takes its keys while

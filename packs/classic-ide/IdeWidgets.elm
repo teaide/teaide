@@ -63,12 +63,20 @@ view widgets =
                         Bus.Gone path ->
                             "File is gone: " ++ path
 
-                        Bus.Elsewhere path ->
-                            "Made in another config: " ++ path
+                        Bus.Elsewhere _ ->
+                            ""
                 , meta = ""
                 , pick = Widget.Unpicked
                 , run = Just (Open (Hosted hosted.name))
                 }
+
+        listed hosted =
+            case hosted.built of
+                Bus.Elsewhere path ->
+                    Widget.column [ row hosted, Widget.line [ Widget.tooltip "Made in another TeaIDE setup" path, Widget.ruling (Widget.RemoveWidget hosted.name) ] ]
+
+                _ ->
+                    row hosted
 
         screens =
             List.filter (\hosted -> hosted.shape == Bus.Screen) widgets
@@ -84,9 +92,9 @@ view widgets =
 
                     _ ->
                         [ Widget.label ("Screens · " ++ String.fromInt (List.length screens))
-                        , Widget.column (List.map row screens)
+                        , Widget.column (List.map listed screens)
                         , Widget.label ("Widgets · " ++ String.fromInt (List.length cards))
-                        , Widget.column (List.map row cards)
+                        , Widget.column (List.map listed cards)
                         ]
                )
         )

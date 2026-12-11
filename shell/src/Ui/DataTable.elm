@@ -1,4 +1,4 @@
-module Ui.DataTable exposing (Paging(..), Row, Selection(..), Size(..), Zebra(..), search, view)
+module Ui.DataTable exposing (Paging(..), Row, Selection(..), Size(..), Zebra(..), search, searching, toolbar, view)
 
 {-| Carbon's data table (C-TABLE): one grid for the header and every row, so each column shares its x; its title,
 description and toolbar above, radio selection, and Carbon pagination under it once the rows pass a page.
@@ -176,10 +176,7 @@ view size zebra selection paging table =
                             []
 
                         else
-                            [ Html.node "cds-table-toolbar"
-                                [ attribute "slot" "toolbar", attribute "size" "sm" ]
-                                [ Html.node "cds-table-toolbar-content" [ attribute "size" "sm" ] (List.map Ui.blockHtml table.toolbar) ]
-                            ]
+                            [ toolbarHtml [ attribute "slot" "toolbar", attribute "aria-label" ("Toolbar of " ++ table.label) ] table.toolbar ]
                        )
                     ++ [ Html.node "cds-table-head" [] [ Html.node "cds-table-header-row" selectionName (List.map header table.columns) ]
                        , Html.Keyed.node "cds-table-body"
@@ -203,6 +200,33 @@ view size zebra selection paging table =
                     [ attribute "page-size" (String.fromInt perPage), attribute "total-items" (String.fromInt count), attribute "size" "sm" ]
                     (List.map (\rows -> Html.node "cds-select-item" [ attribute "value" (String.fromInt rows) ] [ Html.text (String.fromInt rows) ]) [ perPage, 2 * perPage, 5 * perPage ])
                 ]
+        )
+
+
+toolbar : String -> List (Ui.Block msg) -> Ui.Block msg
+toolbar label items =
+    Ui.embed (toolbarHtml [ attribute "aria-label" label ] items)
+
+
+toolbarHtml : List (Html.Attribute msg) -> List (Ui.Block msg) -> Html.Html msg
+toolbarHtml placing items =
+    Html.node "cds-table-toolbar"
+        (placing ++ [ attribute "size" "sm" ])
+        [ Html.node "cds-table-toolbar-content" [ attribute "size" "sm" ] (List.map Ui.blockHtml items) ]
+
+
+searching : String -> (String -> msg) -> Ui.Block msg
+searching placeholder onSearch =
+    Ui.embed
+        (Html.node "cds-table-toolbar-search"
+            [ attribute "persistent" ""
+            , attribute "size" "sm"
+            , attribute "placeholder" placeholder
+            , attribute "label-text" placeholder
+            , attribute "close-button-label-text" "Clear"
+            , Html.Events.on "cds-search-input" (Json.Decode.map onSearch (Json.Decode.at [ "detail", "value" ] Json.Decode.string))
+            ]
+            []
         )
 
 

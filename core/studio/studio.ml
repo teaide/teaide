@@ -111,7 +111,8 @@ let shoot t caller target ~label look viewports =
                                   | Accessibility -> Design_accessibility
                                   | Hand_made -> Design_hand_made
                                   | Repeated -> Design_repeated
-                                  | Behaviour -> Design_behaviour);
+                                  | Behaviour -> Design_behaviour
+                                  | Carbon -> Design_carbon);
                                 severity =
                                   (match finding.severity with
                                   | Must_fix -> Must_fix
@@ -510,7 +511,8 @@ let serve t caller ~tool arguments =
                            | Design_accessibility -> Accessibility
                            | Design_hand_made -> Hand_made
                            | Design_repeated -> Repeated
-                           | Design_behaviour -> Behaviour);
+                           | Design_behaviour -> Behaviour
+                           | Design_carbon -> Carbon);
                          severity =
                            (match finding.severity with
                            | Must_fix -> Must_fix

@@ -113,7 +113,8 @@ export const audit = (selector) => {
   const controls = "cds-button, cds-icon-button, cds-modal-footer-button, cds-text-input, cds-select, cds-dropdown, cds-combo-box, cds-multi-select, cds-number-input, cds-search, cds-date-picker-input, cds-overflow-menu, cds-menu-button, cds-content-switcher, cds-header-global-action, cds-header-menu-button, cds-table-row, cds-table-header-row, button, select, input:not([type=hidden]):not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file])";
   for (const control of surface.querySelectorAll(controls)) {
     if (!shown(control) || control.parentElement?.closest(`cds-button, cds-icon-button, cds-modal-footer-button, ${fields}, cds-overflow-menu, cds-menu-button, ${internals}`)) continue;
-    const box = (control.matches(fields) ? inner(control) : control).getBoundingClientRect();
+    // a date picker's input is a field with its label above it, as the others: its height is its input's
+    const box = (control.matches(`${fields}, cds-date-picker-input`) ? inner(control) : control).getBoundingClientRect();
     if (box.height <= 96 && !sizes.some((size) => Math.abs(box.height - size) <= 0.5)) file("C-SPACE-8", `${describe(control)} is ${px(box.height)} px tall`);
   }
 
@@ -188,7 +189,10 @@ export const audit = (selector) => {
     const field = control.matches(fields);
     const box = inner(control);
     const rect = box.getBoundingClientRect();
-    if (field && rect.width < 128) file("C-GRID-21", `${describe(control)} is ${px(rect.width)} px wide, under 8 rem: the row should stack`);
+    // Carbon's inline dropdown and multiselect (`type="inline"`, a toolbar's choice) are as wide as their value, with
+    // their label on their left: neither a field squeezed by its row nor a label off its top
+    const inline = control.getAttribute("type") === "inline";
+    if (field && !inline && rect.width < 128) file("C-GRID-21", `${describe(control)} is ${px(rect.width)} px wide, under 8 rem: the row should stack`);
     if (!field && box.scrollWidth > box.clientWidth + 1) file("C-P-OVERFLOW-3", `${describe(control)} cuts its label (${box.scrollWidth} px of text in ${box.clientWidth})`);
     if (box.localName === "select" && box.selectedOptions[0]) {
       const style = getComputedStyle(box);
@@ -208,7 +212,9 @@ export const audit = (selector) => {
       if (/:\s*$/.test(name)) file("C-P-FORM-1", `the label of ${describe(control)} ends in a colon`);
       if (label) {
         const own = label.getBoundingClientRect();
-        if (own.bottom > rect.top + 1) file("C-P-FORM-1", `the label of ${describe(control)} is not above its field (its foot at ${px(own.bottom)}, the field's top at ${px(rect.top)})`);
+        if (inline) {
+          if (own.right > rect.left + 1) file("C-P-FORM-1", `the label of the inline ${describe(control)} runs into its field (its right edge at ${px(own.right)}, the field's left at ${px(rect.left)})`);
+        } else if (own.bottom > rect.top + 1) file("C-P-FORM-1", `the label of ${describe(control)} is not above its field (its foot at ${px(own.bottom)}, the field's top at ${px(rect.top)})`);
         else if (Math.abs(own.left - rect.left) > 1) file("C-P-FORM-1", `the label of ${describe(control)} starts ${px(own.left - rect.left)} px off its field's left edge`);
       }
     }

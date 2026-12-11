@@ -1001,6 +1001,7 @@ let protocol =
               named "hand_made" "design_hand_made" [];
               named "repeated" "design_repeated" [];
               named "behaviour" "design_behaviour" [];
+              named "carbon" "design_carbon" [];
             ];
         };
         {

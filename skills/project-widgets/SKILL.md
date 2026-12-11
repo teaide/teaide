@@ -119,7 +119,10 @@ stands: `Widget.loading Widget.Active "Running…"` while it runs, the exit code
 - **Open a file at a line**: `Widget.act (Action.Open (Action.Line "test/a.sql" 3)) "test/a.sql:3"` with
   `import Action exposing (Action(..), Ref(..))`; the shell opens it at once.
 - **Status**: a tag with a word (`Widget.tag Widget.Green "pass"`, `Widget.tag Widget.Red "fail"`), never colour alone.
-- **Choices**: `Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.gen PickedGen` in a `Widget.line`.
+- **Choices**: `Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.gen PickedGen`; in a `Widget.toolbar`
+  it is drawn inline (label on its left, as wide as its value), in a `Widget.column` or a `Widget.form` it takes its
+  width from the grid, and fields in a `Widget.line` are grid columns that stack in a dock. Never set widths: the
+  shell lays fields on Carbon's grid.
 - **Split**: `Widget.split "tester" Widget.Across [ { key = "sql", extent = Widget.Share 1, least = 240, most = Nothing, body = left }, ... ]`
   puts the input left of its result in a tab; in a dock it stacks.
 - **Pane actions**: `Widget.paneBar [ Widget.iconButton Widget.RefreshIcon "Run again" (Action.Tell Run) ]`.

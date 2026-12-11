@@ -1,6 +1,7 @@
 // D99 and D100 on a real core, on a scratch project whose journal another config folder wrote into, as a live run with a
-// scratch config once did on the maintainer's sqlgg: a widget made in another config says "Made in another config: <path>"
-// with Copy here and Drop; one of this config whose file is gone says "File is gone: <path>" with Restore and Remove,
+// scratch config once did on the maintainer's sqlgg: a widget made in another config says "Made in another TeaIDE setup"
+// (its path in the text, and in a tooltip in the Widgets list) with Copy here and Remove; one of this config whose file
+// is gone says "File is gone: <path>" with Restore and Remove,
 // and Restore brings it back from the journal; the Widgets list shows neither as running. A widget whose integration is
 // off says "Waiting for Slack", why, with Turn on and Hide, and Turn on builds it.
 // Usage: node widget-standing.mjs [build dir]
@@ -103,8 +104,8 @@ const pressable = (page, name) => page.getByRole("button", { name, exact: true }
 
 try {
   const other = await opened({ alone: "Game2048" });
-  check("D99: a widget made in another config says so with its path", await says(other, /Made in another config: .*acc\/config\/widgets\/Game2048\.elm/), (await text(other)).slice(0, 300));
-  check("D99: it offers Copy here and Drop, and no skeleton stands in for it", (await pressable(other, "Copy here").count()) === 1 && (await pressable(other, "Drop").count()) === 1 && (await other.locator("cds-skeleton-text").count()) === 0);
+  check("D99: a widget made in another config says so with its path", await says(other, /Made in another TeaIDE setup[\s\S]*acc\/config\/widgets\/Game2048\.elm/), (await text(other)).slice(0, 300));
+  check("D99: it offers Copy here and Remove, and no skeleton stands in for it", (await pressable(other, "Copy here").count()) === 1 && (await pressable(other, "Remove").count()) === 1 && (await other.locator("cds-skeleton-text").count()) === 0);
 
   const gone = await opened({ alone: "Lost" });
   check("D99: a widget of this config whose file is gone says so with its path", await says(gone, /File is gone: .*config\/widgets\/Lost\.elm/), (await text(gone)).slice(0, 300));
@@ -113,16 +114,17 @@ try {
   const list = await opened({ alone: "IdeWidgets" });
   await says(list, /SlackChannels/);
   const listed = await text(list);
-  check("D99: the Widgets list says made in another config and file is gone", /Made in another config/.test(listed) && /File is gone/.test(listed), listed.slice(0, 400));
+  check("D99: the Widgets list says made in another TeaIDE setup and file is gone", /Made in another TeaIDE setup/.test(listed) && /File is gone/.test(listed), listed.slice(0, 400));
+  check("D99: the other setup's path is in a tooltip, not in the row", !/acc\/config\/widgets/.test(listed) && (await list.locator("cds-definition-tooltip", { hasText: "Made in another TeaIDE setup" }).count()) === 1, listed.slice(0, 400));
   check("D100: the Widgets list says Waiting for Slack, and nothing says Building", /Waiting for Slack/.test(listed) && !/Building/.test(listed), listed.slice(0, 400));
 
   await pressable(gone, "Restore").click();
   check("D99: Restore writes the kept source into this config's widgets", await new Promise((done) => setTimeout(() => done(existsSync(lost) && readFileSync(lost, "utf8").includes("found again")), 1500)));
   check("D99: the restored widget runs again", await says(gone, /found again/), (await text(gone)).slice(0, 300));
 
-  await pressable(other, "Drop").click();
+  await pressable(other, "Remove").click();
   await other.waitForTimeout(800);
-  check("D99: Drop is journaled for this config only", journal().some((event) => event.kind === "widget.dropped" && event.payload.widget === "Game2048" && event.payload.config === "mine-0001"));
+  check("D99: Remove is journaled for this config only, and the other setup's file stays", existsSync(elsewhere) && journal().some((event) => event.kind === "widget.dropped" && event.payload.widget === "Game2048" && event.payload.config === "mine-0001"));
   await list.reload();
   await says(list, /SlackChannels/);
   check("D99: after a reload the dropped widget is not listed", !/Game2048/.test(await text(list)), (await text(list)).slice(0, 300));

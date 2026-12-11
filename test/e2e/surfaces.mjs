@@ -35,6 +35,10 @@ const root = resolve(here, "../..");
 const [buildArg, sheet] = process.argv.slice(2).filter((arg) => !arg.startsWith("--"));
 const build = resolve(buildArg || join(root, "_build/default"));
 const lowering = process.argv.includes("--lower") ? "lower" : "check";
+// A surface new to the sweep enters the accessibility baseline at its first counts, once: `--lower --admit=<name,...>`
+// takes these surfaces' violations (Carbon's own shadow DOM, which a widget cannot reach) as their starting counts, and
+// only while the baseline holds no line of theirs; the geometry baseline admits nothing
+const admitted = new Set((process.argv.find((arg) => arg.startsWith("--admit=")) ?? "--admit=").slice("--admit=".length).split(",").filter(Boolean));
 const baselineFile = join(here, "surfaces.baseline");
 const aceSource = `${readFileSync(join(here, "node_modules/accessibility-checker-engine/ace.js"), "utf8")}\n;window.ace = ace;`;
 if (sheet) mkdirSync(sheet, { recursive: true });
@@ -56,6 +60,7 @@ mkdirSync(join(project, "widgets"));
 writeFileSync(join(project, "widgets/Sprint.elm"), widgetSource(root, "10-Sprint.elm"));
 writeFileSync(join(project, "widgets/JiraBoard.elm"), widgetSource(root, "101-JiraBoard.elm"));
 writeFileSync(join(project, "widgets/Broken.elm"), "module Broken exposing (widget)\n\nwidget = this is not Elm\n");
+for (const fixture of ["Primitives.elm", "Generator.elm"]) cpSync(join(here, "widgets", fixture), join(project, "widgets", fixture));
 git("add", "-A");
 git("commit", "-qm", "Start");
 writeFileSync(join(project, "src/report.ml"), 'let rows = [ ("January", 12); ("February", 9); ("March", 14) ]\n');
@@ -101,6 +106,26 @@ writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "r
 const store = join(project, ".teaide/store");
 cpSync(join(root, "examples/store"), store, { recursive: true });
 mkdirSync(join(process.env.TEAIDE_CONFIG, "workspace"), { recursive: true });
+// A person's layer with one layout, "Sweep dock": the widget sweep (Primitives) alone in a 20 rem left dock, the narrowest that holds a Carbon date picker (18 rem) and its gutters
+writeFileSync(
+  join(process.env.TEAIDE_CONFIG, "workspace/SweepDock.elm"),
+  `module SweepDock exposing (layer)
+
+import Desktop exposing (Center(..), Mark(..), Shows(..))
+import Layer
+import Widget
+
+
+layer : Layer.Layer msg
+layer =
+    Layer.make "SweepDock"
+        (\\_ desktop ->
+            Layer.withLayout
+                { name = "Sweep dock", frame = { rail = [ "sweep-dock" ], foot = [], left = Desktop.dock 320 [ "sweep-dock" ], right = Desktop.dock 400 [], bottom = Desktop.dock 280 [], center = Documents [] } }
+                { desktop | views = desktop.views ++ [ { id = "sweep-dock", title = "Primitives", icon = Widget.DashboardIcon, mark = Unmarked, shows = WidgetNamed "Primitives" } ] }
+        )
+`,
+);
 writeFileSync(join(process.env.TEAIDE_CONFIG, "workspace/settings.json"), JSON.stringify({ "store.sources": [{ name: "examples", at: store, key: "ed25519:JyZrqD5aPk5J3uDj_6msy-yIv0B-XYOGtxCD0PL8794" }] }));
 
 const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
@@ -113,10 +138,10 @@ process.on("uncaughtException", (error) => {
   process.exit(1);
 });
 const url = await new Promise((found) => createInterface({ input: child.stdout }).on("line", (line) => line.startsWith("TeaIDE: ") && found(line.slice("TeaIDE: ".length))));
-const address = (workspace) => {
+const address = (workspace, layout = "Code") => {
   const at = new URL(url);
   at.searchParams.set("workspace", workspace);
-  if (workspace === "classic-ide") at.searchParams.set("layout", "Code");
+  if (workspace === "classic-ide") at.searchParams.set("layout", layout);
   at.searchParams.set("arrangement", "workbench");
   return at.toString();
 };
@@ -228,6 +253,19 @@ const flip = () =>
       "",
     ].join("\n"),
   );
+const widgetTab = (name) => async (page) => {
+  await escape(page);
+  await front(page, "left");
+  await page.locator('#rail cds-side-nav-link[data-view="widgets"]').evaluate((link) => link.click());
+  const row = page.locator('.wb-view[data-view="widgets"] .w-row', { has: page.locator(".w-row-title", { hasText: new RegExp(`^${name}$`) }) }).first();
+  await row.waitFor({ state: "attached", timeout: 30000 });
+  await row.evaluate((element) => element.click());
+  await front(page, "editors");
+  await page.waitForSelector(`#code-tabs[value="doc:widget:${name}"]`, { state: "attached", timeout: 15000 });
+  await page.waitForSelector(".wb-layer .wb-document:not([hidden]) #screen.wb-document-page .w-page", { timeout: 15000 });
+};
+const inTab = ".wb-layer .wb-document:not([hidden]):has(#screen.wb-document-page)";
+
 // Each surface: how to open it, its root (what the rules measure), the pane the probe measures (none for a menu),
 // whether it is left open for the next surface (`leave: "open"`) rather than closed, and what undoes it once measured.
 const classic = [
@@ -351,6 +389,23 @@ const classic = [
     root: ".wb-document:not([hidden]) #w-Flip",
     pane: ".wb-document:not([hidden]) #w-Flip",
     undo: async (page) => await page.locator(".wb-document:not([hidden]) #w-Flip [data-asking] cds-button", { hasText: "Deny" }).first().click(),
+  },
+  // The widget sweep: every layout primitive and control of Widget in the combinations people use (test/e2e/widgets/)
+  { name: "widget sweep", open: widgetTab("Primitives"), root: inTab, pane: inTab, leave: "open" },
+  // The maintainer's toolbar: two labelled selects in a toolbar over two columns, a lone action in the pane bar
+  { name: "toolbar of selects", open: widgetTab("Generator"), root: inTab, pane: inTab, leave: "open" },
+  {
+    name: "widget sweep in a dock",
+    open: async (page) => {
+      await page.goto(address("classic-ide", "Sweep dock"));
+      await page.waitForSelector("main.ui-ide", { state: "attached", timeout: 60000 });
+      await hush(page);
+      await front(page, "left");
+      await page.waitForSelector('.wb-view[data-view="sweep-dock"][data-placed="here"] cds-table', { timeout: 30000 });
+    },
+    root: '.wb-view[data-view="sweep-dock"][data-placed="here"]',
+    pane: '.wb-view[data-view="sweep-dock"][data-placed="here"]',
+    leave: "open",
   },
 ];
 const tiles = [
@@ -516,7 +571,7 @@ child.kill("SIGTERM");
 
 if (process.env.SURFACES_JSON) writeFileSync(process.env.SURFACES_JSON, JSON.stringify(measured, null, 1));
 
-const ratchet = (file, field, describe, header) => {
+const ratchet = (file, field, describe, header, admits = new Set()) => {
   const key = (rule, width, name) => `${rule} ${width} ${name}`;
   const baseline = new Map(
     existsSync(file)
@@ -529,7 +584,9 @@ const ratchet = (file, field, describe, header) => {
   );
   const current = new Map(measured.filter((each) => each[field]).flatMap((each) => Object.entries(each[field]).map(([rule, list]) => [key(rule, each.width, each.name), list.length])));
   const covered = new Set(measured.filter((each) => each[field]).map((each) => `${each.width} ${each.name}`));
-  const risen = [...current].filter(([at, count]) => count > (baseline.get(at) ?? 0));
+  const known = new Set([...baseline.keys()].map((at) => at.split(" ").slice(2).join(" ")));
+  const entering = (at) => lowering === "lower" && admits.has(at.split(" ").slice(2).join(" ")) && !known.has(at.split(" ").slice(2).join(" "));
+  const risen = [...current].filter(([at, count]) => count > (baseline.get(at) ?? 0) && !entering(at));
   const fallen = [...baseline].filter(([at, count]) => covered.has(at.split(" ").slice(1).join(" ")) && (current.get(at) ?? 0) < count);
   const name = file.split("/").at(-1);
   for (const [at, count] of risen) {
@@ -553,7 +610,7 @@ const ratchet = (file, field, describe, header) => {
   return lowering === "lower" && baseline.size === 0 ? [] : risen;
 };
 const risenRules = ratchet(baselineFile, "findings", (rule) => rules[rule], "# The geometry gate's ratchet (test/e2e/surfaces.mjs, docs/design/DESIGN.md §14): violations per Carbon rule, width and\n# surface, as <rule> <width> <count> <surface>. Every count may only fall. Lower it with `node surfaces.mjs --lower`.");
-const risenAccess = ratchet(join(here, "accessibility.baseline"), "access", () => "IBM Equal Access, a violation", "# IBM Equal Access Accessibility Checker's ratchet (test/e2e/surfaces.mjs, accessibility-checker-engine, the IBM_Accessibility\n# ruleset): violations per rule, width and surface, as <rule> <width> <count> <surface>. Every count may only fall.");
+const risenAccess = ratchet(join(here, "accessibility.baseline"), "access", () => "IBM Equal Access, a violation", "# IBM Equal Access Accessibility Checker's ratchet (test/e2e/surfaces.mjs, accessibility-checker-engine, the IBM_Accessibility\n# ruleset): violations per rule, width and surface, as <rule> <width> <count> <surface>. Every count may only fall.", admitted);
 
 if (sheet) {
   const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (char) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[char]);

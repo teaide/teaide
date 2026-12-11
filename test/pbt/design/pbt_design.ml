@@ -443,6 +443,64 @@ let () =
              | [ finding ] -> wide <> [] && String.starts_with ~prefix:(string_of_int (List.length wide) ^ " holes") finding.summary
              | _ :: _ :: _ -> false)
           && match of_check Field_icons with [] -> astray = [] | [ finding ] -> astray <> [] && List.length finding.places <= 5 | _ :: _ :: _ -> false);
+      Test.make
+        ~name:
+          "the Carbon rules on a widget: a finding exactly for each plain kind the rulebook filed of its four rules, must-fix for C-GRID-21 and should-fix for the rest, at most five places, said to the person without the rulebook's words"
+        ~count:(Pbt.count 500)
+        ~print:Print.(pair int (list (triple string string string)))
+        Gen.(
+          pair (int_range 200 1600)
+            (list_size (int_range 0 12)
+               (triple
+                  (oneof_list [ "C-GRID-21"; "C-GRID-11"; "C-COMP-1"; "C-COMP-4"; "C-BUTTON-1"; "C-SPACE-1" ])
+                  (oneof_list [ "rule"; "words"; "sideways"; "fields"; "inset" ])
+                  (oneof_list
+                     [
+                       "div > div > cds-button \"Deploy\" runs 5 px past its div.cds--sm:col-span-4 > div";
+                       "cds-dropdown \"Gen\" and cds-dropdown \"Dialect\" overlap by 12 × 40 px";
+                       "cds-select \"Team\" is 96 px wide, under 8 rem: the row should stack";
+                       "slot > cds-tab > a.cds--tabs__nav-link runs from 111.3 px to -26.4 px short of the pane's right edge";
+                       "cds-button \"Run\" has a native title \"Run\"";
+                     ]))))
+        (fun (width, filed) ->
+          let json =
+            `Assoc
+              [
+                ("viewport", `Assoc [ ("width", `Int width); ("height", `Int 720) ]);
+                ("page", `Assoc [ ("width", `Int width); ("height", `Int 720) ]);
+                ("states", `Assoc [ ("loading", `Int 0); ("errors", `Int 0); ("empty", `Int 0); ("emptied", `List []) ]);
+                ("carbon", `List (List.map (fun (rule, kind, detail) -> `Assoc [ ("rule", `String rule); ("kind", `String kind); ("detail", `String detail) ]) filed));
+              ]
+          in
+          let findings = List.filter (fun (finding : Design.Critique.finding) -> finding.check = Carbon) (Design.Critique.judge Design.Scale.carbon (Design.Critique.measured json)) in
+          let has word text = match Str.search_forward (Str.regexp_string word) text 0 with _ -> true | exception Not_found -> false in
+          let kind (rule, probe, detail) =
+            match (rule, probe) with
+            | "C-GRID-21", "words" -> Some (Design.Critique.Must_fix, "squeezed")
+            | "C-GRID-21", _ when has " overlap by " detail -> Some (Must_fix, "overlap")
+            | "C-GRID-21", _ when has "under 8 rem" detail -> Some (Must_fix, "8 rem")
+            | "C-GRID-21", _ -> Some (Must_fix, "runs past")
+            | "C-GRID-11", _ -> Some (Should_fix, "inset")
+            | "C-COMP-1", _ -> Some (Should_fix, "size")
+            | "C-COMP-4", _ -> Some (Should_fix, "tooltip")
+            | _ -> None
+          in
+          let kinds = List.sort_uniq compare (List.filter_map kind filed) in
+          (List.length findings = List.length kinds || Test.fail_reportf "%d findings for %d kinds" (List.length findings) (List.length kinds))
+          && List.for_all
+               (fun (severity, word) ->
+                 List.exists (fun (finding : Design.Critique.finding) -> finding.severity = severity && has word finding.summary) findings
+                 || Test.fail_reportf "no %s finding" word)
+               kinds
+          && List.for_all
+               (fun (finding : Design.Critique.finding) ->
+                 let said = Design.Critique.plain finding in
+                 List.length finding.places <= 5
+                 && List.for_all (fun place -> List.exists (fun (_, _, detail) -> detail = place) filed) finding.places
+                 && has (Printf.sprintf "at %d px wide" width) said
+                 && (not (List.exists (fun word -> has word said) [ "C-GRID"; "C-COMP"; "cds-"; " > "; "px past"; "overlap by"; "native title" ])
+                    || Test.fail_reportf "the rulebook's words reach the person: %s" said))
+               findings);
       Test.make ~name:"the design workflow applies to work whose words or files are visual, and only to that" ~count:(Pbt.count 300)
         ~print:Print.(pair string (list string))
         Gen.(
