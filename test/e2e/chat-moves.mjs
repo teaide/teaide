@@ -49,11 +49,16 @@ const alpha = repository(join(scratch, "alpha"));
 const sqlgg = repository(join(work, "sqlgg"));
 const eggs = "How long should I boil eggs for a soft yolk?";
 const eggsAnswer = "Six and a half minutes from boiling water gives a soft yolk.";
+const paragraphs = "Напиши три абзаца о том, как варить яйца";
+const written = ["Положите яйца в кастрюлю и залейте холодной водой.", "Доведите воду до кипения и варите шесть минут для мягкого желтка.", "Переложите яйца в холодную воду, чтобы они легко чистились."];
 const fix = "Fix the typo in the sqlgg README";
 const fixed = "Fixed the typo in README.md.";
 const windowScript = join(scratch, "window.json");
 writeFileSync(windowScript, JSON.stringify({
-  questions: [{ question: eggs, turns: [{ reply: eggsAnswer }, { reply: eggsAnswer }, { reply: eggsAnswer }] }],
+  questions: [
+    { question: eggs, turns: [{ reply: eggsAnswer }, { reply: eggsAnswer }, { reply: eggsAnswer }] },
+    { question: paragraphs, turns: [{ reply: written.join("\n\n") }, { reply: written.join("\n\n") }, { reply: written.join("\n\n") }] },
+  ],
   goals: [{
     goal: fix,
     planner: [
@@ -107,8 +112,16 @@ try {
   check("it stays in General", /^General/.test(await header.innerText()), await header.innerText());
   await folder("General").locator("[data-chat]").filter({ hasText: eggs }).waitFor({ timeout: 20000 });
   check("General took the window's model, and its own core kept the answer",
-    existsSync(join(general, ".teaide", "model.json")) && readFileSync(join(general, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer) && !readFileSync(join(alpha, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer));
+    existsSync(join(general, ".teaide", "model.json")) && readFileSync(join(general, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer) && !(existsSync(join(alpha, ".teaide/chat/journal.jsonl")) && readFileSync(join(alpha, ".teaide/chat/journal.jsonl"), "utf8").includes(eggsAnswer)));
   if (screenshots) await page.screenshot({ path: join(screenshots, "moves-general-1440.png") });
+
+  await ask(paragraphs);
+  await thread.getByText(written[2], { exact: true }).waitFor({ timeout: 30000 });
+  const writing = await thread.innerText();
+  check("words asking for text are one model turn: the answer, with no action lines and no planner narration",
+    (await thread.locator(".ch-act-verb").count()) === 0 && !/задачи для агентов|Рабочая область|Searched|Waiting for the model to plan/.test(writing), writing);
+  check("and no work was started for them", !logged(general).some((event) => event.kind === "goal.created" && event.payload.text === paragraphs));
+  if (screenshots) await page.screenshot({ path: join(screenshots, "moves-paragraphs-1440.png") });
 
   await ask(fix);
   await thread.getByText("This is about sqlgg, so the chat is now in sqlgg and runs in its main folder.", { exact: true }).waitFor({ timeout: 30000 });

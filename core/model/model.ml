@@ -557,7 +557,33 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
                 Option.to_result ~none:(`Model (Protocol.Replay_exhausted { cue = label; turn = asked })) (List.nth_opt made.attempts (asked - 1)))
               (picked (fun (made : made) -> made.wish) wish widgets)
         | Asking { question } ->
-            found (Option.map (fun (recorded : question) -> recorded.replies) (picked (fun (recorded : question) -> recorded.question) question questions))
+            let working reply = { reply; thinking = ""; usage = Llm.unused; counted = Estimated; pace = At_once } in
+            found
+              (Option.fold
+                 ~none:
+                   (Option.map
+                      (fun _ ->
+                        [
+                          working
+                            (String.concat "\n"
+                               [
+                                 "```elm";
+                                 "module Main exposing (main)";
+                                 "";
+                                 "import Agent exposing (..)";
+                                 "import Node";
+                                 "";
+                                 "";
+                                 "main : Task String String";
+                                 "main =";
+                                 "    Node.startWork |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
+                                 "```";
+                               ]);
+                          working "On it.";
+                        ])
+                      (recorded question))
+                 ~some:(fun (recorded : question) -> Some recorded.replies)
+                 (picked (fun (recorded : question) -> recorded.question) question questions))
         | Arranging { words } ->
             found (Option.map (fun (recorded : arranged) -> recorded.replies) (picked (fun (recorded : arranged) -> recorded.words) words arrangements))
         | Resolving { words } ->

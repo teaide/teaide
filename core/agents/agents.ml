@@ -84,9 +84,10 @@ type where = Core_folder | Checkout of Projects.Checkout.t
 type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destination; handed : Projects.Places.message; taken : string option }
 
 type moved_chat = Moved_into of string | Already_in of string
+type working = { thread : Protocol.conversation_id; asked : Projects.Places.message }
 
-(** Whether a model's move of its chat reaches the chats yet. *)
-type mover = Unwired | Wired of (moving -> (moved_chat, string) result Lwt.t)
+(** Whether a model's move of its chat, and work it starts, reach the chats yet. *)
+type chats = Unwired | Wired of { move : moving -> (moved_chat, string) result Lwt.t; work : working -> (unit, string) result Lwt.t }
 
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
 type held = Open_ask of { ask : Protocol.decision_id; commands : string list ref; answer : Protocol.run_reply Lwt.t } | Held_off
@@ -117,7 +118,7 @@ type t = {
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
   callers : (string, Os.t) Hashtbl.t;  (** The OS each running agent's calls run in, by the agent's id, its caller's name. *)
   held : (string, held) Hashtbl.t;  (** Each goal's ask to run code from a folder not trusted yet, by goal. *)
-  mutable mover : mover;
+  mutable chats : chats;
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -182,7 +183,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; mover = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -195,12 +196,12 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let moves t mover = t.mover <- Wired mover
+let wire t ~move ~work = t.chats <- Wired { move; work }
 
 let moved t moving =
-  match t.mover with
+  match t.chats with
   | Unwired -> Lwt.return_error "this core cannot move chats"
-  | Wired mover ->
+  | Wired { move = mover; _ } ->
       Lwt.map
         (Result.map (function
           | Moved_into name ->
@@ -1036,6 +1037,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                 (call ()))
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
+                      | Work -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
                       | Move into ->
                           let items = List.map Assist.Context.to_protocol run.context in
                           Option.fold
@@ -3108,11 +3110,26 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               | Call { name; argument } -> (
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
+                  | Some { integration = "node"; tool = "start_work"; _ } -> (
+                      match (thread, t.chats) with
+                      | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
+                      | Some _, Unwired -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
+                      | Some thread, Wired { work; _ } ->
+                          Lwt.map
+                            (fun started ->
+                              Handler.Performed
+                                ( Result.map_error
+                                    (fun why -> Value.V_string why)
+                                    (Result.map
+                                       (fun () -> Value.V_string "The work started; it goes on in this chat in a turn of its own. Stop here: end this turn with one short sentence.")
+                                       started),
+                                  state ))
+                            (work { thread = thread.conversation; asked = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) } }))
                   | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
-                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _) ->
+                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed

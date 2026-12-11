@@ -590,7 +590,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _)) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -611,7 +611,7 @@ let lookups =
     ~count:(Pbt.count 500)
     ~print:(fun (tool, name, under, (path, url)) ->
       String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
-    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "open"; "projects" ]) given given (pair given given))
+    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "start_work"; "open"; "projects" ]) given given (pair given given))
     (fun (tool, name, under, (path, url)) ->
       scratch "teaide-lookup-" (fun home ->
           Sys.mkdir (Filename.concat home "Work") 0o755;
@@ -648,6 +648,7 @@ let lookups =
           | "move_chat", Error (Missing "project") -> present path = None
           | "move_chat", Error (Not_a_folder words | Outside words) -> present path = Some words && foldered words && folder words = None
           | "clone_project", Error (Missing "url") -> present url = None
+          | "start_work", Ok Work -> true
           | _, (Ok _ | Error _) -> false))
 
 let scratch_clone =

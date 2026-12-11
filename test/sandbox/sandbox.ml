@@ -255,7 +255,7 @@ let () =
                 (Collab.Relay.create ~log ~session ~dir:project
                    { owner = Result.get_ok (Collab.Person.Name.of_string "Sandbox"); remote = None })
               {
-                relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~connect:Relay.wire;
+                relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~ready:(fun _ -> Lwt.return_unit) ~connect:Relay.wire;
                 handle = Commands.handle kernel elsewhere;
                 watch = Widgets.Host.watch host;
                 display;

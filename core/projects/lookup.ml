@@ -8,6 +8,7 @@ type t =
   | Clone of { url : string; into : Scope.place }
   | Ask of string
   | Move of destination
+  | Work
 
 type error = Missing of string | Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_lookup of string
 
@@ -45,6 +46,7 @@ let read scope ~projects ~tool arguments =
           match String.contains project '/' || String.starts_with ~prefix:"~" project with
           | true -> Result.map (fun place -> Move (Folder place)) (folder project)
           | false -> Ok (Move (Named project)))
+  | "start_work" -> Ok Work
   | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
   | "clone_project" ->
       Result.bind (needed "url") (fun url ->

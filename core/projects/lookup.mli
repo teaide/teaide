@@ -12,6 +12,7 @@ type t =
   | Clone of { url : string; into : Scope.place }  (** A repository to clone into a new folder, then open. *)
   | Ask of string  (** A question only the person can answer, in their own words. *)
   | Move of destination  (** The chat of the call goes into this project, and its turn goes on there. *)
+  | Work  (** The chat of the call starts work on its request, in a turn of its own. *)
 
 (** Why a call is no lookup. *)
 type error =

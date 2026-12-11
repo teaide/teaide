@@ -459,12 +459,7 @@ landed folder model =
         earlier =
             case model.pane of
                 Showing { thread } ->
-                    case thread of
-                        Just shown ->
-                            shown.history == Protocol.SpokenChat && not (List.any movedThere shown.entries)
-
-                        Nothing ->
-                            False
+                    Maybe.withDefault False (Maybe.map (\shown -> shown.history == Protocol.SpokenChat && not (List.any movedThere shown.entries)) thread)
 
                 _ ->
                     False

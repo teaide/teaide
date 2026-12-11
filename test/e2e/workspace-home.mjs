@@ -815,7 +815,7 @@ if (shots) {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
   await mobile.goto(`${url}&workspace=home`);
   await mobile.locator('[data-dock="view:threads"]:visible').click();
-  await mobile.locator("[data-chat]").filter({ hasText: navigationExample }).click();
+  await mobile.locator(`[data-chat^="thread:"]`).filter({ hasText: navigationExample }).first().click();
   const card = mobile.locator(".ch-thread .ch-decision");
   await card.scrollIntoViewIfNeeded();
   await mobile.waitForTimeout(800);

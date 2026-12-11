@@ -54,7 +54,7 @@ val grown : t -> unit Lwt.t
 val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
 val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
-val destination : t -> Protocol.conversation_id -> delivery:Protocol.chat_delivery option -> Sessions.Words.t -> string -> Chats.destination
+val destination : t -> Protocol.conversation_id -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 val projects : t -> Yojson.Safe.t Lwt.t
 val window : t -> Yojson.Safe.t Lwt.t
@@ -70,6 +70,8 @@ val begun :
   (Protocol.conversation_id * Projects.Placement.t, Protocol.problem) result Lwt.t
 
 val handed : t -> Agents.moving -> (Agents.moved_chat, string) result Lwt.t
+val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, string) result Lwt.t
+val readied : t -> string -> unit Lwt.t
 
 val unstarted : t -> Protocol.session_ref -> Projects.Places.message -> string -> unit Lwt.t
 val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t

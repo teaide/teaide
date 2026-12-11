@@ -279,25 +279,17 @@ let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
 
 (** Where a picked thread's later words go (docs/home.md, Chats). *)
-type destination = Navigation  (** They open a project: a turn of its own, never a follow-up. *) | Within of within
+type destination = Steer of Protocol.goal_id | Answer
 
-(** Where words that stay in the thread go. *)
-and within =
-  | Follow_up of Protocol.goal_id  (** The thread's last work that is not a navigation, unless the person stopped it. *)
-  | Answer  (** A question with nothing to follow up: the thread answers it. *)
-  | Fresh  (** Work with nothing to follow up: a new goal the thread owns. *)
+let said (c : Chat.Conversation.t) = List.filter_map (fun (turn : Chat.Conversation.turn) -> match turn.turn with Said { text; _ } -> Some text | Answered _ | Unanswered _ | Moved _ | Acted _ -> None) c.turns
 
-let destination t conversation ~(delivery : Protocol.chat_delivery option) (reading : Sessions.Words.t) text =
-  let followed =
-    Option.bind
-      (List.find_opt (fun (g : goal) -> g.owner = Some conversation && Option.is_none (Self.Summoning.opening_project g.text)) (List.rev t.goals))
-      (fun (g : goal) -> match g.course with Ended { ending = Stopped; _ } -> None | Going | Ended _ -> Some g.id)
-  in
-  match (Self.Summoning.opening_project text, followed, delivery, reading) with
-  | Some _, _, _, _ -> Navigation
-  | None, Some goal, Some Send_now, _ | None, Some goal, _, (Setting _ | Addressed _ | Follow _) -> Within (Follow_up goal)
-  | None, _, _, Question _ -> Within Answer
-  | None, None, _, (Setting _ | Addressed _ | Follow _) -> Within Fresh
+let last t conversation = List.find_opt (fun (g : goal) -> g.owner = Some conversation) (List.rev t.goals)
+
+let destination t conversation =
+  match last t conversation with Some { id; course = Going; _ } -> Steer id | Some { course = Ended _; _ } | None -> Answer
+
+let continued t conversation =
+  Option.bind (last t conversation) (fun (g : goal) -> match g.course with Ended { ending = Stopped; _ } -> None | Going | Ended _ -> Some g.id)
 
 let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
 
@@ -477,11 +469,17 @@ let shown t session =
              session;
              title = c.title;
              state;
-             entries = handed (gathered (thread_entries c @ List.concat_map goal_entries (owned t c)));
+             entries =
+               handed
+                 (gathered
+                    (thread_entries c
+                    @ List.filter
+                        (function _, Protocol.Chat_said { text; _ } -> not (List.mem text (said c)) | _, _ -> true)
+                        (List.concat_map goal_entries (owned t c))));
              queued;
              place = None;
              filing = None;
-             history = (match (c.turns, owned t c) with [], ([] | [ _ ]) -> Fresh_chat | _ :: _, _ | [], _ :: _ :: _ -> Spoken_chat);
+             history = (match (said c, owned t c) with ([] | [ _ ]), ([] | [ _ ]) -> Fresh_chat | _ :: _ :: _, _ | _, _ :: _ :: _ -> Spoken_chat);
            }
             : Protocol.chat_thread))
         (List.find_opt (fun c -> conversation c = id) t.threads)
@@ -504,14 +502,16 @@ let shown t session =
 
 type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string
 
-let told t conversation =
+let told t thread =
+  let spoken = Option.fold ~none:[] ~some:said (List.find_opt (fun c -> conversation c = thread) t.threads) in
   List.concat_map
     (fun (g : goal) ->
-      match (g.owner = Some conversation, g.course) with
+      match (g.owner = Some thread, g.course) with
       | true, Ended _ ->
           List.filter_map
             (fun (item : item) ->
               match item.said with
+              | Words { text; _ } when List.mem text spoken -> None
               | Words { text; _ } -> Some (Told_words text)
               | Acted action -> Some (Told_acted action)
               | Workspaces { direct = Some folder; _ } -> Some (Told_acted (Action_opened { folder }))
@@ -525,6 +525,6 @@ let opened t goal =
   Option.bind (List.find_opt (fun (g : goal) -> g.id = goal) t.goals) (fun (g : goal) ->
       Option.bind g.owner (fun owner ->
           match (List.find_opt (fun c -> conversation c = owner) t.threads, List.filter (fun (other : goal) -> other.owner = Some owner) t.goals, g.course) with
-          | Some { turns = []; _ }, [ _ ], Ended _ ->
+          | Some c, [ _ ], Ended _ when List.length (said c) <= 1 ->
               Option.map (fun folder -> (owner, folder)) (List.find_map (fun (item : item) -> match item.said with Workspaces { direct; _ } -> direct | _ -> None) g.items)
           | (Some _ | None), _, (Going | Ended _) -> None))

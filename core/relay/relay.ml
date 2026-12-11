@@ -49,6 +49,7 @@ type link = { socket : socket; mutable phase : phase }
 
 type t = {
   reach : string -> (Projects.Core.route, Protocol.problem) result Lwt.t;
+  ready : string -> unit Lwt.t;
   connect : Projects.Core.t -> heard:(Yojson.Safe.t -> unit) -> (socket, string) result Lwt.t;
   here : Protocol.command -> unit Lwt.t;
   reply : Protocol.reply -> unit Lwt.t;
@@ -56,7 +57,7 @@ type t = {
   mutable watched : Source.t list;
 }
 
-let opened ~reach ~connect ~here ~reply = { reach; connect; here; reply; links = Hashtbl.create 4; watched = [] }
+let opened ~reach ~ready ~connect ~here ~reply = { reach; ready; connect; here; reply; links = Hashtbl.create 4; watched = [] }
 
 let watching t project =
   Protocol.command_to_json
@@ -141,6 +142,7 @@ let watch t sources =
     (List.sort_uniq String.compare (before @ List.map (fun (source : Source.t) -> source.project) sources))
 
 let send t ~project command =
+  let* () = t.ready project in
   let posted link =
     Lwt.bind link (function
       | Ok link -> link.socket.post (Protocol.command_to_json (Command.to_protocol command))

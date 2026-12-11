@@ -255,7 +255,7 @@ try {
   await draft.fill(question);
   await draft.press("Enter");
   await page.getByText("Reply from second Replay.", { exact: true }).first().waitFor();
-  const chats = page.locator('.ch-row[data-chat^="thread:"]');
+  const chats = page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: new RegExp("^" + basename(project) + "$") }) }).locator('.ch-row[data-chat^="thread:"]');
   assert.equal(await chats.count(), 2);
   await chats.last().click();
   await waitForValue(page, "#ch-say", "Keep the first chat draft.");

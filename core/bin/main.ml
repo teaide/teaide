@@ -196,7 +196,7 @@ let () =
                 Printf.eprintf "teaide: cannot open the conversations, %s: %s\n" path report;
                 exit 1
           in
-          Agents.moves agents (Converse.handed converse);
+
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
           in
@@ -408,26 +408,19 @@ let () =
             | None, Question _ -> answered (Converse.ask converse ~author:owner ~context text)
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
-            | Some (Thread_session { conversation } as session), reading -> (
-                let started () = Lwt.bind (Converse.started converse ~by ~context:items conversation text) (function Ok _ -> opened session | Error problem -> refused problem) in
-                match Converse.destination converse conversation ~delivery reading text with
-                | Navigation -> started ()
-                | Within within -> (
-                    let steering =
-                      match (delivery, reading) with
-                      | (None | Some Protocol.Send_now), (Question _ | Follow _) -> Converse.steer converse ~author:owner conversation text
-                      | Some (After_turn | Send_queued _), _ | (None | Some Send_now), (Setting _ | Addressed _) -> None
-                    in
-                    match (steering, within) with
-                    | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                    | None, Follow_up (Goal_id key as goal) -> (
-                        match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
-                        | Error problem -> refused problem
-                        | Ok (Questioned { question; _ }) ->
-                            answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
-                        | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
-                    | None, Answer -> answered (Converse.reply converse ~author:owner ~context conversation text)
-                    | None, Fresh -> started ()))
+            | Some (Thread_session { conversation } as session), _ -> (
+                let steering =
+                  match delivery with
+                  | None | Some Protocol.Send_now -> Converse.steer converse ~author:owner conversation text
+                  | Some (After_turn | Send_queued _) -> None
+                in
+                match (steering, Converse.destination converse conversation) with
+                | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
+                | None, Steer goal -> (
+                    match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
+                    | Error problem -> refused problem
+                    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _ | Questioned _) -> opened session)
+                | None, Answer -> answered (Converse.reply converse ~author:owner ~context conversation text))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
@@ -699,7 +692,7 @@ let () =
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;
-                    relay = Relay.opened ~reach:(Converse.reach converse) ~connect:Relay.wire;
+                    relay = Relay.opened ~reach:(Converse.reach converse) ~ready:(Converse.readied converse) ~connect:Relay.wire;
                     display;
                     layouts;
                     team;
@@ -737,11 +730,9 @@ let () =
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
-                     Converse.watch converse ~owner
-                       ~arrived:
-                         (released
-                            ~by:{ Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name }
-                            ~reply:(fun _ -> Lwt.return_unit)));
+                     let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
+                     Agents.wire agents ~move:(Converse.handed converse) ~work:(Converse.worked converse ~by);
+                     Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);

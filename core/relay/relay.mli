@@ -28,6 +28,7 @@ type t
 
 val opened :
   reach:(string -> (Projects.Core.route, Protocol.problem) result Lwt.t) ->
+  ready:(string -> unit Lwt.t) ->
   connect:(Projects.Core.t -> heard:(Yojson.Safe.t -> unit) -> (socket, string) result Lwt.t) ->
   here:(Protocol.command -> unit Lwt.t) ->
   reply:(Protocol.reply -> unit Lwt.t) ->

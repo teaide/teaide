@@ -58,7 +58,10 @@ type moving = {
 (** Where a move left the chat: in the project named, or already there. *)
 type moved_chat = Moved_into of string | Already_in of string
 
-val moves : t -> (moving -> (moved_chat, string) result Lwt.t) -> unit
+(** A chat's turn that starts work on the person's words. *)
+type working = { thread : Protocol.conversation_id; asked : Projects.Places.message }
+
+val wire : t -> move:(moving -> (moved_chat, string) result Lwt.t) -> work:(working -> (unit, string) result Lwt.t) -> unit
 
 val start :
   t -> where:where -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result

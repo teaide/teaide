@@ -584,7 +584,7 @@ let chat_rows t =
     (Projects.Listing.write ~home:t.machine.data project rows);
   `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows)) ]
 
-let destination t conversation ~delivery reading text = Chats.destination (chats t) conversation ~delivery reading text
+let destination t conversation = Chats.destination (chats t) conversation
 
 let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 
@@ -609,6 +609,24 @@ let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
       Lwt.map
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
         (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
+
+let worked t ~by ({ thread; asked } : Agents.working) =
+  let explained problem = Error (Yojson.Safe.to_string (Protocol.problem_to_json problem)) in
+  let items =
+    List.map
+      (fun (attachment : Protocol.chat_attachment) ->
+        `Assoc [ ("kind", `String "attachment"); ("file", `String attachment.file); ("name", `String attachment.name); ("media", `String attachment.media) ])
+      asked.attachments
+  in
+  let fresh () = Lwt.map (Result.fold ~ok:(fun _ -> Ok ()) ~error:explained) (started t ~by ~context:items thread asked.text) in
+  match Chats.continued (chats t) thread with
+  | None -> fresh ()
+  | Some goal -> (
+      let* context = resolved t (`List items) in
+      match Result.bind context (fun context -> Agents.send t.agents ~by:by.name ~author:(Some by) ~context ~to_:(Goal goal) ~mixed:Keep_here asked.text) with
+      | Error problem -> Lwt.return (explained problem)
+      | Ok (Questioned _ | Elsewhere _) -> fresh ()
+      | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _) -> Lwt.return_ok ())
 
 let refused (refusal : Protocol.place_refusal) =
   let report =
@@ -635,8 +653,17 @@ let noted t entries =
             (Projects.Places.append ~home:t.machine.data entry)))
     (Ok ()) entries
 
+let adopting t folder =
+  Result.iter_error (fun report -> prerr_endline ("teaide: " ^ folder ^ " has no model of its own and did not take this one's: " ^ report)) (Model.adopted ~from:t.project ~into:folder)
+
+let readied t key =
+  Lwt.return
+    (Result.iter
+       (fun general -> if Projects.Project.key general = key then adopting t t.machine.general)
+       (Projects.Project.of_folder ~general:t.machine.general t.machine.general))
+
 let started_core t folder =
-  Result.iter_error (fun report -> prerr_endline ("teaide: " ^ folder ^ " has no model of its own and did not take this one's: " ^ report)) (Model.adopted ~from:t.project ~into:folder);
+  adopting t folder;
   Lwt.catch
     (fun () ->
       Lwt.map
@@ -722,7 +749,24 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
             Result.bind carried (fun () ->
                 Result.map_error unwritable
                   (Chat.Store.deliver ~home
-                     (List.filter (fun (sent : Chat.Event.t) -> Some sent.id <> taken) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id) @ told)))
+                     (let ledger = Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id in
+                      let taken =
+                        Option.fold
+                          ~none:
+                            (Option.bind held (fun (message : Projects.Places.message) ->
+                                 List.find_map
+                                   (fun (sent : Chat.Event.t) -> match sent.change with Turn { turn = Said { text; _ }; _ } when text = message.text -> Some sent.id | _ -> None)
+                                   (List.rev ledger)))
+                          ~some:Option.some taken
+                      in
+                      List.filter
+                        (fun (sent : Chat.Event.t) ->
+                          match (taken, sent.change) with
+                          | Some taken, Turn { turn = Answered { reply_to; _ } | Unanswered { reply_to; _ }; _ } -> reply_to <> taken
+                          | Some taken, _ -> sent.id <> taken
+                          | None, _ -> true)
+                        ledger
+                     @ told)))
           in
           let abandoned (message : Projects.Places.message) report =
             Result.iter_error
