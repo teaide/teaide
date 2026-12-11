@@ -42,7 +42,7 @@ val chat_transport : t -> chat_transport
 val actions : t -> Protocol.provider_action list
 
 (** The same provider on the model of this name: the API's model, or the command's [--model] (added for [claude]);
-    a replay is left as it is. *)
+    a replay is left as it is, and Codex or an OpenAI-compatible endpoint keep theirs for a Claude model's name. *)
 val named : t -> string -> t
 
 val longest : int

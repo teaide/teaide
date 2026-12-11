@@ -274,6 +274,7 @@ let chat_transport model =
 let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
+  | Openai _ when String.starts_with ~prefix:"claude-" chosen -> t
   | Openai openai -> { t with provider = Openai { openai with model = chosen } }
   | Command { speaks = Codex_jsonl; _ } when String.starts_with ~prefix:"claude-" chosen -> t
   | Command { command; args; speaks } ->

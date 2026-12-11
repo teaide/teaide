@@ -17,7 +17,7 @@ export const program = (call) => [
 const hosted = (turn) => ("call" in turn ? program(turn.call) : turn.say);
 
 export const replayScript = (scenario) => ({
-  questions: scenario.asks.map((ask) => ({ question: ask.words, turns: [...ask.calls.map(program), ask.say].map((reply) => ({ reply })) })),
+  questions: scenario.asks.map((ask) => ({ question: ask.words, turns: [...ask.calls.map(program), ask.say, ask.say, ask.say].map((reply) => ({ reply })) })),
   goals: scenario.plans.map((plan) => ({ goal: plan.words, planner: plan.turns.map((turn) => ({ reply: hosted(turn) })) })),
 });
 

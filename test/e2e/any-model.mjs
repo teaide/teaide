@@ -197,7 +197,8 @@ const run = async (transport) => {
     }
     if (transport === "qwen") {
       check(transport, "the endpoint got chat completions with the key, streamed",
-        heardOpenai.length > 0 && heardOpenai.every((request) => request.path === "/v1/chat/completions" && request.authorization === "Bearer fake-key" && request.body.stream === true && request.body.model === "qwen3-coder"));
+        heardOpenai.length > 0 && heardOpenai.every((request) => request.path === "/v1/chat/completions" && request.authorization === "Bearer fake-key" && request.body.stream === true && request.body.model === "qwen3-coder"),
+        JSON.stringify(heardOpenai.map((request) => [request.path, request.authorization, request.body.stream, request.body.model])));
     }
     check(transport, "no page errors", errors.length === 0, errors.join(" | "));
   } catch (error) {
