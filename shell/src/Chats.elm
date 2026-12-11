@@ -591,16 +591,10 @@ say delivery model =
     if String.isEmpty text then
         case model.pane of
             Showing shown ->
-                case Maybe.map .state shown.thread of
-                    Just (ChatWorking _) ->
-                        let
-                            number =
-                                shown.thread |> Maybe.andThen .queued |> Maybe.andThen List.head |> Maybe.map .number
-                        in
-                        Just ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = number }) } )
-
-                    _ ->
-                        Nothing
+                shown.thread
+                    |> Maybe.andThen .queued
+                    |> Maybe.andThen List.head
+                    |> Maybe.map (\queued -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just queued.number }) } ))
 
             _ ->
                 Nothing
