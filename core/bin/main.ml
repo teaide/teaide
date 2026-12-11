@@ -92,11 +92,8 @@ let () =
                 (List.length mend.lines) (match mend.lines with [ _ ] -> "line" | _ -> "lines") mend.backup;
               ignore (Log.append log ~session (Log_repaired { backup = mend.backup; lines = mend.lines })))
             (Log.mended log);
-          Result.iter_error
-            (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report)
-            (match Projects.Project.of_folder ~general:(Node.Home.general (Node.Home.resolve ())) project with
-            | Ok (General _) -> Trust.grant ~project
-            | Ok (Repository _ | Folder _) | Error (`Project _) -> Trust.preset ~project);
+          Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report)
+            (Option.fold ~none:(Trust.preset ~project) ~some:(fun general -> Trust.grant ~project:general) (Node.Home.readied (Node.Home.resolve ()) project));
           let adopted () =
             match Toolchain.adopt project with
             | Toolchain.Adopted found -> found

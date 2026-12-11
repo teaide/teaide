@@ -57,6 +57,7 @@ end = struct
       "document--view";
       "renew";
       "stop--filled";
+      "stop--filled--alt";
       "branch";
       "commit";
       "subtract";

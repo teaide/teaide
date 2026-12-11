@@ -40,6 +40,62 @@ let () =
                   | _ -> false)
               | _ -> false)
           | _ -> false);
+      Test.make ~name:"a chat moved to another project keeps its model there, its own choice or the default it followed, with no trust asked"
+        ~count:(Pbt.count 40)
+        Gen.(quad (int_range 0 2) (int_range 0 2) (option (int_range 0 2)) (option (int_range 0 2)))
+        (fun (first, second, own, there) ->
+          let from = Filename.temp_dir "teaide-pbt-carry-from-" "" and into = Filename.temp_dir "teaide-pbt-carry-into-" "" in
+          let script = "recorded-" ^ Filename.basename from ^ ".json" in
+          Out_channel.with_open_bin (Filename.concat from script) (fun output -> output_string output "{}");
+          Out_channel.with_open_bin (Filename.concat into "there.json") (fun output -> output_string output "{}");
+          let models = [| Replay_model { script }; Claude_model { model = "claude-opus-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "high" } |] in
+          let session = Thread_session { conversation = Conversation_id ("c" ^ string_of_int first) } in
+          let configured project choice =
+            match Model.settings_command ~project (Model_configure { choice; key = None }) with Some (Model_configured _) -> true | _ -> false
+          in
+          let chosen project = Result.fold ~ok:Model.chosen ~error:(fun _ -> "refused") (Model.read_for ~project (Some session)) in
+          let () = Result.get_ok (Trust.grant ~project:from) in
+          let set_up =
+            configured from models.(second) && configured from models.(first)
+            && Option.fold ~none:true
+                 ~some:(fun pick ->
+                   match Model.settings_command ~project:from (Chat_model { session; choice = Some models.(pick) }) with
+                   | Some (Chat_model_changed _) -> true
+                   | _ -> pick <> first && pick <> second)
+                 own
+            && Option.fold ~none:true ~some:(fun _ -> configured into (Replay_model { script = "there.json" })) there
+          in
+          let before = chosen from in
+          set_up && before <> "refused" && Model.carry ~from ~into session = Ok () && chosen into = before
+          && (match Trust.standing ~project:into with Untrusted _ -> true | Trusted -> false));
+      Test.make ~name:"saving the model settings keeps a trusted project trusted, so the next turn asks nothing" ~count:(Pbt.count 20)
+        Gen.(oneof_list [ Claude_model { model = "claude-sonnet-5-5" }; Codex_model { model = "gpt-6.2-astra"; effort = "medium" } ])
+        (fun choice ->
+          let project = Filename.temp_dir "teaide-pbt-rewrite-" "" in
+          let () = Result.get_ok (Trust.grant ~project) in
+          match Model.settings_command ~project (Model_configure { choice; key = None }) with
+          | Some (Model_configured _) -> (match (Trust.standing ~project, Model.read ~project) with Trusted, Ok _ -> true | _ -> false)
+          | _ -> false);
+      Test.make ~name:"the replay finds a recording by its words in any case and order, and misses words it never heard" ~count:(Pbt.count 120)
+        Gen.(
+          pair
+            (shuffle_list [ ("открой", "ОТКРОЙ"); ("проект", "Проект"); ("sqlgg", "SQLGG"); ("ёлка", "Ёлка"); ("now", "Now") ])
+            (pair (list_size (int_range 5 5) bool) (int_range 1 5)))
+        (fun (words, (upper, kept)) ->
+          let project = Filename.temp_dir "teaide-pbt-replay-words-" "" in
+          let words = List.filteri (fun index _ -> index < kept) words in
+          let recorded = String.concat " " (List.map fst (List.rev words)) in
+          let asked = String.concat " " (List.mapi (fun index (low, high) -> if List.nth upper index then high else low) words) in
+          let missed = asked ^ " zzz" |> String.split_on_char ' ' |> List.tl |> String.concat " " in
+          Sys.mkdir (Filename.concat project ".teaide") 0o755;
+          Out_channel.with_open_bin (Filename.concat project "script.json") (fun output ->
+              output_string output (Yojson.Safe.to_string (`Assoc [ ("goals", `List [ `Assoc [ ("goal", `String recorded); ("planner", `List [ `Assoc [ ("reply", `String "found it") ] ]) ] ]) ])));
+          Out_channel.with_open_bin (List.fold_left Filename.concat project [ ".teaide"; "model.json" ]) (fun output ->
+              output_string output (Yojson.Safe.to_string (`Assoc [ ("provider", `String "replay"); ("script", `String "script.json") ])));
+          let model = Result.get_ok (Model.read ~project) in
+          let planned goal = Lwt_main.run (Model.turn model ~cue:(Planning { goal }) ~limit:Model.longest ~system:"s" [ { Llm.role = User; parts = [ Text goal ] } ]) in
+          (match planned asked with Ok ({ reply; _ } : Model.answer) -> reply.text = "found it" | Error _ -> false)
+          && match planned missed with Error (`Model (Replay_unmatched _)) -> true | Ok _ | Error _ -> false);
       Test.make ~name:"a Claude step model cannot replace the configured Codex model" ~count:(Pbt.count 20)
         Gen.(oneof_list [ "gpt-6-luna"; "gpt-6.2-sol"; "gpt-6.2-astra" ])
         (fun chosen ->

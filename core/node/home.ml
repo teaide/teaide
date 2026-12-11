@@ -55,3 +55,17 @@ let launcher t =
       Out_channel.output_string channel
         "{\"integrations\": [{\"name\": \"git\", \"title\": \"Git\", \"category\": \"Code\", \"use\": \"demo\", \"demo\": {\"command\": \"teaide-mcp\", \"args\": [\"git\"]}}]}\n");
   folder
+
+let readied t folder =
+  let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path in
+  let general = general t in
+  match real folder = real general with
+  | false -> None
+  | true ->
+      let quiet arguments = Sys.command (Filename.quote_command ~stdout:"/dev/null" ~stderr:"/dev/null" "git" ("-C" :: general :: arguments)) in
+      (match quiet [ "rev-parse"; "--verify"; "--quiet"; "HEAD" ] with
+      | 0 -> ()
+      | _ ->
+          ignore (quiet [ "init"; "--quiet"; "-b"; "main" ]);
+          ignore (quiet [ "-c"; "user.name=TeaIDE"; "-c"; "user.email=teaide@localhost"; "commit"; "--quiet"; "--allow-empty"; "-m"; "General" ]));
+      Some general

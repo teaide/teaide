@@ -66,11 +66,9 @@ type cue =
 
 let read_for ~project session =
   let file = Model_profile.project_file project in
-  let source =
-    match Option.bind session (Model_profile.choice ~project) with
-    | Some choice -> (fun () -> `Assoc (Model_profile.fields choice))
-    | None -> (fun () -> Yojson.Safe.from_file file)
-  in
+  let chosen = Option.bind session (Model_profile.choice ~project) in
+  let source = Option.fold ~none:(fun () -> Yojson.Safe.from_file file) ~some:(fun choice () -> `Assoc (Model_profile.fields choice)) chosen in
+  let standing = Option.fold ~none:(Trust.standing ~project) ~some:(fun _ -> Trust.Trusted) chosen in
   Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path); cwd = Some project })
   @@
   match source () with
@@ -79,7 +77,7 @@ let read_for ~project session =
   | (`Assoc _ as json) -> (
       let open Yojson.Safe.Util in
       let text key = to_string_option (member key json) in
-      match (text "provider", Trust.standing ~project) with
+      match (text "provider", standing) with
       | Some ("command" | "codex" | "claude"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
       | Some "codex", Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
@@ -188,6 +186,16 @@ let read_for ~project session =
   | _ -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
 
 let read ~project = read_for ~project None
+
+let carry ~from ~into session =
+  Option.fold ~none:(Ok ())
+    ~some:(fun (carried : Protocol.configured_model) ->
+      Model_profile.record ~project:into session
+        (Some
+           (match carried with
+           | Replay_model { script } when Filename.is_relative script -> Replay_model { script = Filename.concat from script }
+           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ -> carried)))
+    (Option.fold ~none:(Model_profile.settings ~project:from).default_choice ~some:Option.some (Model_profile.choice ~project:from session))
 
 let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
@@ -520,9 +528,8 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
   @@
   match t.provider with
   | Replay { goals; questions; widgets; arrangements; resolutions; critiques; received; stepped; _ } -> (
-      let lowered = String.lowercase_ascii in
       let within text piece =
-        let text = lowered text and piece = lowered piece in
+        let text = Sessions.Words.lowered text and piece = Sessions.Words.lowered piece in
         let n = String.length piece in
         let rec at i = i + n <= String.length text && (String.sub text i n = piece || at (i + 1)) in
         n > 0 && at 0
@@ -531,7 +538,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
         Option.fold
           ~none:(List.find_opt (fun item -> within text (key item)) recorded)
           ~some:Option.some
-          (List.find_opt (fun item -> lowered (key item) = lowered text) recorded)
+          (List.find_opt (fun item -> Sessions.Words.unordered (key item) = Sessions.Words.unordered text) recorded)
       in
       let found turns =
         Option.fold

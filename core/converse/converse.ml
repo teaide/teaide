@@ -707,6 +707,12 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
               told
               (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
           in
+          let carried =
+            Result.bind carried (fun () ->
+                Result.map_error
+                  (fun report -> refused (Places_unwritable { path = Projects.Project.folder destination; report }))
+                  (Model.carry ~from:t.project ~into:(Projects.Project.folder destination) session))
+          in
           let home = Chat.Home.resolve (Projects.Project.folder destination) in
           let delivered =
             Result.bind carried (fun () ->

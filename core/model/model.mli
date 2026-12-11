@@ -20,6 +20,7 @@ val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
     full path, and a stored API key. *)
 val adopted : from:string -> into:string -> (unit, string) result
 val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of Protocol.model_setup ]) result
+val carry : from:string -> into:string -> Protocol.session_ref -> (unit, string) result
 val key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option
 val settings_command : project:string -> Protocol.command -> Protocol.reply option
