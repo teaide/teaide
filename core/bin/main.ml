@@ -406,23 +406,26 @@ let () =
             | None, Question _ -> answered (Converse.ask converse ~author:owner ~context text)
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
-            | Some (Thread_session { conversation } as session), reading ->
-                let steering =
-                  match (delivery, reading) with
-                  | (None | Some Protocol.Send_now), (Question _ | Follow _) -> Converse.steer converse ~author:owner conversation text
-                  | Some (After_turn | Send_queued _), _ | (None | Some Send_now), (Setting _ | Addressed _) -> None
-                in
-                (match (steering, Converse.thread_goal converse conversation, delivery, reading) with
-                | Some sent, _, _, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                | None, Some (Goal_id key as goal), Some Send_now, _ | None, Some (Goal_id key as goal), _, (Setting _ | Addressed _ | Follow _) -> (
-                    match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
-                    | Error problem -> refused problem
-                    | Ok (Questioned { question; _ }) ->
-                        answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
-                    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
-                | None, _, _, Question _ -> answered (Converse.reply converse ~author:owner ~context conversation text)
-                | None, None, _, (Setting _ | Addressed _ | Follow _) ->
-                    Lwt.bind (Converse.started converse ~by ~context:items conversation text) (function Ok _ -> opened session | Error problem -> refused problem))
+            | Some (Thread_session { conversation } as session), reading -> (
+                let started () = Lwt.bind (Converse.started converse ~by ~context:items conversation text) (function Ok _ -> opened session | Error problem -> refused problem) in
+                match Converse.destination converse conversation ~delivery reading text with
+                | Navigation -> started ()
+                | Within within -> (
+                    let steering =
+                      match (delivery, reading) with
+                      | (None | Some Protocol.Send_now), (Question _ | Follow _) -> Converse.steer converse ~author:owner conversation text
+                      | Some (After_turn | Send_queued _), _ | (None | Some Send_now), (Setting _ | Addressed _) -> None
+                    in
+                    match (steering, within) with
+                    | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
+                    | None, Follow_up (Goal_id key as goal) -> (
+                        match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
+                        | Error problem -> refused problem
+                        | Ok (Questioned { question; _ }) ->
+                            answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
+                        | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
+                    | None, Answer -> answered (Converse.reply converse ~author:owner ~context conversation text)
+                    | None, Fresh -> started ()))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem

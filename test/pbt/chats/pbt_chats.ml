@@ -358,6 +358,49 @@ let () =
           match Chats.shown (Chats.of_events (asked :: acted) [ said ]) (Thread_session { conversation = thread 0 }) with
           | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
           | Some _ | None -> false);
+      Test.make
+        ~name:
+          "chats: a thread's later words open a project as navigation, else follow up its last work unless the person stopped it, else answer or start fresh"
+        ~count
+        Gen.(
+          triple
+            (list_size (int_range 0 6)
+               (triple (oneof_list [ `Work; `Opening ]) (option (oneof_list endings)) (oneof_list [ `Here; `Elsewhere ])))
+            (oneof_list [ "Keep the queue scenario compact."; "why is it red?"; "open project alpha"; "открой destination поект"; "use a cheaper model" ])
+            (oneof_list [ None; Some Protocol.After_turn; Some Send_now; Some (Send_queued { number = None }) ]))
+        (fun (history, words, delivery) ->
+          let text = function `Work -> "Make a widget for the queue scenario" | `Opening -> "открой проект beta" in
+          let log =
+            List.concat
+              (List.mapi
+                 (fun g (kind, ending, owner) ->
+                   let at seq body : Protocol.event = { seq = (g * 3) + seq; ts = 2000. +. float_of_int ((g * 3) + seq); session = Session_id "s"; body } in
+                   let owned = thread (match owner with `Here -> 0 | `Elsewhere -> 1) in
+                   [ at 0 (Protocol.Goal_created { goal = goal g; text = text kind });
+                     at 1 (Goal_contexted { goal = goal g; items = [ { source = Of_conversation { conversation = owned }; fit = Whole; bytes = 1 } ] }) ]
+                   @ Option.fold ~none:[] ~some:(fun ending -> [ at 2 (Goal_ended { goal = goal g; ending }) ]) ending)
+                 history)
+          in
+          let reading = Sessions.Words.read ~scope:Conversation words in
+          let last_work =
+            List.find_map
+              (fun (g, (kind, ending, owner)) -> match (kind, owner) with `Work, `Here -> Some (goal g, ending) | (`Work | `Opening), _ -> None)
+              (List.rev (List.mapi (fun g step -> (g, step)) history))
+          in
+          let expected : Chats.destination =
+            match (Self.Summoning.opening_project words, last_work, delivery, reading) with
+            | Some _, _, _, _ -> Navigation
+            | None, Some (_, Some Protocol.Stopped), _, Question _ | None, None, _, Question _ -> Within Answer
+            | None, Some (_, Some Stopped), _, _ | None, None, _, _ -> Within Fresh
+            | None, Some (g, (None | Some _)), Some Send_now, _ | None, Some (g, (None | Some _)), _, (Setting _ | Addressed _ | Follow _) -> Within (Follow_up g)
+            | None, Some _, _, Question _ -> Within Answer
+          in
+          Chats.destination (Chats.of_events log []) (thread 0) ~delivery reading words = expected);
+      Test.make ~name:"chats: the words of the routing property read as work, a question, a setting and navigation" ~count:1 Gen.unit (fun () ->
+          List.map (fun words -> (Sessions.Words.read ~scope:Conversation words, Self.Summoning.opening_project words)) [ "Keep the queue scenario compact."; "why is it red?"; "use a cheaper model"; "открой destination поект" ]
+          |> function
+          | [ (Follow _, None); (Question _, None); (Setting _, None); (_, Some "destination") ] -> true
+          | _ -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in
