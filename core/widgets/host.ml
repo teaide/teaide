@@ -108,6 +108,7 @@ type t = {
   requested : (string, unit) Hashtbl.t;  (** The other starters' and viewers' programs some compositor has shown, built from then on. *)
   poked : unit Lwt_condition.t;  (** Signalled when a layer's file changed through the core. *)
   woken : unit Lwt_condition.t;  (** Signalled when what [workspace.context] says changed. *)
+  mutable commands : Project_command.stamp;  (** When [.teaide/commands.json] was last hosted as the [Commands] integration. *)
 }
 
 (** Who a widget's calls answer to: the person whose own input event they follow, at the control of that path, or
@@ -158,6 +159,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
         workspace.starters;
     poked = Lwt_condition.create ();
     woken = Lwt_condition.create ();
+    commands = Unhosted;
     log;
     hub;
     project;
@@ -505,7 +507,44 @@ let ran bus program task =
                    (to_string_option (member "tool" json)))))
     else
       match (Integration.Hub.bound bus.host.hub ~name argument, String.split_on_char '.' name) with
-      | Some bound, _ -> called bus.host.log ~session:bus.host.session asking ~asked bound
+      | Some bound, _ -> (
+          let contained (order : Terminal_call.order) () =
+            Terminal_call.run bus.host.log ~session:bus.host.session ~widget:bus.widget ~project:bus.host.project
+              (Consent.reach (Integration_call { integration = bound.integration; tool = bound.tool; arguments = bound.arguments }))
+              order
+          in
+          match Terminal_call.of_bound ~project:bus.host.project bound with
+          | Passed -> called bus.host.log ~session:bus.host.session asking ~asked bound
+          | Typed call ->
+              let command = Project_command.command call in
+              Lwt.map
+                (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
+                (Consent.widget_gated bus.host.log ~session:bus.host.session asking (asked (Project_command.consent call)) (fun () ->
+                     Terminal_call.run bus.host.log ~session:bus.host.session ~widget:bus.widget ~project:bus.host.project (Project_command.reach command)
+                       { command = Project_command.script call; seconds = Project_command.seconds command; answer = Typed call }))
+          | Refused why -> Lwt.return_error (Device.refused ~name why)
+          | Contained order -> called bus.host.log ~session:bus.host.session asking ~asked { bound with run = contained order }
+          | Task { name = task; seconds } ->
+              called bus.host.log ~session:bus.host.session asking ~asked
+                {
+                  bound with
+                  run =
+                    (fun () ->
+                      Lwt.bind (Integration.Hub.call bus.host.hub ~integration:"terminal" ~tool:"list_tasks" (`Assoc [])) (fun listed ->
+                          Option.fold
+                            ~none:(Lwt.return_error (Value.V_string ("no task " ^ task)))
+                            ~some:(fun command -> contained { command; seconds; answer = Ran } ())
+                            (Option.bind (Result.to_option listed) (fun json ->
+                                 match Yojson.Safe.Util.member "tasks" json with
+                                 | `List tasks ->
+                                     List.find_map
+                                       (fun task_json ->
+                                         match Yojson.Safe.Util.(member "name" task_json, member "command" task_json) with
+                                         | `String named, `String command when named = task -> Some command
+                                         | _ -> None)
+                                       tasks
+                                 | _ | (exception Yojson.Safe.Util.Type_error _) -> None))));
+                })
       | None, [ "integration"; ("set" | "connect") as tool ] ->
           Lwt.map
             (function Ok result -> result | Error `Declined -> Error (Device.refused ~name "declined"))
@@ -1295,6 +1334,7 @@ let run (t : t) =
            Lwt_unix.sleep 0.7;
          ])
       (fun () ->
+        t.commands <- Project_command.hosted t.hub ~project:t.project t.commands;
         let now = Log.last t.log and generation = briefed generation in
         Lwt.bind
           (Lwt_mutex.with_lock t.lock (fun () ->

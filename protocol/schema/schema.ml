@@ -194,6 +194,7 @@ let protocol =
             [
               { tag = "agent"; constructor = "by_agent"; carries = Value (Id "agent") };
               { tag = "person"; constructor = "by_person"; carries = Bare };
+              { tag = "widget"; constructor = "by_widget"; carries = Value (Id "widget") };
             ];
         };
         { name = "role"; cases = [ case "owner" []; case "guest" [] ] };
@@ -351,6 +352,16 @@ let protocol =
           cases =
             [
               case "integration_call" [ field "integration" String; field "tool" String; field "arguments" Json ];
+              case "command_call"
+                [
+                  field "command" String;
+                  field "title" String;
+                  field "choices" (List String);
+                  field "input" (Option String);
+                  field "reach" (Variant "call_reach");
+                  field "shape" String;
+                  field "arguments" Json;
+                ];
               case "teagent_question" [ field "question" String ];
               case "app_rights"
                 [

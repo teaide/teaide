@@ -124,7 +124,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
   | Diff_accept { diff } -> (
       match diff_state diff with
-      | Open (Protocol.By_agent _, _) -> append (Diff_accepted { diff })
+      | Open ((Protocol.By_agent _ | By_widget _), _) -> append (Diff_accepted { diff })
       | Open (Protocol.By_person, hunks) -> (
           let applied =
             List.map

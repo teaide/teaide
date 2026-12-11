@@ -75,22 +75,39 @@ when it helps, one action; it is not an error.
 
 ## Running a project command
 
-Commands run through `Terminal.runCommandOnce` (`/bin/sh -c` in the project root). Run them when the person presses
-something, never in `init`: the first run asks the person, who can allow it for this widget. The answer is
-`{ exitCode, output, durationMs, timedOut, truncated }`; stdout and stderr come together in `output`.
+A command-line tool the project declares in `.teaide/commands.json` is a typed call of the `Commands` module
+(docs/decisions.md, D112): `sqlgg.generate` is `Commands.sqlggGenerateOnce`. Its arguments are the declared choices
+and words, its input goes to the program on stdin, and the core runs it sealed, in a copy of the project with no
+network: a command declared `reads` keeps nothing it wrote, one declared `changes` hands its writes to the person as a
+diff. The answer is `{ stdout, stderr, exitCode, durationMs, timedOut }`. Run it when the person presses something,
+never in `init`: the first run asks the person in words ("QueryLab wants to run sqlgg generate (xml, sqlite) on your
+query, read only"), and "Always for this widget" binds to the command's declared shape.
 
 ```elm
 Run ->
     ( { model | run = Feed.Waiting }
-    , Terminal.runCommandOnce (Encode.object [ ( "command", Encode.string ("_build/default/src/cli.exe -gen xml " ++ model.path) ) ]) Ran
+    , Commands.sqlggGenerateOnce
+        (Encode.object [ ( "gen", Encode.string "xml" ), ( "dialect", Encode.string model.dialect ), ( "sql", Encode.string model.sql ) ])
+        Ran
     )
 ```
 
-Hand text to a command through a here-document, never by pasting it into the command line:
-`"cli.exe - <<'SQL'\n" ++ text ++ "\nSQL"`. Local data a command-line tool reads is in reach the same way, with no integration:
-`"sqlite3 -readonly -json '" ++ model.path ++ "' <<'SQL'\nSELECT name FROM sqlite_master WHERE type = 'table';\nSQL"`. A read-only
-command with a quoted here-document and no other shell syntax shows the person "It only reads" when it asks. Show a run as it stands: `Widget.loading Widget.Active "Running…"` while it
-runs, the exit code as a tag (`Widget.tag Widget.Green "exit 0"` or `Widget.Red`), and the output in `Widget.code`.
+```json
+{ "commands": { "sqlgg.generate": {
+    "title": "sqlgg generate", "program": "_build/default/src/cli.exe",
+    "arguments": ["-gen", "{gen}", "-dialect", "{dialect}", "-static-header", "-"],
+    "parameters": { "gen": { "choice": ["xml", "caml", "cxx", "java", "csharp"] },
+                    "dialect": { "choice": ["mysql", "sqlite", "postgresql"] },
+                    "sql": { "input": "your query" } },
+    "reach": "reads" } } }
+```
+
+When the tool you need is not declared, ask for the declaration instead of building a shell script. Only for a
+one-off read no command fits, fall back to `Terminal.runCommandOnce` with one plain command (`/bin/sh -c` in a sealed
+copy of the project; stdout and stderr together in `output`); a script of here-documents, temp files and redirects
+shows the person "it runs a program TeaIDE does not know only reads" and never gets "Always". Show a run as it
+stands: `Widget.loading Widget.Active "Running…"` while it runs, the exit code as a tag
+(`Widget.tag Widget.Green "exit 0"` or `Widget.Red`), and the output in `Widget.code`.
 
 ## Parts that read like an IDE
 

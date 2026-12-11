@@ -1882,6 +1882,9 @@ update msg model =
                         Protocol.IntegrationCall call ->
                             send (AutoView { call = "consent:" ++ Protocol.consentIdToString asked.consent, value = call.arguments })
 
+                        Protocol.CommandCall _ ->
+                            Cmd.none
+
                         Protocol.TeagentQuestion _ ->
                             Cmd.none
 
@@ -7590,6 +7593,9 @@ waitingForYou model widget =
                                             Protocol.IntegrationCall call ->
                                                 call.integration ++ "." ++ call.tool ++ " runs once you allow it."
 
+                                            Protocol.CommandCall call ->
+                                                call.title ++ " runs once you allow it."
+
                                             Protocol.TeagentQuestion _ ->
                                                 "Its next call runs once you allow it."
 
@@ -9587,6 +9593,9 @@ workbench model =
                                                                 , case consent.call of
                                                                     Protocol.IntegrationCall call ->
                                                                         "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+                                                                    Protocol.CommandCall call ->
+                                                                        "Run " ++ call.title ++ "?"
 
                                                                     Protocol.TeagentQuestion asked ->
                                                                         asked.question

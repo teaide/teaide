@@ -58,6 +58,15 @@ TeaIDE publishes:
 
 **Consent.** The first scan of an app offers its rights as one consent card (`consent_call.app_rights`: app, title, version, author, whether TeaIDE knows the author, and the rights as lines), with Deny and Allow and no Always. It does not wait for the answer: an author TeaIDE knows (`teaide` or the owner's handle) runs with the rights at once, an unknown author's app runs narrowed until the person allows (modules read only, no changing single calls, no commands, files read only; there is no network for any widget yet). Deny keeps it narrowed. A changed app.json (other rights, another author) asks again. The card is drawn in the queue, on the phone and in the agents' tiles.
 
+**Commands.** `rights.commands: "run"` lets an app run commands. Every command a widget runs is sealed (D111): a
+one-shot terminal command runs in an APFS clone of the project under Seatbelt, with no network and no writes outside
+the clone. What a reading command wrote stays in the clone. What a changing command wrote comes back as the widget's
+diff (`diff.staged` by the widget), which reaches the project only when the person accepts it. A widget cannot start
+a long-lived process or type into a terminal. A project's own CLI is better declared in `.teaide/commands.json` and
+called as a typed function of the `Commands` module (`Commands.sqlggGenerateOnce`; D112). Its arguments are checked
+against the declaration, its input goes on stdin, and its answer is `{ stdout, stderr, exitCode, durationMs,
+timedOut }`. Its card says it in words. Only a typed command gets "Always", which binds to its declared shape.
+
 **Last good.** When a saved change of an app does not build, the running program stays, a `widget.kept` event records why, and the card shows the last good version under a warning that names the failure. A plain widget still breaks as before.
 
 **`teaide new app <name> [--kind view|canvas|server|filesystem|game] [--in <folder>]`.** It writes `<folder>/<name>/` (the person's `widgets` folder in TeaIDE's config by default): `app.json` with the owner as author, `<Name>.elm` made from the example of that kind (`examples/apps/`) and `tests/replay.json`. The core picks it up on its next scan and loads it live. The same comes as the palette's "new_app" form (the core-hosted `apps` integration, which agents can call too) and as words with no model: "new app called star-field", "make a new canvas app star field", "новое приложение star-field" (`core/self/new_app.ml`, read before the widget maker's words in the composer).

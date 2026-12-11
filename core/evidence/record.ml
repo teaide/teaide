@@ -5,6 +5,7 @@ type writer = { agent : string; title : string; turns : turns list }
 type origin =
   | Agent_written of { goal : string; ask : ask; author : writer; above : writer list; branch : string option }
   | Person_written
+  | Widget_written of { widget : string }
 
 type lines = Counted of { added : int; removed : int } | Not_shown
 type file = { path : string; lines : lines }
@@ -14,7 +15,7 @@ type note = { agent : string; note : Protocol.agent_note }
 type steering = Plain | Steered of string list
 type answer = Unanswered | Answered of { grant : Protocol.grant; by : Person.t option; at : float }
 type consent = { id : string; agent : string; what : string; reach : Protocol.call_reach option; steering : steering; answer : answer }
-type absence = Asker_unknown | Written_by_a_person | No_approval | Only_insiders of Person.t list
+type absence = Asker_unknown | Written_by_a_person | Written_by_a_widget | No_approval | Only_insiders of Person.t list
 type independence = Independent of Independent.t | Absent of absence
 type rollback = Available of string | Used of { command : string; change : string; commit : string; at : float }
 type outcome = Waiting | Accepted | Returned of string | Merged of { commit : string; at : float; rollback : rollback }
@@ -186,6 +187,7 @@ let of_events (events : Protocol.event list) =
         independence =
           (match origin with
           | Person_written -> Absent Written_by_a_person
+          | Widget_written _ -> Absent Written_by_a_widget
           | Agent_written { ask = { by = None; _ }; _ } -> Absent Asker_unknown
           | Agent_written { ask = { by = Some asker; _ }; _ } ->
               Option.fold
@@ -206,6 +208,7 @@ let of_events (events : Protocol.event list) =
     in
     match author with
     | By_person -> Some (assemble ~origin:Person_written ~checks:[] ~notes:[] ~consents:[] ~operators:[] ~cited:[])
+    | By_widget (Widget_id widget) -> Some (assemble ~origin:(Widget_written { widget }) ~checks:[] ~notes:[] ~consents:[] ~operators:[] ~cited:[])
     | By_agent (Agent_id agent) ->
         Option.bind (spawn agent) (fun ((_, (authored : spawn)) as spawned) ->
             Option.map
@@ -306,6 +309,7 @@ let of_events (events : Protocol.event list) =
                                 Option.fold ~none:(integration ^ "." ^ tool)
                                   ~some:(fun command -> integration ^ "." ^ tool ^ ": " ^ command)
                                   (match arguments with `Assoc fields -> Option.bind (List.assoc_opt "command" fields) (function `String command -> Some command | _ -> None) | _ -> None)
+                            | Command_call { title; choices; _ } -> String.concat " " (title :: choices)
                             | Teagent_question { question } -> question
                             | App_rights { title; rights; _ } -> title ^ " asks for " ^ String.concat ", " rights
                             | Toolchain_switch { switch; _ } -> "use opam switch " ^ switch
@@ -396,6 +400,7 @@ let to_json t =
       ( "origin",
         match t.origin with
         | Person_written -> `Assoc [ ("written_by", `String "person") ]
+        | Widget_written { widget } -> `Assoc [ ("written_by", `String "widget"); ("widget", `String widget) ]
         | Agent_written { goal; ask; author; above; branch } ->
             `Assoc
               [
@@ -469,8 +474,8 @@ let to_json t =
             `Assoc
               [
                 ( "absent",
-                  `String (match absence with Asker_unknown -> "asker-unknown" | Written_by_a_person -> "written-by-a-person" | No_approval -> "no-approval" | Only_insiders _ -> "only-insiders") );
-                ("insiders", `List (match absence with Only_insiders insiders -> List.map Person.to_json insiders | Asker_unknown | Written_by_a_person | No_approval -> []));
+                  `String (match absence with Asker_unknown -> "asker-unknown" | Written_by_a_person -> "written-by-a-person" | Written_by_a_widget -> "written-by-a-widget" | No_approval -> "no-approval" | Only_insiders _ -> "only-insiders") );
+                ("insiders", `List (match absence with Only_insiders insiders -> List.map Person.to_json insiders | Asker_unknown | Written_by_a_person | Written_by_a_widget | No_approval -> []));
               ] );
       ( "outcome",
         match t.outcome with

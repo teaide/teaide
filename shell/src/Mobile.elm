@@ -587,6 +587,9 @@ inbox ctx =
 
                                 ByPerson ->
                                     "Your own edit"
+
+                                ByWidget widget ->
+                                    "From the widget " ++ widgetIdToString widget
                             )
                             [ tag "green" ("+" ++ String.fromInt tally.added), tag "red" ("−" ++ String.fromInt tally.removed), tag "gray" (counted (List.length diff.hunks) "file") ]
 
@@ -595,6 +598,9 @@ inbox ctx =
                             (case consent.call of
                                 IntegrationCall call ->
                                     "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
+
+                                CommandCall call ->
+                                    "Run " ++ call.title ++ "?"
 
                                 TeagentQuestion _ ->
                                     "Allow this?"
@@ -738,6 +744,7 @@ item ctx model key =
                             "Asked by TeaIDE for this project"
 
                 always =
+                    Board.bindable consent.call <|
                     case ( consent.call, consent.steered, consent.asker ) of
                         ( AppRights _, _, _ ) ->
                             Nothing
@@ -838,6 +845,20 @@ item ctx model key =
                               ]
                             )
 
+                        CommandCall call ->
+                            ( "Run " ++ call.title ++ "?"
+                            , field "Command" call.command
+                                :: (case call.choices of
+                                        [] ->
+                                            []
+
+                                        _ ->
+                                            [ field "With" (String.join ", " call.choices) ]
+                                   )
+                                ++ Maybe.withDefault [] (Maybe.map (\noun -> [ field "Input" noun ]) call.input)
+                                ++ [ field "Always" ("binds to this command's declared shape (" ++ String.left 19 call.shape ++ "), never to other shell") ]
+                            )
+
                         TeagentQuestion asked ->
                             ( "Allow this?", [ snippet asked.question ] )
 
@@ -866,7 +887,7 @@ item ctx model key =
             , body
                 (watchers
                     :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
-                        (case ( consent.call, consent.reach ) of
+                        (Maybe.withDefault (case ( consent.call, consent.reach ) of
                             ( AppRights app, _ ) ->
                                 case app.standing of
                                     Protocol.UnknownAuthor ->
@@ -886,7 +907,7 @@ item ctx model key =
 
                             _ ->
                                 ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
-                        )
+                        ) (Board.containedNotice consent.asker consent.call consent.reach))
                     :: steering
                     ++ details
                 )
@@ -1080,6 +1101,9 @@ item ctx model key =
 
                         ByPerson ->
                             "Your own edit"
+
+                        ByWidget widget ->
+                            "Diff from the widget " ++ widgetIdToString widget
                 , title = diff.claim
                 , description = ""
                 , aside = []

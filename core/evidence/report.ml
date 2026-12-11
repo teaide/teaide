@@ -88,6 +88,7 @@ let html (pack : Pack.t) =
         match absence with
         | Asker_unknown -> "the journal does not say who asked"
         | Written_by_a_person -> "a person the journal does not name wrote it"
+        | Written_by_a_widget -> "a widget's command wrote it"
         | No_approval -> "no approval in force"
         | Only_insiders insiders -> "approved only by " ^ String.concat ", " (List.map person insiders) ^ ", who asked for it or steered its agents")
   in
@@ -122,6 +123,7 @@ let html (pack : Pack.t) =
     let origin =
       match record.origin with
       | Person_written -> [ ("Written by", "A person in the editor, not named by the journal") ]
+      | Widget_written { widget } -> [ ("Written by", "The widget " ^ escaped widget ^ ", by a command it ran in a sealed copy of the project") ]
       | Agent_written { goal; ask; author; above; branch } ->
           [
             ("Asked by", Option.fold ~none:{|<span class="flag">Not recorded</span>|} ~some:person ask.by ^ ", " ^ day ask.at);

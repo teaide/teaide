@@ -70,6 +70,10 @@ the shell puts them in the pane's 32 px bar), `toolbar items`, `menu`, `menuOf`,
 the person's focus is in it. A game binds its controls here and every press changes the model: the maker drives the
 widget the way the ask says (arrow keys for 2048, Snake, Tetris) and a game that does not respond is a must-fix.
 
+A project's command-line tool is a typed call of the `Commands` module, not a shell string. Draw its run with
+`loading Active "Generating"` while it runs, the exit code as a `tag`, and stdout and stderr in `code`. The consent
+card says the command in words: the widget draws nothing for it (project-widgets, "Running a project command").
+
 `every ms msg body` and `onFrame msg body`: a widget's clock. `msg` comes every `ms` milliseconds, or on each frame the
 screen draws, never faster than every 33 ms and only while the widget is on screen. Widgets have no `Time`,
 `Browser.Events`, `Process` or `Random`: an animation steps its model on each frame, a clock counts its ticks.

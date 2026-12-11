@@ -196,6 +196,9 @@ view handlers section waiting chosen changes =
 
                                 ByPerson ->
                                     "You"
+
+                                ByWidget widget ->
+                                    "Widget " ++ Protocol.widgetIdToString widget
                               )
                                 ++ " · a change to review"
                             )

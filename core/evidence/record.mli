@@ -14,6 +14,7 @@ type origin =
   | Agent_written of { goal : string; ask : ask; author : writer; above : writer list; branch : string option }
       (** By the agent [author], under the agents that spawned it, for the goal [goal]. *)
   | Person_written  (** By a person in the editor; the journal does not name them. *)
+  | Widget_written of { widget : string }  (** By a widget's contained command, staged for review (D111). *)
 
 (** How much of a file changed. *)
 type lines =
@@ -45,6 +46,7 @@ type consent = { id : string; agent : string; what : string; reach : Protocol.ca
 type absence =
   | Asker_unknown  (** The journal does not say who asked, so independence cannot be shown. *)
   | Written_by_a_person  (** The author is a person the journal does not name. *)
+  | Written_by_a_widget  (** A widget's command wrote it; the person allowed the call, not the change. *)
   | No_approval  (** Nobody's ruling in force approves it. *)
   | Only_insiders of Person.t list  (** Only the asker or the agents' operators approved it. *)
 

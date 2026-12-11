@@ -39,6 +39,16 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 5. **Folder → core.** Everything a folder brings is data until the owner trusts it (`core/trust`).
 6. **Core → git and ssh** (`integrations/git.ml`, `core/node`). Commands are argument vectors. Names that start with `-` are refused, and remotes must be known ones. The values the remote shell reads are parsed types (`Remote_home`, `Remote_variable`).
 7. **Daemon ↔ CLI** (`core/node/daemon.ml`). A Unix socket in a 0700 folder of this user; the folder is checked with `lstat`.
+8. **Widget → commands** (`core/widgets/terminal_call.ml`, `core/contained`, `core/project_commands`, D111, D112).
+   - A widget's one-shot terminal command (`run_command`, `run_task`, `pty_run`) and its typed project commands run
+     `Contained`, as agents' shell does: an APFS clone of the project (with `.teaide` pruned), Seatbelt with writes
+     only into the clone and its scratch, no network, and the real root and secrets unreadable.
+   - A call that only reads keeps nothing it wrote. A changing call's writes become the widget's diff, which reaches
+     the project only when a person accepts it.
+   - A widget cannot start a long-lived process or type into a terminal (`start_process`, `pty_open`, `pty_write` are
+     refused).
+   - A raw script's reach comes from parsing it (`Shell_reach`): anything it does not follow is a change. A typed
+     command's reach is its declaration in `.teaide/commands.json`, which no agent, widget or contained run can write.
 
 ## STRIDE by component
 
@@ -47,7 +57,7 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 | Server (`/ws`, static files) | Launch token (256 bits, constant-time compare), invite codes (hashed), Origin and Host checks | Commands parsed by the generated protocol; paths parsed into `Workspace.Path.t` | Commands that change things are journaled with the person (`goal.asked`, `review.ruled`, `consent.answered`) | Private state (`.git`, `.teaide/` except its settings) refused; `Referrer-Policy: no-referrer` | 32 MB frame cap; file server reads regular files only | Rights per command; `/pty/*` and machine-level sources need Steer |
 | Team (`core/team`) | Fresh handle for every invite and new SSO person; SSO: state, nonce, PKCE S256, HS256 only, `iss`/`aud`/`exp`, `email_verified` | Invite book written with temp + rename at 0600 | `invite.issued`, `invite.revoked`, `member.signed_in`, `member.departed` | Digests only on disk | — | Approver-only invites; SCIM bearer in the vault |
 | Collaboration feed (`core/collab`) | Person from the door | Feed messages parsed and checked by `door.may` | Comments in the log | Guests see the log (by design) | 32 MB frames | Same rights as `/ws` |
-| Integration hub | — | `integrations.json` honoured only in a trusted folder | `integration.call` spans | Sources only read; machine integrations need Steer | — | Changing tools need consent for agents and widgets (`Consent.ask`), except a Steer holder's own input in a widget of a pack TeaIDE ships, which runs as them (`Consent.answerer`, D103); the person's config folder holds LLM-written widgets and terminal calls are `/bin/sh -c`, so its widgets ask for every change until D111 (Contained widget commands, typed commands) |
+| Integration hub | — | `integrations.json` honoured only in a trusted folder | `integration.call` spans | Sources only read; machine integrations need Steer | — | Changing tools need consent for agents and widgets (`Consent.ask`), except a Steer holder's own input in a widget of a pack TeaIDE ships, which runs as them (`Consent.answerer`, D103); the person's config folder holds LLM-written widgets, so its widgets still ask for every change. A widget's commands run Contained (boundary 8), and "Always" binds only to a typed command's declared shape, never to raw shell (D111, D112) |
 | Workspace file server (`integrations/files.ml`) | — | Every path resolved under the real root; temp files `O_EXCL` | — | Vault and `.git` refused | — | `.git/config` (fsmonitor) unreachable |
 | Agents and sessions | — | Diffs only through the queue | Every step journaled | Agent tools: `.teaide` withheld but rules, threads, workspace, brief (R-T140) | Budgets, watchdog | Allow-list: plain words that match exactly |
 | Layers and widgets | Proposal path re-checked at accept | `.elm` only, inside layer folders | `layer.proposed` / `layer.accepted` | — | teagent fuel and space (R-T141) | Calls ceiled by the imports (R-T141) |
@@ -63,6 +73,9 @@ TeaIDE runs on one person's machine (the owner). Agents write code there; people
 - `core/workspace/workspace.ml`, `integrations/files.ml`: path parsing (realpath, root prefix, private state, case), and temp files opened with `O_EXCL`.
 - `core/integration/hub.ml`: `admitted` (trust), `fetch` (reading tools only), `answer` (OAuth `open` only for https).
 - `core/sessions/command_line.ml`: the allow-list grammar.
+- `core/contained/contained.ml`, `core/widgets/terminal_call.ml`: widget commands in a sealed clone; reads drop their writes, changes are staged as the widget's diff.
+- `core/reach/shell_reach.ml`: a script parsed for what it writes; anything it does not follow is a change.
+- `core/project_commands/project_command.ml`: typed commands; arguments checked against the declaration, each argv element quoted by the core, a word never a flag, the input on stdin; consent keyed by the declared shape.
 - `core/layers/proposal.ml`: where an accepted layer may be written.
 - `core/node/remote_home.ml`, `remote_variable.ml`, `home.ml`: remote shell values, and the run folder.
 - `core/chat/redaction.ml`: secret-shaped values held back from shared threads.
@@ -75,4 +88,7 @@ These are accepted risks with their reasons. The red-team log has the full list.
 - A builder's `tool.call` runs changing tools without a consent card. The role is documented as "start goals, steer agents, call tools" (`docs/collaboration.md`); give it only to people you would let run things on your machine.
 - A paired phone holds the owner's review rights, and over `TEAIDE_LAN` its cookie travels in plain HTTP. Prefer `TEAIDE_ORIGIN` (HTTPS).
 - With the file store, secrets live under the project's `.teaide/` (git-ignored by `.teaide/.gitignore` and refused by every file tool). Moving them to `$TEAIDE_HOME` is a follow-up.
+- An agent's `terminal.run_command` through the integration hub still runs `/bin/sh -c` in its worktree with the person's rights. It is gated by a consent card, never by Always, and by the session's allow-list. An agent's own `shell` runs Contained.
+- A widget's diff is held in memory: when the core restarts before the person answers, the change is lost. It is never applied unasked.
+- A `reads` command keeps nothing it wrote, so a build a widget starts (`dune build`) only builds in the clone.
 - teagent and Dartea items are filed in `docs/requests.md`: R-T175, R-D120 and R-D121 (R-T140 to R-T142 are done).

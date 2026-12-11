@@ -37,14 +37,15 @@ let () =
       Test.make
         ~name:
           "no integration call from a widget that changes something skips the person's yes or the journal; a read runs at once; one \
-           steered by text from outside is never answered from Always, and its Always frees nothing"
+           steered by text from outside is never answered from Always, and its Always frees nothing; raw shell is never answered \
+           from Always (D112)"
         ~count:(Pbt.count 200) ~print:Print.(list print)
         Gen.(list_size (int_range 1 12) call)
         (fun calls ->
           let dir = Filename.temp_dir "teaide-pbt-widget-calls" "" in
           let log = Result.get_ok (Log.open_ ~dir) in
           let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "ShopTables" in
-          let key call = match call.integration with "terminal" -> (call.integration, call.command) | _ -> (call.integration, "") in
+          let key call = match call.integration with "terminal" -> None | _ -> Some call.integration in
           snd
             (List.fold_left
                (fun (always, fine) call ->
@@ -81,7 +82,7 @@ let () =
                        | _ -> None)
                      (Log.since log from)
                  in
-                 let granted = match call.steering with Inside -> List.mem (key call) always | Outside -> false in
+                 let granted = match call.steering with Inside -> Option.fold ~none:false ~some:(fun key -> List.mem key always) (key call) | Outside -> false in
                  let verdict =
                    match (call.steering, asked) with
                    | Outside, (_, Some { Protocol.by }) :: _ when not (List.mem "github.get_issue" by) -> Error "the card does not name what steered it"
@@ -96,8 +97,35 @@ let () =
                    | Changes, false, [ _ ], Deny, None, [] -> Ok ()
                    | Changes, _, _, _, _, _ -> Error "a change ran without the person's yes, or without its journal entry before it"
                  in
-                 let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> key call :: always | _ -> always in
+                 let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> Option.to_list (key call) @ always | _ -> always in
                  (always, fine && Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s: %s" (print call) report) verdict))
+               ([], true) calls));
+      Test.make ~name:"D112: Always for a typed command answers the same command with the same shape again, whatever its arguments, and no other"
+        ~count:(Pbt.count 100)
+        ~print:Print.(list (pair string string))
+        Gen.(list_size (int_range 1 8) (pair (oneof_list [ "sqlgg.generate"; "sqlite.query" ]) (oneof_list [ "sha256:a"; "sha256:b" ])))
+        (fun calls ->
+          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-shape" "")) in
+          let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "QueryLab" in
+          snd
+            (List.fold_left
+               (fun (always, fine) (command, shape) ->
+                 let from = Log.last log in
+                 let call =
+                   Protocol.Command_call
+                     { command; title = command; choices = [ shape ]; input = Some "your query"; reach = Call_reads; shape; arguments = `Assoc [ ("sql", `String (string_of_int from)) ] }
+                 in
+                 let pending =
+                   Consent.widget_gated log ~session { widget; title = "QueryLab"; provenance = Foreign; cause = Unattended } (Plain call) (fun () -> Lwt.return_ok Value.V_unit)
+                 in
+                 let asked = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_asked { consent; _ } -> Some consent | _ -> None) (Log.since log from) in
+                 List.iter (fun consent -> ignore (Log.append log ~session (Consent_answered { consent; grant = Always; by = None }))) asked;
+                 ignore (Lwt_main.run pending);
+                 match (List.mem (command, shape) always, asked) with
+                 | true, [] -> (always, fine)
+                 | false, [ _ ] -> ((command, shape) :: always, fine)
+                 | true, _ :: _ -> (always, Test.fail_reportf "%s %s asked again after Always" command shape)
+                 | false, _ -> (always, Test.fail_reportf "%s %s ran from another command's or shape's Always" command shape))
                ([], true) calls));
       Test.make
         ~name:
@@ -124,7 +152,7 @@ let () =
             (oneof_list
                [
                  ("git", "git_checkout", `Assoc [ ("branch", `String "klean2") ], ("wants to switch the branch to klean2", `Bounded));
-                 ("terminal", "run_command", `Assoc [ ("command", `String "rm -rf ~") ], ("wants to run rm -rf ~", `Executes));
+                 ("terminal", "run_command", `Assoc [ ("command", `String "rm -rf ~") ], ("wants to run rm -rf ~; it removes ~", `Executes));
                  ("files", "delete_path", `Assoc [ ("path", `String "src") ], ("wants to call files.delete_path", `Executes));
                ]))
         (fun ((provenance, cause, steering, answer), (integration, tool, arguments, (wants, harm))) ->

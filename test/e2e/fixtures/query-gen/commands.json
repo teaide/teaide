@@ -1,0 +1,17 @@
+{
+  "commands": {
+    "gen.generate": {
+      "title": "gen generate",
+      "about": "Generates code for the SQL on stdin, as sqlgg does.",
+      "program": "tools/gen.sh",
+      "arguments": ["-gen", "{gen}", "-dialect", "{dialect}", "-"],
+      "parameters": {
+        "gen": { "choice": ["xml", "caml"] },
+        "dialect": { "choice": ["sqlite", "mysql"] },
+        "sql": { "input": "your query" }
+      },
+      "reach": "reads",
+      "seconds": 30
+    }
+  }
+}

@@ -1,0 +1,4 @@
+(library
+ (name project_command)
+ (public_name teaide.project_command)
+ (libraries protocol integration contained yojson lwt unix digestif.c))

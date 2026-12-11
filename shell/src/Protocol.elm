@@ -601,6 +601,7 @@ pullSnapshotDecoder =
 type Author
     = ByAgent AgentId
     | ByPerson
+    | ByWidget WidgetId
 
 authorDecoder : Decode.Decoder Author
 authorDecoder =
@@ -613,6 +614,9 @@ authorDecoder =
 
                     "person" ->
                         Decode.succeed ByPerson
+
+                    "widget" ->
+                        Decode.map ByWidget (Decode.field "value" (Decode.map WidgetId Decode.string))
 
                     _ ->
                         Decode.fail ("unknown author " ++ tag)
@@ -1367,6 +1371,7 @@ askerDecoder =
 
 type ConsentCall
     = IntegrationCall { integration : String, tool : String, arguments : Decode.Value }
+    | CommandCall { command : String, title : String, choices : List String, input : Maybe String, reach : CallReach, shape : String, arguments : Decode.Value }
     | TeagentQuestion { question : String }
     | AppRights { app : String, title : String, version : String, author : String, standing : AuthorStanding, rights : List String }
     | ToolchainSwitch { switch : String, ocaml : String, server : String }
@@ -1383,6 +1388,17 @@ consentCallDecoder =
                             (\integration tool arguments -> IntegrationCall { integration = integration, tool = tool, arguments = arguments })
                             (Decode.field "integration" Decode.string)
                             (Decode.field "tool" Decode.string)
+                            (Decode.field "arguments" Decode.value)
+
+                    "command_call" ->
+                        Decode.map7
+                            (\command title choices input reach shape arguments -> CommandCall { command = command, title = title, choices = choices, input = input, reach = reach, shape = shape, arguments = arguments })
+                            (Decode.field "command" Decode.string)
+                            (Decode.field "title" Decode.string)
+                            (Decode.field "choices" (Decode.list Decode.string))
+                            (Decode.oneOf [ Decode.field "input" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            (Decode.field "reach" callReachDecoder)
+                            (Decode.field "shape" Decode.string)
                             (Decode.field "arguments" Decode.value)
 
                     "teagent_question" ->

@@ -691,6 +691,9 @@ evidence board active =
                         ByPerson ->
                             Nothing
 
+                        ByWidget _ ->
+                            Nothing
+
                 goal =
                     Maybe.andThen (\found -> List.head (List.filter (\each -> Protocol.goalIdToString each.id == Protocol.goalIdToString found.goal) board.goals)) agent
 

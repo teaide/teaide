@@ -302,6 +302,7 @@ view actions at drawn board =
                             "Asked by TeaIDE for this project"
 
                 scope =
+                    Board.bindable consent.call <|
                     case ( consent.call, consent.steered, consent.asker ) of
                         ( AppRights _, _, _ ) ->
                             Nothing
@@ -412,6 +413,20 @@ view actions at drawn board =
                               ]
                             )
 
+                        CommandCall call ->
+                            ( "Run " ++ call.title ++ "?"
+                            , field "Command" call.command
+                                :: (case call.choices of
+                                        [] ->
+                                            []
+
+                                        _ ->
+                                            [ field "With" (String.join ", " call.choices) ]
+                                   )
+                                ++ Maybe.withDefault [] (Maybe.map (\noun -> [ field "Input" noun ]) call.input)
+                                ++ [ field "Always" ("binds to this command's declared shape (" ++ String.left 19 call.shape ++ "), never to other shell") ]
+                            )
+
                         TeagentQuestion asked ->
                             ( "Allow this?", [ snippet asked.question ] )
 
@@ -467,7 +482,7 @@ view actions at drawn board =
                     (Widget.view (Text Muted asker)
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
                         :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
-                            (case ( consent.call, consent.reach ) of
+                            (Maybe.withDefault (case ( consent.call, consent.reach ) of
                                 ( AppRights app, _ ) ->
                                     case app.standing of
                                         Protocol.UnknownAuthor ->
@@ -487,7 +502,7 @@ view actions at drawn board =
 
                                 _ ->
                                     ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
-                            )
+                            ) (Board.containedNotice consent.asker consent.call consent.reach))
                         :: steering
                         ++ body
                         ++ [ hint "J / K to move through the queue · Esc to close" ]
@@ -799,6 +814,9 @@ view actions at drawn board =
 
                                 ByPerson ->
                                     "Your own edit"
+
+                                ByWidget widget ->
+                                    "Diff from the widget " ++ widgetIdToString widget ++ ", by a command it ran in a sealed copy of the project"
                             )
                         )
                         :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("diff:" ++ diffIdToString diff.id)) ] []
