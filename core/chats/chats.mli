@@ -6,7 +6,17 @@ type t
 
 val of_events : Protocol.event list -> Chat.Conversation.t list -> t
 val rows : t -> Protocol.chat_row list
-val thread_goal : t -> Protocol.conversation_id -> Protocol.goal_id option
+
+(** Where a picked thread's later words go (docs/home.md, Chats). *)
+type destination = Navigation  (** They open a project: a turn of its own, never a follow-up. *) | Within of within
+
+(** Where words that stay in the thread go. *)
+and within =
+  | Follow_up of Protocol.goal_id  (** The thread's last work that is not a navigation, unless the person stopped it. *)
+  | Answer  (** A question with nothing to follow up: the thread answers it. *)
+  | Fresh  (** Work with nothing to follow up: a new goal the thread owns. *)
+
+val destination : t -> Protocol.conversation_id -> delivery:Protocol.chat_delivery option -> Sessions.Words.t -> string -> destination
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
 
 module Delivery : sig

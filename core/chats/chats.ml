@@ -274,8 +274,27 @@ let of_events events threads =
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
 let owned t (c : Chat.Conversation.t) = List.filter (fun (g : goal) -> g.owner = Some (conversation c)) t.goals
-let thread_goal t conversation =
-  Option.map (fun (g : goal) -> g.id) (List.nth_opt (List.rev (List.filter (fun (g : goal) -> g.owner = Some conversation && g.course = Going) t.goals)) 0)
+
+(** Where a picked thread's later words go (docs/home.md, Chats). *)
+type destination = Navigation  (** They open a project: a turn of its own, never a follow-up. *) | Within of within
+
+(** Where words that stay in the thread go. *)
+and within =
+  | Follow_up of Protocol.goal_id  (** The thread's last work that is not a navigation, unless the person stopped it. *)
+  | Answer  (** A question with nothing to follow up: the thread answers it. *)
+  | Fresh  (** Work with nothing to follow up: a new goal the thread owns. *)
+
+let destination t conversation ~(delivery : Protocol.chat_delivery option) (reading : Sessions.Words.t) text =
+  let followed =
+    Option.bind
+      (List.find_opt (fun (g : goal) -> g.owner = Some conversation && Option.is_none (Self.Summoning.opening_project g.text)) (List.rev t.goals))
+      (fun (g : goal) -> match g.course with Ended { ending = Stopped; _ } -> None | Going | Ended _ -> Some g.id)
+  in
+  match (Self.Summoning.opening_project text, followed, delivery, reading) with
+  | Some _, _, _, _ -> Navigation
+  | None, Some goal, Some Send_now, _ | None, Some goal, _, (Setting _ | Addressed _ | Follow _) -> Within (Follow_up goal)
+  | None, _, _, Question _ -> Within Answer
+  | None, None, _, (Setting _ | Addressed _ | Follow _) -> Within Fresh
 
 let own t = List.filter (fun (g : goal) -> not (List.exists (fun c -> g.owner = Some (conversation c)) t.threads)) t.goals
 
