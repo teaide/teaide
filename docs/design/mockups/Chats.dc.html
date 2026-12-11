@@ -1120,7 +1120,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
     slow: () => [`<p class="you">Why is codegen slow on big schemas?</p>`, `<p class="say">Most of the time goes into resolving each column against every table in scope. On a schema with 400 tables that is a quadratic walk per query.</p>`, tool('Read', 'lib/sql.ml', '1 204 lines', ''), tool('Searched', '"find_column"', '23 matches', '')],
     ts: () => [`<p class="you">Add a TypeScript generator.</p>`, `<p class="say">Which runtime should the generated code target?</p>`, `<div class="acts"><button class="sec">node-postgres</button><button class="sec">Deno</button><button class="sec">Bun</button></div>`],
     port: () => [`<p class="you">Port the useful parts of the review branch into main.</p>`, `<p class="say">Working in its own worktree so the main folder stays untouched.</p>`],
-    open: () => [`<p class="you">open puppetx</p>`, ...(opened ? [tool('Opened', 'puppetx', '~/Home/puppetx'), `<p class="say">puppetx is open in this window. It has no chats yet.</p>`, `<div class="acts"><button class="pri" id="pj-new-puppetx">New chat in puppetx</button><button class="sec" id="pj-back-teaide">Stay in teaide</button></div>`] : [`<div class="live"><span class="spin" aria-hidden="true"></span>Looking for puppetx…</div>`])] };
+    open: () => [`<p class="you">open puppetx</p>`, ...(opened ? [tool('Searched', '~ for puppetx', 'found ~/Home/puppetx'), tool('Opened', 'puppetx', '~/Home/puppetx'), `<p class="say">puppetx is open.</p>`, tool('Moved', 'to puppetx', 'main folder'), `<p class="say">This is about puppetx, so the chat is now in puppetx and runs in its main folder.</p>`] : [`<div class="live"><span class="spin" aria-hidden="true"></span>Looking for puppetx…</div>`])] };
   const render = () => {
     const shown = all();
     el('pj-list').innerHTML = shown.map((p) => {
@@ -1151,12 +1151,11 @@ html[data-projects-phone] #pj .bar .k{display:none}
   };
   document.getElementById('pj').addEventListener('click', (e) => {
     const t = e.target.closest('button'); if (!t) return;
-    if (t.dataset.chat) { current = t.dataset.chat; menuOpen = false; view = 'thread'; if (current === 'open' && !opened) setTimeout(() => { opened = true; render(); }, 900); }
+    if (t.dataset.chat) { current = t.dataset.chat; menuOpen = false; view = 'thread'; if (current === 'open' && !opened) setTimeout(() => { opened = true; Object.assign(chats.find((c) => c.id === 'open'), { project: 'puppetx', checkout: 'main' }); render(); }, 900); }
     else if (t.dataset.checkout) { chats.find((c) => c.id === current).checkout = t.dataset.checkout; menuOpen = false; }
     else if (t.id === 'pj-change') menuOpen = !menuOpen;
     else if (t.id === 'pj-trust') trusted = true;
-    else if (t.id === 'pj-new-puppetx') { chats.push({ id: 'pup', project: 'puppetx', checkout: 'main', title: 'New chat', state: '' }); feeds.pup = () => [`<p class="say">New chat in puppetx. It runs in the main folder; change that below.</p>`]; current = 'pup'; }
-    else if (t.id === 'pj-back-teaide') current = 'port';
+
     else if (t.id === 'pj-back') view = 'list';
     else if ('new' in t.dataset || t.dataset.newin) { const id = 'new' + (++fresh), into = t.dataset.newin; chats.unshift({ id, project: into || 'General', checkout: into ? project(into).checkouts[0].id : 'none', title: 'New chat', state: '', model: chats.find((x) => x.id === current).model, unfiled: !into }); feeds[id] = () => []; current = id; view = 'thread'; menuOpen = false; render(); el('pj-input').focus(); return; }
     else if (t.dataset.keep) { const c = chats.find((x) => x.id === t.dataset.keep); c.project = 'General'; c.checkout = 'none'; extra[c.id].pop(); say(c.id, `<p class="say">Kept in General.</p>`); }
@@ -1182,7 +1181,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
       return;
     }
     const hit = all().filter((p) => p.id !== 'General').find((p) => new RegExp('\\b' + p.id + '\\b', 'i').test(text)) || (/\b(parser|cte|codegen|union)\b/i.test(text) ? project('sqlgg') : null);
-    if (hit) { c.project = hit.id; c.checkout = 'main'; say(id, `<p class="say">This is about ${hit.id}, so the chat is now in ${hit.id} and runs in its main folder.</p><div class="acts"><button class="sec" data-keep="${id}">Keep it in General</button></div>`); }
+    if (hit) { c.project = hit.id; c.checkout = 'main'; say(id, `${tool('Moved', 'to ' + hit.id, 'main folder')}<p class="say">This is about ${hit.id}, so the chat is now in ${hit.id} and runs in its main folder.</p><div class="acts"><button class="sec" data-keep="${id}">Keep it in General</button></div>`); }
     else say(id, `<p class="say">Postgres takes row locks, so readers never wait for writers; SQLite locks the whole database file for each write…</p>`);
     render();
   };
