@@ -99,6 +99,10 @@ check("the command model did not run for the goal", !marked("model"));
 socket.send({ kind: "trust.grant", payload: { runs: ["something else"] } });
 const again = await socket.next((m) => m.reply?.kind === "trust.asked" && m !== asked, 4000);
 check("a grant for what the person did not see is not a grant: the core asks again", again !== null && !existsSync(record));
+socket.send({ kind: "trust.review", payload: { session: null } });
+const reviewed = await socket.next((m) => m.reply?.kind === "trust.asked" && m !== asked && m !== again, 4000);
+check("reviewing trust returns the current commands without granting it",
+  JSON.stringify(reviewed?.reply.payload.runs) === JSON.stringify(runs) && !existsSync(record));
 socket.close();
 
 const browser = await chromium.launch({ channel: "chrome", headless: true });

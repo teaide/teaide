@@ -220,13 +220,15 @@ let () =
                   let started = Protocol.Goal_id (fresh "g") in
                   Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
                   reply (Protocol.Info { info = Goal_started { goal = started } }));
-          chat_say = (fun ~by:_ ~text:_ ~session:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
+          chat_say = (fun ~by:_ ~text:_ ~session:_ ~delivery:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
+          chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->
               Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
           widget_create_from_bus = (fun ~name ~source -> Widgets.Host.make host (Widgets.Blueprint.bus ~name ~source));
           auto_view = Widgets.Host.view host;
           goal_stop = (fun ~goal ~reply -> reply (Protocol.Problem { problem = Goal_not_running { goal } }));
+          question_stop = (fun ~question ~reply -> reply (Protocol.Problem { problem = Question_not_running { question } }));
           goal_continue = (fun ~goal ~budget:_ ~reply -> reply (Protocol.Problem { problem = Goal_not_found { goal } }));
           agent_stop = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));
           agent_retry = (fun ~agent ~reply -> reply (Protocol.Problem { problem = Agent_not_running { agent } }));

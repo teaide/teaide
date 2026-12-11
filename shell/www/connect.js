@@ -68,9 +68,11 @@ const channel = TeaideDisplay.create({
 });
 TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
+const chatReturn = history.state?.teaideChatReturn;
+const fromChat = params.get("from-chat") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { viewer, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { chatDestination: fromChat ? "1" : "", chatSession: chatReturn?.session ?? "", chatDraft: chatReturn?.draft ?? "", homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -174,6 +176,12 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
   if (event.data?.type === "open" && event.data.target) tell({ tag: "notified", target: event.data.target });
 });
 
+let commandOrigin = null;
+let chatView = null;
+
+function chatDisclosureKey(detail) {
+  return JSON.stringify([detail.closest("[data-turn]")?.dataset.turn, detail.dataset.file]);
+}
 app.ports.browser.subscribe(async (order) => {
   if (order.action === "workspace") {
     try {
@@ -207,6 +215,49 @@ app.ports.browser.subscribe(async (order) => {
       (field.shadowRoot?.querySelector("input") ?? field).focus();
     };
     apply(0);
+  } else if (order.action === "clear-chat-composer") {
+    for (const id of ["ch-say", "ch-say-phone"]) {
+      const input = document.getElementById(id);
+      if (input?.value === order.draft) input.value = "";
+    }
+  } else if (order.action === "remember-chat-view") {
+    const scroll = document.querySelector(".ch-scroll");
+    const focused = document.activeElement?.closest(".ch-edit");
+    chatView = scroll && {
+      review: order.review,
+      top: scroll.scrollTop,
+      open: new Set([...scroll.querySelectorAll("details[open]")].map(chatDisclosureKey)),
+      focused: focused ? chatDisclosureKey(focused) : null,
+    };
+  } else if (order.action === "restore-chat-view" && chatView?.review === order.review) {
+    const saved = chatView;
+    chatView = null;
+    const apply = (tries) => {
+      const scroll = document.querySelector(".ch-scroll");
+      if (!scroll?.getBoundingClientRect().height || !scroll.querySelector("[data-turn]")) {
+        if (tries < 120) requestAnimationFrame(() => apply(tries + 1));
+        return;
+      }
+      for (const detail of scroll.querySelectorAll("details")) {
+        const key = chatDisclosureKey(detail);
+        detail.open = saved.open.has(key);
+        if (key === saved.focused) {
+          detail.querySelector("summary")?.focus({ preventScroll: true });
+        }
+      }
+      scroll.scrollTop = saved.top;
+    };
+    requestAnimationFrame(() => apply(0));
+  } else if (order.action === "remember-command-origin") {
+    const target = document.activeElement;
+    if (target instanceof HTMLElement && target !== document.body && !target.closest(".wb-palette, .ms-quick-layer")) commandOrigin = target;
+  } else if (order.action === "return-to-command-origin") {
+    const target = commandOrigin;
+    commandOrigin = null;
+    requestAnimationFrame(() => {
+      if (target?.isConnected) target.focus();
+      else document.querySelector(".hs-indicator")?.focus();
+    });
   } else if (order.action === "caret-end") {
     // A field opened on words of its own (the palette on a prefix): the caret after them, once they are drawn.
     const apply = (tries) => {
@@ -220,8 +271,20 @@ app.ports.browser.subscribe(async (order) => {
       input.setSelectionRange?.(input.value.length, input.value.length);
     };
     apply(0);
+  } else if (order.action === "go-from-chat" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
+    const next = new URL(order.url);
+    if (next.origin !== location.origin) {
+      history.replaceState({ ...history.state, teaideChatReturn: { session: order.session, draft: order.draft } }, "");
+      next.searchParams.set("from-chat", "1");
+      next.searchParams.set("workspace", "home");
+      location.assign(next);
+    }
+  } else if (order.action === "back-from-chat-workspace" && fromChat) {
+    history.back();
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
-    location.assign(order.url);
+    const next = new URL(order.url);
+    if (launcher) next.searchParams.set("workspace", "home");
+    location.assign(next);
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
@@ -327,7 +390,30 @@ app.ports.outbound.subscribe((command) => {
 app.ports.reconnect.subscribe(() => setTimeout(session === "device" ? check : open, 500));
 document.addEventListener("keydown", (event) => {
   const key = event.key.toLowerCase();
-  if ((event.metaKey || event.ctrlKey) && !event.altKey && (key === "p" || (launcher && (key === "o" || key === "k")))) event.preventDefault();
+  const picker = event.target.closest?.(".ms-quick");
+  if (picker && key === "tab") {
+    const buttons = [...picker.querySelectorAll("button:not(:disabled)")];
+    const first = buttons[0];
+    const last = buttons.at(-1);
+    const focused = document.activeElement;
+    if (event.shiftKey && (focused === first || !buttons.includes(focused))) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && focused === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  } else if (picker && (key === "arrowdown" || key === "arrowup")) {
+    const rows = [...picker.querySelectorAll(".ms-option:not(:disabled)")];
+    if (rows.length === 0) return;
+    const focused = rows.indexOf(document.activeElement);
+    const next = key === "arrowdown"
+      ? (focused + 1) % rows.length
+      : (Math.max(0, focused) + rows.length - 1) % rows.length;
+    event.preventDefault();
+    rows[next].focus();
+  }
+  if (globalThis.TeaideKeyboard.primary(event) && !event.altKey && (key === "p" || (key === "k" && !event.shiftKey) || (launcher && key === "o"))) event.preventDefault();
 });
 // The start prompt's pointed completion stays in view while the arrows walk a long list.
 new MutationObserver((records) => {

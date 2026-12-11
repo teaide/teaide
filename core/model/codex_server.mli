@@ -1,0 +1,11 @@
+type steer = string -> (unit, string) result Lwt.t
+type operation = Prompt of string | Review_working_tree
+
+val turn :
+  cwd:string ->
+  model:string ->
+  effort:string ->
+  operation:operation ->
+  heard:(Streaming.Event.t -> unit) ->
+  control:(steer option -> unit) ->
+  (Streaming.Reply.t, string) result Lwt.t

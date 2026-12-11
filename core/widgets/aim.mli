@@ -1,9 +1,8 @@
 (** What a widget ask makes, read from its words with no model (D109): a new widget, a change of one of the person's
     kept widgets, or, when a kept widget is open and the words neither ask for a new one nor say how to change it, a
     question for the model. Words that ask for a widget ("make a widget that…", "сделай виджет…") make a new one. A kept
-    widget is changed only when the words name it, point at it ("it", "это") as the widget of the conversation or the
-    one open, or ask a change while the person has it open; anything else makes a new widget, so a follow-up never
-    replaces an unrelated widget. *)
+    widget is changed when the words name it, point at it ("it", "это"), continue the chat that made it, or ask a
+    change while the person has it open. *)
 
 (** Why the words make a new widget. *)
 type fresh =
@@ -15,6 +14,7 @@ type fresh =
 type because =
   | Named  (** They name it. *)
   | Pointed  (** They point at it: the widget of the conversation, else the one open. *)
+  | In_chat  (** It is the kept widget this chat last made. *)
   | Opened  (** They ask a change, and the person has it open. *)
 
 type t =

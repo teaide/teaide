@@ -863,6 +863,18 @@ settle ts body board =
         WheelReached _ ->
             board
 
+        ChatQueued _ ->
+            board
+
+        ChatQueueStarted _ ->
+            board
+
+        ChatQueueFinished _ ->
+            board
+
+        WorkspaceSuggested _ ->
+            board
+
         DesignShot shot ->
             { board | shots = board.shots ++ [ { id = shot.shot, agent = shot.agent, target = shot.target, width = shot.width, height = shot.height, label = shot.label, critique = Nothing } ] }
 
@@ -1034,6 +1046,9 @@ settle ts body board =
                     agent tick.agent (\a -> { a | tokens = a.tokens + spent, silence = Heard })
             in
             { charged | tokens = board.tokens + spent }
+
+        AgentMessage _ ->
+            board
 
         AgentThought _ ->
             board
@@ -1231,6 +1246,9 @@ settle ts body board =
             board
 
         QuestionStep _ ->
+            board
+
+        QuestionMessage _ ->
             board
 
         QuestionAnswered _ ->

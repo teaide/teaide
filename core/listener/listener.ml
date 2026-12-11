@@ -573,6 +573,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
                     (match command with
                     | Model_settings _ -> say (Protocol.Model_settings_refused { reason = "Only the project owner can open model settings." })
                     | _ -> problem Owner_only))
+          | Protocol.Trust_review _, _, _ ->
+              Some
+                (match (principal, commands.standing ()) with
+                | Launch, Trusted -> say (Info { info = Folder_trusted })
+                | Launch, Untrusted runs -> say (Trust_asked { runs })
+                | (Phone _ | Member _), _ -> problem Owner_only)
           | Protocol.Trust_grant { runs }, _, _ ->
               Some
                 (match (principal, commands.standing ()) with

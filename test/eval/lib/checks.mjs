@@ -63,13 +63,19 @@ export const checked = ({ check, events, goal, project, result, config, diff, wi
       case "widget": {
         const since = mine[0]?.seq ?? Infinity;
         const last = events.filter((event) => (event.kind === "widget.live" || event.kind === "widget.failed") && event.payload.widget === check.name && event.seq > since).at(-1);
-        const tried = mine.filter((event) => event.kind === "agent.step" && event.payload.description.startsWith(`Tried ${check.name} with live data`)).at(-1);
+        const namedTrial = mine.findLast((event) => event.kind === "agent.step" && event.payload.description.startsWith(`Tried ${check.name} with live data`));
+        const made = events.find((event) => event.kind === "widget.made" && event.payload.goal === goal && event.payload.widget === check.name);
+        const trial = namedTrial ?? (made && last && mine.find((event) =>
+          event.kind === "agent.step" && event.seq > last.seq && event.seq < made.seq &&
+          (event.payload.description === "The widget displayed live data" || event.payload.description.startsWith("Live data check: ")),
+        ));
         if (!existsSync(join(config, "widgets", `${check.name}.elm`))) return [`${check.name}.elm is not in the person's widgets`];
         if (last === undefined) return ["it never ran"];
         if (last.kind === "widget.failed") return [`it fails: ${JSON.stringify(last.payload.failure).slice(0, 160)}`];
         if (check.trial === "any") return [];
-        if (tried === undefined) return ["no trial on live data"];
-        return tried.payload.description.endsWith("it drew their data") ? [] : [tried.payload.description];
+        if (trial === undefined) return ["no trial on live data"];
+        const description = trial.payload.description;
+        return description === "The widget displayed live data" || description.endsWith("it drew their data") ? [] : [description];
       }
       case "no_widget":
         return widgetsOf(config)

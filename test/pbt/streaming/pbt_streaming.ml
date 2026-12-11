@@ -139,6 +139,22 @@ let () =
   let total (usage : Llm.usage) = usage.input + usage.written + usage.output + ((usage.cached + 9) / 10) in
   Pbt.run
     [
+      Test.make ~name:"Codex exec: any chunking keeps public messages separate and returns the final message" ~count:(Pbt.count 300)
+        Gen.(triple Pbt.utf8 Pbt.utf8 cuts)
+        (fun (first, final, cuts) ->
+          let item kind text =
+            Yojson.Safe.to_string (`Assoc [ ("type", `String "item.completed"); ("item", `Assoc [ ("type", `String kind); ("text", `String text) ]) ])
+          in
+          let wire =
+            String.concat "\n"
+              [ item "agent_message" first; item "reasoning" "internal"; item "agent_message" final; {|{"type":"turn.completed","usage":{"input_tokens":15,"cached_input_tokens":5,"output_tokens":3}}|} ]
+          in
+          let events = parsed Streaming.Codex_exec.parsed (cut wire cuts) in
+          let whole = assembled events in
+          List.filter_map (function Streaming.Event.Message text -> Some text | _ -> None) events = [ first; final ]
+          && Streaming.Reply.text whole = final
+          && Streaming.Reply.ending whole = Answered
+          && Streaming.Reply.usage whole = { Llm.input = 10; cached = 5; written = 0; output = 3 });
       Test.make ~name:"claude -p: on any chunking the text deltas add up to the result, the thinking is whole, the usage is the result's"
         ~count:(Pbt.count 300) ~print:(fun (reply, _) -> print_reply reply) (Gen.pair reply cuts) (fun (reply, cuts) ->
           let events = parsed Streaming.Claude_code.parsed (cut (claude_p reply) cuts) in

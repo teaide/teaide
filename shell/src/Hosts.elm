@@ -1097,7 +1097,7 @@ view model =
                                     Html.p [ class "cds--type-body-compact-01 tone-muted" ] [ Html.text "This is the project open in this window." ]
 
                                   else
-                                    button "primary" "Open in a new tab" "hosts-open-project" (OpenProject host found.path)
+                                    button "primary" "Open workspace" "hosts-open-project" (OpenProject host found.path)
                                 , case Dict.get (host ++ "/" ++ project) model.worktrees of
                                     Just (Loaded worktrees) ->
                                         table "hosts-worktrees"

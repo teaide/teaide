@@ -1,6 +1,6 @@
 // The start surfaces, end to end on real cores and real folders. TeaIDE started with no folder starts on the prompt alone
-// (the Classic IDE's Chat only layout), and a project opened with no layout picked on Agents, whose canvas is the same
-// prompt alone until the first goal: no table, no checklist, no rail, no status bar. With no project the prompt opens things: @ lists the recent projects (from a seeded
+// on Home with the dock. In the Classic IDE pack, Agents shows its prompt until the first goal.
+// With no project the prompt opens things: @ lists the recent projects (from a seeded
 // TEAIDE_HOME, the daemon's registry), a folder path lists folders, a git URL offers to clone (Enter clones a local
 // repository and opens it in the same tab), user@host offers SSH, ⌘O asks for a folder, ⌘K opens the palette. In a
 // project the prompt offers the repository's own TODO and FIXME comments as quiet completions while it is focused and
@@ -122,7 +122,7 @@ const palette = async (page, name) => {
   await page.locator("#finder [role=option]").filter({ has: page.locator(".palette-name", { hasText: new RegExp(`^\\s*${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\s*$`) }) }).first().click();
   await page.waitForSelector("#finder", { state: "detached", timeout: 10000 }).catch(() => null);
 };
-const chatOnly = () => !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt') && !document.querySelector(".wb-welcome .hm-projects") && !document.querySelector(".wb-welcome .fr-setup") && !document.querySelector("#rail");
+const standalonePrompt = () => !!document.querySelector(".hs-launcher #start-prompt") && document.querySelectorAll(".hs-launcher .hs-dock [data-dock]").length === 5 && !document.querySelector("#layout-menu, .wb-status, #rail");
 const bottomShown = () => (document.querySelector('.wb-pane[data-pane="bottom"]')?.getBoundingClientRect().height ?? 0) > 40;
 
 try {
@@ -148,7 +148,7 @@ try {
     });
     const firstUrl = await address(first);
     const page = await opened(firstUrl);
-    check(`the first start with ${name} shows the prompt alone`, await settled(page, chatOnly, null, 90000) && /Open a project/.test(await page.evaluate(() => document.querySelector(".sp-heading")?.textContent ?? "")), await page.evaluate(() => document.querySelector(".wb-welcome, .wb-waiting")?.textContent?.slice(0, 160) ?? "nothing drawn"));
+    check(`the first start with ${name} shows the prompt alone`, await settled(page, standalonePrompt, null, 90000) && /Open a project/.test(await page.evaluate(() => document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "")), await page.evaluate(() => document.querySelector(".hs-launcher, .wb-waiting")?.textContent?.slice(0, 160) ?? "nothing drawn"));
     check(`the first start with ${name} never calls security (the Keychain)`, !existsSync(join(scratch, "security-calls")), existsSync(join(scratch, "security-calls")) ? readFileSync(join(scratch, "security-calls"), "utf8") : "");
     await page.context().close();
     first.kill("SIGTERM");
@@ -158,12 +158,16 @@ try {
   const launcher = core([], join(scratch, "elsewhere"));
   const launcherUrl = await address(launcher);
   check("teaide with no folder starts on the start surface", /launcher=1/.test(launcherUrl), launcherUrl.replace(/token=[^&]+/, "token=…"));
+  const narrowLauncher = await opened(launcherUrl, { viewport: { width: 390, height: 844 }, mobile: true, query: { workspace: "classic-ide", layout: "Chat only" } });
+  check("390: a Classic IDE selection cannot put its frame around the launcher", await settled(narrowLauncher, standalonePrompt));
+  await shot(narrowLauncher, "start-home-390");
+  await narrowLauncher.context().close();
   for (const theme of ["g10", "g100"]) {
     const page = await opened(launcherUrl, { theme });
-    check(`${theme}: with no project open the start is the prompt alone (Chat only)`, await settled(page, chatOnly, null, 60000));
+    check(`${theme}: with no project open Home shows the project field and the app dock`, await settled(page, standalonePrompt, null, 60000));
     check(`${theme}: the prompt has the keyboard`, await settled(page, () => document.activeElement?.id === "start-prompt", null, 15000));
-    check(`${theme}: its one quiet line says what happens to a goal, then the keys`, await page.evaluate(() => /Agents work on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? "") && /Open a folder/.test(document.querySelector(".sp-keys")?.textContent ?? "")));
-    check(`${theme}: it draws no status bar, and while it is focused and empty it lists the recent projects as quiet completions, the most recently worked on first`, await settled(page, () => getComputedStyle(document.querySelector(".wb-status")).display === "none" && [...document.querySelectorAll(".sp-completions--on-focus .sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"));
+    check(`${theme}: the launcher shows the project-opening shortcuts`, await page.evaluate(() => /Open a folder/.test(document.querySelector(".sp-keys")?.textContent ?? "")));
+    check(`${theme}: it draws no status bar, and while it is focused and empty it lists the recent projects as quiet completions, the most recently worked on first`, await settled(page, () => !document.querySelector(".wb-status") && [...document.querySelectorAll(".sp-completions--on-focus .sp-option .sp-option-title")].map((node) => node.textContent).join() === "alpha,beta"));
     check(`${theme}: the theme is applied`, (await page.evaluate(() => document.documentElement.dataset.theme)) === theme);
     await shot(page, `start-home-${theme}`);
     if (theme === "g10") {
@@ -197,17 +201,6 @@ try {
     await page.keyboard.press(`${mod}+k`);
     check("⌘K opens the palette", await settled(page, () => !!document.querySelector("#finder"), null, 5000));
     await page.keyboard.press("Escape");
-    await palette(page, "Start: Projects");
-    check("Start: Projects puts the recent projects under the prompt", await settled(page, (keys) => [...document.querySelectorAll(".wb-welcome .hm-projects .hm-row")].map((row) => row.dataset.key).join() === keys, [`recent:${alpha}`, `recent:${beta}`].join()));
-    await shot(page, "start-home-projects");
-    await page.reload();
-    check("the variant is kept for the person on this device", await settled(page, () => !!document.querySelector(".wb-welcome .hm-projects .hm-row"), null, 60000));
-    await page.locator("#layout-menu").click();
-    await page.locator('[data-layout="Setup"]').click();
-    check("the Layout menu switches to Setup: the ways to start and the machines", await settled(page, () => !!document.querySelector(".wb-welcome .hm-setup [data-start='folder']") && /Machines/.test(document.querySelector(".wb-welcome .hm-setup")?.textContent ?? "")));
-    await shot(page, "start-home-setup");
-    await palette(page, "Start: Chat only");
-    check("Start: Chat only brings the prompt back alone", await settled(page, chatOnly));
     await page.locator('cds-icon-button[data-start="clone"]').click();
     check("the clone tool asks for a repository's URL", await settled(page, () => /URL/.test(document.querySelector("#start-prompt")?.getAttribute("placeholder") ?? "")));
     await page.locator("#start-prompt").fill(`file://${alpha}`);
@@ -222,6 +215,14 @@ try {
     await again.keyboard.press("Enter");
     check("@beta and Enter open that project in the same tab", await settled(again, () => !/launcher=1/.test(location.href) && !!document.querySelector('.wb-welcome #start-prompt, #canvas[data-view="start"] #start-prompt, #rail, .wb-home .hs-ask'), null, 120000));
     await again.context().close();
+    const viaDock = await opened(launcherUrl);
+    await viaDock.getByRole("button", { name: "Chats", exact: true }).click();
+    check("Chats in the dock asks for the workspace", await settled(viaDock, () => document.activeElement?.id === "start-prompt" && document.activeElement.placeholder === "Choose a project for Chats"));
+    await viaDock.locator("#start-prompt").fill("@beta");
+    await settled(viaDock, () => document.querySelector(".sp-option .sp-option-title")?.textContent === "beta");
+    await viaDock.locator("#start-prompt").press("Enter");
+    check("choosing the workspace opens Chats in the same window", await settled(viaDock, () => !!document.querySelector('.hs-appbar[data-app="view:threads"]'), null, 60000));
+    await viaDock.context().close();
     for (const [said, typed, first, wait] of [
       ["Открой проект and a path opens that folder", `Открой проект ${work}/plain`, "plain", 120000],
       ["открой and a recent project's name opens it", "открой beta", "beta", 120000],
@@ -245,11 +246,8 @@ try {
     check("words that name nothing say what was read and what the prompt can do, never a bare Nothing matches", await settled(puzzled, () => /called “qwzx blorf”/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")) && /git URL to clone/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")) && !/Nothing matches/.test([...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" "))), await puzzled.evaluate(() => [...document.querySelectorAll(".sp-hint")].map((node) => node.textContent).join(" ")));
     await puzzled.context().close();
   }
-  stopDaemon();
-
-  // A project before its first goal
-  const project = core([alpha]);
-  const projectUrl = await address(project);
+  // The launcher already registered this project with the daemon.
+  const projectUrl = JSON.parse(execFileSync(join(build, "core/bin/main.exe"), ["open", alpha, "--json"], { env, encoding: "utf8", timeout: 30000 })).project.url;
   const repositoryText = [readFileSync(join(alpha, "src/sort.js"), "utf8"), readFileSync(join(alpha, "src/parse.ml"), "utf8"), readFileSync(join(alpha, "docs/notes.md"), "utf8")].join("\n");
   for (const theme of ["g100", "g10"]) {
     const phone = await opened(projectUrl, { theme, viewport: { width: 390, height: 844 }, mobile: true, query: { arrangement: "mobile" } });
@@ -287,7 +285,7 @@ try {
     await page.keyboard.press("Escape");
     check("Escape folds it and gives the focus back to Set up a model", await settled(page, () => !document.querySelector(".fr-explain") && document.activeElement?.id === "sp-set-up"));
     writeFileSync(join(alpha, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(alpha, "turns.json") }));
-    check("writing .teaide/model.json turns the wait into Ready to send; the line says where the change will go", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 20000));
+    check("writing .teaide/model.json turns the wait into Ready to send; the line says where the change will go", await settled(page, () => document.querySelector(".fr-held")?.getAttribute("title") === "Ready to send" && /on a branch; you review the diff/.test(document.querySelector(".sp-state")?.textContent ?? ""), null, 20000), await page.evaluate(() => `${document.querySelector(".fr-held")?.getAttribute("title")} | ${document.querySelector(".sp-state")?.textContent}`));
     await page.locator(".sp-heading").click();
     await page.keyboard.press(`${mod}+i`);
     check("⌘I gives the prompt the keyboard", await settled(page, () => document.activeElement?.id === "start-prompt"));

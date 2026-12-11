@@ -364,23 +364,35 @@ let () =
                      ~error:(fun problem -> Protocol.Problem { problem })
                      (Agents.start agents ~context:[] ~by:(Some by) text)))
           in
-          let chat_say ~(by : Protocol.steerer) ~text ~session ~reply =
+          let opened_chat ~reply posted =
+            Lwt.bind posted (function
+              | Error problem -> reply (Protocol.Problem { problem })
+              | Ok (posted : Converse.posted) ->
+                  Lwt.async (fun () -> Lwt.map ignore posted.answer);
+                  reply (Protocol.Chat_opened { session = Thread_session { conversation = posted.conversation } }))
+          in
+          let send_chat ~(by : Protocol.steerer) ~text ~session ~delivery ~reply =
             let opened session = reply (Protocol.Chat_opened { session }) in
             let refused problem = reply (Protocol.Problem { problem }) in
-            let answered posted =
-              Lwt.bind posted (function
-                | Error problem -> refused problem
-                | Ok (posted : Converse.posted) ->
-                    Lwt.async (fun () -> Lwt.map ignore posted.answer);
-                    opened (Thread_session { conversation = posted.conversation }))
+            let answered posted = opened_chat ~reply posted in
+            let scope : Sessions.Words.scope =
+              match (session : Protocol.session_ref option) with Some (Thread_session _) -> Conversation | None | Some (Goal_session _) -> Standalone
             in
-            match ((session : Protocol.session_ref option), Sessions.Words.read text) with
+            match (session, Sessions.Words.read ~scope text) with
             | None, Question _ -> answered (Converse.ask converse ~author:owner ~context:(`List []) text)
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
-            | Some (Thread_session { conversation }), Question _ -> answered (Converse.reply converse ~author:owner ~context:(`List []) conversation text)
-            | Some (Thread_session { conversation } as session), (Setting _ | Addressed _ | Follow _) ->
-                Lwt.bind (Converse.started converse ~by conversation text) (function Ok _ -> opened session | Error problem -> refused problem)
+            | Some (Thread_session { conversation } as session), reading ->
+                let steering =
+                  match (delivery, reading) with
+                  | (None | Some Protocol.Send_now), (Question _ | Follow _) -> Converse.steer converse ~author:owner conversation text
+                  | Some (After_turn | Send_queued _), _ | (None | Some Send_now), (Setting _ | Addressed _) -> None
+                in
+                (match (steering, reading) with
+                | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
+                | None, Question _ -> answered (Converse.reply converse ~author:owner ~context:(`List []) conversation text)
+                | None, (Setting _ | Addressed _ | Follow _) ->
+                    Lwt.bind (Converse.started converse ~by conversation text) (function Ok _ -> opened session | Error problem -> refused problem))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:[] ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
@@ -388,6 +400,89 @@ let () =
                     answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
                 | Ok (Started { goal }) -> opened (Goal_session { goal })
                 | Ok (Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
+          in
+          let delivery_log body = ignore (Log.append log ~session body) in
+          let queued () = Chats.Delivery.of_events (Log.since log 0) in
+          let queue_finished number failure = delivery_log (Chat_queue_finished { number; failure }) in
+          let dispatch (item : Chats.Delivery.message) ~delivery ~reply =
+            delivery_log (Chat_queue_started { number = item.number });
+            let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
+            let send () =
+              send_chat ~by:item.by ~text:item.text ~session:(Some item.chat) ~delivery
+                ~reply:(fun response -> answered := response; Lwt.return_unit)
+            in
+            Lwt.bind (Lwt.catch send (fun _ -> Lwt.return_unit)) (fun () ->
+                queue_finished item.number
+                  (match !answered with
+                  | Protocol.Chat_opened _ -> None
+                  | Problem { problem = Model_not_configured _ } -> Some "Choose a model before sending this message."
+                  | Problem { problem = Correction_refused { report } } -> Some report
+                  | _ -> Some "The core could not send this queued message.");
+                reply !answered)
+          in
+          let run_delivery () =
+            List.iter
+              (fun (item : Chats.Delivery.message) ->
+                match item.phase with
+                | Dispatching -> queue_finished item.number (Some "The core restarted while sending this queued message.")
+                | Pending | Failed _ -> ())
+              (queued ());
+            let rec drain () =
+              let seen = Log.last log in
+              let pending = List.filter (fun (item : Chats.Delivery.message) -> item.phase = Pending) (queued ()) in
+              let ready =
+                List.find_map (fun (item : Chats.Delivery.message) ->
+                    match Converse.chat_state converse item.chat with
+                    | Some (Chat_working _ | Chat_needs_you _) -> None
+                    | Some (Chat_done | Chat_failed | Chat_idle) -> Some (`Send item)
+                    | None -> Some (`Gone item.number)) pending
+              in
+              match ready with
+              | None ->
+                  let wake = function
+                    | Protocol.Chat_queued _ -> Some ()
+                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _) when pending <> [] -> Some ()
+                    | _ -> None
+                  in
+                  Lwt.bind (Log.awaited log ~from:seen wake) (fun () -> Lwt.bind (Lwt.pause ()) drain)
+              | Some (`Gone number) ->
+                  queue_finished number (Some "This chat is no longer available.");
+                  drain ()
+              | Some (`Send item) ->
+                  Lwt.bind (dispatch item ~delivery:(Some Protocol.After_turn) ~reply:(fun _ -> Lwt.return_unit))
+                    (fun () -> Lwt.bind (Lwt.pause ()) drain)
+            in
+            drain ()
+          in
+          let chat_say ~by ~text ~session ~delivery ~reply =
+            match (delivery, session) with
+            | Some (Protocol.Send_queued { number }), Some chat ->
+                (match
+                   List.find_opt
+                     (fun (item : Chats.Delivery.message) ->
+                       item.chat = chat && item.phase = Pending
+                       && Option.fold ~none:(item.by = by) ~some:(fun number -> item.number = number) number)
+                     (queued ())
+                 with
+                | Some item -> dispatch item ~delivery:(Some Protocol.Send_now) ~reply
+                | None -> reply (Protocol.Chat_opened { session = chat }))
+            | Some (Protocol.Send_queued _), None -> reply (Protocol.Problem { problem = Turn_empty })
+            | Some Protocol.After_turn, Some chat ->
+                let text = String.trim text in
+                (match (text, Converse.chat_state converse chat) with
+                | "", _ -> reply (Protocol.Problem { problem = Turn_empty })
+                | text, _ when String.length text > 16_384 -> reply (Protocol.Problem { problem = Turn_too_long { length = String.length text } })
+                | _, None ->
+                    reply
+                      (Protocol.Problem
+                         {
+                           problem =
+                             (match chat with Goal_session { goal } -> Goal_not_found { goal } | Thread_session { conversation } -> Conversation_not_found { conversation });
+                         })
+                | _, Some _ ->
+                    delivery_log (Chat_queued { chat; by; text });
+                    reply (Protocol.Chat_opened { session = chat }))
+            | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~session ~delivery ~reply
           in
           let elsewhere =
             {
@@ -400,6 +495,7 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit;
               chat_say;
+              chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
@@ -408,6 +504,9 @@ let () =
               goal_stop =
                 (fun ~goal ~reply ->
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
+              question_stop =
+                (fun ~question ~reply ->
+                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_question agents question));
               goal_continue =
                 (fun ~goal ~budget ~reply ->
                   Result.fold ~ok:Lwt.return
@@ -544,6 +643,7 @@ let () =
                  Integration.Hub.serving hub ~origin:started.origin;
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);
+                 Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () -> Converse.watch converse ~owner);
                  Lwt.async (fun () -> Seen.watch seen hub);

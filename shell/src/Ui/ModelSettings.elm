@@ -1,15 +1,17 @@
-module Ui.ModelSettings exposing (Event(..), Model, Origin(..), changed, chip, chosen, closed, empty, form, picker, refused, saved, update)
+module Ui.ModelSettings exposing (Event(..), LinkedChat, Model, Origin(..), actions, changed, chip, chosen, closed, empty, form, picker, quick, refused, saved, update)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, checked, class, disabled, id, name, selected, type_, value)
 import Html.Events exposing (on, onClick, onInput, onSubmit)
 import Json.Decode as Decode
 import Protocol exposing (ConfiguredModel(..), ModelKey(..), ProjectModels, SessionRef)
+import Ui.Os
 
 
 type Origin
     = FromHome
     | FromChats
+    | FromCommands
 
 
 type Provider
@@ -23,6 +25,22 @@ type Screen
     = Closed
     | Settings { origin : Origin, choice : ConfiguredModel, key : String, phase : EditPhase }
     | Picking SessionRef (Maybe String)
+    | Quick { project : String, page : QuickPage, phase : EditPhase }
+
+
+type alias LinkedChat =
+    { session : SessionRef, title : String }
+
+
+type QuickPage
+    = Scope LinkedChat
+    | Models Destination
+
+
+type Destination
+    = ProjectOnly
+    | ProjectFor LinkedChat
+    | ChatFor LinkedChat
 
 
 type EditPhase
@@ -32,7 +50,7 @@ type EditPhase
 
 
 type alias Model =
-    { current : Maybe ProjectModels, choices : List ( SessionRef, Maybe ConfiguredModel ), screen : Screen }
+    { current : Maybe ProjectModels, choices : List ( SessionRef, Maybe ConfiguredModel ), offered : List Protocol.ProviderAction, screen : Screen }
 
 
 type Event
@@ -46,11 +64,20 @@ type Event
     | ReplayEntered String
     | Save
     | Use SessionRef (Maybe ConfiguredModel)
+    | OpenQuick String (Maybe LinkedChat)
+    | QuickScope Destination
+    | QuickBack
+    | UseDefault ConfiguredModel
 
 
 empty : Model
 empty =
-    { current = Nothing, choices = [], screen = Closed }
+    { current = Nothing, choices = [], offered = [], screen = Closed }
+
+
+actions : Model -> List Protocol.ProviderAction
+actions model =
+    model.offered
 
 
 closed : Model -> Maybe Origin
@@ -65,17 +92,29 @@ closed model =
         Picking _ _ ->
             Just FromChats
 
+        Quick _ ->
+            Just FromCommands
 
-changed : { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel } -> Model -> Model
+
+changed : { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List Protocol.ProviderAction) } -> Model -> Model
 changed next model =
     { model
         | current = Just next.settings
+        , offered = Maybe.withDefault [] next.actions
         , screen =
             case ( model.screen, next.session ) of
                 ( Settings edit, Nothing ) ->
                     case edit.phase of
                         Reading ->
                             Settings { edit | choice = Maybe.withDefault (baseline Codex) next.settings.defaultChoice, phase = Drafting Nothing }
+
+                        _ ->
+                            model.screen
+
+                ( Quick quick_, _ ) ->
+                    case quick_.phase of
+                        Reading ->
+                            Quick { quick_ | phase = Drafting Nothing }
 
                         _ ->
                             model.screen
@@ -91,14 +130,26 @@ changed next model =
     }
 
 
-saved : ProjectModels -> Model -> Model
-saved settings model =
+saved : { settings : ProjectModels, actions : Maybe (List Protocol.ProviderAction) } -> Model -> Model
+saved next model =
     { model
-        | current = Just settings
+        | current = Just next.settings
+        , offered = Maybe.withDefault [] next.actions
         , screen =
             case model.screen of
                 Settings { phase } ->
                     if phase == Saving then Closed else model.screen
+
+                Quick { page, phase } ->
+                    case ( page, phase ) of
+                        ( Models ProjectOnly, Saving ) ->
+                            Closed
+
+                        ( Models (ProjectFor _), Saving ) ->
+                            Closed
+
+                        _ ->
+                            model.screen
 
                 _ ->
                     model.screen
@@ -114,6 +165,14 @@ chosen update_ model =
                 Picking session _ ->
                     if session == update_.session then Closed else model.screen
 
+                Quick { page, phase } ->
+                    case ( page, phase ) of
+                        ( Models (ChatFor chat), Saving ) ->
+                            if chat.session == update_.session then Closed else model.screen
+
+                        _ ->
+                            model.screen
+
                 _ ->
                     model.screen
     }
@@ -127,6 +186,9 @@ refused reason model =
 
         Picking session _ ->
             { model | screen = Picking session (Just reason) }
+
+        Quick quick_ ->
+            { model | screen = Quick { quick_ | phase = Drafting (Just reason) } }
 
         Closed ->
             model
@@ -295,6 +357,39 @@ update event model =
         ( Use session choice, Picking _ _ ) ->
             ( model, Just (Protocol.ChatModel { session = session, choice = choice }) )
 
+        ( OpenQuick project linked, _ ) ->
+            ( { model | screen = Quick { project = project, page = Maybe.withDefault (Models ProjectOnly) (Maybe.map Scope linked), phase = Reading } }
+            , Just (Protocol.ModelSettings { session = Maybe.map .session linked })
+            )
+
+        ( QuickScope destination, Quick quick_ ) ->
+            ( { model | screen = Quick { quick_ | page = Models destination, phase = Drafting Nothing } }, Nothing )
+
+        ( QuickBack, Quick quick_ ) ->
+            case quick_.page of
+                Models (ProjectFor linked) ->
+                    ( { model | screen = Quick { quick_ | page = Scope linked, phase = Drafting Nothing } }, Nothing )
+
+                Models (ChatFor linked) ->
+                    ( { model | screen = Quick { quick_ | page = Scope linked, phase = Drafting Nothing } }, Nothing )
+
+                _ ->
+                    ( { model | screen = Closed }, Nothing )
+
+        ( Use session choice, Quick quick_ ) ->
+            if quick_.phase == Saving then
+                ( model, Nothing )
+
+            else
+                ( { model | screen = Quick { quick_ | phase = Saving } }, Just (Protocol.ChatModel { session = session, choice = choice }) )
+
+        ( UseDefault choice, Quick quick_ ) ->
+            if quick_.phase == Saving then
+                ( model, Nothing )
+
+            else
+                ( { model | screen = Quick { quick_ | phase = Saving } }, Just (Protocol.ModelConfigure { choice = choice, key = Nothing }) )
+
         _ ->
             ( model, Nothing )
 
@@ -335,7 +430,7 @@ chip event origin session model anchor =
         , id anchor
         , onClick (event (if origin == FromHome then Open FromHome else PickIn session))
         ]
-        ([ Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
+        ([ Ui.Os.glyph "bot", Html.text title ] ++ scope ++ [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text (if origin == FromHome then "›" else "⌄") ] ])
 
 
 form : (Event -> msg) -> Model -> Html msg
@@ -365,6 +460,7 @@ form event model =
                         [ Html.label [ attribute "for" key ] [ Html.text title ]
                         , Html.select [ id key, value kept, disabled saving, onInput (event << change) ]
                             (List.map (\( code, words ) -> Html.option [ value code, selected (kept == code) ] [ Html.text words ]) options)
+                        , Ui.Os.glyph "chevron--down"
                         ]
 
                 toggle =
@@ -409,7 +505,12 @@ form event model =
                 [ Html.header [ class "ms-bar" ]
                     [ Html.button [ type_ "button", class "hs-bar-button", onClick (event Close) ]
                         [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text "‹" ]
-                        , Html.text (if edit.origin == FromHome then "Home" else "Chats")
+                        , Html.text
+                            (case edit.origin of
+                                FromHome -> "Home"
+                                FromChats -> "Chats"
+                                FromCommands -> "Back"
+                            )
                         ]
                     , Html.span [] [ Html.text "Settings" ]
                     ]
@@ -523,3 +624,110 @@ escape close =
         (Decode.field "key" Decode.string
             |> Decode.andThen (\key -> if key == "Escape" then Decode.succeed close else Decode.fail key)
         )
+
+
+quick : (Event -> msg) -> Model -> Html msg
+quick event model =
+    case model.screen of
+        Quick shown ->
+            let
+                projectModel =
+                    Maybe.withDefault "Choose a model" (defaultLabel model)
+
+                disabledWhileSaving =
+                    disabled (shown.phase == Saving)
+
+                row title detail marker action =
+                    Html.button
+                        ([ type_ "button", class "ms-option", disabledWhileSaving, onClick (event action) ]
+                            ++ (case marker of
+                                    "›" ->
+                                        []
+
+                                    "✓" ->
+                                        [ attribute "aria-pressed" "true" ]
+
+                                    _ ->
+                                        [ attribute "aria-pressed" "false" ]
+                               )
+                        )
+                        [ Html.span [] [ Html.text title, Html.small [] [ Html.text detail ] ]
+                        , Html.span [ attribute "aria-hidden" "true" ] [ Html.text marker ]
+                        ]
+
+                providerName profile =
+                    case provider profile of
+                        Codex -> "Codex CLI"
+                        Claude -> "Claude Code"
+                        Anthropic -> "Anthropic API"
+                        Replay -> "Recorded replies"
+
+                options =
+                    Maybe.withDefault [] (Maybe.map .profiles model.current)
+                        |> List.concatMap
+                            (\profile ->
+                                case provider profile of
+                                    Replay ->
+                                        [ profile ]
+
+                                    kind ->
+                                        List.map (\( code, _ ) -> named code profile) (models kind)
+                            )
+
+                ( title, note, rows ) =
+                    case shown.page of
+                        Scope linked ->
+                            ( "Change model"
+                            , "Where should this change apply?"
+                            , [ row "Current chat" (linked.title ++ " · " ++ Maybe.withDefault projectModel (Maybe.map label (choiceFor (Just linked.session) model))) "›" (QuickScope (ChatFor linked))
+                              , row "Project default" (shown.project ++ " · " ++ projectModel) "›" (QuickScope (ProjectFor linked))
+                              ]
+                            )
+
+                        Models destination ->
+                            case destination of
+                                ChatFor linked ->
+                                    let
+                                        current = choiceFor (Just linked.session) model
+                                    in
+                                    ( "Model for this chat"
+                                    , linked.title ++ " · Applies to the next model call."
+                                    , row "Use project default" projectModel (if current == Nothing then "✓" else "") (Use linked.session Nothing)
+                                        :: List.map (\profile -> row (label profile) (providerName profile) (if current == Just profile then "✓" else "") (Use linked.session (Just profile))) options
+                                    )
+
+                                _ ->
+                                    ( "Project default"
+                                    , shown.project ++ " · Chats that use the project default follow this choice."
+                                    , List.map (\profile -> row (label profile) (providerName profile) (if Maybe.andThen .defaultChoice model.current == Just profile then "✓" else "") (UseDefault profile)) options
+                                    )
+
+                feedback =
+                    case shown.phase of
+                        Saving ->
+                            [ Html.p [ class "ms-quick-note", attribute "role" "status" ] [ Html.text "Saving…" ] ]
+
+                        Drafting (Just reason) ->
+                            [ Html.p [ class "ms-quick-note", attribute "role" "alert" ] [ Html.text reason ] ]
+
+                        _ ->
+                            []
+            in
+            Html.div [ class "ms-quick-layer" ]
+                [ Html.div [ class "ms-quick-scrim", onClick (event Close) ] []
+                , Html.section [ class "ms-quick", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-labelledby" "ms-quick-title", escape (event Close) ]
+                    ([ Html.header []
+                        [ Html.button [ type_ "button", class "hs-bar-button", onClick (event QuickBack) ] [ Html.text "‹ Back" ]
+                        , Html.h2 [ id "ms-quick-title", attribute "tabindex" "-1" ] [ Html.text title ]
+                        , Html.button [ type_ "button", class "hs-bar-button", onClick (event Close) ] [ Html.text "Close" ]
+                        ]
+                     , Html.p [ class "ms-quick-note" ] [ Html.text note ]
+                     ]
+                        ++ rows
+                        ++ (if List.isEmpty rows then [ row "Project model settings" "Configure a model" "›" (Open FromCommands) ] else [])
+                        ++ feedback
+                    )
+                ]
+
+        _ ->
+            Html.text ""

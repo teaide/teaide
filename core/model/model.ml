@@ -9,7 +9,7 @@ type turn = { reply : string; thinking : string; usage : Llm.usage; counted : co
 type answer = { reply : Llm.reply; counted : counted; thinking : string }
 
 (** What a command prints: the answer as plain text, or [claude -p]'s stream of JSON events. *)
-type speech = Plain | Streamed
+type speech = Plain | Streamed | Codex_jsonl
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -50,7 +50,7 @@ type provider =
   | Absent  (** None is set up: a goal that takes no turn, such as a summon by name, still runs; every turn fails. *)
 
 (** A provider, and the replay script every reply is also written into when [TEAIDE_RECORD] names one. *)
-type t = { provider : provider; tape : string option }
+type t = { provider : provider; tape : string option; cwd : string option }
 
 (** A step from a replay script's top down to the list a recorded turn goes in. *)
 type step = Entry of { collection : string; field : string; name : string } | Turns of { list : string; index : int }
@@ -71,7 +71,7 @@ let read_for ~project session =
     | Some choice -> (fun () -> `Assoc (Model_profile.fields choice))
     | None -> (fun () -> Yojson.Safe.from_file file)
   in
-  Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path) })
+  Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path); cwd = Some project })
   @@
   match source () with
   | exception Sys_error _ -> Error (`Model (Protocol.Setup_missing { path = file }))
@@ -86,8 +86,8 @@ let read_for ~project session =
           let effort = Option.value ~default:"xhigh" (text "effort") in
           Ok (Command {
             command = "codex";
-            args = [ "exec"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-" ];
-            speaks = Plain;
+            args = [ "exec"; "--json"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-" ];
+            speaks = Codex_jsonl;
           })
       | Some "claude", Trusted ->
           let model = Option.value ~default:"claude-opus-5-5" (text "model") in
@@ -197,15 +197,21 @@ let turn_selection ~project session =
   | Some _ -> Option.map (fun model -> `Chat model) (Result.to_option (read_for ~project (Some session)))
   | None -> Option.bind (Model_profile.managed ~project) (fun _ -> Option.map (fun model -> `Project model) (Result.to_option (read ~project)))
 
+let actions model =
+  match model.provider with
+  | Command { speaks = Codex_jsonl; _ } -> [ Protocol.Review_working_tree ]
+  | _ -> []
+
 let settings_command ~project (command : Protocol.command) =
   let refused reason = Protocol.Model_settings_refused { reason } in
+  let offered () = Result.fold ~ok:actions ~error:(fun _ -> []) (read ~project) in
   let settings session =
-    Protocol.Model_settings_read { settings = Model_profile.settings ~project; session; choice = Option.bind session (Model_profile.choice ~project) }
+    Protocol.Model_settings_read { settings = Model_profile.settings ~project; session; choice = Option.bind session (Model_profile.choice ~project); actions = Some (offered ()) }
   in
   match command with
   | Model_settings { session } -> Some (settings session)
   | Model_configure { choice; key } ->
-      Some (Result.fold ~ok:(fun settings -> Protocol.Model_configured { settings }) ~error:refused (Model_profile.configure ~project choice key))
+      Some (Result.fold ~ok:(fun settings -> Protocol.Model_configured { settings; actions = Some (offered ()) }) ~error:refused (Model_profile.configure ~project choice key))
   | Chat_model { session; choice } ->
       Some
         (Result.fold ~ok:(fun () -> Protocol.Chat_model_changed { session; choice = Model_profile.choice ~project session }) ~error:refused
@@ -220,19 +226,33 @@ let name t =
   | Replay { script; _ } -> "replay " ^ Filename.basename script
   | Absent -> "none"
 
+let rec argument key = function
+  | current :: value :: _ when current = key -> Some value
+  | _ :: rest -> argument key rest
+  | [] -> None
+
 let chosen t =
   match t.provider with
+  | Command { command; args; speaks = Codex_jsonl } -> Option.value ~default:(Filename.basename command) (argument "--model" args)
   | Command { command; _ } -> Filename.basename command
   | Claude claude -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
   | Anthropic { model; _ } -> model
   | Replay { stepped; script; _ } -> Option.value ~default:("replay " ^ Filename.basename script) stepped
   | Absent -> "none"
 
-let absent = { provider = Absent; tape = None }
+let absent = { provider = Absent; tape = None; cwd = None }
+
+type chat_transport = Native | Hosted
+
+let chat_transport model =
+  match model.provider with
+  | Command { speaks = Codex_jsonl; _ } -> Native
+  | _ -> Hosted
 
 let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
+  | Command { speaks = Codex_jsonl; _ } when String.starts_with ~prefix:"claude-" chosen -> t
   | Command { command; args; speaks } ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
       { t with provider = Command { command; args = Option.value ~default:args (swapped args); speaks } }
@@ -310,7 +330,7 @@ let longest = 16000
 
 let cache_life t = match t.provider with Anthropic _ | Claude _ | Command _ | Replay _ | Absent -> 300.
 
-let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
+let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
@@ -413,20 +433,20 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
   let spoken ~command ~argv ~environment ~prompt speaks =
     Lwt.catch
       (fun () ->
-        let process = Lwt_process.open_process ~env:environment (command, Array.of_list argv) in
-        let listened reply line =
+        let process = Lwt_process.open_process ?cwd:t.cwd ~env:environment (command, Array.of_list argv) in
+      let listened parse reply line =
           List.fold_left
             (fun reply event ->
               heard event;
               Streaming.Reply.heard reply event)
-            reply (Streaming.Claude_code.parsed line)
+          reply (parse line)
         in
-        let rec read lines reply =
+        let rec read parse lines reply =
           Lwt.bind (Lwt_io.read ~count:65536 process#stdout) (function
-            | "" -> Lwt.return (List.fold_left listened reply (Option.to_list (Streaming.Lines.rest lines)))
+            | "" -> Lwt.return (List.fold_left (listened parse) reply (Option.to_list (Streaming.Lines.rest lines)))
             | chunk ->
                 let whole, lines = Streaming.Lines.fed lines chunk in
-                read lines (List.fold_left listened reply whole))
+                read parse lines (List.fold_left (listened parse) reply whole))
         in
         let printed =
           match speaks with
@@ -436,7 +456,8 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                   (match output with "" -> () | said -> heard (Streaming.Event.Text said));
                   `Plain output)
                 (Lwt_io.read process#stdout)
-          | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Lines.empty Streaming.Reply.empty)
+          | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Claude_code.parsed Streaming.Lines.empty Streaming.Reply.empty)
+          | Codex_jsonl -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Codex_exec.parsed Streaming.Lines.empty Streaming.Reply.empty)
         in
         let answered =
           Lwt.bind
@@ -457,6 +478,10 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                           Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
                       | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
                       | other -> other)
+                  | Unix.WEXITED code, `Streamed reply when speaks = Codex_jsonl -> (
+                      match Streaming.Reply.ending reply with
+                      | Failed { code; message } -> Error (`Model (Protocol.Request_failed { report = command ^ " " ^ code ^ ": " ^ message }))
+                      | Coming | Answered | Refused _ -> Error (`Model (Protocol.Command_exited { command; code })))
                   | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
                   | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
                 process#close)
@@ -600,6 +625,27 @@ let turn t ~cue ?stable ?(heard = ignore) ~limit ~system history =
                   Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
           | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
+  | Command { args; speaks = Codex_jsonl; _ }
+    when Option.is_some control || Option.is_some action || (match cue with Planning _ -> true | _ -> false) ->
+      let effort_key = "model_reasoning_effort=" in
+      (match (t.cwd, argument "--model" args, argument "-c" args) with
+      | Some cwd, Some model, Some setting when String.starts_with ~prefix:effort_key setting ->
+          let first = String.length effort_key in
+          let effort = String.sub setting first (String.length setting - first) in
+          let operation =
+            match action with
+            | Some Protocol.Review_working_tree -> Codex_server.Review_working_tree
+            | None -> Prompt (system ^ "\n\n" ^ Claude.transcript history)
+          in
+          Lwt.catch
+            (fun () ->
+              Lwt.map
+                (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report })))
+                (Codex_server.turn ~cwd ~model ~effort ~operation ~heard ~control:(Option.value ~default:ignore control)))
+            (function
+              | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem })))
+      | _ -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex has incomplete session settings." })))
   | Command { command; args; speaks } ->
       spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
   | Claude claude ->

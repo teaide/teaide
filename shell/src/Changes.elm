@@ -1,4 +1,4 @@
-module Changes exposing (Action(..), Call, Changes, Event(..), File, Hunk, Part, Sides(..), Status(..), Texts(..), Tree(..), answered, changedFile, count, empty, received, refused, source, update, view)
+module Changes exposing (Action(..), Call, Changes, Event(..), File, Hunk, Part, Sides(..), Status(..), Texts(..), Tree(..), answered, branch, changedFile, count, empty, received, refused, source, update, view)
 
 {-| The person's own changes in the working tree, the second section of the Diff canvas: git_changes read file by file with each side apart (what is staged for the next commit, what is not yet), staged and unstaged by file or by hunk, discarded after a confirmation (the file goes to .teaide/trash first), and committed with a message. The agents' worktrees never show here: they live under .teaide/worktrees, which git ignores.
 -}
@@ -222,6 +222,15 @@ changedFile path changes =
             Nothing
 
         Unreadable _ ->
+            Nothing
+
+
+branch : Changes -> Maybe String
+branch model =
+    case model.tree of
+        Read tree ->
+            Just tree.branch
+        _ ->
             Nothing
 
 

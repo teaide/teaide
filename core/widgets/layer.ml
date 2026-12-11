@@ -69,6 +69,15 @@ module Name = struct
     free 1
 end
 
+let display_title source =
+  Option.bind (Self.Names.doc_of_source source) (fun doc ->
+      let prefix = "Display title:" in
+      match String.starts_with ~prefix doc with
+      | false -> None
+      | true ->
+          let title = String.trim (String.sub doc (String.length prefix) (String.length doc - String.length prefix)) in
+          (match title with "" -> None | title -> Some title))
+
 type t = { project : string; folder : Servers.Root.t }
 
 let personal ~config ~project = { project; folder = Servers.Root.placed ~project (Filename.concat config "widgets") }

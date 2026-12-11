@@ -86,7 +86,7 @@ let resolved t context =
         (Result.map_error (fun (`Context error) -> Protocol.Context_refused { error = Assist.Context.json_of_error error }))
         (Assist.Context.resolve ~project:t.project ~hub:t.hub ~recall:(recall t) t.log items)
 
-let posted t ~author ~context destination text =
+let posted t ~author ~context ?action destination text =
   let id, recalled = match destination with Opening id -> (id, "") | Following conversation -> (conversation.id, Chat.Recall.prompt conversation) in
   match String.trim text with
   | "" -> Lwt.return_error Protocol.Turn_empty
@@ -98,7 +98,7 @@ let posted t ~author ~context destination text =
       | Ok context -> (
           let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
           let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
-          match Agents.ask t.agents ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context text with
+          match Agents.ask t.agents ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context ?action text with
           | Error problem -> Lwt.return_error problem
           | Ok (_, outcome) -> (
               let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ [ said ]) in
@@ -120,10 +120,29 @@ let posted t ~author ~context destination text =
 
 let ask t ~author ~context text = posted t ~author ~context (Opening (Chat.Ulid.fresh ~time:(now ()))) text
 
+let action t ~author (action : Protocol.provider_action) =
+  let title = match action with Review_working_tree -> "Review uncommitted changes" in
+  posted t ~author ~context:(`List []) ~action (Opening (Chat.Ulid.fresh ~time:(now ()))) title
+
 let reply t ~author ~context conversation text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
   | Ok found -> posted t ~author ~context (Following found) text
+
+let steer t ~author conversation text =
+  Option.map
+    (fun deliver ->
+      match (found t conversation, String.trim text) with
+      | Error problem, _ -> Lwt.return_error problem
+      | Ok _, "" -> Lwt.return_error Protocol.Turn_empty
+      | Ok _, text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
+      | Ok found, text ->
+          let said = event t ~author found.id (Turn { turn = Said { text; context = [] }; quoted = None }) in
+          let* result = deliver text in
+          match result with
+          | Error report -> Lwt.return_error (Protocol.Correction_refused { report })
+          | Ok () -> kept t found.id [ said ])
+    (Agents.steer_question t.agents conversation)
 
 let fork t ~author conversation ~turn =
   Result.bind (found t conversation) (fun source ->
@@ -494,6 +513,8 @@ let chats t =
     (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
 
 let chat_rows t = `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json (Chats.rows (chats t)))) ]
+
+let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 
 let chat t (session : Protocol.session_ref) =
   Option.to_result

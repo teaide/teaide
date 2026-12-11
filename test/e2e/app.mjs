@@ -2,7 +2,7 @@
 // The bundle: its version, its parts in Contents/Helpers and Contents/Resources, only system libraries, a valid ad-hoc
 // signature. The launcher's environment comes from the login shell when launchd starts it. Its core, started the way
 // the launcher starts it (`TeaIDE --address`), draws the start screen in headless Chrome with no page errors and its
-// version in the footer; a copy of the taxonomy demo opens from the prompt in the same tab on the Agents canvas; ending
+// version in the footer; a copy of the taxonomy demo opens from the prompt in the same surface on Home; ending
 // the launcher stops its core, the daemon the start screen started, and the project's core. Then the real app, opened
 // by LaunchServices as a double-click opens it (`open TeaIDE.app --args --smoke --open FOLDER`), checks its WKWebView
 // window: the start screen, the folder opened in the same window, ⌘1 ⌘2 ⌘E ⌘J ⌘K ⌘P ⌘N ⌘/ reaching the page with no
@@ -110,6 +110,7 @@ page.on("pageerror", (error) => errors.push(String(error)));
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 await page.goto(printed.url);
 check("the start screen draws the prompt", await settled(() => !!document.querySelector("#start-prompt") && document.activeElement?.id === "start-prompt", null, 60000));
+check("the packaged launcher draws Home and its five dock icons", await page.evaluate(() => [...document.querySelectorAll(".hs-launcher .hs-dock [data-dock]")].filter(icon => icon.checkVisibility()).map(icon => icon.getAttribute("aria-label")).join() === "Chats,Editor,Review,Terminal,Store" && !document.querySelector("#layout-menu, .wb-status, #rail")));
 check(`its footer says TeaIDE ${version}`, await settled((expected) => document.querySelector(".sp-foot-version")?.textContent === expected, `TeaIDE ${version}`), await page.evaluate(() => document.querySelector(".sp-foot")?.textContent ?? ""));
 await page.keyboard.type(`${work}/`);
 await settled(() => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "taxonomy"));
@@ -117,8 +118,8 @@ await page.keyboard.press("ArrowDown");
 await settled(() => document.querySelector(".sp-option--active .sp-option-title")?.textContent === "taxonomy", null, 5000);
 await page.keyboard.press("Enter");
 check(
-  "the taxonomy copy opens from the prompt in the same tab, on the Agents canvas",
-  await settled(() => !/launcher=1/.test(location.href) && document.querySelector(".wb")?.dataset.layout === "Agents" && document.querySelector('#canvas[data-view="start"] .sp-field')?.checkVisibility(), null, 180000),
+  "the taxonomy copy opens from the prompt in the same surface, on Home",
+  await settled(() => !/launcher=1/.test(location.href) && document.querySelector(".hs-at-home #hs-ask-top")?.checkVisibility(), null, 60000),
   page.url().replace(/token=[^&]+/, "token=…"),
 );
 const projectPort = new URL(page.url()).port;

@@ -9,6 +9,7 @@
 module Trial : sig
   type t =
     | Fine
+    | Rendered  (** The widget rendered without a live feed. *)
     | Garbled of string  (** Data did not fit what the widget decodes it into: the line it drew. *)
     | Failing of string  (** It shows an error: its title and text. *)
     | Empty of string  (** It shows an empty state although its sources answered: the state's title and text. *)
@@ -16,7 +17,7 @@ module Trial : sig
 
   val judged : fed:string list -> silent:string list -> Yojson.Safe.t -> t
 
-  (** What to tell the model of a trial that did not go well; nothing for [Fine] and [Silent]. *)
+  (** What to tell the model of a trial that did not go well. *)
   val retry : t -> string option
 
   val describe : t -> string
@@ -50,6 +51,7 @@ type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : 
     what it found, and the round kept when it was not the last. *)
 type progress =
   | Asked of { attempt : int }
+  | Instructed
   | Answered of { attempt : int }
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
@@ -96,7 +98,7 @@ type bench = {
 
 (** Who follows a maker's session: its progress, teagent's events of the session, and what stops it (the goal, the
     agent or the budget). *)
-type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t }
+type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t; instructions : unit -> string list }
 
 (** How a maker's session ended: with what making came to, stopped from outside, or cut short, with why. *)
 type ended = Ended of (made, Protocol.problem) result | Stopped | Cut of string
@@ -106,6 +108,7 @@ type ended = Ended of (made, Protocol.problem) result | Stopped | Cut of string
 val skeleton : string
 
 val made :
+  ?previous:string ->
   skills:Skills.Catalog.roots ->
   layer:Widgets.Layer.t ->
   session:session ->

@@ -7,6 +7,7 @@ final class App: NSObject, NSApplicationDelegate {
     /// What the app was opened to do.
     enum Purpose {
         case work
+        case attached(URL)
         case smoke(open: URL?)
     }
 
@@ -44,7 +45,7 @@ final class App: NSObject, NSApplicationDelegate {
         configuration.applicationNameForUserAgent = "TeaIDE/\(version)"
         configuration.preferences.javaScriptCanOpenWindowsAutomatically = true
         switch purpose {
-        case .work: configuration.websiteDataStore = .default()
+        case .work, .attached: configuration.websiteDataStore = .default()
         case .smoke:
             configuration.websiteDataStore = .nonPersistent()
             configuration.userContentController.addUserScript(WKUserScript(source: Smoke.Recorder.script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -133,6 +134,12 @@ final class App: NSObject, NSApplicationDelegate {
             source.setEventHandler { NSApp.perform(#selector(NSApplication.terminate(_:)), with: nil, afterDelay: 0) }
             source.resume()
             signals.append(source)
+        }
+        if case .attached(let address) = purpose {
+            phase = .unstarted
+            open(address)
+            NSApp.activate(ignoringOtherApps: true)
+            return
         }
         let first = open(nil)
         first.say("Starting TeaIDE…", "")
@@ -231,7 +238,7 @@ final class App: NSObject, NSApplicationDelegate {
             place: {
                 switch (purpose, windows.last) {
                 case (_, .some(let last)): return .after(last.window)
-                case (.work, .none): return .remembered
+                case (.work, .none), (.attached, .none): return .remembered
                 case (.smoke, .none): return .centred
                 }
             }(),
@@ -254,6 +261,10 @@ final class App: NSObject, NSApplicationDelegate {
     }
 
     @objc private func newWindow() {
+        if case .attached(let address) = purpose {
+            open(address)
+            return
+        }
         guard case .serving(_, let address) = phase else { return NSSound.beep() }
         open(address.url)
     }

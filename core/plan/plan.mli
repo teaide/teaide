@@ -12,12 +12,18 @@ module Task : sig
   val title_of : string -> string
 end
 
+type navigation = Open_project | Open_worktree
+
+val progress_line : string -> string option
+val public_message : string -> string option
+
 type t =
+  | Navigate of { project : string; destination : navigation }
   | One of Task.t
   | Split of { first : Task.t; second : Task.t; rest : Task.t list; why : string }  (** [why] says in one line why. *)
   | No_work of string  (** Why there is nothing to do. *)
   | Workspace of { surface : Protocol.workspace_surface; task : Task.t }  (** For the person's TeaIDE, not the project. *)
-  | Ambiguous of string  (** The one short question that decides it. *)
+  | Ambiguous of { question : string; options : string list }  (** A clarification with optional suggested answers. *)
 
 (** Why an answer is no plan. *)
 type refusal =

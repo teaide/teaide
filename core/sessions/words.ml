@@ -1,6 +1,7 @@
 type grant = Tests | Builds | Command of string
 type setting = Cheaper_model | Use_model of string | Budget of int | Run_freely of grant | Ask_first of grant | Land_in of Protocol.workspace_place
 type t = Setting of setting | Addressed of { name : string; rest : string } | Question of string | Follow of string
+type scope = Standalone | Conversation
 
 let lowered text =
   let buffer = Buffer.create (String.length text) in
@@ -55,7 +56,7 @@ let tokens text =
       | true -> Some (int_of_float (Float.round amount))
       | false -> None)
 
-let read text =
+let read ?(scope = Standalone) text =
   let trimmed = String.trim text in
   let low = lowered trimmed in
   let words =
@@ -102,6 +103,7 @@ let read text =
   and own = List.exists has [ " just for me"; " only for me"; " только для меня"; " только мне" ] in
   let placing = starts [ "make"; "keep"; "put"; "move"; "share"; "сделай"; "положи"; "перенеси"; "оставь" ] in
   let plain =
+    let words = match words with "а" :: (_ :: _ as remaining) -> remaining | _ -> words in
     let opens phrases = List.find_opt (fun phrase -> List.length phrase <= List.length words && List.filteri (fun index _ -> index < List.length phrase) words = phrase) phrases in
     let request =
       opens
@@ -131,10 +133,15 @@ let read text =
                  Option.map (String.concat " ") (opens [ [ "tell"; "me" ] ]);
                ])
     in
-    Option.fold ~none:(Follow trimmed) ~some:(fun question -> Question question) (match request with Some _ -> None | None -> asked)
+    match (request, asked, scope) with
+    | Some _, _, _ -> Follow trimmed
+    | None, Some question, _ -> Question question
+    | None, None, Conversation when String.ends_with ~suffix:"?" trimmed -> Question trimmed
+    | None, None, _ -> Follow trimmed
   in
   match (trimmed, words) with
   | "", _ -> Follow trimmed
+  | "?", _ -> Question trimmed
   | _, first_word :: _ when String.length first_word > 1 && first_word.[0] = '@' ->
       let name = String.sub first_word 1 (String.length first_word - 1) in
       let raw = String.split_on_char ' ' trimmed in

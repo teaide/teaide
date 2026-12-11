@@ -182,7 +182,7 @@ const routedTo = await until(() => logged("goal.routed").find((event) => event.p
 check("a widget for the IDE routes to the person's TeaIDE by its words", routedTo?.payload.target.tag === "workspace" && routedTo?.payload.target.place.tag === "personal" && routedTo?.payload.by.tag === "hints", JSON.stringify(routedTo));
 check(
   "the maker's row shows what it does and for how long",
-  await settled(() => [...document.querySelectorAll('.wb-view[data-view="agent"] .w-since')].some((line) => /Writing the widget|Building Game2048/.test(line.innerText) && /\d+ s/.test(line.innerText)), null, 30000),
+  await settled(() => [...document.querySelectorAll('.wb-view[data-view="agent"] .w-since')].some((line) => /draft the widget|Building the widget/.test(line.innerText) && /\d+ s/.test(line.innerText)), null, 30000),
   await pane(),
 );
 const keep = page.locator('.wb-view[data-view="agent"] .wb-ruling', { hasText: "Keep" });

@@ -570,4 +570,21 @@ let () =
            (String.length text < 12 || found = Some expected)
            && Node.Suggestion.marker_of_grep plain = None
            && Node.Suggestion.marker_of_grep in_code = None));
+      Test.make ~name:"project discovery finds distinct checkouts and skips plain folders, hidden folders and symlink loops"
+        ~count:(Pbt.count 20) Gen.(pair (int_range 1 9999) bool)
+        (fun (id, reverse) ->
+          let base = Unix.realpath (Filename.temp_dir "teaide-discovery-" "") in
+          let name = "checkout-" ^ string_of_int id in
+          let first = Filename.concat base "one" and second = Filename.concat base "two" and hidden = Filename.concat base ".hidden" in
+          let one = Filename.concat first name and two = Filename.concat second name and concealed = Filename.concat hidden name in
+          let plain = Filename.concat base name and loop = Filename.concat first "loop" in
+          let markers = List.map (fun path -> Filename.concat path ".git") [ one; two; concealed ] in
+          let dirs = [ first; second; hidden; one; two; concealed; plain ] @ markers in
+          List.iter (fun path -> Unix.mkdir path 0o700) dirs;
+          Unix.symlink base loop;
+          Fun.protect
+            ~finally:(fun () -> Unix.unlink loop; List.iter Unix.rmdir (List.rev (base :: dirs)))
+            (fun () ->
+              let roots = [ (first, 2); (base, 3) ] in
+              Node.Discovery.named ~roots:(if reverse then List.rev roots else roots) (String.uppercase_ascii name) = [ one; two ]));
     ]

@@ -140,6 +140,9 @@ type alias Section =
 -}
 type Event
     = Opened String
+    | WentBackToChat
+    | WentBackWorkspace
+    | Commands
     | WentHome
     | Switched Int
     | SwitchedTo String

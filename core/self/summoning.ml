@@ -11,6 +11,7 @@ type reading =
   | Toolchain of toolchain
 
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
+type matching = Names_only | Names_and_descriptions
 
 let kind_words : (string list * Ref.kind list) list =
   [
@@ -49,7 +50,7 @@ let kind_of word =
 
 let kinds_named phrase = List.sort_uniq compare (List.concat_map (fun word -> Option.value ~default:[] (kind_of word)) (Names.words (Names.key phrase)))
 
-let resolve map ~within action phrase =
+let resolve ?(matching = Names_and_descriptions) map ~within action phrase =
   let able = List.filter (fun (entry : Catalogue.entry) -> List.mem action entry.can.acts) (Catalogue.entries map) in
   let usable ref = Option.bind (Catalogue.find map ref) (fun (entry : Catalogue.entry) -> match List.mem action entry.can.acts with true -> Some entry | false -> None) in
   let counted ?(most = max_int) found =
@@ -166,7 +167,12 @@ let resolve map ~within action phrase =
                  (fun () -> match words with [ word ] -> Option.map (fun _ -> Unknown) (kind_named word) | _ -> None);
                  kinded;
                  (fun () -> counted ~most:4 (misspelt key able @ begun key able));
-                 (fun () -> counted ~most:4 (described words able));
+                 (fun () ->
+                   match matching with
+                   | Names_only -> None
+                   | Names_and_descriptions ->
+                       counted ~most:4
+                         (described words (List.filter (fun (entry : Catalogue.entry) -> match entry.where.place with Conversation _ -> false | _ -> true) able)));
                ]))
     ~some:(fun ref -> Option.fold ~none:Unknown ~some:(fun entry -> Found entry) (usable ref))
     (List.find_map (fun token -> Result.to_option (Ref.of_uri token)) (String.split_on_char ' ' (String.trim phrase)))
@@ -179,6 +185,21 @@ let shared words =
   | _ -> (Speaker, words)
 
 let said_words text = List.filter (fun word -> word <> "") (String.split_on_char ' ' (Names.key text))
+let opening = [ "open"; "открой"; "откройте" ]
+
+let opening_project text =
+  let kind = function
+    | "project" | "проект" -> `Project
+    | word when Names.distance word "проект" = 1 -> `Project
+    | word -> `Name word
+  in
+  match said_words text with
+  | [ verb; first; last ] when List.mem verb opening -> (
+      match (kind first, kind last) with
+      | (`Project, `Name name) | (`Name name, `Project) when not (String.contains name '/') -> Some name
+      | _ -> None)
+  | _ -> None
+
 let reach text = fst (shared (said_words text))
 let audience reach by = Option.map (fun by -> match reach with Speaker -> Protocol.To_speaker { by } | Everyone -> To_everyone { by }) by
 
@@ -263,7 +284,6 @@ let read map ~within text =
   let machine phrase = match resolve map ~within Show ("machine " ^ phrase) with Found ({ ref = { kind = Machine; _ }; _ } as entry) -> Some entry | Found _ | Between _ | Unknown -> None in
   let connecting () =
     let verbs = [ "connect"; "подключи"; "подключись"; "подключиться"; "подключите"; "подключимся" ] in
-    let opening = [ "open"; "открой"; "откройте" ] in
     let path = List.find_opt (fun token -> String.starts_with ~prefix:"~" token || String.starts_with ~prefix:"/" token) (String.split_on_char ' ' (String.trim text)) in
     let how =
       match (List.exists (fun word -> List.mem word verbs) words, List.mem "ssh" words, path, List.exists (fun word -> List.mem word opening) words) with
@@ -392,7 +412,8 @@ let read map ~within text =
             match List.rev rest with last :: before when List.mem_assoc last sides -> (List.assoc_opt last sides, List.rev before) | _ -> (None, rest)
           in
           let phrase = Option.value ~default:(String.concat " " target) (List.find_opt (String.starts_with ~prefix:"teaide:") (String.split_on_char ' ' (String.trim text))) in
-          match (phrase, resolve map ~within action phrase) with
+          let matching = match action with Catalogue.Show -> Names_only | _ -> Names_and_descriptions in
+          match (phrase, resolve ~matching map ~within action phrase) with
           | "", _ | _, Unknown -> None
           | _, Found entry -> Option.map (fun summoned -> Summoned summoned) (acting reach entry action side)
           | _, Between (first, second, rest) -> (

@@ -1,4 +1,4 @@
-module Agents exposing (Event(..), Tally, canvas, endingState, endingText, faultText, header, phaseState, stopText, tally)
+module Agents exposing (Event(..), Tally, canvas, endingState, endingText, faultText, header, modelFaultText, phaseState, stopText, tally)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Composer

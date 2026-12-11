@@ -17,6 +17,8 @@ type setting =
 
 type t = Setting of setting | Addressed of { name : string; rest : string } | Question of string | Follow of string
 
-val read : string -> t
+type scope = Standalone | Conversation
+
+val read : ?scope:scope -> string -> t
 val lowered : string -> string
 val tokens : string -> int option

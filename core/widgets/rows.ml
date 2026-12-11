@@ -338,12 +338,12 @@ let fold events =
         }
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
-    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Question_step _
+    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Agent_message _ | Question_step _ | Question_message _
     | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _
     | Review_ruled _ | Review_stood _ | Goal_asked _ | Invite_issued _ | Invite_revoked _ | Member_signed_in _ | Member_departed _ | Github_connected _
-    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Log_set_aside _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ | Integration_called _ | Widget_kept _ | Mount_online _ | Mount_offline _ | Machine_connected _ | Machine_disconnected _ | Agent_ran _ | Agent_noted _ | App_installed _ | App_updated _ | App_removed _ | Widget_aimed _ ->
+    | Design_shot _ | Design_critiqued _ | Log_repaired _ | Log_set_aside _ | Wheel_taken _ | Wheel_handed _ | Wheel_interjected _ | Wheel_let_in _ | Wheel_reached _ | Workspace_suggested _ | Chat_queued _ | Chat_queue_started _ | Chat_queue_finished _ | Integration_called _ | Widget_kept _ | Mount_online _ | Mount_offline _ | Machine_connected _ | Machine_disconnected _ | Agent_ran _ | Agent_noted _ | App_installed _ | App_updated _ | App_removed _ | Widget_aimed _ ->
         folded
   in
   List.fold_left settle

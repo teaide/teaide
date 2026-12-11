@@ -27,7 +27,9 @@ val create : Log.t -> project:string -> agents:Agents.t -> hub:Integration.Hub.t
 val person : t -> Protocol.person_id -> name:string -> colour:string -> Chat.Author.t
 val migrate : t -> asker:Chat.Author.t -> (int, Protocol.problem) result
 val ask : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> string -> (posted, Protocol.problem) result Lwt.t
+val action : t -> author:Chat.Author.t -> Protocol.provider_action -> (posted, Protocol.problem) result Lwt.t
 val reply : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> Protocol.conversation_id -> string -> (posted, Protocol.problem) result Lwt.t
+val steer : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t option
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
 val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
 val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t
@@ -40,6 +42,7 @@ val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
 val watch : t -> owner:Chat.Author.t -> unit Lwt.t
 val chat_rows : t -> Yojson.Safe.t
+val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
 
 val started : t -> by:Protocol.steerer -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t

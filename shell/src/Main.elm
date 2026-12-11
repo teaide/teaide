@@ -41,6 +41,7 @@ import Mosaic
 import Notices
 import Outage
 import Object exposing (Object(..))
+import CommandKeys
 import Palette
 import Phone
 import Pin
@@ -313,7 +314,7 @@ type Socket
     | Dropped
     | Received Inbound
     | Displayed (List Board.Frame)
-    | Garbled String
+    | Garbled
 
 
 type Hotkey
@@ -473,12 +474,16 @@ type alias Model =
     , closed : List String
     , focusing : Maybe { id : String, frames : Int }
     , viewer : String
+    , keyboard : CommandKeys.Keyboard
     , composer : Composer.Composer
     , questions : Dict String Ask.Question
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
     , chats : Chats.Model
+    , chatDestination : Maybe String
+    , chatOpening : Maybe { call : String, session : Protocol.SessionRef }
     , models : Ui.ModelSettings.Model
+    , modelLink : Maybe { app : String, chat : Ui.ModelSettings.LinkedChat }
     , changes : Changes.Changes
     , incoming : Incoming.Incoming
     , notices : Notices.Notices
@@ -573,6 +578,8 @@ type Msg
     | FromStart Start.Event
     | FromChats Chats.Event
     | FromModels Ui.ModelSettings.Event
+    | QuickModel
+    | RunProviderAction Protocol.ProviderAction
     | OpenFile String (Maybe Int) (Maybe Int)
     | Folded String Widget.Fold
     | TypedInto String (List Encode.Value) String
@@ -1048,6 +1055,33 @@ main =
                 let
                     flag key fallback =
                         Result.withDefault fallback (Decode.decodeValue (Decode.field key Decode.string) flags)
+
+                    session =
+                        let
+                            saved = flag "chatSession" ""
+                        in
+                        if String.startsWith "goal:" saved then
+                            Just (Protocol.GoalSession { goal = Protocol.GoalId (String.dropLeft 5 saved) })
+                        else if String.startsWith "thread:" saved then
+                            Just (Protocol.ThreadSession { conversation = Protocol.ConversationId (String.dropLeft 7 saved) })
+                        else
+                            Nothing
+
+                    initialStart = Start.idle
+                    destination =
+                        if flag "chatDestination" "" == "1" then
+                            Just "view:threads"
+                        else
+                            Nothing
+
+                    openedApp =
+                        case flag "homeApp" "" of
+                            "Chats" -> Just "view:threads"
+                            "Editor" -> Just "view:explorer"
+                            "Review" -> Just "view:agents"
+                            "Terminal" -> Just "view:terminal"
+                            "Store" -> Just "tab:doc:store"
+                            _ -> Nothing
                 in
                 ( { board = Board.empty
                   , draft = ""
@@ -1068,7 +1102,11 @@ main =
                   , hushed = []
                   , asides = []
                   , pins = Pin.empty
-                  , code = Code.empty
+                  , code =
+                        if openedApp == Just "tab:doc:store" then
+                            Code.openDocument "store" Code.empty
+                        else
+                            Code.empty
                   , local = Widget.untouched
                   , typing = Typing.empty
                   , catalog = Encode.list identity []
@@ -1078,12 +1116,19 @@ main =
                   , closed = []
                   , focusing = Nothing
                   , viewer = flag "viewer" "viewer"
+                  , keyboard = CommandKeys.fromFlag (flag "keyboard" "control")
                   , composer = Composer.empty
                   , questions = Ask.empty
                   , thread = Nothing
                   , threads = Threads.empty
-                  , chats = Chats.empty
+                  , chats =
+                        Maybe.withDefault
+                            (if destination == Nothing then Chats.empty else Chats.arrived Chats.empty)
+                            (Maybe.map (\saved -> Chats.wrote (flag "chatDraft" "") (Chats.picked saved Chats.empty)) session)
+                  , chatDestination = destination
+                  , chatOpening = Nothing
                   , models = Ui.ModelSettings.empty
+                  , modelLink = Nothing
                   , changes = Changes.empty
                   , incoming = Incoming.empty
                   , notices = Notices.empty
@@ -1095,12 +1140,7 @@ main =
                   , workspace =
                         case flag "workspace" "" of
                             "" ->
-                                case flag "launcher" "" of
-                                    "1" ->
-                                        Packed "classic-ide"
-
-                                    _ ->
-                                        Packed "home"
+                                Packed "home"
 
                             "builtin" ->
                                 Builtin
@@ -1162,7 +1202,11 @@ main =
                             Layered
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
-                  , start = Start.idle
+                  , start =
+                        if session /= Nothing || destination /= Nothing then
+                            { initialStart | showing = Start.Showing "view:threads" }
+                        else
+                            { initialStart | showing = Maybe.withDefault Start.Home (Maybe.map Start.Showing openedApp) }
                   , composing =
                         composing
                             { arranged = Arrange.empty
@@ -1215,17 +1259,23 @@ update msg model =
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
                 , send (EditorFocused { path = Code.activePath model.code })
+                , case ( model.room, model.start.showing ) of
+                    ( InProject, Start.Showing "tab:doc:store" ) ->
+                        Cmd.batch (List.map send (Tuple.second (Store.opened Store.Browse model.store)))
+
+                    _ ->
+                        Cmd.none
                 , case model.room of
                     InProject ->
                         send (Protocol.ModelSettings { session = Nothing })
 
                     InLauncher ->
                         Cmd.none
-                , case model.workspace of
-                    Packed _ ->
+                , case ( model.room, model.workspace ) of
+                    ( InProject, Packed _ ) ->
                         send (Arrange.attach { device = model.viewer, form = model.form })
 
-                    Builtin ->
+                    _ ->
                         Cmd.none
                    ]
                 )
@@ -1233,6 +1283,43 @@ update msg model =
 
         FromStart event ->
             startEvent event model
+
+        RunProviderAction action ->
+            let
+                ( next, openChats ) =
+                    startEvent (Start.Opened "view:threads") { model | overlay = Bare }
+
+                title =
+                    case action of
+                        Protocol.ReviewWorkingTree ->
+                            "Review uncommitted changes"
+            in
+            ( { next | chats = Chats.actionStarted title next.chats }
+            , Cmd.batch [ openChats, send (Protocol.ChatAction { action = action }) ]
+            )
+
+        QuickModel ->
+            case model.room of
+                InLauncher ->
+                    ( model, Cmd.none )
+
+                InProject ->
+                    let
+                        linked =
+                            case model.start.showing of
+                                Start.Showing "view:threads" ->
+                                    Chats.selectedChat model.chats
+
+                                Start.Showing app ->
+                                    Maybe.andThen (\link -> if link.app == app then Just link.chat else Nothing) model.modelLink
+
+                                Start.Home ->
+                                    Nothing
+
+                        project =
+                            Maybe.withDefault "Project" (Maybe.map .name model.hosts.here)
+                    in
+                    update (FromModels (Ui.ModelSettings.OpenQuick project linked)) { model | overlay = Bare }
 
         FromModels event ->
             let
@@ -1242,33 +1329,95 @@ update msg model =
                 restore origin =
                     case origin of
                         Ui.ModelSettings.FromHome ->
-                            Cmd.batch [ focus "ms-home-page", focus "ms-home-top" ]
+                            focus "ms-home-top"
 
                         Ui.ModelSettings.FromChats ->
                             focus "ms-chat"
+
+                        Ui.ModelSettings.FromCommands ->
+                            browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ])
+
+                next =
+                    { model | models = models }
             in
-            ( { model | models = models }
-            , Cmd.batch
-                [ Maybe.withDefault Cmd.none (Maybe.map send command)
-                , case event of
-                    Ui.ModelSettings.Open _ ->
-                        focus "ms-title"
+            case ( event, Ui.ModelSettings.closed models ) of
+                ( Ui.ModelSettings.QuickBack, Nothing ) ->
+                    summoned ">" next
 
-                    Ui.ModelSettings.PickIn _ ->
-                        Cmd.batch [ focus "ms-title", focus "ms-picker-title" ]
+                _ ->
+                    ( next
+                    , Cmd.batch
+                        [ Maybe.withDefault Cmd.none (Maybe.map send command)
+                        , case event of
+                            Ui.ModelSettings.Open _ ->
+                                focus "ms-title"
 
-                    Ui.ModelSettings.Close ->
-                        Maybe.withDefault Cmd.none (Maybe.map restore (Ui.ModelSettings.closed model.models))
+                            Ui.ModelSettings.PickIn _ ->
+                                Cmd.batch [ focus "ms-title", focus "ms-picker-title" ]
 
-                    _ ->
-                        Cmd.none
-                ]
-            )
+                            Ui.ModelSettings.Close ->
+                                Maybe.withDefault Cmd.none (Maybe.map restore (Ui.ModelSettings.closed model.models))
+
+                            Ui.ModelSettings.OpenQuick _ _ ->
+                                focus "ms-quick-title"
+
+                            Ui.ModelSettings.QuickScope _ ->
+                                focus "ms-quick-title"
+
+                            Ui.ModelSettings.QuickBack ->
+                                focus "ms-quick-title"
+
+                            _ ->
+                                Cmd.none
+                        ]
+                    )
 
         FromChats event ->
             case event of
                 Chats.Picked session ->
                     ( { model | chats = Chats.picked session model.chats }, send (Protocol.ModelSettings { session = Just session }) )
+
+                Chats.TogglePanel ->
+                    ( { model | chats = Chats.togglePanel model.chats }, Cmd.none )
+
+                Chats.OpenedDiff diff ->
+                    let
+                        key =
+                            "tab:doc:review:" ++ Protocol.diffIdToString diff
+
+                        ( opened, opening ) =
+                            startEvent (Start.Opened key) model
+                    in
+                    ( opened
+                    , Cmd.batch
+                        [ browser (Encode.object [ ( "action", Encode.string "remember-chat-view" ), ( "review", Encode.string key ) ])
+                        , opening
+                        ]
+                    )
+
+                Chats.WorkspaceFolder folder ->
+                    ( { model | chats = Chats.workspaceFolder folder model.chats }, Cmd.none )
+
+                Chats.OpenWorkspace folder ->
+                    let
+                        path = String.trim folder
+                    in
+                    Maybe.withDefault ( model, Cmd.none )
+                        (if String.isEmpty path then
+                            Nothing
+                         else
+                            Maybe.map (\chat ->
+                                let
+                                    call = "chats:workspace:" ++ Encode.encode 0 (Encode.list Encode.string [ Chats.key chat.session, path ])
+                                in
+                                ( { model | chatOpening = Just { call = call, session = chat.session }, chats = Chats.workspaceFeedback chat.session Chats.OpeningWorkspace model.chats }
+                                , send (Protocol.ToolCall
+                                    { call = call, integration = "node", tool = "open"
+                                    , arguments = Encode.object [ ( "folder", Encode.string path ) ]
+                                    })
+                                )
+                            ) (Chats.selectedChat model.chats)
+                        )
 
                 Chats.ModelNeeded ->
                     update (FromModels (Ui.ModelSettings.Open Ui.ModelSettings.FromChats)) model
@@ -1279,11 +1428,14 @@ update msg model =
                 Chats.Started ->
                     ( { model | chats = Chats.started model.chats }, focus "ch-say" )
 
+                Chats.StartedHere ->
+                    ( { model | chats = Chats.arrived (Chats.started model.chats) }, focus "ch-say" )
+
                 Chats.Wrote text ->
                     ( { model | chats = Chats.wrote text model.chats }, Cmd.none )
 
-                Chats.Sent ->
-                    case ( Chats.say model.chats, model.connection ) of
+                Chats.Sent delivery ->
+                    case ( Chats.say delivery model.chats, model.connection ) of
                         ( Nothing, _ ) ->
                             ( model, Cmd.none )
 
@@ -1294,7 +1446,17 @@ update msg model =
                             ( notice Fault "Not sent yet: the core is still connecting. Your words stay in the field." model, Cmd.none )
 
                         ( Just ( chats, command ), _ ) ->
-                            ( { model | chats = chats }, send command )
+                            ( { model | chats = chats }
+                            , Cmd.batch
+                                [ send command
+                                , browser
+                                    (Encode.object
+                                        [ ( "action", Encode.string "clear-chat-composer" )
+                                        , ( "draft", Encode.string model.chats.draft )
+                                        ]
+                                    )
+                                ]
+                            )
 
                 Chats.Answered decision choice ->
                     update (Answer (Protocol.DecisionId decision) choice) { model | chats = Chats.answered decision choice model.chats }
@@ -1302,11 +1464,23 @@ update msg model =
                 Chats.Pinned tile ->
                     startEvent (Start.PinnedKey tile) model
 
+                Chats.OpenedWidget tile ->
+                    startEvent (Start.Opened tile) model
+
                 Chats.Unpinned tile ->
                     startEvent (Start.UnpinnedKey tile) model
 
+                Chats.ReviewTrust ->
+                    ( model, send (Protocol.TrustReview { session = Maybe.map .session (Chats.selectedChat model.chats) }) )
+
+                Chats.StopQuestion question ->
+                    ( model, send (Protocol.QuestionStop { question = question }) )
+
+                Chats.StopGoal goal ->
+                    ( model, send (Protocol.GoalStop { goal = goal }) )
+
                 Chats.Trusted runs ->
-                    ( { model | chats = Chats.trusted model.chats }, send (TrustGrant { runs = runs }) )
+                    ( model, send (TrustGrant { runs = runs }) )
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
@@ -1446,7 +1620,12 @@ update msg model =
 
         FromSocket (Received (Replied (SourceChanged changed))) ->
             if List.member changed.source (Chats.sources model.chats) then
-                ( { model | chats = Maybe.withDefault model.chats (Chats.changed changed model.chats) }, Cmd.none )
+                let
+                    ( chats, workspace ) =
+                        Chats.takeWorkspace (Maybe.withDefault model.chats (Chats.changed changed model.chats))
+                    next = { model | chats = chats }
+                in
+                Maybe.withDefault ( next, Cmd.none ) (Maybe.map (\folder -> update (FromChats (Chats.OpenWorkspace folder)) next) workspace)
 
             else if changed.source == Changes.source then
                 ( { model | changes = Changes.received changed.value model.changes }, Cmd.none )
@@ -1834,12 +2013,16 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (Info reply))) ->
-            Tuple.mapFirst (\next -> { next | chats = Chats.told next.chats }) <|
             case reply.info of
                 Protocol.FolderTrusted ->
+                    let
+                        ( chats, continuing ) =
+                            Maybe.withDefault ( model.chats, Cmd.none ) (Maybe.map (Tuple.mapSecond send) (Chats.trusted model.chats))
+                    in
                     ( notice News (infoText reply.info)
                         { model
-                            | overlay =
+                            | chats = chats
+                            , overlay =
                                 case model.overlay of
                                     Trusting _ ->
                                         Bare
@@ -1847,7 +2030,7 @@ update msg model =
                                     other ->
                                         other
                         }
-                    , Cmd.none
+                    , Cmd.batch [ continuing, send (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) }) ]
                     )
 
                 Protocol.GithubSaved saved ->
@@ -1857,7 +2040,7 @@ update msg model =
                     storeShown (Store.said opened.view opened.said model.store) model
 
                 _ ->
-                    ( notice News (infoText reply.info) model, Cmd.none )
+                    ( notice News (infoText reply.info) { model | chats = Chats.told model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
             if String.startsWith "changes:" answered.call then
@@ -1909,6 +2092,37 @@ update msg model =
                         )
 
                     _ ->
+                        ( model, Cmd.none )
+
+            else if String.startsWith "chats:workspace:" answered.call then
+                case model.chatOpening of
+                    Just pending ->
+                        if pending.call /= answered.call then
+                            ( model, Cmd.none )
+
+                        else
+                            let
+                                next = { model | chatOpening = Nothing }
+                            in
+                            if model.start.showing /= Start.Showing "view:threads" || Just pending.session /= Maybe.map .session (Chats.selectedChat model.chats) then
+                                ( next, Cmd.none )
+
+                            else
+                                case Decode.decodeValue (Decode.oneOf [ Decode.field "url" Decode.string, Decode.at [ "project", "url" ] Decode.string ]) answered.result of
+                                    Ok url ->
+                                        ( { next | chats = Chats.workspaceFeedback pending.session Chats.WorkspaceOpened next.chats }
+                                        , browser (Encode.object
+                                            [ ( "action", Encode.string "go-from-chat" )
+                                            , ( "url", Encode.string url )
+                                            , ( "session", Encode.string (Chats.key pending.session) )
+                                            , ( "draft", Encode.string model.chats.draft )
+                                            ])
+                                        )
+
+                                    Err _ ->
+                                        ( { next | chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem "TeaIDE could not open this workspace.") next.chats }, Cmd.none )
+
+                    Nothing ->
                         ( model, Cmd.none )
 
             else if String.startsWith "home:" answered.call then
@@ -2115,10 +2329,13 @@ update msg model =
             ( { model | models = Ui.ModelSettings.changed read model.models }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ModelConfigured configured))) ->
-            ( { model | models = Ui.ModelSettings.saved configured.settings model.models, chats = Chats.modelReady model.chats }
+            ( { model | models = Ui.ModelSettings.saved configured model.models, chats = Chats.modelReady model.chats }
             , case Ui.ModelSettings.closed model.models of
                 Just Ui.ModelSettings.FromHome ->
-                    Cmd.batch [ focus "ms-home-page", focus "ms-home-top" ]
+                    focus "ms-home-top"
+
+                Just Ui.ModelSettings.FromCommands ->
+                    browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ])
 
                 _ ->
                     focus "ms-chat"
@@ -2128,7 +2345,14 @@ update msg model =
             ( { model | models = Ui.ModelSettings.refused refused.reason model.models }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ChatModelChanged chosen))) ->
-            ( { model | models = Ui.ModelSettings.chosen chosen model.models }, focus "ms-chat" )
+            ( { model | models = Ui.ModelSettings.chosen chosen model.models }
+            , case Ui.ModelSettings.closed model.models of
+                Just Ui.ModelSettings.FromCommands ->
+                    browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ])
+
+                _ ->
+                    focus "ms-chat"
+            )
 
         FromSocket (Received (Replied (Protocol.ChatOpened chat))) ->
             ( { model | chats = Chats.opened chat.session model.chats }, Cmd.none )
@@ -2156,6 +2380,16 @@ update msg model =
 
             else if String.startsWith "bring:" refused.call then
                 ( { model | incoming = Incoming.refused (toolText refused.problem) model.incoming }, Cmd.none )
+
+            else if String.startsWith "chats:workspace:" refused.call then
+                case model.chatOpening of
+                    Just pending ->
+                        if pending.call == refused.call then
+                            ( { model | chatOpening = Nothing, chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem (problemText refused.problem)) model.chats }, Cmd.none )
+                        else
+                            ( model, Cmd.none )
+                    Nothing ->
+                        ( model, Cmd.none )
 
             else if String.startsWith "home:" refused.call then
                 homeDid
@@ -2367,8 +2601,8 @@ update msg model =
         FromSocket (Received (Replied (DisplayFrame _))) ->
             ( model, Cmd.none )
 
-        FromSocket (Garbled reason) ->
-            ( notice Fault ("Could not read a frame from the core: " ++ reason) model, Cmd.none )
+        FromSocket Garbled ->
+            ( notice Fault "TeaIDE could not read an update from the local server. Reload the page to reconnect." model, Cmd.none )
 
         KeepSecret asked value ->
             ( model, send (IntegrationSecret { integration = asked.integration, variable = asked.variable, value = value }) )
@@ -3586,6 +3820,9 @@ update msg model =
 
         Pressing Leave ->
             case model.overlay of
+                Searching _ ->
+                    ( { model | overlay = Bare }, browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ]) )
+
                 Viewing portal ->
                     case ( portal.access, portal.edits ) of
                         ( Writable, Dirty ) ->
@@ -4196,7 +4433,16 @@ startEvent event model =
                         model.start
 
                     with changed =
-                        { model | start = changed }
+                        { model
+                            | start = changed
+                            , modelLink =
+                                case changed.showing of
+                                    Start.Home ->
+                                        Nothing
+
+                                    Start.Showing _ ->
+                                        model.modelLink
+                        }
 
                     calm =
                         { session | menu = Start.Unmenued, listing = Start.Unlisted, switching = Start.Resting }
@@ -4226,7 +4472,22 @@ startEvent event model =
                         browser (Encode.object [ ( "action", Encode.string "focus-surface" ), ( "surface", Encode.string surface ) ])
 
                     shownAs key surface =
-                        ( with { calm | showing = Start.Showing key, recent = key :: List.filter (\other -> other /= key) session.recent }, focusing surface )
+                        let
+                            next =
+                                with { calm | showing = Start.Showing key, recent = key :: List.filter (\other -> other /= key) session.recent }
+
+                            linked =
+                                case session.showing of
+                                    Start.Showing "view:threads" ->
+                                        Maybe.map (\chat -> { app = key, chat = chat }) (Chats.selectedChat model.chats)
+
+                                    Start.Showing previous ->
+                                        if previous == key then model.modelLink else Nothing
+
+                                    Start.Home ->
+                                        Nothing
+                        in
+                        ( { next | modelLink = linked }, focusing surface )
 
                     opened key =
                         if String.startsWith "command:" key then
@@ -4308,6 +4569,37 @@ startEvent event model =
                 case event of
                     Start.Opened key ->
                         opened key
+
+                    Start.WentBackWorkspace ->
+                        ( model, browser (Encode.object [ ( "action", Encode.string "back-from-chat-workspace" ) ]) )
+
+                    Start.WentBackToChat ->
+                        case ( session.showing, model.modelLink ) of
+                            ( Start.Showing key, Just link ) ->
+                                if link.app == key then
+                                    let
+                                        ( next, showing ) =
+                                            opened "view:threads"
+
+                                        ( selected, loading ) =
+                                            update (FromChats (Chats.Picked link.chat.session)) next
+                                    in
+                                    ( selected
+                                    , Cmd.batch
+                                        [ showing
+                                        , loading
+                                        , browser (Encode.object [ ( "action", Encode.string "restore-chat-view" ), ( "review", Encode.string key ) ])
+                                        ]
+                                    )
+
+                                else
+                                    ( model, Cmd.none )
+
+                            _ ->
+                                ( model, Cmd.none )
+
+                    Start.Commands ->
+                        summoned ">" (with calm)
 
                     Start.WentHome ->
                         ( with { calm | showing = Start.Home }, Cmd.none )
@@ -6245,9 +6537,6 @@ packView model name toasting =
         id_ =
             deskId name model
 
-        backToBuiltin =
-            Html.node "cds-button" [ attribute "kind" "tertiary", attribute "size" "sm", Html.Events.onClick (Pressing (Invoke (Workspaces Builtin))) ] [ Html.text "Use the built-in screens" ]
-
         boardCanvas =
             Html.map FromBoard (Html.Lazy.lazy7 Agents.canvas model.board.goals model.board.agents model.board.diffs model.board.decisions model.board.consents model.board.conflicts model.board.order)
 
@@ -6257,7 +6546,6 @@ packView model name toasting =
                     [ Html.h1 [ class "cds--type-heading-03" ] [ Html.text title ]
                     , Html.p [ class "cds--type-body-01 tone-muted" ] [ Html.text text ]
                     , Widget.view (Skeleton 3)
-                    , backToBuiltin
                     ]
                 ]
             , toasting
@@ -6288,7 +6576,6 @@ packView model name toasting =
                             _ ->
                                 Notification { kind = Widget.Error, title = "The workspace pack stopped", subtitle = failureText failure }
                         )
-                    , backToBuiltin
                     ]
                 ]
             , toasting
@@ -6599,6 +6886,7 @@ packView model name toasting =
                                             , project = Maybe.andThen (\here -> if String.isEmpty here.name then Nothing else Just here.name) model.hosts.here
                                             , draft = model.draft
                                             , modelChip = Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromHome Nothing model.models
+                                            , commandsKey = CommandKeys.keys model.keyboard "⌘K"
                                             , app =
                                                 case showing of
                                                     Start.Home ->
@@ -6609,12 +6897,39 @@ packView model name toasting =
                                                             { key = key
                                                             , surface = surfaceOf key
                                                             , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
+                                                            , back =
+                                                                Maybe.withDefault
+                                                                    (if model.chatDestination == Just key then Just Start.WentBackWorkspace else Nothing)
+                                                                    (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
                                             , chats =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
+                                                        , here =
+                                                            Maybe.map (\here -> { project = here.project, name = here.name, checkout = Changes.branch model.changes }) model.hosts.here
+                                                        , workspace = \session ->
+                                                            let
+                                                                shown checkout =
+                                                                    Maybe.map (\here -> { project = here.project, name = here.name, checkout = checkout }) model.hosts.here
+                                                            in
+                                                            case session of
+                                                                Just (Protocol.GoalSession ids) ->
+                                                                    Maybe.andThen (\goal ->
+                                                                        case ( goal.target, goal.course ) of
+                                                                            ( Just Protocol.Project, Board.Launched course ) -> shown (Just course.branch)
+                                                                            ( Just Protocol.Project, Board.Ended course _ ) -> shown (Just course.branch)
+                                                                            ( Just Protocol.Project, Board.Written ) -> shown (Changes.branch model.changes)
+                                                                            _ -> Nothing
+                                                                    ) (goalOf (Protocol.goalIdToString ids.goal))
+
+                                                                Just (Protocol.ThreadSession _) ->
+                                                                    shown (Changes.branch model.changes)
+
+                                                                Nothing ->
+                                                                    Nothing
+                                                        , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = Maybe.withDefault [] (Maybe.map (\placed -> List.concatMap (Springboard.tiles >> List.map .key) placed.pages) (Chrome.home current model.arranged))
@@ -7002,7 +7317,6 @@ packView model name toasting =
                         [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
                             [ Widget.view (Notification { kind = Widget.Error, title = "The workspace pack drew something that is not a desktop", subtitle = id_ ++ "'s view must return a Desktop." })
                             , Widget.view (Code (Decode.errorToString error))
-                            , backToBuiltin
                             ]
                         ]
                     , toasting
@@ -7350,7 +7664,7 @@ summoned prefix model =
             Palette.start prefix
     in
     ( { model | overlay = Searching palette, tools = Palette.catalog model.catalog, focusing = Just { id = "file-search", frames = 6 } }
-    , Cmd.batch (focus "file-search" :: browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "file-search" ), ( "value", Encode.string prefix ) ]) :: List.map send commands)
+    , Cmd.batch (browser (Encode.object [ ( "action", Encode.string "remember-command-origin" ) ]) :: focus "file-search" :: browser (Encode.object [ ( "action", Encode.string "caret-end" ), ( "id", Encode.string "file-search" ), ( "value", Encode.string prefix ) ]) :: List.map send commands)
     )
 
 
@@ -7369,7 +7683,7 @@ paletted outcome model =
             ( model, Cmd.batch (List.map send commands) )
 
         Palette.Dismiss ->
-            ( { model | overlay = Bare }, Cmd.none )
+            ( { model | overlay = Bare }, browser (Encode.object [ ( "action", Encode.string "return-to-command-origin" ) ]) )
 
         Palette.Act act ->
             perform act.action { remembered | overlay = Bare }
@@ -7645,7 +7959,7 @@ paletteContext : Model -> Palette.Context Action
 paletteContext model =
     let
         command id name keys action =
-            { id = id, name = name, keys = keys, action = action }
+            { id = id, name = name, keys = CommandKeys.keys model.keyboard keys, action = action }
 
         layoutCommands current =
             [ command "layout-maximize-editors" "Toggle the maximized editor area" "" (Zoom Protocol.EditorsPane)
@@ -7738,6 +8052,20 @@ paletteContext model =
         , command "goal" "Give the agents a goal" "⌘I" (Running FocusComposer)
         , command "model-setup" "Set up a model" "" (Running SetUpTheModel)
         ]
+            ++ (case model.room of
+                    InProject ->
+                        [ command "change-model" "Change model" "" (Running QuickModel) ]
+                            ++ List.map
+                                (\action ->
+                                    case action of
+                                        Protocol.ReviewWorkingTree ->
+                                            command "review-working-tree" "Review uncommitted changes" "" (Running (RunProviderAction action))
+                                )
+                                (Ui.ModelSettings.actions model.models)
+
+                    InLauncher ->
+                        []
+               )
             ++ List.map (\screen -> command ("screen:" ++ widgetIdToString screen.id) ("Show " ++ screen.title) "" (Navigate (OnScreen screen.id))) (screens model.board)
             ++ Maybe.withDefault [] (Maybe.map (\current -> layoutCommands current) (sceneOf model))
             ++ (case model.workspace of
@@ -7797,7 +8125,7 @@ hostsDid ( hosts, commands, order ) model =
     in
     case order of
         Just (Hosts.Navigate url) ->
-            ( { model | hosts = hosts }, Cmd.batch (browser (Encode.object [ ( "action", Encode.string "open" ), ( "url", Encode.string url ) ]) :: sent) )
+            ( { model | hosts = hosts }, Cmd.batch (browser (Encode.object [ ( "action", Encode.string "go" ), ( "url", Encode.string url ) ]) :: sent) )
 
         Just (Hosts.OpenInCode path) ->
             Tuple.mapSecond (\command -> Cmd.batch (command :: sent)) (update (OpenFile path Nothing Nothing) { model | hosts = hosts })
@@ -8229,6 +8557,15 @@ problemText problem =
         Protocol.TurnTooLong p ->
             "That is too long for one turn (" ++ String.fromInt p.length ++ " bytes)."
 
+        Protocol.CorrectionRefused p ->
+            "The correction was not confirmed: " ++ p.report
+
+        Protocol.QuestionNotRunning _ ->
+            "That answer has already ended."
+
+        Protocol.ProviderActionUnavailable _ ->
+            "The project model does not offer this action."
+
         Protocol.TitleEmpty ->
             "A thread needs a title."
 
@@ -8639,16 +8976,16 @@ subscriptions model =
                             Ok decoded ->
                                 decoded
 
-                            Err error ->
-                                Garbled (Decode.errorToString error)
+                            Err _ ->
+                                Garbled
                         )
 
         launcherKeys =
-            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (Decode.map2 (||) (Decode.field "metaKey" Decode.bool) (Decode.field "ctrlKey" Decode.bool))
+            Decode.map2 Tuple.pair (Decode.field "key" Decode.string) (CommandKeys.primary model.keyboard)
                 |> Decode.andThen
                     (\( key, held ) ->
                         case ( model.overlay, String.toLower key, held ) of
-                            ( Bare, "k", True ) ->
+                            ( Bare, "k", CommandKeys.Held ) ->
                                 Decode.succeed (Pressing (Summon ">"))
 
                             ( Bare, _, _ ) ->
@@ -8689,7 +9026,7 @@ subscriptions model =
                         InProject ->
                             Decode.fail "a project"
                     , Decode.map Pressing
-                        (hotkey model.overlay
+                        (hotkey model.keyboard model.overlay
                             (\chord ->
                                 case model.workspace of
                                     Packed name ->
@@ -8707,8 +9044,8 @@ subscriptions model =
         )
 
 
-hotkey : Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
-hotkey overlay bound =
+hotkey : CommandKeys.Keyboard -> Overlay -> (Chrome.Chord -> Maybe Msg) -> Decode.Decoder Hotkey
+hotkey keyboard overlay bound =
     Decode.map7
         (\key tag editable held shifted alted handling ->
             { key = key
@@ -8729,11 +9066,12 @@ hotkey overlay bound =
                 else
                     []
             , chord =
-                if held then
-                    Command
+                case held of
+                    CommandKeys.Held ->
+                        Command
 
-                else
-                    Plain
+                    CommandKeys.Released ->
+                        Plain
             , shift =
                 if shifted then
                     Shifted
@@ -8751,7 +9089,7 @@ hotkey overlay bound =
         (Decode.field "key" Decode.string)
         (Decode.at [ "target", "tagName" ] Decode.string)
         (Decode.oneOf [ Decode.at [ "target", "isContentEditable" ] Decode.bool, Decode.succeed False ])
-        (Decode.map2 (||) (Decode.oneOf [ Decode.field "metaKey" Decode.bool, Decode.succeed False ]) (Decode.oneOf [ Decode.field "ctrlKey" Decode.bool, Decode.succeed False ]))
+        (CommandKeys.primary keyboard)
         (Decode.oneOf [ Decode.field "shiftKey" Decode.bool, Decode.succeed False ])
         (Decode.oneOf [ Decode.field "altKey" Decode.bool, Decode.succeed False ])
         (Decode.map
@@ -8841,7 +9179,7 @@ hotkey overlay bound =
                         boundOr (Invoke (Arranged (Code.FocusGroup 3)))
 
                     ( Bare, "k", ( Command, Unshifted ) ) ->
-                        Decode.succeed (Summon "")
+                        Decode.succeed (Summon ">")
 
                     ( Searching _, "k", ( Command, Unshifted ) ) ->
                         Decode.succeed Leave
@@ -9832,15 +10170,17 @@ workbench model =
     case
         ( model.showing
         , model.session
-        , case ( model.workspace, homeShown model ) of
-            ( _, Just _ ) ->
-                Workbench
+        , ( model.room
+          , case ( model.workspace, homeShown model ) of
+                ( _, Just _ ) ->
+                    Workbench
 
-            ( Packed "home", Nothing ) ->
-                Workbench
+                ( Packed "home", Nothing ) ->
+                    Workbench
 
-            _ ->
-                model.arrangement
+                _ ->
+                    model.arrangement
+          )
         )
     of
         ( WidgetAlone widget, _, _ ) ->
@@ -9858,14 +10198,25 @@ workbench model =
                 , Html.div [ class "place pairing-place" ] [ Html.div [ class "pairing-page" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Connecting to TeaIDE" ] ] ]
                 ]
 
-        ( WholeShell, _, Pocket ) ->
+        ( WholeShell, _, ( InLauncher, _ ) ) ->
+            let
+                tiles =
+                    List.map
+                        (\( key, title, glyph ) -> { key = key, title = title, glyph = glyph, here = Ui.Os.Elsewhere, needs = Nothing, onOpen = FromHome (Home.LaunchApp title) })
+                        [ ( "view:threads", "Chats", "chat" ), ( "view:explorer", "Editor", "code" ), ( "view:agents", "Review", "compare" ), ( "view:terminal", "Terminal", "terminal" ), ( "tab:doc:store", "Store", "shopping--bag" ) ]
+            in
+            Ui.Os.launcher (Html.map FromHome (Home.workspacePrompt model.home)) tiles (toasting :: overlays)
+
+        ( WholeShell, _, ( InProject, Pocket ) ) ->
             Html.div [ class "app" ]
                 (pocket
                     :: toasting
+                    :: Ui.ModelSettings.quick FromModels model.models
+                    :: Ui.ModelSettings.form FromModels model.models
                     :: overlays
                 )
 
-        ( WholeShell, _, Workbench ) ->
+        ( WholeShell, _, ( InProject, Workbench ) ) ->
             Html.div
                 [ class "app"
                 , Html.Events.on "teaide-ask"
@@ -10141,7 +10492,7 @@ workbench model =
                          ]
                  )
                     ++ overlays
-                    ++ [ Ui.ModelSettings.form FromModels model.models ]
+                    ++ [ Ui.ModelSettings.form FromModels model.models, Ui.ModelSettings.quick FromModels model.models ]
                     ++ List.map (Html.map Pinned)
                         (Pin.view
                             (case model.workspace of

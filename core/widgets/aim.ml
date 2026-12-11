@@ -1,5 +1,5 @@
 type fresh = Opening | Asks_new | Names_none
-type because = Named | Pointed | Opened
+type because = Named | Pointed | In_chat | Opened
 type t = Fresh of fresh | Change of { widget : Layer.Name.t; because : because } | Unsure of Layer.Name.t
 type reach = { kept : Layer.Name.t list; made : Layer.Name.t option; opened : Layer.Name.t list }
 
@@ -44,6 +44,7 @@ let read reach words =
       (fun () ->
         Option.bind (one_of [ "it"; "its"; "this"; "that"; "его"; "её"; "ее"; "это"; "этот"; "эту"; "него"; "нём"; "нем" ]) (fun _ ->
             Option.map (fun widget -> Change { widget; because = Pointed }) made_or_focused));
+      (fun () -> Option.map (fun widget -> Change { widget; because = In_chat }) reach.made);
       (fun () ->
         Option.map
           (fun widget ->
@@ -66,5 +67,6 @@ let line = function
   | Fresh Names_none -> "A new widget: the words name none of your widgets, and none is open"
   | Change { widget; because = Named } -> "Changing " ^ Layer.Name.to_string widget ^ ": the words name it"
   | Change { widget; because = Pointed } -> "Changing " ^ Layer.Name.to_string widget ^ ": the words point at it"
+  | Change { because = In_chat; _ } -> "Updating the widget from this chat"
   | Change { widget; because = Opened } -> "Changing " ^ Layer.Name.to_string widget ^ ": you have it open"
   | Unsure widget -> Layer.Name.to_string widget ^ " is open: the model reads whether the words change it"

@@ -29,7 +29,8 @@ type elsewhere = {
     unit Lwt.t;
       (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** The Chats composer's words: a question to Ask, anything else as the command line routes it, in the chat shown. *)
   widget_create :
     name:string option ->
@@ -42,6 +43,7 @@ type elsewhere = {
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs in the background, like [tool_call]. *)
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  question_stop : question:Protocol.question_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;

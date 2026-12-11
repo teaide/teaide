@@ -88,19 +88,22 @@ module Task = struct
   let planner = { title = "Plan the goal"; brief = "Plan the goal" }
 end
 
+type navigation = Open_project | Open_worktree
+
 type t =
+  | Navigate of { project : string; destination : navigation }
   | One of Task.t
   | Split of { first : Task.t; second : Task.t; rest : Task.t list; why : string }
   | No_work of string
   | Workspace of { surface : Protocol.workspace_surface; task : Task.t }
-  | Ambiguous of string
+  | Ambiguous of { question : string; options : string list }
 
 type refusal = Unfenced | Unreadable of string | Missing of string | Unexplained | Unknown_target of string
 
 let tasks = function
   | One task -> [ task ]
   | Split { first; second; rest; _ } -> first :: second :: rest
-  | No_work _ | Workspace _ | Ambiguous _ -> []
+  | No_work _ | Workspace _ | Ambiguous _ | Navigate _ -> []
 
 let read answer =
   let lines = String.split_on_char '\n' answer in
@@ -189,8 +192,34 @@ let read answer =
               | Ok (task :: _), (None | Some "widget") -> Ok (Workspace { surface = Widget; task })
               | Ok (task :: _), Some "layer" -> Ok (Workspace { surface = Layer; task })
               | Ok _, Some other -> Error (Unknown_target ("workspace " ^ other)))
+          | "navigation" -> (
+              match (text json "project", text json "destination") with
+              | None, _ -> Error (Missing "project")
+              | Some project, Some "project" -> Ok (Navigate { project; destination = Open_project })
+              | Some project, Some "worktree" -> Ok (Navigate { project; destination = Open_worktree })
+              | Some _, None -> Error (Missing "destination")
+              | Some _, Some other -> Error (Unknown_target ("navigation " ^ other)))
           | "ambiguous" ->
-              Ok (Ambiguous (Option.value ~default:"Is this for your TeaIDE, such as a widget or a view, or a change to the project's code?" (text json "question")))
+              (match text json "question" with
+              | None -> Error (Missing "question")
+              | Some question ->
+                  let options =
+                    match member "options" json with
+                    | `List items ->
+                        List.fold_left
+                          (fun options -> function
+                            | `String label ->
+                                let label = String.trim label in
+                                if label = "" || List.mem label options then options else label :: options
+                            | _ -> options)
+                          [] items
+                        |> List.rev
+                    | _ -> []
+                  in
+                  let options =
+                    match options with [ _; _ ] | [ _; _; _ ] -> options | _ -> []
+                  in
+                  Ok (Ambiguous { question; options }))
           | other -> Error (Unknown_target other))
       | _ -> Error (Unreadable "not a JSON object"))
 
@@ -214,3 +243,20 @@ let explained = function
   | Missing field -> "The planner's plan has no " ^ field ^ "."
   | Unexplained -> "The planner split the goal into several tasks without saying why in split."
   | Unknown_target target -> "The planner named an unknown target: " ^ target
+let progress_line text =
+  let line = String.trim text in
+  match line with
+  | "" -> None
+  | _ ->
+      if List.exists (fun prefix -> String.starts_with ~prefix line) [ "{"; "["; "```" ] then None else Some line
+
+let public_message text =
+  let rec prose = function
+    | line :: rest
+      when not (List.exists (fun prefix -> String.starts_with ~prefix (String.trim line)) [ "`"; "{"; "[" ]) ->
+        line :: prose rest
+    | _ -> []
+  in
+  match String.trim (String.concat "\n" (prose (String.split_on_char '\n' text))) with
+  | "" -> None
+  | public -> Some public

@@ -35,20 +35,20 @@
         this.listening = true;
         this.scrolled = () => {
           clearTimeout(this.settling);
-          this.settling = setTimeout(() => this.settle(), 90);
+          this.settling = setTimeout(() => this.settle(), 160);
         };
         this.keyed = (event) => this.key(event);
-        this.resized = () => this.go(this.page, "instant");
+        this.resized = new ResizeObserver(() => this.go(this.page, "instant"));
+        this.resized.observe(this);
         this.addEventListener("scroll", this.scrolled, { passive: true });
         window.addEventListener("keydown", this.keyed);
-        window.addEventListener("resize", this.resized);
         requestAnimationFrame(() => this.go(this.page, "instant"));
       }
       connectedMoveCallback() {}
       disconnectedCallback() {
         this.removeEventListener("scroll", this.scrolled);
         window.removeEventListener("keydown", this.keyed);
-        window.removeEventListener("resize", this.resized);
+        this.resized.disconnect();
         clearTimeout(this.settling);
         this.listening = false;
       }
@@ -56,14 +56,18 @@
         return this.children.length;
       }
       shown() {
-        const width = this.clientWidth || 1;
-        return Math.max(0, Math.min(this.count() - 1, Math.round(this.scrollLeft / width)));
+        const pages = Array.from(this.children);
+        return pages.reduce((nearest, page, index) =>
+          Math.abs(page.offsetLeft - this.scrollLeft) < Math.abs(pages[nearest].offsetLeft - this.scrollLeft) ? index : nearest, 0);
       }
       go(index, behavior) {
-        this.scrollTo({ left: index * this.clientWidth, behavior });
+        const page = this.children[index];
+        if (page) this.scrollTo({ left: page.offsetLeft, behavior });
       }
       settle() {
         const at = this.shown();
+        const page = this.children[at];
+        if (page && Math.abs(this.scrollLeft - page.offsetLeft) > 1) this.go(at, "instant");
         if (at === this.page) return;
         this.current = at;
         this.dispatchEvent(new CustomEvent("pages-turned", { detail: { page: at }, bubbles: true }));

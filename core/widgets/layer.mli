@@ -16,6 +16,8 @@ module Name : sig
   val derived : string -> taken:t list -> t
 end
 
+val display_title : string -> string option
+
 val personal : config:string -> project:string -> t
 val shared : project:string -> t
 val granted : t -> (Os.t * Tools.Path.t, [> `Layer of string ]) result

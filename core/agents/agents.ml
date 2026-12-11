@@ -96,6 +96,8 @@ type t = {
   watch : Watch.t ref;  (** Whether each running agent is heard from. *)
   retries : (string, unit Lwt.u) Hashtbl.t;  (** What tries a session agent's current turn again. *)
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
+  question_controls : (Protocol.conversation_id, Protocol.question_id * (string -> (unit, string) result Lwt.t)) Hashtbl.t;
+  question_jobs : (Protocol.question_id, Job.t) Hashtbl.t;
   code : code;
   waits : (string, waiting) Hashtbl.t;  (** Each running goal's waits on the person, by goal. *)
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
@@ -164,7 +166,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8 }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -659,7 +661,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     | Logged (Ran result) when not (String.starts_with ~prefix:"main finished with:" result) -> mending := `Fixing
     | Logged (Wrote _) -> mending := `Working
     | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> ());
-    (match (event.step, !step, !replay, mended, event.happened) with
+    let progress =
+      match (cue, event.step) with
+      | Model.Planning _, Some text -> Plan.progress_line text
+      | _, progress -> progress
+    in
+    (match (progress, !step, !replay, mended, event.happened) with
     | Some now, Some before, _, _, _ when now = before -> ()
     | Some now, _, Replaying, _, _ | Some now, _, Live, `Fixing, Logged (Wrote _) -> step := Some now
     | Some now, _, Live, (`Fixing | `Working), _ ->
@@ -1215,6 +1222,64 @@ module Course = struct
     | Spent from -> Error (Below_spent { spent = from.spent; asked = budget })
 end
 
+let suggest_workspace t ~goal ~text ~project ~(destination : Plan.navigation) =
+  let read tool arguments =
+    Lwt.map Result.to_option (Integration.Hub.call t.hub ~integration:"node" ~tool (`Assoc arguments))
+  in
+  let member name = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt name fields) | _ -> `Null in
+  let rows name = function Some json -> (match member name json with `List rows -> rows | _ -> []) | None -> [] in
+  let string name json = match member name json with `String value -> Some value | _ -> None in
+  let* choices =
+    (match Filename.is_relative project with
+    | false ->
+        Lwt.return
+          (try
+             let path = Unix.realpath project in
+             match (Unix.stat path).st_kind with
+             | Unix.S_DIR -> [ { Protocol.path; label = Filename.basename path } ]
+             | _ -> []
+           with Unix.Unix_error _ -> [])
+    | true ->
+        let+ listed = read "find_project" [ ("name", `String project) ] in
+        List.filter_map
+          (fun row ->
+            match (string "name" row, string "path" row) with
+            | Some label, Some path when String.equal (Sessions.Words.lowered label) (Sessions.Words.lowered project) ->
+                Some { Protocol.path; label }
+            | _ -> None)
+          (rows "projects" listed))
+  in
+  let+ choices =
+    match destination with
+    | Plan.Open_project -> Lwt.return choices
+    | Open_worktree ->
+        let+ lists =
+          Lwt_list.map_s
+            (fun (choice : Protocol.workspace_choice) ->
+              let+ found = read "worktrees" [ ("project", `String choice.path) ] in
+              List.filter_map
+                (fun row ->
+                  match (string "path" row, string "kind" row) with
+                  | Some path, Some kind when not (String.equal kind "main") ->
+                      Some { Protocol.path; label = Option.value ~default:(Filename.basename path) (string "branch" row) }
+                  | _ -> None)
+                (rows "worktrees" found))
+            choices
+        in
+        List.concat lists
+  in
+  let direct =
+    match (destination, choices) with
+    | Plan.Open_project, [ { Protocol.path; _ } ] ->
+        let rec supplied offset =
+          offset + String.length project <= String.length text
+          && (String.sub text offset (String.length project) = project || supplied (offset + 1))
+        in
+        if Filename.is_relative project || supplied 0 then Some path else None
+    | _ -> None
+  in
+  append t (Workspace_suggested { goal; project; choices; direct })
+
 let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~opening ~by =
   let (Protocol.Goal_id goal_key) = goal in
   let halt = halted () in
@@ -1269,6 +1334,17 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
   in
   let session = model_session t goal in
   let metered agent own model =
+    let turn = ref 0 and last = ref 0. and shown = ref None in
+    let public = Buffer.create 256 in
+    let publish now =
+      Option.iter
+        (fun text ->
+          if Some text <> !shown then (
+            shown := Some text;
+            last := now;
+            append t (Agent_message { agent; turn = !turn; text })))
+        (Plan.public_message (Buffer.contents public))
+    in
     let select cue =
       Option.map
         (function
@@ -1316,7 +1392,25 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                    over = (match !spent - settings.budget with over when over > 0 && before <= settings.budget -> Some over | _ -> None);
                  }));
         append t (Agent_thought { agent; thinking; seconds }))
-      ~heard:(Widgets.Thoughts.heard t.thoughts agent)
+      ~heard:(fun event ->
+        (match event with
+        | Began ->
+            turn := Log.last t.log;
+            last := 0.;
+            shown := None;
+            Buffer.clear public
+        | Streamed (Text text) ->
+            Buffer.add_string public text;
+            let now = Unix.gettimeofday () in
+            if now -. !last >= 0.12 then publish now
+        | Streamed (Message text) ->
+            Buffer.clear public;
+            Buffer.add_string public text;
+            let now = Unix.gettimeofday () in
+            if now -. !last >= 0.12 then publish now
+        | Over -> publish (Unix.gettimeofday ())
+        | Streamed _ -> ());
+        Widgets.Thoughts.heard t.thoughts agent event)
   in
   let ending () : Protocol.goal_ending =
     match (!ran_out, Lwt.state halt.cause) with
@@ -1440,7 +1534,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
          ])
   in
   let routed target by = append t (Goal_routed { goal; target; by }) in
-  let widget ~place ~parent ~aim (task : Plan.Task.t) =
+  let widget ?previous ~place ~parent ~aim (task : Plan.Task.t) =
     let agent, cancelled, _ = spawned ~parent ~role:(Some Widget_maker) task in
     let steps = ref (steps_of agent) in
     let step description =
@@ -1502,37 +1596,41 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     in
     let progressed : Maker.progress -> unit Lwt.t = function
           | Asked { attempt = 1 } ->
-              let+ () = step "Writing the widget" in
+              let+ () = step "Waiting for the model to draft the widget" in
               noticed t agent (Began Awaiting_model)
           | Asked { attempt } ->
               let+ () = step (Printf.sprintf "Writing it again, attempt %d" attempt) in
               noticed t agent (Began Awaiting_model)
+          | Instructed ->
+              let+ () = step "Applying your instructions" in
+              noticed t agent (Began Awaiting_model)
           | Answered _ ->
-              noticed t agent Heard;
-              Lwt.return_unit
-          | Wrote { widget = Widget_id name; _ } ->
-              let+ () = step ("Building " ^ name) in
+              step "Checking the widget draft"
+          | Wrote _ ->
+              let+ () = step "Building the widget" in
               noticed t agent (Began (Awaiting_tool { tool = "build" }))
-          | Broke { widget = Widget_id name; _ } -> step (name ^ " did not build; the model fixes it")
-          | Tried { widget = Widget_id name; trial = Fine; _ } -> step ("Tried " ^ name ^ " with live data: it drew their data")
-          | Tried { widget = Widget_id name; trial; _ } -> step ("Tried " ^ name ^ " with live data: " ^ Maker.Trial.describe trial)
-          | Reviewed { round; widget = Widget_id name; tally } ->
+          | Broke _ -> step "The widget failed to build. Retrying."
+          | Tried { trial = Fine; _ } -> step "The widget displayed live data"
+          | Tried { trial = Rendered; _ } -> step "The widget rendered"
+          | Tried { trial; _ } -> step ("Live data check: " ^ Maker.Trial.describe trial)
+          | Reviewed { round; tally; _ } ->
               step
-                (Printf.sprintf "Checked %s at a dock's and a tab's size%s: %s" name
+                (Printf.sprintf "Checked the widget at a dock's and a tab's size%s: %s"
                    (match round with 0 -> "" | round -> Printf.sprintf " again (round %d)" round)
                    (match (tally.must_fix, tally.should_fix) with
                    | 0, 0 -> "no must-fix findings"
                    | must, should -> Printf.sprintf "%d must fix, %d should fix" must should))
           | Criticising _ ->
+              let+ () = step "Reviewing the widget's layout" in
               noticed t agent (Began Awaiting_model);
-              Lwt.return_unit
-          | Criticised { widget = Widget_id name; dismissed; seen; _ } ->
+              ()
+          | Criticised { dismissed; seen; _ } ->
               step
-                (Printf.sprintf "A critic apart from the maker looked at %s: %s, %s" name
+                (Printf.sprintf "A second agent checked the widget: %s, %s"
                    (match dismissed with 0 -> "every measured finding stands" | 1 -> "1 measured finding is no defect" | n -> Printf.sprintf "%d measured findings are no defect" n)
                    (match seen with 0 -> "nothing else seen" | 1 -> "1 more seen, to verify" | n -> Printf.sprintf "%d more seen, to verify" n))
-          | Fixing { widget = Widget_id name; _ } -> step ("Fixing what the check found in " ^ name)
-          | Kept { round; widget = Widget_id name } -> step (Printf.sprintf "Kept round %d of %s: the fewest findings" round name)
+          | Fixing _ -> step "Fixing the issues found in the widget"
+          | Kept { round; _ } -> step (Printf.sprintf "Kept round %d: the fewest findings" round)
     in
     let kept = journaled t agent in
     let journal (event : Session.event) =
@@ -1571,10 +1669,20 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     in
     append t (Widget_aimed { goal; aim = (match basis with Changing { widget; _ } -> Aims_change { widget } | New_widget -> Aims_new); by; reason });
     let* () = match aim with Fresh Opening -> Lwt.return_unit | Fresh (Asks_new | Names_none) | Change _ | Unsure _ -> step reason in
+    let instructions () =
+      List.filter_map
+        (fun (said : Sessions.Wheel.interjection) ->
+          match (said.standing, said.source) with
+          | Let_in _, Spoken when Option.value ~default:agent said.agent = agent ->
+              append t (Wheel_reached { interjection = said.id; agent });
+              Some (said.by.name ^ " says: " ^ said.text)
+          | _ -> None)
+        (Sessions.Wheel.admitted (Sessions.Wheel.of_events goal (Log.since t.log 0)))
+    in
     let* outcome =
       Lwt.finalize
         (fun () ->
-          Maker.made ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore (Job.ended own) } ~basis ~bench
+          Maker.made ?previous ~skills:t.skills ~layer ~session:{ on = progressed; journal; cancelled = Lwt.map ignore (Job.ended own); instructions } ~basis ~bench
             ~tuning:settings.tuning (metered agent own maker) task.brief)
         (fun () ->
           Option.iter Out_channel.close kept;
@@ -1588,6 +1696,9 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
       | Cut report ->
           append t (Agent_faulted { agent; fault = Run_broke { report } });
           Lwt.return_unit
+      | Ended (Error (Model_failed { fault })) ->
+          append t (Agent_faulted { agent; fault = Model_unreachable { fault } });
+          Lwt.return_unit
       | Ended (Error problem) ->
           append t
             (Agent_failed
@@ -1595,11 +1706,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                  agent;
                  reason =
                    (match problem with
-                   | Model_failed _ -> "The model did not answer."
                    | Model_sent_no_module { attempts } -> Printf.sprintf "The model sent no widget after %d attempts." attempts
-                   | Widget_unanswered { widget = Widget_id name; seconds } -> Printf.sprintf "%s did not start within %d s." name seconds
-                   | Widget_build_failed { widget = Widget_id name; attempts; failure } ->
-                       Printf.sprintf "%s did not build after %d attempts: %s." name attempts
+                   | Widget_unanswered { seconds; _ } -> Printf.sprintf "The widget did not start within %d s." seconds
+                   | Widget_build_failed { attempts; failure; _ } ->
+                       Printf.sprintf "The widget did not build after %d attempts: %s." attempts
                          (Option.fold
                             ~none:
                               (match failure with
@@ -1613,7 +1723,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                                        (String.split_on_char '\n' report))
                               | _ -> "the build failed")
                             ~some:Maker.Kernel.plain (Maker.Kernel.missing failure))
-                   | Widget_unwritable { widget = Widget_id name } -> Printf.sprintf "%s could not be written into the widgets folder." name
+                   | Widget_unwritable _ -> "The widget could not be written into the widgets folder."
                    | _ -> "The widget could not be made.");
                });
           Lwt.return_unit
@@ -1628,10 +1738,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                });
           Lwt.return_unit
       | Ended (Ok (Made { widget = name; checked; trial })) -> (
-          let (Protocol.Widget_id shown as made) = Widgets.Layer.Name.widget name in
+          let made = Widgets.Layer.Name.widget name in
           let report =
             String.concat " "
-              ((match trial with Fine | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
+              ((match trial with Fine | Rendered | Silent _ -> [] | trial -> [ "Tried with live data: " ^ Maker.Trial.describe trial ^ "." ]) @ [ Maker.checked_line checked ^ "." ])
           in
           let where =
             match place with
@@ -1640,6 +1750,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           in
           let previous = List.assoc_opt name before in
           let source = match In_channel.with_open_bin (Widgets.Layer.file layer name) In_channel.input_all with source -> Some source | exception Sys_error _ -> None in
+          let shown = Option.value ~default:(Widgets.Layer.Name.to_string name) (Option.bind source Widgets.Layer.display_title) in
           append t
             (Widget_made
                {
@@ -1888,10 +1999,10 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                       | Fresh _ | Unsure _ -> Fresh Opening)
                     task
               | None -> ended (No_work { reason = "The goal says nothing to make." }))
-          | `Followed { course = Making { place; aim }; said; parent; title; _ } -> (
+          | `Followed { course = Making { place; aim }; said; before; parent; title; _ } -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
               match Plan.Task.make ~title ~brief:said with
-              | Some task -> widget ~place ~parent ~aim task
+              | Some task -> widget ~previous:before ~place ~parent ~aim task
               | None -> ended (No_work { reason = "The follow-up says nothing to change." }))
           | `Fresh (Route.Workspace { surface = Arrangement; _ }) | `Followed { course = Arranging; _ } -> (
               append t (Goal_launched { goal; budget = settings.budget; branch = ""; model = Model.name model });
@@ -2026,13 +2137,20 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     ended (ending ())
                   in
                   let planning ~told (planner, cancelled, recorded) =
+                    let steps = ref (steps_of planner + 1) in
+                    append t (Agent_step { agent = planner; step = !steps; description = (match told with [] -> "Waiting for the model to plan the request" | _ -> "Waiting for the model to apply your instructions") });
                     let+ planned =
                       solved t run
-                        { agent = planner; tree = run.trunk; cancelled; steps = ref (steps_of planner); refused = ref None; recorded }
+                        { agent = planner; tree = run.trunk; cancelled; steps; refused = ref None; recorded }
                         ~cue:(Planning { goal = text }) ~calls:[ Os.Read; Grep; Person ]
                         (String.concat "\n\n"
                            ([ "Plan this goal for a team of coding agents: " ^ text ]
                            @ told
+                           @ [
+                               "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
+                               "Before the plan, give one brief public update about what you are doing. Keep the technical plan in its JSON block.";
+                               "An explicit request to open a repository or an existing worktree is navigation. Return the repository name or a path supplied by the person. Use worktree when they ask for a separate worktree. Opening is an IDE operation. Do not infer navigation from a question about a repository.";
+                             ]
                            @ (match settings.tuning.guidance with
                              | Guidance_from { text; _ } -> [ String.trim text ]
                              | Stock_guidance ->
@@ -2061,7 +2179,8 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                                 {\"target\": \"project\", \"no_work\": \"why there is nothing to do\"}\n\
                                 {\"target\": \"workspace\", \"surface\": \"widget\" or \"layer\", \"tasks\": [{\"title\": \
                                 \"...\", \"brief\": \"what the person wants\"}]}\n\
-                                {\"target\": \"ambiguous\", \"question\": \"one short question\"}";
+                                {\"target\": \"navigation\", \"project\": \"repository name or supplied path\", \"destination\": \"project\" or \"worktree\"}\n\
+                                {\"target\": \"ambiguous\", \"question\": \"one short question\", \"options\": [\"short answer\", \"another short answer\"]}";
                              ]))
                     in
                     finished planner cancelled planned;
@@ -2075,23 +2194,21 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     | _, (Return _ | Fail _) -> ended (ending ())
                     | `Failed, Sleep -> ended Plan_failed
                     | `Answered (_, _, Error refusal), Sleep -> ended (Plan_unreadable { report = Plan.explained refusal })
+                    | `Answered (planner, _, Ok (Plan.Navigate { project; destination })), Sleep ->
+                        append t (Agent_step { agent = planner; step = steps_of planner + 1; description = "Looking for " ^ project });
+                        let* () = suggest_workspace t ~goal ~text ~project ~destination in
+                        ended (Completed { merged = 0 })
                     | `Answered (_, _, Ok (Plan.No_work reason)), Sleep -> ended (No_work { reason })
                     | `Answered (_, _, Ok (Workspace { surface; task })), Sleep -> (
                         routed (Workspace { place = Personal; surface }) Planner;
                         match surface with Widget -> widget ~place:Personal ~parent:None ~aim:(Fresh Opening) task | Layer -> layered task | Arrangement -> arranged ~parent:None task)
-                    | `Answered (planner, cancelled, Ok (Ambiguous question)), Sleep -> (
-                        let teaide = "Your TeaIDE: a widget or a view" in
-                        let* choice = decided planner cancelled question [ teaide; "The project's code" ] None in
+                    | `Answered (planner, cancelled, Ok (Ambiguous { question; options })), Sleep -> (
+                        let* choice = decided planner cancelled question options None in
                         match choice with
-                        | `Chose chosen when chosen = teaide ->
-                            routed (Workspace { place = Personal; surface = Widget }) Person;
-                            (match Plan.Task.make ~title:"Widget for your TeaIDE" ~brief:text with
-                            | Some task -> widget ~place:Personal ~parent:None ~aim:(Fresh Opening) task
-                            | None -> ended (No_work { reason = "The goal says nothing to make." }))
-                        | `Chose _ ->
-                            routed Project Person;
+                        | `Chose answer ->
                             let* outcome =
-                              planning ~told:[ "The person says it is a change to the project's code." ] (spawned ~parent:None ~role:None Plan.Task.planner)
+                              planning ~told:[ "You asked: " ^ question; "The person clarified: " ^ answer ]
+                                (spawned ~parent:None ~role:None Plan.Task.planner)
                             in
                             settled outcome
                         | `Stopped _ -> ended (ending ()))
@@ -2145,26 +2262,43 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
           Lwt.return_unit))
 
 let start t ~context ~by text =
-  let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
-  let summons = summoned t (Log.since t.log 0) ~within:None text in
-  Result.map
-    (fun model ->
-      let goal = Protocol.Goal_id (fresh t "g") in
-      append t (Goal_created { goal; text });
-      (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
-      let route =
-        Option.fold ~none:(Route.hinted settings.tuning.hints text) ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement }) summons
-      in
-      (match route with
-      | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
-      | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
-      | Unclear -> ());
-      launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
-      goal)
-    (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
-    | Ok model, _ -> Ok model
-    | Error _, Some _ -> Ok Model.absent
-    | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
+  let created () =
+    let goal = Protocol.Goal_id (fresh t "g") in
+    append t (Goal_created { goal; text });
+    (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
+    goal
+  in
+  match Self.Summoning.opening_project text with
+  | Some project ->
+      let goal = created () in
+      Lwt.async (fun () ->
+          Lwt.catch
+            (fun () ->
+              let+ () = suggest_workspace t ~goal ~text ~project ~destination:Plan.Open_project in
+              append t (Goal_ended { goal; ending = Completed { merged = 0 } }))
+            (fun problem ->
+              append t (Goal_ended { goal; ending = Plan_unreadable { report = Printexc.to_string problem } });
+              Lwt.return_unit));
+      Ok goal
+  | None ->
+      let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+      let summons = summoned t (Log.since t.log 0) ~within:None text in
+      Result.map
+        (fun model ->
+          let goal = created () in
+          let route =
+            Option.fold ~none:(Route.hinted settings.tuning.hints text) ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement }) summons
+          in
+          (match route with
+          | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
+          | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
+          | Unclear -> ());
+          launch t ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
+          goal)
+        (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
+        | Ok model, _ -> Ok model
+        | Error _, Some _ -> Ok Model.absent
+        | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
 let summon t ~by text = Option.map (fun _ -> start t ~context:[] ~by text) (summoned t (Log.since t.log 0) ~within:None text)
 
@@ -2433,10 +2567,11 @@ let send t ~by ~author ~context ~to_ ~mixed text =
             List.fold_left (fun found (event : Protocol.event) -> match event.body with Goal_routed routed when routed.goal = goal -> Some routed.target | _ -> found) None events
           in
           let follow () = followed t ~context ~author ~comment:None goal ~target:(match to_ with Goal _ -> To_goal | Agent agent -> To_agent { agent }) ~chosen:None said in
-          match (summoned t events ~within:(Some goal) said, routed) with
-          | Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
-          | Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
-          | None, _ -> (
+          match (Self.Summoning.opening_project said, summoned t events ~within:(Some goal) said, routed) with
+          | Some _, _, _ -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
+          | None, Some _, Some (Protocol.Workspace { surface = Arrangement; _ }) -> follow ()
+          | None, Some _, (Some (Workspace { surface = Widget | Layer; _ } | Project) | None) -> Result.map (fun started -> Started { goal = started }) (start t ~context ~by:author said)
+          | None, None, _ -> (
               match (Route.hinted (configured t goal).tuning.hints said, routed, mixed) with
               | Workspace { surface; _ }, Some (Protocol.Workspace { surface = was; _ }), _ when surface = was -> follow ()
               | Workspace _, (Some _ | None), Offer_new | Project, Some (Workspace _), Offer_new -> Ok (Elsewhere { goal })
@@ -2616,8 +2751,25 @@ let unarrange t goal =
 type thread = { conversation : Protocol.conversation_id; turn : string }
 type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
 
-let ask t ~thread ~recalled ~context text =
+let steer_question t conversation = Option.map snd (Hashtbl.find_opt t.question_controls conversation)
+
+let stop_question t question =
+  match Hashtbl.find_opt t.question_jobs question with
+  | Some job ->
+      Job.kill job "Stopped by the person.";
+      Ok ()
+  | None -> Error (Protocol.Question_not_running { question })
+
+let ask t ~thread ~recalled ~context ?action text =
   let session = Option.map (fun thread -> Protocol.Thread_session { conversation = thread.conversation }) thread in
+  let model =
+    Result.bind
+      (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project session))
+      (fun model ->
+        match action with
+        | Some action when not (List.mem action (Model.actions model)) -> Error (Protocol.Provider_action_unavailable { action })
+        | Some _ | None -> Ok model)
+  in
   Result.map
     (fun model ->
       let question = Protocol.Question_id (fresh t "k") in
@@ -2639,22 +2791,73 @@ let ask t ~thread ~recalled ~context text =
         Servers.Core.child t.core ~name:("question " ^ key) ~journal:(Servers.Journal.opened ~project:t.project (Question question)) os
           (Servers.Meter.quota ~tokens:settings.budget)
       in
-      let meter = Servers.Meter.metered model job ~charged:ignore ~heard:ignore in
+      Hashtbl.add t.question_jobs question job;
       let stable = lazy (mapped t ~root:t.project ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
+      let progressed description =
+        if !step <> Some description then (
+          step := Some description;
+          incr steps;
+          append t (Question_step { question; step = !steps; description }))
+      in
+      let transport =
+        match thread with
+        | Some _ -> Model.chat_transport model
+        | None -> Model.Hosted
+      in
+      let control =
+        match (transport, thread, action) with
+        | Model.Native, Some thread, None ->
+            let ready, publish = Lwt.wait () in
+            let awaiting = ref (Some publish) in
+            let published outcome =
+              Option.iter (fun publish -> awaiting := None; Lwt.wakeup_later publish outcome) !awaiting
+            in
+            Hashtbl.replace t.question_controls thread.conversation
+              ( question,
+                fun text ->
+                  let* available = Lwt.protected ready in
+                  match available with
+                  | Error _ as error -> Lwt.return error
+                  | Ok steer ->
+                      let+ outcome = steer text in
+                      Result.map (fun () -> progressed "Correction received") outcome );
+            Some
+              (function
+                | Some steer -> published (Ok steer)
+                | None ->
+                    published (Error "The Codex turn ended before it could accept the correction.");
+                    (match Hashtbl.find_opt t.question_controls thread.conversation with
+                    | Some (held, _) when held = question -> Hashtbl.remove t.question_controls thread.conversation
+                    | _ -> ()))
+        | _ -> None
+      in
+      let answering_model = ref (Model.name model) in
+      let meter =
+        Servers.Meter.metered model job
+          ~charged:(fun (turn : Servers.Meter.spent) ->
+            answering_model := turn.model;
+            match transport with
+            | Native -> spent := !spent + Servers.Meter.charged ~fresh:(turn.usage.input + turn.usage.written) ~cached:turn.usage.cached ~output:turn.usage.output
+            | Hosted -> ())
+          ~heard:(function
+            | Streamed (Message text)
+              when String.trim text <> ""
+                   && (transport = Native || not (List.exists (fun line -> String.starts_with ~prefix:"```" (String.trim line)) (String.split_on_char '\n' text))) ->
+                progressed "Receiving the model's reply";
+                append t (Question_message { question; text })
+            | Streamed (Tool { name = "command_execution"; _ }) -> progressed "Codex is running a command"
+            | Streamed (Tool { name = "mcp_tool_call"; _ }) -> progressed "Codex is using an integration"
+            | Streamed (Tool { name = "web_search"; _ }) -> progressed "Codex is searching the web"
+            | Began | Over | Streamed _ -> ())
+      in
       let on (event : Session.event) =
         spent := Servers.Meter.charged ~fresh:(event.spent.input + event.spent.written) ~cached:event.spent.cached ~output:event.spent.output;
         read :=
           List.fold_left
             (fun known (path : Tools.Path.t) -> match List.mem (path :> string) known with true -> known | false -> (path :> string) :: known)
             !read event.touched.read;
-        (match (event.step, !step) with
-        | Some now, Some before when now = before -> ()
-        | Some now, _ ->
-            step := Some now;
-            incr steps;
-            append t (Question_step { question; step = !steps; description = now })
-        | None, _ -> ());
+        Option.iter progressed event.step;
         Lwt.return_unit
       in
       let reading (inner : Handler.Overlay.t Handler.t) =
@@ -2681,6 +2884,7 @@ let ask t ~thread ~recalled ~context text =
         {
           Driver.ask =
             (fun ~system history ->
+              if not (Lazy.is_val stable) then progressed "Preparing project context";
               let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps in
               Lwt.bind
                 (Lwt.bind (Lazy.force stable) (fun map ->
@@ -2688,7 +2892,9 @@ let ask t ~thread ~recalled ~context text =
                        Option.map (function `Chat model | `Project model -> model)
                          (Option.bind session (Model.turn_selection ~project:t.project))
                      in
-                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:(String.concat "\n\n" (Option.to_list map @ [ system ])) ~system:briefing history))
+                     progressed "Waiting for the model";
+                     let system = String.concat "\n\n" (Option.to_list map @ [ system ]) in
+                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing history))
                 (function
                 | Ok reply -> Lwt.return_ok reply
                 | Error (`Model (problem : Protocol.model_fault)) ->
@@ -2733,36 +2939,85 @@ let ask t ~thread ~recalled ~context text =
       in
       ( question,
         Telemetry.Span.lwt Entry "agents.ask" [ ("teaide.question", `String key) ] @@ fun _ ->
-        let* () = Integration.Hub.connected t.hub in
-        let+ report =
-          Session.within job world ~on
-            (String.concat "\n\n"
-               (List.filter (fun part -> part <> "") [ recalled ]
-               @ [
-                 (match recalled with "" -> "Answer this question about the project: " | _ -> "Answer this follow-up about the project, given the conversation above: ") ^ text;
-                 "Read and search the project first; nothing can be changed. Then reply in plain text, without a program: \
-                  the answer in Markdown, citing the files it rests on as path:line.";
-               ]))
+        progressed "Checking project integrations";
+        let stopped = function
+          | Job.Spent _ | Overtime | Exhausted _ -> Protocol.Ask_stopped { cause = Budget_spent }
+          | Killed _ -> Ask_stopped { cause = Person_stopped }
         in
-        match report.ending with
-        | Ok answer ->
-            let sources = cited answer in
-            append t (Question_answered { question; answer; sources; tokens = !spent });
-            Ok { answer; sources; tokens = !spent; model = Model.name model }
-        | Error stop ->
-            let fault : Protocol.question_fault =
-              match stop with
-              | Cancelled | Killed _ ->
-                  Ask_stopped
-                    { cause = (match Lwt.state (Job.ended job) with Return (Spent _ | Overtime | Exhausted _) -> Budget_spent | Return (Killed _) | Sleep | Fail _ -> Person_stopped) }
-              | Llm_failed problem ->
-                  Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
+        let reading () =
+          let* () = Integration.Hub.connected t.hub in
+          let+ report =
+            Session.within job world ~on
+              (String.concat "\n\n"
+                 (List.filter (fun part -> part <> "") [ recalled ]
+                 @ [
+                     ("The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.");
+                     (match recalled with "" -> "Question: " | _ -> "Follow-up, given the conversation above: ") ^ text;
+                     "Read and search the project first; nothing can be changed. Then reply in plain text, without a program: \
+                      start with a direct answer and support it with project observations, citing the files as path:line in Markdown.";
+                   ]))
+          in
+          Result.map_error
+            (function
+              | Driver.Cancelled | Killed _ -> (
+                  match Lwt.state (Job.ended job) with Return ending -> stopped ending | Sleep | Fail _ -> Ask_stopped { cause = Person_stopped })
+              | Llm_failed problem -> Ask_unreachable { fault = Option.value !fault ~default:(Protocol.Request_failed { report = Llm.explained problem }) }
               | Crashed reason -> Ask_crashed { reason }
               | Never_compiled report -> Ask_never_compiled { report }
               | Too_many_programs -> Ask_exhausted
               | Unanswered | Discarded -> Ask_unanswered
-              | Open_hole hole -> Ask_hole_open { question = hole }
-            in
+              | Open_hole hole -> Ask_hole_open { question = hole })
+            report.ending
+        in
+        let worked =
+          match transport with
+          | Hosted -> reading ()
+          | Native ->
+              let* () = Integration.Hub.connected t.hub in
+              let* system, history =
+                match action with
+                | Some Review_working_tree ->
+                    progressed "Waiting for the review";
+                    Lwt.return ("", [])
+                | None ->
+                    progressed "Preparing project context";
+                    let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text) ~caps:settings.tuning.caps in
+                    let+ map = Lazy.force stable in
+                    let system =
+                      String.concat "\n\n"
+                        (Option.to_list map
+                         @ [
+                             briefing;
+                             "The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.";
+                             "Read and search the project. Start with a direct answer and cite the files it rests on as path:line.";
+                           ])
+                    in
+                    progressed "Waiting for the model";
+                    (system, [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
+              in
+              let+ result = Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ~system history in
+              Result.map (fun (reply : Llm.reply) -> reply.text)
+                (Result.map_error
+                   (function
+                     | `Model fault -> Protocol.Ask_unreachable { fault }
+                     | `Killed reason -> (
+                         match Lwt.state (Job.ended job) with Return ending -> stopped ending | Sleep | Fail _ -> Ask_crashed { reason }))
+                   result)
+        in
+        let+ result =
+          Lwt.finalize
+            (fun () -> Lwt.pick [ worked; Lwt.map (fun ending -> Error (stopped ending)) (Lwt.protected (Job.ended job)) ])
+            (fun () ->
+              Option.iter (fun update -> update None) control;
+              Hashtbl.remove t.question_jobs question;
+              Lwt.return_unit)
+        in
+        match result with
+        | Ok answer ->
+            let sources = cited answer in
+            append t (Question_answered { question; answer; sources; tokens = !spent });
+            Ok { answer; sources; tokens = !spent; model = !answering_model }
+        | Error fault ->
             append t (Question_failed { question; fault });
             Error fault ))
-    (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project session))
+    model

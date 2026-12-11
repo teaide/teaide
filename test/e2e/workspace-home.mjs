@@ -11,7 +11,7 @@ import { chromium } from "playwright-core";
 import { execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
-import { mkdtempSync, mkdirSync, copyFileSync, existsSync, writeFileSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -45,8 +45,52 @@ writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modu
 mkdirSync(join(project, "widgets"));
 copyFileSync(join(here, "fixtures/QueryLab.elm"), join(project, "widgets/QueryLab.elm"));
 mkdirSync(join(project, ".teaide"));
-writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
-execFileSync("node", [join(root, "demo/agents/threads.mjs"), join(root, "demo/agents/taxonomy.json"), project], { env: { ...process.env, TEAIDE_NAME: "Owen" } });
+const taxonomyReplay = join(root, "demo/agents/taxonomy.json");
+const titledReplay = join(project, ".teaide/titled-replay.json");
+const widgetTitle = "2048 puzzle";
+const replay = JSON.parse(readFileSync(taxonomyReplay, "utf8"));
+const game = replay.widgets.find(({ widget }) => widget === "2048");
+const draft = game.turns[0];
+const declaration = draft.reply.indexOf("module Game2048 exposing (main)");
+draft.reply.splice(declaration + 1, 0, `{-| Display title: ${widgetTitle} -}`);
+game.turns = [{ ...draft, wait: 6 }, { ...draft, wait: 1 }];
+replay.widgets.push({
+  widget: "queue scenario",
+  turns: [{ ...draft, wait: 4, reply: draft.reply.map(line => line.replace("module Game2048 ", "module QueueDemo ")) }],
+});
+replay.widgets.unshift({
+  widget: "Keep the queue scenario compact.",
+  turns: [{ ...draft, wait: 1, reply: draft.reply.map(line =>
+    line.replace("module Game2048 ", "module QueueDemo ").replace("2048 puzzle", "Compact 2048"),
+  ) }],
+});
+const forecastRequest = "Make a widget with a chart from a live weather forecast";
+const forecastFollowup = "Make the widget then";
+replay.widgets.unshift(
+  { widget: forecastRequest, turns: [{ reply: "Needs: A live forecast source is required." }] },
+  { widget: forecastFollowup, turns: [{ reply: "Needs: The live forecast source is still required." }] },
+);
+const navigationExample = "Open the navigation fixture project";
+const navigationFolder = mkdtempSync(join(tmpdir(), "teaide-navigation-target-"));
+replay.goals.unshift({
+  goal: navigationExample,
+  planner: [{
+    reply: [
+      "```elm",
+      "module Main exposing (main)",
+      "",
+      "import Agent exposing (..)",
+      "",
+      "main : Task String String",
+      "main =",
+      '    grep { pattern = "project", glob = "README.md" } |> map (\\_ -> "Ready")',
+      "```",
+    ],
+  }, { reply: ["```json", JSON.stringify({ target: "navigation", project: navigationFolder, destination: "worktree" }), "```"] }],
+});
+writeFileSync(titledReplay, JSON.stringify(replay));
+writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: titledReplay }));
+execFileSync("node", [join(root, "demo/agents/threads.mjs"), taxonomyReplay, project], { env: { ...process.env, TEAIDE_NAME: "Owen" } });
 
 const config = mkdtempSync(join(tmpdir(), "teaide-config-"));
 const child = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
@@ -81,6 +125,24 @@ await fresh.context().close();
 await page.goto(`${url}&workspace=home`);
 check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home .hs-prompt-top .hs-ask") && document.querySelectorAll(".hs-dot").length >= 2 && document.querySelectorAll(".hs-dock [data-dock]").length === 5, null, 30000));
 check("the first page is the prompt alone, with no decision", await page.evaluate(() => !document.querySelector(".hs-first .hs-decision") && /Tell an agent what to do/.test(document.querySelector(".hs-prompt-top .hs-ask")?.placeholder ?? "")));
+const swipe = await page.locator("x-pages").evaluate(strip => {
+  const first = strip.querySelector(".hs-first .hs-ask");
+  const next = strip.querySelector(".hs-widget-prompt .hs-ask");
+  const widget = strip.querySelector(".hs-widgets [data-widget]");
+  const lefts = () => [first, next, widget].map(node => node.getBoundingClientRect().left);
+  strip.style.scrollSnapType = "none";
+  const before = lefts();
+  const start = strip.scrollLeft;
+  strip.scrollLeft = strip.clientWidth / 4;
+  const distance = strip.scrollLeft - start;
+  return { distance, moved: lefts().map((left, index) => before[index] - left) };
+});
+check("both prompts and the widgets move with their own slide during an in-progress swipe", swipe.distance > 0 && swipe.moved.every(distance => Math.abs(distance - swipe.distance) < 1), JSON.stringify(swipe));
+check("an interrupted swipe settles on the current page with no part of the next page showing", await settled(() => {
+  const strip = document.querySelector("x-pages");
+  return Math.abs(strip.scrollLeft - strip.children[0].offsetLeft) < 1;
+}, null, 5000));
+await page.locator("x-pages").evaluate(strip => strip.style.removeProperty("scroll-snap-type"));
 check("the dock holds Chats, Editor, Review, Terminal and the Store, each a glyph and a word", await page.evaluate(() => [...document.querySelectorAll(".hs-dock .hs-word")].map((word) => word.textContent).join(",")) === "Chats,Editor,Review,Terminal,Store");
 const prompt = await page.evaluate(() => {
   const box = document.querySelector(".hs-prompt-top .hs-ask").getBoundingClientRect();
@@ -120,7 +182,7 @@ const grid = await page.evaluate(() => {
   const cell = document.querySelector('.hs-cell[data-size="small"]').getBoundingClientRect();
   return [Math.round(box.width), Math.round(box.top), Math.round(box.left + box.width / 2), Math.round(cell.height)];
 });
-check("F's grid: 1104 wide at 176, centred, 132 px rows", JSON.stringify(grid) === JSON.stringify([1104, 176, 720, 132]), JSON.stringify(grid));
+check("F's grid: 1104 wide at 208, centred, 132 px rows", JSON.stringify(grid) === JSON.stringify([1104, 208, 720, 132]), JSON.stringify(grid));
 await shoot("home-widgets-1440");
 await page.locator("body").click({ position: { x: 4, y: 450 } });
 await page.keyboard.press("ArrowLeft");
@@ -178,11 +240,18 @@ await page.waitForTimeout(600);
 check("Chats opens full screen under G's bar with Home, the switcher and the agents at work", await settled(() => !!document.querySelector('.hs-appbar[data-app="view:threads"]') && /Home/.test(document.querySelector(".hs-appbar")?.innerText ?? "") && !!document.querySelector("[data-start-switch]") && /agents? working/.test(document.querySelector(".hs-appbar-live")?.innerText ?? ""), null, 10000));
 const switchKey = await page.evaluate(() => document.querySelector("[data-start-switch]").textContent.trim());
 check("the switcher shows the key it uses (⌥Tab)", switchKey === "⌥Tab", switchKey);
-const chats = await page.evaluate(() => [document.querySelector(".hs-appbar").getBoundingClientRect().height, document.querySelector(".ch-list").getBoundingClientRect().width, document.querySelector("input.ch-wide").getBoundingClientRect().width, document.querySelector("input.ch-wide").getBoundingClientRect().height]);
-check("G's measures: a 52 px bar, a 320 px list, a 720 × 48 composer", JSON.stringify(chats) === JSON.stringify([52, 320, 720, 48]), JSON.stringify(chats));
+check("Chats opens on its full-width directory", await page.evaluate(() => document.querySelector(".ch-list").clientWidth === innerWidth && !document.querySelector("input.ch-wide").getBoundingClientRect().width));
 check("the threads list with a word for each", await settled(() => document.querySelectorAll(".ch-row[data-chat] .ch-row-word").length > 0, null, 15000));
 await page.locator(".ch-row[data-chat]").first().dispatchEvent("click");
-check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 200) ?? "none"));
+check("a thread opens in the middle column with its turns, and no modal over it", await settled(() => document.querySelectorAll(".ch-thread [data-turn]").length > 0 && !document.querySelector("cds-modal[open]"), null, 15000));
+check("the 52 px app bar and title center above the thread when its panel is open", await page.evaluate(() => {
+  const center = selector => {
+    const box = document.querySelector(selector).getBoundingClientRect();
+    return (box.left + box.right) / 2;
+  };
+  return document.querySelector(".hs-appbar").getBoundingClientRect().height === 52 &&
+    Math.abs(center(".hs-appbar-title") - center(".ch-title")) < 1;
+}));
 await shoot("chats-1440");
 const overApp = await page.evaluate(() => {
   const banner = document.querySelector(".hs-banner")?.getBoundingClientRect();
@@ -202,13 +271,13 @@ check("Not now puts the consent aside: the banner leaves and nothing replaces it
 // G's chats on the replay agents: every row's state, the goal from the home screen as a chat, a new chat routed as the
 // command line routes words (a goal), its finished steps, the step it takes live and its decision inline, answered in
 // place; then a widget made in a chat with Pin to home
-const standing = /^(▲ needs you|◐ working|✓ done|✕ failed|○ idle)$/;
+const standing = /^(▲ needs you|◐ working|✕ failed)?$/;
 const words = await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => row.dataset.standing));
-check("every chat says how it stands: ▲ needs you, ◐ working, ✓ done, ✕ failed or ○ idle", words.length > 0 && words.every((word) => standing.test(word)), words.join(", "));
+check("only working chats, chats waiting for the person, and failures show a status", words.length > 0 && words.every((word) => standing.test(word)), words.join(", "));
 check("the goal written on the home screen is a chat of its own", await settled(() => [...document.querySelectorAll('.ch-row[data-chat^="goal:"] .ch-row-title')].some((title) => /posts API crash/.test(title.textContent)), null, 15000));
 await page.locator('.ch-row[data-chat^="goal:"]').filter({ hasText: "posts API crash" }).first().dispatchEvent("click");
 check(
-  "its thread shows the goal, the answer given on the home screen as the person's words, and the steps done in one line",
+  "its thread shows the goal, the answer given on the home screen as the person's words, and a collapsed step history",
   await settled(() => document.querySelectorAll(".ch-thread .ch-you").length >= 2 && !!document.querySelector('.ch-thread [data-steps="done"]'), null, 20000),
   await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(0, 300) ?? "none"),
 );
@@ -224,7 +293,11 @@ await page.locator("input.ch-wide").press("Enter");
 check("a new chat's words to change something start a goal, which opens as the chat picked", await settled(() => !!document.querySelector('.ch-row.ch-on[data-chat^="goal:"]') && /again/.test(document.querySelector(".ch-thread")?.innerText ?? ""), null, 30000));
 check("its agent's decision shows inline as G's card, once", await settled(() => document.querySelectorAll(".ch-thread .ch-decision").length === 1 && /Needs you/.test(document.querySelector(".ch-decision")?.innerText ?? ""), null, 90000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
 check("and the chat's row says it needs you", await page.evaluate(() => document.querySelector(".ch-row.ch-on")?.dataset.standing === "▲ needs you"));
-check("the steps it took before asking show done, in one line", await page.evaluate(() => /✓ .+/.test(document.querySelector('.ch-thread [data-steps="done"]')?.textContent ?? "")));
+const history = page.locator('.ch-thread details[data-steps="done"]').first();
+check("the steps it took before asking are collapsed", await history.evaluate(node => !node.open));
+await history.locator("summary").click();
+check("the step history expands on demand", await history.evaluate(node => node.open && node.querySelectorAll("li").length > 0));
+await history.locator("summary").click();
 const inlineCard = await page.evaluate(() => {
   const box = document.querySelector(".ch-decision").getBoundingClientRect();
   return [Math.round(box.width), getComputedStyle(document.querySelector(".ch-decision")).borderTopColor, getComputedStyle(document.querySelector(".ch-decision .hs-primary")).height];
@@ -239,13 +312,43 @@ check("the agent's live step showed as one ◐ line", await settled(() => window
 await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("input.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("input.ch-wide").press("Enter");
+await page.getByText(/Waiting for the model to draft the widget/).waitFor();
+const correction = "Keep the layout compact.";
+await page.locator("input.ch-wide").fill(correction);
+await page.getByRole("button", { name: "Send now", exact: true }).click();
+check("a correction during a widget build appears as a chat message", await page.locator(".ch-thread .ch-you").filter({ hasText: correction }).waitFor().then(() => true, () => false));
 check("a widget asked for in a chat is made there: G's widget card with Pin to home", await settled(() => /Pin to home/.test(document.querySelector('.ch-thread .ch-made[data-made="Game2048"] .ch-pin')?.textContent ?? ""), null, 120000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
-await shoot("chats-widget-1440");
+const makerPrompts = readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+check("the widget maker received the correction before offering the result", makerPrompts.some(turn => turn.cue.startsWith("widget:") && turn.last.includes(correction)));
+check("the widget card displays its title and can still be addressed by its module", (await page.locator('.ch-made[data-made="Game2048"] .ch-made-name').textContent()) === widgetTitle);
+if (shots) await page.screenshot({ path: join(shots, "chats-widget-1440.png"), animations: "disabled" });
 await page.locator(".ch-made .ch-pin").dispatchEvent("click");
 check("Pin to home puts it on the home screen through the home edits", await settled(() => /On home/.test(document.querySelector(".ch-made .ch-pin")?.textContent ?? ""), null, 10000));
 check("the maker's review shows inline in the same chat", await settled(() => /Keep it\?/.test(document.querySelector(".ch-thread .ch-decision")?.innerText ?? ""), null, 20000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-200) ?? "none"));
 await page.locator(".ch-thread .ch-decision .hs-primary").dispatchEvent("click");
 check("keeping it there answers the maker, and no chat needs you any more", await settled(() => !document.querySelector(".ch-thread .ch-decision") && ![...document.querySelectorAll(".ch-row[data-chat]")].some((row) => row.dataset.standing === "▲ needs you"), null, 30000), await page.evaluate(() => [...document.querySelectorAll(".ch-row[data-chat]")].map((row) => `${row.innerText} ${row.dataset.standing}`).join(" | ")));
+await page.locator("input.ch-wide").fill("A draft for this chat");
+await page.locator('.ch-made[data-made="Game2048"]').getByRole("button", { name: "Open", exact: true }).click();
+check("Open shows the widget and a way back to the chat", await settled(() => !!document.querySelector('.hs-appbar[data-app="tab:doc:widget:Game2048"] .hs-app-back'), null, 20000));
+await shoot("widget-back-1440");
+await page.getByRole("button", { name: "Back to chat", exact: true }).click();
+check("Back restores the same chat and draft", await settled(() => !!document.querySelector('.ch-made[data-made="Game2048"]') && document.querySelector("input.ch-wide")?.value === "A draft for this chat", null, 20000));
+{
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: "reduce" });
+  await phone.goto(`${url}&workspace=home`);
+  await phone.locator('.hs-tray [data-dock="view:threads"]').click();
+  await phone.locator(".ch-row[data-chat]").filter({ hasText: "make a 2048 widget for the IDE" }).first().click();
+  check("the widget card displays its title on a phone", (await phone.locator('.ch-made[data-made="Game2048"] .ch-made-name').textContent()) === widgetTitle);
+  await shoot("chats-widget-390", phone);
+  await phone.locator('.ch-made[data-made="Game2048"]').getByRole("button", { name: "Open", exact: true }).click();
+  const back = phone.getByRole("button", { name: "Back to chat", exact: true });
+  await back.waitFor();
+  check("on a phone the widget's Back control has a full touch target", await back.evaluate(node => node.getBoundingClientRect().height >= 44));
+  await shoot("widget-back-390", phone);
+  await back.click();
+  check("on a phone Back goes to the widget's chat", await phone.locator('.ch-made[data-made="Game2048"]').waitFor().then(() => true, () => false));
+  await phone.close();
+}
 await page.keyboard.down("Alt");
 await page.keyboard.press("Tab");
 check("⌥Tab shows the switcher", await settled(() => !!document.querySelector(".hs-switcher .hs-card"), null, 5000));
@@ -340,6 +443,11 @@ const widgetApp = async (tab, width, height) => {
   });
   check(`${width}×${height}: a widget app (QueryLab: two selects in a toolbar, an editor beside a second column) starts at the top under the bar, fits the width, and no two of its controls or texts overlap`, !app.missing && app.pieces >= 8 && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
   if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
+  if (width === 1440) {
+    const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+    await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();
+    check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 10000 }).then(() => true, () => false));
+  }
 };
 for (const [width, height] of widths) {
   const phone = width < 768;
@@ -420,7 +528,7 @@ for (const [width, height] of widths) {
       });
       check(`${width}: inside an app the pill waits above the thread's header and never covers it or the composer`, clear.length === 0, clear.join(", "));
       if (width === 390 && shots) await tab.screenshot({ path: join(shots, "G-thread-390.png") });
-      await tab.locator(".ch-back").dispatchEvent("click");
+      await tab.getByRole("button", { name: "All chats", exact: true }).click();
     }
     await tab.locator(".hs-indicator").click();
     check(`${width}: the home indicator goes home`, await tab.waitForFunction(() => !!document.querySelector(".hs-at-home"), null, { timeout: 5000 }).then(() => true, () => false));
@@ -459,7 +567,81 @@ for (const [width, height] of widths) {
   await view.close();
 }
 
+// Exercise the typed delivery command independently of the draft composer.
+await page.bringToFront();
+await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});
+await page.waitForSelector("[data-chat-new]", { timeout: 10000 });
+await page.locator("[data-chat-new]").dispatchEvent("click");
+const queueOpening = "Make a widget for the queue scenario";
+await page.locator("input.ch-wide").fill(queueOpening);
+await page.locator("input.ch-wide").press("Enter");
+await page.locator('.ch-made[data-made="QueueDemo"]').waitFor({ timeout: 60000 });
+const journal = () => readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+const queueGoal = journal().find(event => event.kind === "goal.created" && event.payload.text === queueOpening).payload.goal;
+const queuedText = "Keep the queue scenario compact.";
+await page.locator("input.ch-wide").fill(queuedText);
+await page.locator("input.ch-wide").press("Enter");
+const queuedMessage = page.getByRole("region", { name: "Message queue" }).getByText(queuedText, { exact: true });
+await queuedMessage.waitFor();
+const queued = journal().find(event => event.kind === "chat.queued" && event.payload.text === queuedText);
+check("the core records a queued message without dispatching while the widget awaits a decision", queued &&
+  !journal().some(event => event.kind === "chat.queue_started" && event.payload.number === queued.seq), `entry=${queued?.seq}`);
+await page.locator(".ch-thread .ch-decision .hs-primary").click();
+check("the queued message starts after Keep and updates the original widget", await settled(() =>
+  document.querySelectorAll('.ch-made[data-made="QueueDemo"]').length === 2 && !!document.querySelector(".ch-thread .ch-decision"), null, 60000));
+const delivered = journal();
+const finishedQueue = delivered.filter(event => event.kind === "chat.queue_finished" && event.payload.number === queued?.seq);
+check("the queue dispatches the message once", finishedQueue.length === 1 && finishedQueue[0].payload.failure === null &&
+  delivered.filter(event => event.kind === "goal.followed" && event.payload.goal === queueGoal && event.payload.text === queuedText).length === 1);
+const usedHistory = () => readFileSync(join(project, ".teaide/replay/received.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+check("the queued follow-up gives the maker the original widget request", usedHistory().some(turn =>
+  turn.cue === "widget: " + queuedText && turn.last.includes(queueOpening) && turn.last.includes(queuedText)));
+await page.locator(".ch-thread .ch-decision .hs-primary").click();
+
+await page.locator("[data-chat-new]").dispatchEvent("click");
+await page.locator("input.ch-wide").fill(forecastRequest);
+await page.locator("input.ch-wide").press("Enter");
+await page.locator(".ch-thread").getByText(/This widget needs an integration first.*A live forecast source is required/).waitFor();
+await page.locator("input.ch-wide").fill(forecastFollowup);
+await page.locator("input.ch-wide").press("Enter");
+await page.locator(".ch-thread").getByText(/This widget needs an integration first.*The live forecast source is still required/).waitFor();
+check("a short retry preserves the requested widget and the missing data source", usedHistory().some(turn =>
+  turn.cue === "widget: " + forecastFollowup && turn.last.includes(forecastRequest) && turn.last.includes("A live forecast source is required.")));
+check("the blocked retry stays in the same chat and makes no substitute widget", await page.locator(".ch-thread .ch-made").count() === 0 &&
+  journal().some(event => event.kind === "goal.followed" && event.payload.text === forecastFollowup &&
+    journal().some(opened => opened.kind === "goal.created" && opened.payload.goal === event.payload.goal && opened.payload.text === forecastRequest)));
+
 // a new chat in a project with no model says so in place, with the way out, and never spins
+await page.locator("[data-chat-new]").dispatchEvent("click");
+await page.locator("input.ch-wide").fill(navigationExample);
+await page.locator("input.ch-wide").press("Enter");
+const navigationCard = page.getByRole("region", { name: "Workspace choices" });
+await navigationCard.waitFor({ timeout: 30000 });
+const openFolder = navigationCard.getByRole("button", { name: "Open folder", exact: true });
+check("a missing workspace explains the result and offers a labelled folder action", await navigationCard.getByText("Workspace not found", { exact: true }).isVisible() && await openFolder.isDisabled() && !await page.locator(".ch-thread [data-made]").count());
+await navigationCard.getByLabel("Project folder").fill(navigationFolder);
+check("a folder enables Open folder", await openFolder.isEnabled());
+await shoot("workspace-folder-1440");
+if (shots) {
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
+  await mobile.goto(`${url}&workspace=home`);
+  await mobile.locator('[data-dock="view:threads"]:visible').click();
+  await mobile.locator("[data-chat]").filter({ hasText: navigationExample }).click();
+  const form = mobile.getByRole("region", { name: "Workspace choices" });
+  await form.scrollIntoViewIfNeeded();
+  check("390: the folder field and action fit the card", await form.evaluate(element => {
+    const field = element.querySelector("input").getBoundingClientRect();
+    const action = element.querySelector("button").getBoundingClientRect();
+    const card = element.getBoundingClientRect();
+    return field.left > card.left && field.right < action.left && action.right < card.right && field.height >= 44;
+  }));
+  await shoot("workspace-folder-390", mobile);
+  await mobile.close();
+}
+await navigationCard.getByLabel("Project folder").fill(join(project, "missing-workspace"));
+await openFolder.click();
+check("a folder that cannot open reports the failure in the chat", await settled(() => !!document.querySelector('.ch-thread [data-steps="broke"]'), null, 15000));
+
 unlinkSync(join(project, ".teaide/model.json"));
 await page.bringToFront();
 await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});

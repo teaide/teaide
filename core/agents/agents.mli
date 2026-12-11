@@ -47,11 +47,14 @@ val answering : Integration.Hub.t -> apis:Api.t list -> asked:(Device.question -
 val start : t -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
 
 val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
+val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
+val stop_question : t -> Protocol.question_id -> (unit, Protocol.problem) result
 val ask :
   t ->
   thread:thread option ->
   recalled:string ->
   context:Assist.Context.resolved list ->
+  ?action:Protocol.provider_action ->
   string ->
   (Protocol.question_id * (answered, Protocol.question_fault) result Lwt.t, Protocol.problem) result
 

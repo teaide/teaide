@@ -15,7 +15,11 @@ const named = (event) => {
   return (event.key ?? "").toLowerCase();
 };
 const modifierKeys = new Set(["Shift", "Control", "Alt", "Meta", "CapsLock", "Fn"]);
-const mac = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
+const appleKeyboard = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
+globalThis.TeaideKeyboard = {
+  family: appleKeyboard ? "apple" : "control",
+  primary: event => appleKeyboard ? event.metaKey : event.ctrlKey
+};
 
 customElements.define(
   "x-leader",
@@ -60,7 +64,7 @@ customElements.define(
     leads(event) {
       const chord = this.wanted;
       if (!chord) return false;
-      const held = mac ? event.metaKey : event.ctrlKey;
+      const held = globalThis.TeaideKeyboard.primary(event);
       return named(event) === chord.key && held === !!chord.mod && event.shiftKey === !!chord.shift && event.altKey === !!chord.alt;
     }
     arm(wait) {
@@ -87,7 +91,7 @@ customElements.define(
       event.stopImmediatePropagation();
       if (event.key === "Escape") return this.done();
       const key = named(event);
-      const modifiers = [(mac ? event.metaKey : event.ctrlKey) && "mod", event.shiftKey && "shift", event.altKey && "alt"].filter(Boolean);
+      const modifiers = [globalThis.TeaideKeyboard.primary(event) && "mod", event.shiftKey && "shift", event.altKey && "alt"].filter(Boolean);
       if (this.repeat?.has(key)) this.arm(700);
       else {
         this.armed = false;

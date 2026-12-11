@@ -17,7 +17,7 @@
 // <x-tail surface="view:terminal" lines="6"> shows the last lines of the terminal in that surface, read from its
 // element once a second while it is on screen, with nothing sent anywhere.
 (() => {
-  const mac = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
+  const keyboard = globalThis.TeaideKeyboard;
   const named = (event) => {
     const code = event.code ?? "";
     if (code === "Tab") return "tab";
@@ -72,12 +72,12 @@
           this.stop();
           return;
         }
-        const held = mac ? event.metaKey : event.ctrlKey;
+        const held = keyboard.primary(event);
         const found = this.chords.find((chord) => chord.key === named(event) && held === !!chord.mod && event.shiftKey === !!chord.shift && event.altKey === !!chord.alt);
         if (!found) return;
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (found.run !== "start") this.switching = found.alt ? "Alt" : found.mod ? (mac ? "Meta" : "Control") : null;
+        if (found.run !== "start") this.switching = found.alt ? "Alt" : found.mod ? (keyboard.family === "apple" ? "Meta" : "Control") : null;
         this.tell("start-key", { run: found.run });
       }
       release(event) {

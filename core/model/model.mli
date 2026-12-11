@@ -24,6 +24,9 @@ val name : t -> string
 val chosen : t -> string
 
 val absent : t
+type chat_transport = Native | Hosted
+val chat_transport : t -> chat_transport
+val actions : t -> Protocol.provider_action list
 
 (** The same provider on the model of this name: the API's model, or the command's [--model] (added for [claude]);
     a replay is left as it is. *)
@@ -48,6 +51,8 @@ val turn :
   cue:cue ->
   ?stable:string ->
   ?heard:(Streaming.Event.t -> unit) ->
+  ?control:((string -> (unit, string) result Lwt.t) option -> unit) ->
+  ?action:Protocol.provider_action ->
   limit:int ->
   system:string ->
   Llm.message list ->

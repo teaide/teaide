@@ -37,7 +37,8 @@ view :
         , place : String
         , draft : String
         , modelChip : String -> Html msg
-        , app : Maybe { key : String, surface : Maybe String, title : String }
+        , commandsKey : String
+        , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
         , chats : List (Html msg)
         , working : Int
         , waiting : Int
@@ -150,7 +151,7 @@ view config drawn =
                                 Mosaic.Large ->
                                     Ui.Os.Large
                         , body =
-                            Maybe.withDefault (Ui.Os.widget at { title = face.title, face = face.inner })
+                            Maybe.withDefault (Ui.Os.widget at { title = face.title, icon = face.icon, face = face.inner })
                                 (Maybe.map (\activity -> Ui.Os.agent at (agentOf activity)) (drawn.activity tile.key))
                         , live = face.live
                         , remove =
@@ -202,6 +203,7 @@ view config drawn =
             Ui.Os.widgets
                 { index = index
                 , mode = mode
+                , prompt = prompt (Ui.Os.OnWidgets index)
                 , cells = List.map (\tile -> cell (placesOf tile.key) tile) (Springboard.tiles shown)
                 , adding =
                     case mode of
@@ -232,7 +234,7 @@ view config drawn =
 
         first =
             Ui.Os.first
-                [ prompt Ui.Os.OnPage
+                [ prompt Ui.Os.OnTop
                 , case drawn.decisions of
                     decision :: _ ->
                         decisionCard Ui.Os.Rising decision
@@ -388,8 +390,7 @@ view config drawn =
                             )
                         )
                 }
-                :: [ prompt Ui.Os.OnTop
-                   , Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage screens)
+                :: [ Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage screens)
                    , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged index) }
                    , Ui.Os.dock tiles
                    ]
@@ -439,6 +440,7 @@ view config drawn =
                                 )
                                 entries
                         , chosen = max 0 (modBy (max 1 (List.length entries + 1)) at - 1)
+                        , onCommands = event Start.Commands
                         , home = { key = "home", note = "⌘Esc", name = "Home", onPick = event (Start.SwitchedTo "start") }
                         }
                     ]
@@ -450,7 +452,10 @@ view config drawn =
             [ Ui.Os.appBar
                 { key = app.key
                 , title = app.title
+                , onBack = Maybe.map event app.back
                 , switchKey = drawn.switchKey
+                , commandsKey = drawn.commandsKey
+                , onCommands = event Start.Commands
                 , working =
                     (if drawn.working == 1 then
                         "1 agent"

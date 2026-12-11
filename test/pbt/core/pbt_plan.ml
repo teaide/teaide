@@ -286,6 +286,30 @@ let () =
           with
           | Ok (No_work "a request to stop"), Ok (Workspace { surface = Widget; task }), Ok (Ambiguous _) -> task.title = "2048"
           | _ -> false);
+      Test.make ~name:"workspace navigation preserves the destination and produces no coding tasks" ~count:(Pbt.count 50)
+        Gen.(pair (oneof_list [ "sqlgg"; "TeaIDE"; "/work/другой проект" ]) (oneof_list [ ("project", Plan.Open_project); ("worktree", Plan.Open_worktree) ]))
+        (fun (project, (name, destination)) ->
+          let answer = Yojson.Safe.to_string (`Assoc [ ("target", `String "navigation"); ("project", `String project); ("destination", `String name) ]) in
+          match Plan.read ("```json\n" ^ answer ^ "\n```") with
+          | Ok (Navigate request as plan) -> request.project = project && request.destination = destination && Plan.tasks plan = []
+          | _ -> false);
+      Test.make ~name:"clarification keeps the supplied choices in order and falls back to a written answer" ~count:(Pbt.count 50)
+        Gen.(list_size (int_range 0 5) (oneof_list [ ""; " Открыть существующий "; "Создать новый"; "Choose a different folder"; "Cancel" ]))
+        (fun labels ->
+          let question = "Куда перейти?" in
+          let response =
+            Yojson.Safe.to_string
+              (`Assoc [ ("target", `String "ambiguous"); ("question", `String question); ("options", `List (List.map (fun label -> `String label) labels)) ])
+          in
+          let distinct =
+            List.fold_left
+              (fun kept label ->
+                let label = String.trim label in
+                if label = "" || List.mem label kept then kept else kept @ [ label ])
+              [] labels
+          in
+          let expected = match List.length distinct with 2 | 3 -> distinct | _ -> [] in
+          match Plan.read response with Ok (Ambiguous clarification) -> clarification.question = question && clarification.options = expected | _ -> false);
       Test.make ~name:"a brief that points at another task gets the other briefs" ~count:1 Gen.unit (fun () ->
           match
             Plan.read

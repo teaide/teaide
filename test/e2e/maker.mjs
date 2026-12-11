@@ -135,20 +135,20 @@ const tester = await made(
   "QueryTester",
   true,
 );
-check("the query tester is tried with live data", tester.steps.some((step) => /^Tried QueryTester with live data/.test(step)), JSON.stringify(tester.steps));
+check("the query tester renders before a query is run", tester.steps.includes("The widget rendered"), JSON.stringify(tester.steps));
 check(
   "its first cut fails the self-review at a dock's and a tab's size and goes back to the model",
-  tester.steps.some((step) => /^Checked QueryTester at a dock's and a tab's size: \d+ must fix, \d+ should fix$/.test(step) && !/: 0 must fix, 0 should fix/.test(step)) &&
-    tester.steps.some((step) => /^Fixing what the check found in QueryTester/.test(step)),
+  tester.steps.some((step) => /^Checked the widget at a dock's and a tab's size: \d+ must fix, \d+ should fix$/.test(step) && !/: 0 must fix, 0 should fix/.test(step)) &&
+    tester.steps.some((step) => /^Fixing the issues found in the widget/.test(step)),
   JSON.stringify(tester.steps),
 );
 check(
   "a critic apart from the maker dismisses one measured finding and sees one more, kept to verify",
-  tester.steps.includes("A critic apart from the maker looked at QueryTester: 1 measured finding is no defect, 1 more seen, to verify"),
+  tester.steps.includes("A second agent checked the widget: 1 measured finding is no defect, 1 more seen, to verify"),
   JSON.stringify(tester.steps),
 );
 check("the critic's own prompt is a fresh checklist with the shots", /^1\. \[/m.test(received().find((turn) => turn.cue === "critic: the widget QueryTester, round 0")?.prompt ?? "") && !/You write widgets/.test(received().find((turn) => turn.cue === "critic: the widget QueryTester, round 0")?.system ?? "You write widgets"));
-check("its fix passes the check again", tester.steps.some((step) => /^Checked QueryTester at a dock's and a tab's size again \(round 1\): no must-fix findings$/.test(step)), JSON.stringify(tester.steps));
+check("its fix passes the check again", tester.steps.some((step) => /^Checked the widget at a dock's and a tab's size again \(round 1\): no must-fix findings$/.test(step)), JSON.stringify(tester.steps));
 check("the maker says it checked it before it is kept", /Checked: no must-fix findings/.test(tester.question), tester.question);
 const testerShots = logged("design.shot").filter((event) => event.payload.agent === tester.agent);
 check(
@@ -170,7 +170,9 @@ check("the kept query tester is the fixed one", !readFileSync(widgetFile("QueryT
 
 const testerPage = await opened("QueryTester", 1280, 800);
 await testerPage.getByText("Run cli.exe", { exact: true }).click();
-const waiting = await until(() => testerPage.evaluate(() => !!document.querySelector('.wb-waiting-for-you cds-inline-notification[title="Waiting for your yes"]') || null), 30000);
+const waiting = await until(() => testerPage.evaluate(() =>
+  document.querySelector('.wb-waiting-for-you cds-inline-notification [slot="title"]')?.textContent === "Waiting for your yes" || null,
+), 30000);
 check("while its call waits for consent the widget says it waits for the person, with the way to the card", !!waiting && (await testerPage.locator(".wb-waiting-for-you .wb-waiting-open").count()) === 1);
 check("running cli.exe is a call that changes something on its card", logged("consent.asked")[0]?.payload.reach?.tag === "changes", JSON.stringify(logged("consent.asked")[0]?.payload ?? null).slice(0, 300));
 check("running cli.exe asks the person once", !!(await consented(1)));
@@ -224,9 +226,9 @@ if (gallery) await testerPage.screenshot({ path: join(gallery, "maker-query-test
 await testerPage.close();
 check(
   "the board's first cut shows its empty state on live data and goes back to the model",
-  board.steps.some((step) => /^Tried RegressionBoard with live data: on live data, it shows its empty state: No tests/.test(step)) &&
+  board.steps.some((step) => /^Live data check: on live data, it shows its empty state: No tests/.test(step)) &&
     board.steps.some((step) => /^Writing it again, attempt 2$/.test(step)) &&
-    board.steps.some((step) => step === "Tried RegressionBoard with live data: it drew their data"),
+    board.steps.some((step) => step === "The widget displayed live data"),
   JSON.stringify(board.steps),
 );
 const retryPrompt = received().filter((turn) => turn.cue.startsWith("widget: A regression board"))[1]?.last ?? "";
@@ -246,7 +248,7 @@ await boardPage.close();
 
 // 3. The change-impact widget
 const impact = await made("Make a change-impact widget: which queries' generated code changes for the current edits", "ChangeImpact", false);
-check("a first cut that does not build goes back to the model", impact.steps.some((step) => /ChangeImpact did not build; the model fixes it/.test(step)) && impact.steps.some((step) => /^Tried ChangeImpact with live data: it drew their data$/.test(step)), JSON.stringify(impact.steps));
+check("a first cut that does not build goes back to the model", impact.steps.some((step) => /The widget failed to build\. Retrying\./.test(step)) && impact.steps.some((step) => /^The widget displayed live data$/.test(step)), JSON.stringify(impact.steps));
 const impactPage = await opened("ChangeImpact", 1280, 800);
 check("it lists the edited .sql files from git", !!(await until(() => impactPage.evaluate(() => document.body.innerText).then((text) => /test\/posts\.sql/.test(text) && /1 edited \.sql files/.test(text)), 20000)));
 await impactPage.getByText("Compute impact", { exact: true }).click();

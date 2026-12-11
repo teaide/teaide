@@ -12,6 +12,7 @@ type op =
   | Ask of int
   | Answer of int  (** The decision asked this many before the last one, or an unknown one when none was asked. *)
   | Finish of int
+  | Fail of int * string
   | Stop of int
   | End of int * Protocol.goal_ending
   | Follow of int
@@ -26,7 +27,7 @@ let thread n = Protocol.Conversation_id (Chat.Ulid.to_string (ulid n))
 
 let thread_of n spoken =
   let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
-  let event at change : Chat.Event.t =
+  let event ?(author = author) at change : Chat.Event.t =
     { id = ulid ((n * 100) + at + 1); conversation = ulid n; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + (n * 100) + at); author; change }
   in
   let reply_to = ulid ((n * 100) + 1) in
@@ -34,7 +35,13 @@ let thread_of n spoken =
     (event 0 (Titled (Printf.sprintf "Thread %d" n)))
     (List.mapi
        (fun at said ->
-         event (at + 1)
+         let author =
+           match said with
+           | Says -> author
+           | Answers -> Chat.Author.assistant ~model:("model-" ^ string_of_int at)
+           | Fails -> Chat.Author.assistant ~model:"Ask"
+         in
+         event ~author (at + 1)
            (Turn
               {
                 turn =
@@ -90,6 +97,7 @@ let events ops =
                [ Decision_asked { decision = Decision_id (Printf.sprintf "d%d" !asked); agent = agent a; question = "which?"; options = [ "yes"; "no" ]; elsewhere = None } ]
            | Answer back -> [ Decision_answered { decision = Decision_id (Printf.sprintf "d%d" (if !asked = 0 then 99 else max 1 (!asked - back))); choice = "yes" } ]
            | Finish a -> [ Agent_finished { agent = agent a; summary = "done" } ]
+           | Fail (a, reason) -> [ Agent_failed { agent = agent a; reason } ]
            | Stop a -> [ Agent_stopped { agent = agent a; cause = Person_stopped } ]
            | End (g, ending) -> [ Goal_ended { goal = goal g; ending } ]
            | Follow g -> [ Goal_followed { goal = goal g; turn = seq; text = "again"; target = To_goal; by = None; comment = None } ]
@@ -145,6 +153,51 @@ let () =
   let print (spoken, ops) = Printf.sprintf "%d threads, %d log events" (List.length spoken) (List.length ops) in
   Pbt.run
     [
+      Test.make ~name:"chats: pending and dispatching messages stay in submission order until delivery settles" ~count
+        Gen.(list_size (int_range 0 12) (oneof_list [ "One"; "Two"; "Three" ]))
+        (fun texts ->
+          let chat = Protocol.Goal_session { goal = goal 0 } in
+          let by : Protocol.steerer = { person = "ada"; name = "Ada" } in
+          let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
+          let messages = List.mapi (fun index text -> logged (index + 1) (Chat_queued { chat; by; text })) texts in
+          let later seq body = logged (List.length texts + seq) body in
+          let started = later 1 (Chat_queue_started { number = 1 }) in
+          let finished = later 2 (Chat_queue_finished { number = 1; failure = None }) in
+          let shown messages =
+            let events = logged 0 (Goal_created { goal = goal 0; text = "A chat" }) :: messages in
+            Option.bind (Chats.shown (Chats.of_events events []) chat) (fun (thread : Protocol.chat_thread) -> thread.queued)
+            |> Option.value ~default:[]
+            |> List.map (fun (entry : Protocol.queued_chat_message) -> entry.text)
+          in
+          let rest = match texts with [] -> [] | _ :: rest -> rest in
+          shown messages = texts && shown (messages @ [ started ]) = texts && shown (messages @ [ started; finished ]) = rest);
+      Test.make ~name:"chats: an unreadable plan leaves a visible failure after the person's message" ~count
+        Gen.(int_range 0 1000)
+        (fun g ->
+          let events =
+            events [ Create g; Spawn (g, g); Finish g; End (g, Plan_unreadable { report = Plan.explained Plan.Unfenced }) ]
+            |> List.map (fun (event : Protocol.event) ->
+                   match event.body with
+                   | Agent_spawned spawned ->
+                       { event with body = Agent_spawned { spawned with task = Plan.Task.planner.brief; title = Some Plan.Task.planner.title } }
+                   | _ -> event)
+          in
+          match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal g }) with
+          | Some { entries = [ Chat_said _; Chat_failed_reply { reason } ]; state = Chat_failed; _ } ->
+              String.equal reason "The model returned a text reply without the action TeaIDE needed to continue."
+          | _ -> false);
+      Test.make ~name:"chats: a widget keeps its title and its module ID independently" ~count
+        Gen.(option (oneof_list [ "Weather forecast"; "Today's weather"; "Forecast: seven days" ]))
+        (fun title ->
+          let widget = Protocol.Widget_id "WeatherForecast" in
+          let source = Option.map (Printf.sprintf "module WeatherForecast exposing (main)\n\n{-| Display title: %s -}\n\nmain = 1") title in
+          let events =
+            events [ Create 0 ]
+            @ [ { Protocol.seq = 1; ts = 2001.; session = Session_id "s"; body = Widget_made { goal = goal 0; widget; path = "WeatherForecast.elm"; previous = None; source; config = None } } ]
+          in
+          match Chats.shown (Chats.of_events events []) (Goal_session { goal = goal 0 }) with
+          | Some { entries = [ Chat_said _; Chat_made made ]; _ } -> made.widget = widget && made.title = title
+          | _ -> false);
       Test.make ~name:"chats: a decision shows in one chat at most, and only while it waits" ~count ~print scenario (fun scenario ->
           let threads, events = chats scenario in
           let shown = needing (Chats.rows (Chats.of_events events threads)) in
@@ -192,8 +245,27 @@ let () =
               let expected : Protocol.chat_state =
                 match List.rev said with Answers :: _ -> Chat_done | Fails :: _ -> Chat_failed | Says :: _ | [] -> Chat_idle
               in
-              List.exists (fun (row : Protocol.chat_row) -> row.session = Thread_session { conversation = thread n } && row.state = expected) rows)
+              let last_model =
+                List.fold_left (fun latest (at, said) -> match said with Answers -> Some ("model-" ^ string_of_int at) | Says | Fails -> latest) None
+                  (List.mapi (fun at said -> (at, said)) said)
+              in
+              List.exists
+                (fun (row : Protocol.chat_row) -> row.session = Thread_session { conversation = thread n } && row.state = expected && row.last_model = last_model)
+                rows)
             (List.mapi (fun n said -> (n, said)) spoken));
+      Test.make ~name:"chats: a later critic and a rewound turn leave the previous answer's model" ~count Gen.(pair nat_small nat_small)
+        (fun (g, a) ->
+          let model agent name step : Protocol.body =
+            Budget_tick { agent; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = Some name; step = Some step; over = None }
+          in
+          let next = agent (a + 1) in
+          let rest = [ model (agent a) "claude-sonnet" Maker_turn; model (agent a) "codex" Critic_turn;
+                       Protocol.Goal_followed { goal = goal g; turn = 1; text = "again"; target = To_goal; by = None; comment = None };
+                       Agent_spawned { agent = next; goal = goal g; parent = None; task = "follow"; title = None; role = None };
+                       model next "codex" Maker_turn; Goal_rewound { goal = goal g; turn = 1 } ] in
+          let extra = List.mapi (fun index body -> ({ seq = index + 2; ts = 2002. +. float_of_int index; session = Session_id "s"; body } : Protocol.event)) rest in
+          let rows = Chats.rows (Chats.of_events (events [ Create g; Spawn (a, g) ] @ extra) []) in
+          List.map (fun (row : Protocol.chat_row) -> row.last_model) rows = [ Some "claude-sonnet" ]);
       Test.make ~name:"chats: a chat's thread agrees with its row" ~count ~print scenario (fun scenario ->
           let threads, events = chats scenario in
           let t = Chats.of_events events threads in
@@ -201,4 +273,12 @@ let () =
             (fun (row : Protocol.chat_row) ->
               Option.fold ~none:false ~some:(fun (shown : Protocol.chat_thread) -> shown.state = row.state && shown.title = row.title) (Chats.shown t row.session))
             (Chats.rows t));
+      Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
+        (fun (g, a) ->
+          let reason = Printf.sprintf "Agent %d could not make the widget." a in
+          let log = events [ Create g; Spawn (a, g); Step a; Fail (a, reason); End (g, Completed { merged = 0 }) ] in
+          let chats = Chats.of_events log [] in
+          match Chats.shown chats (Goal_session { goal = goal g }) with
+          | Some { state = Chat_failed; entries; _ } -> List.mem (Protocol.Chat_failed_reply { reason }) entries
+          | Some _ | None -> false);
     ]

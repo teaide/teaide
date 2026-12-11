@@ -14,6 +14,11 @@ let host hub ~project ~room =
   let id = Sys.getenv_opt "TEAIDE_PROJECT_ID" in
   let root = try Unix.realpath project with Unix.Unix_error _ -> project in
   let text key arguments = match Yojson.Safe.Util.member key arguments with `String "" -> None | `String value -> Some value | _ -> None in
+  let registry () =
+    match Yojson.Safe.from_file (Home.registry (Home.resolve ())) with
+    | exception (Sys_error _ | Yojson.Json_error _) -> []
+    | json -> Result.fold ~ok:Registry.entries ~error:(fun _ -> []) (Registry.of_json json)
+  in
   let daemon ?host request =
     Option.fold
       ~none:(Lwt.return_error (Control.failure "no_daemon" [ ("fix", `String "start this project with teaide open, so the daemon runs it") ]))
@@ -25,6 +30,19 @@ let host hub ~project ~room =
             Result.fold ~ok:(fun _ -> Client.request ~socket ?host request) ~error:Lwt.return_error started
         | answered, (Launcher _ | Project) -> Lwt.return answered)
       socket
+  in
+  let open_folder ?host folder =
+    match (socket, host) with
+    | None, (None | Some "local") ->
+        let home = Home.resolve () in
+        let request () = Client.request ~socket:(Home.socket home) (Open { folder }) in
+        let* answered = request () in
+        (match answered with
+        | Error failure when Control.code failure = "daemon_unreachable" ->
+            let* started = Daemon.start home ~executable:Sys.executable_name in
+            Result.fold ~ok:(fun _ -> request ()) ~error:Lwt.return_error started
+        | _ -> Lwt.return answered)
+    | _ -> daemon ?host (Open { folder })
   in
   let git cwd arguments = Lwt.catch (fun () -> Lwt_process.pread ~cwd ~stderr:`Dev_null ("git", Array.of_list ("git" :: arguments))) (fun _ -> Lwt.return "") in
   let run_git cwd arguments =
@@ -197,11 +215,7 @@ let host hub ~project ~room =
         "The projects this machine's daemon knows, most recently worked on first: folder, branch, when TeaIDE last wrote its log, \
          whether its core runs, its agents at work, what waits for the person, and the model it names."
         Reads [] [] (fun _ ->
-          let registry =
-            match Yojson.Safe.from_file (Home.registry (Home.resolve ())) with
-            | exception (Sys_error _ | Yojson.Json_error _) -> []
-            | json -> Result.fold ~ok:Registry.entries ~error:(fun _ -> []) (Registry.of_json json)
-          in
+          let registry = registry () in
           let ask request =
             Option.fold ~none:Lwt.return_none
               ~some:(fun socket ->
@@ -272,6 +286,43 @@ let host hub ~project ~room =
                            (List.assoc_opt recent.path facts))
                        (Recent.order (List.map (fun (entry : Registry.entry) -> Recent.read entry.folder.real) registry))) );
               ]));
+      tool "find_project" "Find local checkouts with this folder name, including repositories not yet opened in TeaIDE."
+        Reads [ ("name", "The project's folder name.") ] [ "name" ]
+        (fun arguments -> needed "name" arguments (fun name ->
+          let registered = List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ()) in
+          let current = match room with Project -> [ root ] | Launcher _ -> [] in
+          let known = current @ registered in
+          let wanted = Sessions.Words.lowered name in
+          let matched =
+            List.filter
+              (fun path ->
+                Sessions.Words.lowered (Filename.basename path) = wanted
+                && (try Sys.is_directory path with Sys_error _ -> false))
+              known
+            |> List.sort_uniq String.compare
+          in
+          let roots =
+            match Sys.getenv_opt "TEAIDE_PROJECT_SEARCH_ROOTS" with
+            | Some paths ->
+                List.filter_map (fun path -> if path = "" || Filename.is_relative path then None else Some (path, 4)) (String.split_on_char ':' paths)
+            | None ->
+                let neighbors = List.filter_map
+                  (fun path ->
+                    let parent = Filename.dirname path in
+                    if Filename.dirname parent = parent then None else Some (parent, 2))
+                  known in
+                let home = Option.to_list (Sys.getenv_opt "HOME") |> List.concat_map (fun path ->
+                  if Filename.is_relative path || Filename.dirname path = path then []
+                  else (path, 1) :: List.map (fun folder -> (Filename.concat path folder, 4)) [ "Home"; "Projects"; "Developer"; "Code"; "dev"; "repos"; "src"; "workspace"; "workspaces" ])
+                in
+                neighbors @ home
+          in
+          let+ paths =
+            match matched with
+            | _ :: _ -> Lwt.return matched
+            | [] -> Lwt_preemptive.detach (Discovery.named ~roots) name
+          in
+          Ok (`Assoc [ ("projects", `List (List.map (fun path -> `Assoc [ ("path", `String path); ("name", `String (Filename.basename path)) ]) paths)) ])));
       tool "folders" "The folders inside one, to open as a project: each one's name, path and whether it is a git repository or a TeaIDE project already."
         Reads
         [ ("path", "A folder; ~ is the home folder. The home folder when left out.") ]
@@ -424,7 +475,7 @@ let host hub ~project ~room =
         Changes
         [ ("folder", "The project's folder on that machine."); host_argument ]
         [ "folder" ]
-        (fun arguments -> needed "folder" arguments (fun folder -> daemon ?host:(text "host" arguments) (Open { folder })));
+        (fun arguments -> needed "folder" arguments (fun folder -> open_folder ?host:(text "host" arguments) folder));
       tool "close" "Closes a project: its core stops; its log, worktrees and files stay." Changes [ ("project", "A project id or folder."); host_argument ] [ "project" ]
         (fun arguments -> needed "project" arguments (fun project -> daemon ?host:(text "host" arguments) (Close { project })));
       tool "connect" "Connects to a host over the person's own ssh, installs or updates TeaIDE there, and starts or reuses its daemon."

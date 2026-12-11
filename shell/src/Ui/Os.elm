@@ -32,7 +32,9 @@ module Ui.Os exposing
     , dock
     , dots
     , first
+    , glyph
     , indicator
+    , launcher
     , pages
     , pill
     , prompt
@@ -135,7 +137,7 @@ type alias Behind msg =
 -}
 type Where
     = OnTop
-    | OnPage
+    | OnWidgets Int
 
 
 {-| A decision card's place: rising in the middle of the first page, or in a widget's cell.
@@ -228,6 +230,21 @@ root named drawn =
         , attribute "data-showing" named.showing
         ]
         (drawn.screen ++ [ Html.Keyed.node "x-layer" [ class "wb-layer st-layer" ] drawn.layer, drawn.system ])
+
+
+launcher : Html msg -> List (Tile msg) -> List (Html msg) -> Html msg
+launcher prompt_ tiles overlays =
+    Html.div [ class "app" ]
+        (root { layout = "Home", showing = "start" }
+            { screen =
+                [ Html.section [ class "hs hs-at-home hs-launcher", attribute "role" "main", attribute "aria-label" "Home" ]
+                    [ Html.div [ class "hs-launcher-prompt" ] [ prompt_ ], dock tiles ]
+                ]
+            , layer = []
+            , system = system (AtHome Using) []
+            }
+            :: overlays
+        )
 
 
 system : Screen -> List (Html msg) -> Html msg
@@ -539,10 +556,14 @@ prompt where_ field =
                 OnTop ->
                     "top"
 
-                OnPage ->
-                    "page"
+                OnWidgets index ->
+                    "widgets-" ++ String.fromInt index
     in
-    Html.div [ class ("hs-prompt hs-prompt-" ++ named) ]
+    Html.div [ class
+        (case where_ of
+            OnWidgets _ -> "hs-prompt hs-widget-prompt"
+            _ -> "hs-prompt hs-prompt-" ++ named
+        ) ]
         [ Html.label [ class "hs-sr", attribute "for" ("hs-ask-" ++ named) ] [ Html.text "Ask TeaIDE" ]
         , Html.input
             [ id ("hs-ask-" ++ named)
@@ -629,15 +650,40 @@ agent at shown =
         ]
 
 
-widget : { key : String, onOpen : msg, onHold : msg } -> { title : String, face : Html msg } -> Html msg
+widget : { key : String, onOpen : msg, onHold : msg } -> { title : String, icon : String, face : Html msg } -> Html msg
 widget at shown =
     Html.button [ class "hs-widget hs-plain", attribute "type" "button", attribute "data-widget" at.key, Html.Events.onClick at.onOpen, Html.Events.on "hold" (Json.Decode.succeed at.onHold) ]
-        [ Html.span [ class "hs-widget-title" ] [ Html.text shown.title ], Html.span [ class "hs-widget-face" ] [ shown.face ] ]
+        [ Html.span [ class "hs-widget-title" ] [ glyph shown.icon, Html.text shown.title ], Html.span [ class "hs-widget-face" ] [ shown.face ] ]
 
 
-widgets : { index : Int, mode : Mode, cells : List ( String, Cell msg ), adding : Maybe { room : Room, offers : List (Offer msg) } } -> Html msg
+widgets : { index : Int, mode : Mode, prompt : Html msg, cells : List ( String, Cell msg ), adding : Maybe { room : Room, offers : List (Offer msg) } } -> Html msg
 widgets page =
     let
+        positions =
+            List.concatMap
+                (\( _, cell ) ->
+                    case cell of
+                        Placed shown -> shown.places
+                        Asked shown -> shown.places
+                )
+                page.cells
+
+        bounds columns row =
+            let
+                same = List.filter (\found -> found.columns == columns) positions
+                relevant =
+                    if List.any (\found -> found.height > 1) same then
+                        same
+                    else
+                        List.filter (\found -> found.y == row) same
+            in
+            case relevant of
+                [] -> ( 0, columns )
+                _ ->
+                    ( List.foldl (\found left -> min found.x left) columns relevant
+                    , List.foldl (\found right -> max (found.x + found.width) right) 0 relevant
+                    )
+
         placed places =
             String.join ";"
                 (List.concatMap
@@ -645,8 +691,14 @@ widgets page =
                         let
                             n =
                                 String.fromInt found.columns
+                            ( left, right ) =
+                                bounds found.columns found.y
+                            shift =
+                                case page.mode of
+                                    Using -> found.columns - left - right
+                                    Editing -> 0
                         in
-                        [ "--x" ++ n ++ ":" ++ String.fromInt (found.x + 1), "--y" ++ n ++ ":" ++ String.fromInt (found.y + 1), "--w" ++ n ++ ":" ++ String.fromInt found.width, "--h" ++ n ++ ":" ++ String.fromInt found.height ]
+                        [ "--x" ++ n ++ ":" ++ String.fromInt (found.x + 1), "--y" ++ n ++ ":" ++ String.fromInt (found.y + 1), "--w" ++ n ++ ":" ++ String.fromInt found.width, "--h" ++ n ++ ":" ++ String.fromInt found.height, "--shift" ++ n ++ ":" ++ String.fromInt shift ]
                     )
                     places
                 )
@@ -705,8 +757,19 @@ widgets page =
                 Large ->
                     "large"
     in
-    Html.section [ class "hs-page hs-widgets", attribute "aria-label" ("Page " ++ String.fromInt (page.index + 2)), attribute "data-page" (String.fromInt (page.index + 1)) ]
-        (Html.Keyed.node "div"
+    Html.section
+        [ class "hs-page hs-widgets"
+        , attribute "aria-label" ("Page " ++ String.fromInt (page.index + 2))
+        , attribute "data-page" (String.fromInt (page.index + 1))
+        , attribute "style"
+            (String.join ";" (List.map (\columns ->
+                let
+                    ( left, right ) = bounds columns 0
+                in
+                "--first" ++ String.fromInt columns ++ ":" ++ String.fromInt (right - left)
+            ) [ 4, 3, 2 ]))
+        ]
+        (page.prompt :: Html.Keyed.node "div"
             [ class
                 (case page.mode of
                     Editing ->
@@ -779,7 +842,7 @@ dots strip =
 
 glyph : String -> Html msg
 glyph name =
-    Html.node "x-icon" [ property "glyph" (Json.Encode.string name), class "hs-glyph" ] []
+    Html.node "x-icon" [ property "glyph" (Json.Encode.string name), class "hs-glyph", attribute "aria-hidden" "true" ] []
 
 
 icon : Tile msg -> Html msg
@@ -858,7 +921,7 @@ tray shown =
            )
 
 
-switcher : { cards : List (Card msg), chosen : Int, home : Card msg } -> Html msg
+switcher : { cards : List (Card msg), chosen : Int, home : Card msg, onCommands : msg } -> Html msg
 switcher shown =
     let
         card classes each =
@@ -866,9 +929,10 @@ switcher shown =
                 [ Html.span [ class "hs-card-state" ] [ Html.text each.note ], Html.span [ class "hs-card-name" ] [ Html.text each.name ] ]
     in
     Html.div [ class "hs-switcher", attribute "role" "dialog", attribute "aria-label" "Switch apps" ]
-        (List.indexedMap
-            (\index each ->
-                card
+        ([ Html.button [ class "hs-switcher-commands", attribute "type" "button", Html.Events.onClick shown.onCommands ] [ Html.text "Commands" ] ]
+            ++ List.indexedMap
+                (\index each ->
+                    card
                     (if index == shown.chosen then
                         "hs-card hs-card-current"
 
@@ -876,37 +940,44 @@ switcher shown =
                         "hs-card"
                     )
                     each
-            )
-            shown.cards
+                )
+                shown.cards
             ++ [ card "hs-card hs-card-home" shown.home ]
         )
 
 
-appBar : { key : String, title : String, switchKey : String, working : String, agents : More, onHome : msg, onSwitch : msg, onAgents : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : String, agents : More, onBack : Maybe msg, onHome : msg, onSwitch : msg, onAgents : msg, onCommands : msg } -> Html msg
 appBar bar =
     Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
         [ Html.span [ class "hs-appbar-lead" ]
-            [ Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
-                [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
-                , Html.text "Home"
-                ]
-            , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
-            ]
+            (Maybe.withDefault []
+                (Maybe.map (\back -> [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", Html.Events.onClick back ] [ glyph "arrow--left", Html.text "Back to chat" ] ]) bar.onBack)
+                ++ [ Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
+                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
+                        , Html.text "Home"
+                        ]
+                   , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
+                   ]
+            )
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
-        , Html.button
-            [ class "hs-appbar-live"
-            , attribute "type" "button"
-            , attribute "aria-expanded"
-                (case bar.agents of
-                    Shown ->
-                        "true"
+        , Html.span [ class "hs-appbar-trail" ]
+            [ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
+                [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
+            , Html.button
+                [ class "hs-appbar-live"
+                , attribute "type" "button"
+                , attribute "aria-expanded"
+                    (case bar.agents of
+                        Shown ->
+                            "true"
 
-                    Tucked ->
-                        "false"
-                )
-            , Html.Events.onClick bar.onAgents
+                        Tucked ->
+                            "false"
+                    )
+                , Html.Events.onClick bar.onAgents
+                ]
+                [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
             ]
-            [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
         ]
 
 

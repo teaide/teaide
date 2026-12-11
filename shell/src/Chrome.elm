@@ -281,7 +281,8 @@ type alias HomeParts msg =
     , project : Maybe String
     , draft : String
     , modelChip : String -> Html msg
-    , app : Maybe { key : String, surface : Maybe String, title : String }
+    , commandsKey : String
+    , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , screen : Springboard.Screen
     , working : Int
@@ -3189,6 +3190,7 @@ view handlers parts arrangement current desktop =
                                 )
                         , draft = found.draft
                         , modelChip = found.modelChip
+                        , commandsKey = found.commandsKey
                         , app = found.app
                         , chats = found.chats
                         , working = found.working

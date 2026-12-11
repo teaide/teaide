@@ -23,7 +23,8 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->
     integration:string ->
@@ -34,6 +35,7 @@ type elsewhere = {
   widget_create_from_bus : name:string option -> source:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   auto_view : call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_stop : goal:Protocol.goal_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  question_stop : question:Protocol.question_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   goal_continue : goal:Protocol.goal_id -> budget:int -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_stop : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -93,7 +95,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
     | Workspace.Too_large size -> problem (File_too_large { path = Workspace.Path.relative path; size })
   in
   match command with
-  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ | Model_settings _ | Model_configure _ | Chat_model _ ->
+  | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ | Trust_review _ | Model_settings _ | Model_configure _ | Chat_model _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~by ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
@@ -105,7 +107,8 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
-  | Chat_say { text; session } -> elsewhere.chat_say ~by ~text ~session ~reply
+  | Chat_say { text; session; delivery } -> elsewhere.chat_say ~by ~text ~session ~delivery ~reply
+  | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
@@ -162,6 +165,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Widget_drop { widget } -> elsewhere.widget_drop ~widget
   | Widget_restore { widget } -> elsewhere.widget_restore ~widget ~reply
   | Goal_stop { goal } -> elsewhere.goal_stop ~goal ~reply
+  | Question_stop { question } -> elsewhere.question_stop ~question ~reply
   | Goal_continue { goal; budget } -> elsewhere.goal_continue ~goal ~budget ~reply
   | Agent_stop { agent } -> elsewhere.agent_stop ~agent ~reply
   | Agent_retry { agent } -> elsewhere.agent_retry ~agent ~reply

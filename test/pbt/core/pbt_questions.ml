@@ -9,6 +9,8 @@ let questions =
     "где лежит ShopTables";
     "есть ли у меня виджет с частицами";
     "почему сборка упала";
+    "А что бы ты доработал (тока ответ не меняя)?";
+    "?";
     "which widget was made last";
     "what is running";
     "what's running now?";
@@ -29,6 +31,7 @@ let work =
     "can you make a widget that draws a triangle?";
     "could you add a dark mode?";
     "можешь сделать виджет с часами?";
+    "А можешь сделать виджет с часами?";
     "how about a bigger chart";
     "do the same for the orders table";
     "is it possible to sort by date";
@@ -50,6 +53,10 @@ let () =
         ~print:(fun (filler, said) -> filler ^ said)
         Gen.(pair (oneof_list fillers) (oneof_list work))
         (fun (filler, said) -> match read (filler ^ said) with Question _ -> false | Follow _ | Setting _ | Addressed _ -> true);
+      Test.make ~name:"a short follow-up question in a conversation goes to Ask" ~count:(Pbt.count 30)
+        Gen.(pair (oneof_list [ ""; "  " ]) (oneof_list [ "Проверишь?"; "Покажешь?"; "Really?" ]))
+        (fun (padding, question) ->
+          Sessions.Words.read ~scope:Conversation (padding ^ question ^ padding) = Question question);
       Test.make
         ~name:"a question typed into a widget or project chat that ended goes to Ask: no turn of the chat, no new goal, the question kept whole"
         ~count:(Pbt.count 30)

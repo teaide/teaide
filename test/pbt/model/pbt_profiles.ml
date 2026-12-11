@@ -40,4 +40,16 @@ let () =
                   | _ -> false)
               | _ -> false)
           | _ -> false);
+      Test.make ~name:"a Claude step model cannot replace the configured Codex model" ~count:(Pbt.count 20)
+        Gen.(oneof_list [ "gpt-6-luna"; "gpt-6.2-sol"; "gpt-6.2-astra" ])
+        (fun chosen ->
+          let project = Filename.temp_dir "teaide-pbt-codex-" "" in
+          let choice = Codex_model { model = chosen; effort = "medium" } in
+          match Model.settings_command ~project (Model_configure { choice; key = None }) with
+          | Some (Model_configured _) ->
+              let () = Result.get_ok (Trust.grant ~project) in
+              let model = Result.get_ok (Model.read ~project) in
+              Model.chosen (Model.named model "claude-sonnet-5-5") = chosen
+              && Model.chosen (Model.named model "gpt-6-custom") = "gpt-6-custom"
+          | _ -> false);
     ]

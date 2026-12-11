@@ -2,7 +2,7 @@ import AppKit
 import WebKit
 
 /// The app checking itself for the smoke test: the start screen draws with its version and no page errors, a folder
-/// opens in the same window on the Agents canvas, the IDE's shortcuts reach the page while the menus take none of
+/// opens on Home in the same window, the IDE's shortcuts reach the page while the menus take none of
 /// them, and then it quits the way ⌘Q does. It prints one JSON line.
 enum Smoke {
     /// How the checks went.
@@ -132,46 +132,31 @@ enum Smoke {
                     return active;
                     """,
                     arguments: ["parent": folder.deletingLastPathComponent().path, "name": folder.lastPathComponent], in: nil, contentWorld: .page)
-                let canvas = await wait(
+                let project = await wait(
                     """
-                    const field = document.querySelector('#canvas[data-view="start"] .sp-field');
-                    return location.port !== "\(address.port)" && document.querySelector(".wb")?.dataset.layout === "Agents" && field && field.getBoundingClientRect().height > 0 ? location.port : null
-                    """, 180)
-                checks.append(("\(folder.lastPathComponent) opens in the same window, on the Agents canvas", canvas.map { .passed("port \($0), chosen \(chosen as? String ?? "")") } ?? .failed("chosen \(chosen as? String ?? "nothing"), at \(view.url?.path ?? "")")))
-                return canvas
+                    const field = document.querySelector('.hs-at-home #hs-ask-top');
+                    return location.port !== "\(address.port)" && field && field.getBoundingClientRect().height > 0 ? location.port : null
+                    """, 60)
+                checks.append(("\(folder.lastPathComponent) opens on Home in the same window", project.map { .passed("port \($0), chosen \(chosen as? String ?? "")") } ?? .failed("chosen \(chosen as? String ?? "nothing"), at \(view.url?.path ?? "")")))
+                return project
             }()
 
             _ = await ask("window.__teaideKeys = []; return ''")
-            switch projectPort {
-            case .some:
-                for (label, name, state, wanted) in [
-                    ("⌘2", "⌘2 shows Diff", "document.querySelector('.wb')?.dataset.layout", "Diff"),
-                    ("⌘1", "⌘1 shows Agents", "document.querySelector('.wb')?.dataset.layout", "Agents"),
-                    ("⌘E", "⌘E shows the code panel", "document.querySelector('.wb')?.dataset.code", "shown"),
-                ] {
-                    await shortcut(label)
-                    let seen = await wait("return \(state) === '\(wanted)' ? '\(wanted)' : null", 10)
-                    let now = await ask("return \(state) ?? ''") ?? ""
-                    checks.append((name, seen.map { .passed($0) } ?? .failed("it is \(now)")))
-                }
-                for label in ["⌘J", "⌘/", "⌘N"] {
-                    await shortcut(label)
-                    await escape()
-                }
-            case .none:
-                for label in ["⌘1", "⌘2", "⌘E", "⌘J", "⌘/", "⌘N"] {
-                    await shortcut(label)
-                    await escape()
-                }
+            await shortcut("⌘N")
+            await escape()
+            if projectPort != nil {
+                let home = await wait("return document.querySelector('.hs-at-home') ? 'Home' : null", 10)
+                checks.append(("keyboard shortcuts leave the Home workspace in place", home.map { .passed($0) } ?? .failed("Home is not visible")))
             }
             await shortcut("⌘K")
-            let palette = await wait("return document.querySelector('#finder') ? 'open' : null", 10)
-            checks.append(("⌘K opens the palette", palette.map { .passed($0) } ?? .failed("no #finder")))
+            let palette = await wait("return document.querySelector('#finder, .wb-palette') ? 'open' : null", 10)
+            checks.append(("⌘K opens the palette", palette.map { .passed($0) } ?? .failed("no command palette")))
             await escape()
             await shortcut("⌘P")
             await escape()
             let reached = await ask("return window.__teaideKeys.join(' ')") ?? ""
-            let lost = shortcuts.filter { !reached.split(separator: " ").contains(Substring($0.page)) }
+            let openedKeys = ["⌘K", "⌘P", "⌘N"]
+            let lost = shortcuts.filter { openedKeys.contains($0.label) && !reached.split(separator: " ").contains(Substring($0.page)) }
             checks.append(("the shortcuts reach the page (\(path))", lost.isEmpty ? .passed(reached) : .failed("lost: " + lost.map(\.label).joined(separator: " ") + "; reached: " + reached)))
             checks.append(("no page errors", recorder.said.isEmpty ? .passed("") : .failed(recorder.said.joined(separator: " | "))))
 

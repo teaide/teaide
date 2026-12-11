@@ -1,4 +1,4 @@
-module Prompt exposing (Completion, Detail(..), Group, Showing(..), view)
+module Prompt exposing (Completion, Config, Detail(..), Group, Showing(..), view, workspace)
 
 {-| The start prompt: a question, one wide field to begin with, one quiet line under it, and what the field completes to. A project's start surface draws it for a goal; the start surface with no project open draws it for a project to open.
 -}
@@ -35,7 +35,7 @@ type Showing
     | Steadily
 
 
-view :
+type alias Config msg =
     { heading : String
     , label : String
     , placeholder : String
@@ -48,8 +48,20 @@ view :
     , state : List (Html msg)
     , keys : List ( List String, String )
     }
-    -> Html msg
+
+
+view : Config msg -> Html msg
 view config =
+    draw config
+
+
+workspace : Config msg -> Html msg
+workspace config =
+    draw { config | heading = "", state = [] }
+
+
+draw : Config msg -> Html msg
+draw config =
     let
         rows =
             List.concatMap .rows config.completions.groups

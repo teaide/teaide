@@ -1,6 +1,7 @@
 type t =
   | Thinking of string
   | Text of string
+  | Message of string
   | Tool of { name : string; input : Yojson.Safe.t }
   | Usage of Llm.usage
   | Stopped of string

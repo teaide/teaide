@@ -306,10 +306,10 @@ await localPage.locator("cds-side-nav-link", { hasText: "Projects" }).click();
 check("the local Projects view shows the remote host as connected", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote.*connected/.test(n.getAttribute("label")))), 15000)));
 check("and lists the remote's projects under it", !!(await until(() => localPage.evaluate(() => [...document.querySelectorAll('#hosts-tree cds-tree-node[data-kind="host"]')].some((n) => /teaide-remote/.test(n.getAttribute("label")) && n.querySelector('cds-tree-node[data-kind="project"]'))), 15000)));
 await localPage.locator('#hosts-tree cds-tree-node[data-host="teaide-remote"] cds-tree-node[data-kind="project"]').first().locator("#label").first().click();
-const opened = context.waitForEvent("page", { timeout: 15000 }).catch(() => null);
+const previous = localPage.url();
+const pageCount = context.pages().length;
 await localPage.locator("#hosts-open-project").click().catch(() => {});
-const tab = await opened;
-check("Open in a new tab opens the remote project through a local port", !!tab && !!(await until(async () => /^http:\/\/127\.0\.0\.1:\d+\/\?token=/.test(tab.url()), 10000)), tab?.url() ?? "no tab");
+check("Open workspace opens the remote project through a local port in the same surface", !!(await until(async () => localPage.url() !== previous && /^http:\/\/127\.0\.0\.1:\d+\/\?token=/.test(localPage.url()), 10000)) && context.pages().length === pageCount);
 check("no page errors", errors.length === 0, errors.join("; "));
 
 await browser.close();

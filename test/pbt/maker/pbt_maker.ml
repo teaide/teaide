@@ -53,6 +53,7 @@ type observed = {
   status : string;
   commits : string;
   received : string list;
+  prompts : string list;
 }
 
 let wish = "a todo list"
@@ -76,7 +77,7 @@ let output command =
   ignore (Unix.close_process_in channel);
   String.trim text
 
-let observed ?(asked = wish) plan =
+let observed ?(asked = wish) ?(instructions = fun () -> []) plan =
   let root = Filename.temp_dir "teaide-pbt-maker" "" in
   let at path = Filename.concat root path in
   let quoted = Filename.quote in
@@ -189,6 +190,7 @@ let observed ?(asked = wish) plan =
           ignore (called ());
           Lwt.return_unit);
       cancelled;
+      instructions;
     }
   in
   let basis =
@@ -210,6 +212,14 @@ let observed ?(asked = wish) plan =
          ])
   in
   let outside_after = outside () in
+  let received field =
+    match In_channel.with_open_bin (at "model/.teaide/replay/received.jsonl") In_channel.input_all with
+    | text ->
+        List.filter_map
+          (fun line -> match Yojson.Safe.from_string line with json -> Yojson.Safe.Util.(to_string_option (member field json)) | exception Yojson.Json_error _ -> None)
+          (String.split_on_char '\n' text)
+    | exception Sys_error _ -> []
+  in
   let observed =
     {
       ended;
@@ -221,13 +231,8 @@ let observed ?(asked = wish) plan =
       outside_after;
       status = output (Printf.sprintf "git -C %s status --porcelain --untracked-files=all" (quoted (at "project")));
       commits = output (Printf.sprintf "git -C %s rev-list --count --all" (quoted (at "project")));
-      received =
-        (match In_channel.with_open_bin (at "model/.teaide/replay/received.jsonl") In_channel.input_all with
-        | text ->
-            List.filter_map
-              (fun line -> match Yojson.Safe.from_string line with json -> Yojson.Safe.Util.(to_string_option (member "system" json)) | exception Yojson.Json_error _ -> None)
-              (String.split_on_char '\n' text)
-        | exception Sys_error _ -> []);
+      received = received "system";
+      prompts = received "last";
     }
   in
   ignore (Sys.command ("rm -rf " ^ quoted root));
@@ -337,6 +342,18 @@ let sources plan = List.filter_map (function Module { name; body } -> Some (name
 let () =
   Pbt.run
     [
+      Test.make ~name:"maker: a render check reports live data only after a source has answered" ~count:1 Gen.unit (fun () ->
+          Maker.Trial.judged ~fed:[] ~silent:[] `Null = Rendered
+          && Maker.Trial.judged ~fed:[ "source" ] ~silent:[] `Null = Fine);
+      Test.make ~name:"maker: changing a widget cannot write a different module on the final attempt" ~count:1 Gen.unit (fun () ->
+          let run =
+            observed
+              { answers = [ Module { name = "Replacement"; body = "main = 2" } ];
+                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Changing_todo; folder = Absent; stop = Not_stopped }
+          in
+          match run.ended with
+          | Maker.Ended (Error (Model_sent_no_module _)) -> List.assoc_opt "Replacement.elm" run.layer = None
+          | _ -> false);
       Test.make
         ~name:"maker: whatever the model answers, only the person's layer changes, the project stays clean, and a new widget never writes over a kept one"
         ~count:(Pbt.count 60) ~print:shown plans
@@ -519,6 +536,29 @@ let () =
                   List.for_all (fun needle -> holds needle prompt) [ "module Canvas"; "\ndraw : "; "\ngl :"; "\nonPointer : "; "`Widget.drawing` with a `Canvas`"; "module Widget" ]
                   || Test.fail_reportf "the prompt does not show Canvas: %s" prompt)
                 prompts);
+      Test.make ~name:"maker: instructions arriving during a model call supersede the draft before it is written" ~count:1 Gen.unit (fun () ->
+          let checks = ref 0 in
+          let instructions () =
+            incr checks;
+            match !checks with 2 -> [ "Ada says: Keep only today's forecast." ] | _ -> []
+          in
+          let run =
+            observed ~instructions
+              { answers = [ Module { name = "Stale"; body = "main = 1" }; Module { name = "Weather"; body = "main = 2" } ];
+                builds = []; sights = []; shots = []; critics = []; attempts = 1; fixes = 0; start = Fresh; folder = Absent; stop = Not_stopped }
+          in
+          List.exists (String.ends_with ~suffix:"Ada says: Keep only today's forecast.") run.prompts
+          && List.exists (function Progress Maker.Instructed -> true | _ -> false) run.told
+          && List.assoc_opt "Stale.elm" run.layer = None
+          && Option.is_some (List.assoc_opt "Weather.elm" run.layer));
+      Test.make ~name:"maker: unsupported Elm task helpers get Dartea's fallible command guidance" ~count:1 Gen.unit (fun () ->
+          let missing = Maker.Kernel.missing (Compile_failed { report = "There is no `Elm.Kernel.Task.succeed` kernel value." }) in
+          Option.fold ~none:false
+            ~some:(fun kernel ->
+              Maker.Kernel.plain kernel = "the widget uses unsupported Elm Task helpers"
+              && String.ends_with ~suffix:"then handle its Result in update." (Maker.Kernel.hint kernel))
+            missing
+          && Maker.Kernel.missing (Compile_failed { report = "This call produces Task String Value." }) = None);
       Test.make ~name:"maker: the smallest widget the brief shows builds and runs as it stands" ~count:1
         Gen.(pure ())
         (fun () ->

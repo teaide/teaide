@@ -36,7 +36,9 @@ type reading =
 (** Which things a phrase names: one, several (at least two), or none the words can tell. *)
 type resolved = Found of Catalogue.entry | Between of Catalogue.entry * Catalogue.entry * Catalogue.entry list | Unknown
 
-val resolve : Catalogue.t -> within:Protocol.goal_id option -> Catalogue.action -> string -> resolved
+type matching = Names_only | Names_and_descriptions
+
+val resolve : ?matching:matching -> Catalogue.t -> within:Protocol.goal_id option -> Catalogue.action -> string -> resolved
 
 (** The kinds the words of a phrase name ("терминал", "threads", "бюджет"), none when they name no kind. *)
 val kinds_named : string -> Ref.kind list
@@ -48,6 +50,8 @@ val acting : reach -> Catalogue.entry -> Catalogue.action -> Protocol.dock_side 
 val noun : Ref.kind -> string
 
 val read : Catalogue.t -> within:Protocol.goal_id option -> string -> reading option
+
+val opening_project : string -> string option
 
 (** How far words reach, whatever they do. *)
 val reach : string -> reach

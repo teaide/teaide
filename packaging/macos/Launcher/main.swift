@@ -4,6 +4,8 @@ import AppKit
 enum Run {
     /// The app: a window on the start screen.
     case app
+    /// A window on a local TeaIDE core that is already running.
+    case attach(URL)
     /// The app checking itself, then quitting: `--smoke [--open FOLDER]`.
     case smoke(open: URL?)
     /// No window: start the core as the app does, print its address, and stop it on SIGTERM or the end of stdin.
@@ -13,6 +15,12 @@ enum Run {
 
     static func parse(_ arguments: [String]) -> Run {
         switch arguments.first {
+        case "--attach":
+            guard arguments.count == 2, let url = URL(string: arguments[1]), url.scheme == "http", url.port != nil, case .here = Destination(url) else {
+                FileHandle.standardError.write(Data("teaide: --attach requires a localhost HTTP address with a port\n".utf8))
+                exit(2)
+            }
+            return .attach(url)
         case "--smoke": return .smoke(open: arguments.firstIndex(of: "--open").flatMap { at in arguments.indices.contains(at + 1) ? URL(fileURLWithPath: arguments[at + 1]) : nil })
         case "--address": return .address
         case "--environment": return .environment
@@ -31,6 +39,8 @@ let launch = { (purpose: App.Purpose) in
 switch Run.parse(Array(CommandLine.arguments.dropFirst())) {
 case .app:
     launch(.work)
+case .attach(let address):
+    launch(.attached(address))
 case .smoke(let open):
     launch(.smoke(open: open))
 case .environment:

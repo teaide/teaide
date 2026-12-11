@@ -6,7 +6,12 @@ import Widget
 
 
 type alias Model =
-    { generator : String, dialect : String, sql : String }
+    { generator : String, dialect : String, sql : String, status : Preview }
+
+
+type Preview
+    = Ready
+    | GeneratorUnavailable
 
 
 type Msg
@@ -20,7 +25,7 @@ type Msg
 
 main =
     Live.program
-        { init = ( { generator = "caml", dialect = "mysql", sql = "" }, Cmd.none )
+        { init = ( { generator = "caml", dialect = "mysql", sql = "", status = Ready }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.none
@@ -45,7 +50,7 @@ update msg model =
             ( { model | sql = "SELECT id, title FROM posts WHERE author_id = @author" }, Cmd.none )
 
         Ran ->
-            ( model, Cmd.none )
+            ( { model | status = GeneratorUnavailable }, Cmd.none )
 
 
 view model =
@@ -64,6 +69,11 @@ view model =
                     Widget.none
                 , Widget.editableEditor "query.sql" "sql" model.sql Written Saved
                 ]
-            , Widget.muted "Signatures and generated code appear here after a run."
+            , case model.status of
+                Ready ->
+                    Widget.muted "This preview shows the QueryLab layout."
+
+                GeneratorUnavailable ->
+                    Widget.notification Widget.Warning "Generator unavailable" "The preview does not include the sqlgg executable."
             ]
         ]

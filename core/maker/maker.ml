@@ -1,7 +1,7 @@
 open Lwt.Syntax
 
 module Trial = struct
-  type t = Fine | Garbled of string | Failing of string | Empty of string | Silent of string list
+  type t = Fine | Rendered | Garbled of string | Failing of string | Empty of string | Silent of string list
 
   let judged ~fed ~silent tree =
     let text (json : Yojson.Safe.t) = match json with `String text -> text | _ -> "" in
@@ -35,10 +35,11 @@ module Trial = struct
     | None, first :: _, _, _, _ -> Failing first
     | None, [], Some empty, _ :: _, _ -> Empty empty
     | None, [], (Some _ | None), _, (_ :: _ as silent) -> Silent silent
-    | None, [], (Some _ | None), _, [] -> Fine
+    | None, [], (Some _ | None), [], [] -> Rendered
+    | None, [], None, _ :: _, [] -> Fine
 
   let retry = function
-    | Fine | Silent _ -> None
+    | Fine | Rendered | Silent _ -> None
     | Garbled line ->
         Some
           ("The widget ran against the live integrations and its data did not fit: " ^ line
@@ -52,6 +53,7 @@ module Trial = struct
 
   let describe = function
     | Fine -> "it ran against the live integrations and drew their data"
+    | Rendered -> "the widget rendered"
     | Garbled line -> "on live data, the data did not fit: " ^ line
     | Failing shown -> "on live data, it shows an error: " ^ shown
     | Empty shown -> "on live data, it shows its empty state: " ^ shown
@@ -74,7 +76,8 @@ module Kernel = struct
             match
               List.exists
                 (fun piece -> contains piece report)
-                [ module_name ^ ".elm"; "Elm.Kernel." ^ module_name ^ "."; "import " ^ module_name; "`" ^ module_name ^ "`"; "`" ^ module_name ^ "." ]
+                (if module_name = "Task" then [ "Elm.Kernel.Task." ]
+                 else [ module_name ^ ".elm"; "Elm.Kernel." ^ module_name ^ "."; "import " ^ module_name; "`" ^ module_name ^ "`"; "`" ^ module_name ^ "." ])
             with
             | true -> Some { module_name; instead }
             | false -> None)
@@ -85,11 +88,16 @@ module Kernel = struct
               "Its program is `Live.program`; each frame is `Widget.onFrame msg body`, keys are `Widget.keys`, and the pointer on a canvas is `Canvas.onPointer`." );
             ("Process", "A delay is `Widget.every ms msg body`: act on the tick and stop counting.");
             ("Random", "Keep a seed in the model and step it on each use, such as `modBy 2147483648 (seed * 1103515245 + 12345)`.");
+            ("Task", "Remove `import Task`, even if it is unused. Send the original fallible integration task directly with `Live.attempt Received task`, then handle its Result in update.");
           ]
     | _ -> None
 
-  let hint kernel = "Widgets have no " ^ kernel.module_name ^ " module. " ^ kernel.instead
-  let plain kernel = "it uses " ^ kernel.module_name ^ ", which widgets do not have"
+  let plain kernel =
+    match kernel.module_name with
+    | "Task" -> "the widget uses unsupported Elm Task helpers"
+    | name -> "it uses " ^ name ^ ", which widgets do not have"
+
+  let hint kernel = String.capitalize_ascii (plain kernel) ^ ". " ^ kernel.instead
 end
 
 type checked = Clean | Left of Design.Critique.finding list | Unchecked of string
@@ -97,6 +105,7 @@ type made = Made of { widget : Widgets.Layer.Name.t; trial : Trial.t; checked : 
 
 type progress =
   | Asked of { attempt : int }
+  | Instructed
   | Answered of { attempt : int }
   | Wrote of { attempt : int; widget : Protocol.widget_id }
   | Broke of { attempt : int; widget : Protocol.widget_id; failure : Protocol.widget_failure }
@@ -130,7 +139,7 @@ type bench = {
   again : unit -> unit Lwt.t;
 }
 
-type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t }
+type session = { on : progress -> unit Lwt.t; journal : Session.event -> unit Lwt.t; cancelled : unit Lwt.t; instructions : unit -> string list }
 type ended = Ended of (made, Protocol.problem) result | Stopped | Cut of string
 
 (** How a written module fared: built, never answered, or not taken by the layer. *)
@@ -192,7 +201,7 @@ view count =
     Widget.column [ Widget.text (String.fromInt count ++ " added"), Widget.button "Add" Added ]
 |elm}
 
-let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
+let made ?previous ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
   let live work = match Lwt.state session.cancelled with Sleep -> work () | Return () | Fail _ -> Lwt.fail Lwt.Canceled in
   let on progress = live (fun () -> session.on progress) in
   let rec ( let** ) : 'a 'b. 'a step Lwt.t -> ('a -> 'b step Lwt.t) -> 'b step Lwt.t =
@@ -246,11 +255,15 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
       [
         "You write widgets for TeaIDE in Dartea, the subset of Elm that the core interprets.";
         "Answer with exactly one ```elm block holding the whole module, and nothing else.";
-        "The module name is the widget's name: Latin letters, starting with a capital, not taken (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules).";
+        "Use a short English module identifier with Latin letters, starting with a capital, and avoid reserved or existing module names (Bus, Widget, Feed, Auto, Live, Main, Agent, Teaide and the integration modules). Preserve the identifier of a widget you edit.";
+        "After the module declaration and before imports, include an Elm doc comment of the form `{-| Display title: <title> -}`. Write the human-facing title and widget copy in the language of the request. Use the original script for the title and preserve an explicit title from the person.";
         "Draw only with the constructors of the Widget module. Take data from Bus and the integration modules; invent nothing.";
+        "For an interactive widget, implement the basic action people expect to complete and show its result. Check the complete interaction from input to result before returning the source.";
         "A game, an animation or a free drawing can use `Widget.drawing` with a `Canvas`; data uses the Carbon constructors of `Widget`.";
         "Every widget exposes `main`, built with `Live.program`. The Live module is all of this; there is no `Live.element`, `Live.sandbox` or `Browser`:";
         "```elm\nmodule Live exposing (Program, program, attempt, perform, listen)\n\nprogram :\n    { init : ( model, Cmd msg ), update : msg -> model -> ( model, Cmd msg ), view : model -> view, subscriptions : model -> Sub msg }\n    -> Program model msg view\n\nattempt : (Result e a -> msg) -> Task e a -> Cmd msg\n\nperform : (a -> msg) -> Task Never a -> Cmd msg\n\nlisten : String -> (Json.Decode.Value -> msg) -> Sub msg\n```";
+        "For an integration call returning `Task String Decode.Value`, declare a message such as `Received (Result String Decode.Value)` and use `Live.attempt Received (SomeIntegration.someCall args)`. Construct JSON arguments with `Json.Encode.object` and `Json.Encode.string`. Handle both outcomes in update. Do not import Task, wrap tasks in Result, or use Live.perform on a fallible task.";
+        "HttpTools.httpRequest only reaches loopback HTTP servers. Public HTTPS via Fetch requires an app with the destination in its declared network rights. For a single-module widget, use a configured integration that explicitly supports the destination. If none does, return Needs and explain the missing public API access. Do not route around the restriction through the terminal.";
         "A whole widget at its smallest:";
         "```elm\n" ^ skeleton ^ "```";
         "Data on this machine is in reach: a local file or database that a command-line tool reads (`sqlite3 -readonly`, `jq`, `csvlook`, `git`) is read through Terminal's runCommand, with the query in a quoted here-document; the integrations under \"What this ask needs\" and in the index are yours to use. Never ask for an integration for what a command or an integration here already reaches.";
@@ -375,11 +388,30 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                         Lwt.pick [ Lwt.map (fun build -> Built build) (watch.built ()); Lwt.map (fun () -> Silent) (Lwt_unix.sleep (Float.of_int patience)) ])));
          })
   in
+  let instructions = ref [] in
+  let instructed () =
+    let added = session.instructions () in
+    instructions := !instructions @ added;
+    added
+  in
   let turned number history =
-    Lwt.bind (anew (fun () -> Servers.Turn.asked model ~cue:(Widget { wish }) ~stable ~system history)) (function
-      | Error (`Model fault) -> Lwt.return_error fault
-      | Error (`Killed _) -> Lwt.fail Lwt.Canceled
-      | Ok text -> Lwt.map (fun () -> Ok text) (on (Answered { attempt = number })))
+    let rec turn () =
+      let direction =
+        match !instructions with
+        | [] -> []
+        | added -> [ Servers.Turn.person ("Follow these instructions from the person, in order. Later instructions take precedence.\n\n" ^ String.concat "\n" added) ]
+      in
+      let* answer = anew (fun () -> Servers.Turn.asked model ~cue:(Widget { wish }) ~stable ~system (history @ direction)) in
+      match (answer, instructed ()) with
+      | Error (`Killed _), _ -> Lwt.fail Lwt.Canceled
+      | _, _ :: _ ->
+          let* () = on Instructed in
+          turn ()
+      | Error (`Model fault), [] -> Lwt.return_error fault
+      | Ok text, [] -> Lwt.map (fun () -> Ok text) (on (Answered { attempt = number }))
+    in
+    let* () = match instructed () with [] -> Lwt.return_unit | _ :: _ -> on Instructed in
+    turn ()
   in
   let driven (sighting : Widgets.Host.sighting) =
     let words = String.lowercase_ascii wish in
@@ -616,8 +648,12 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                      | "" -> "Everything you asked to see is in the brief already. Write the widget now: send the whole module."
                      | text -> "What you asked to see, as the modules declare it:\n\n" ^ text ^ "\n\nNow write the widget: send the whole module."))
                   { told with shown; looked = told.looked + 1 }
-            | Some name, _, _, Changing { widget = Widget_id kept; _ } when Widgets.Layer.Name.to_string name <> kept && number < attempts ->
-                attempt (number + 1) (again ("Keep the module name " ^ kept ^ ": this changes " ^ kept ^ " in place. Send the whole module again.")) told
+            | Some name, _, _, Changing { widget = Widget_id kept; source = original } when Widgets.Layer.Name.to_string name <> kept ->
+                if number < attempts then
+                  attempt (number + 1)
+                    (again ("Keep the module name " ^ kept ^ ": this changes " ^ kept ^ " in place. Send the whole module again."))
+                    { told with draft = Some original }
+                else Lwt.return (Finished (Error (Protocol.Model_sent_no_module { attempts = number })))
             | None, Some integration, _, _ -> Lwt.return (Finished (Ok (Needs integration)))
             | None, None, _, _ when number < attempts ->
                 attempt (number + 1) (again "It has no line `module Name exposing (main)` with a name of Latin letters and digits that starts with a capital. Send the whole module.") told
@@ -640,6 +676,12 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                     attempt (number + 1)
                       (again
                          ("The core answered:\n" ^ explained failure
+                         ^ (match
+                              (List.mem "Live.perform" (referenced source), List.mem "perform" (String.split_on_char '`' (explained failure)))
+                            with
+                           | true, true ->
+                               "\n\nIf the task can fail, replace Live.perform with Live.attempt. Make the message take the task's Result and handle Ok and Err in update. Pass the original integration task directly."
+                           | _ -> "")
                          ^ Option.fold ~none:"" ~some:(fun kernel -> "\n\n" ^ Kernel.hint kernel) (Kernel.missing failure)
                          ^ Option.fold ~none:""
                              ~some:(fun name ->
@@ -684,13 +726,19 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
                     | _, (Some _ | None), _, _ -> review ()))))
   in
   let begun () =
+    let request =
+      match basis with
+      | New_widget -> "The person asks: " ^ wish
+      | Changing { widget = Widget_id name; source } ->
+          "The person asks you to change the widget " ^ name ^ ": " ^ wish ^ "\n\nIts whole source now:\n\n```elm\n" ^ source ^ "\n```"
+    in
     attempt 1
       [
         Servers.Turn.person
-          (match basis with
-          | New_widget -> "The person asks: " ^ wish
-          | Changing { widget = Widget_id name; source } ->
-              "The person asks you to change the widget " ^ name ^ ": " ^ wish ^ "\n\nIts whole source now:\n\n```elm\n" ^ source ^ "\n```");
+          (Option.fold ~none:request
+             ~some:(fun context ->
+               context ^ "\n\nContinue the original widget request with the latest instruction below. Keep its purpose and constraints unless the person changes them.\n\n" ^ request)
+             previous);
       ]
       { emptiness = Unasked; shown = chosen; looked = 0; draft = (match basis with New_widget -> None | Changing { source; _ } -> Some source) }
   in
@@ -743,6 +791,16 @@ let made ~skills ~layer ~session ~basis ~bench ~(tuning : Tuning.t) model wish =
           | Done result, _ -> Lwt.return (Finished result)
         in
         live @@ fun () ->
+        let* step =
+          match step with
+          | Writing _ -> Lwt.return step
+          | Finished _ -> (
+              match instructed () with
+              | [] -> Lwt.return step
+              | _ :: _ ->
+                  let* () = on Instructed in
+                  begun ())
+        in
         match step with
         | Finished result ->
             course := Done result;

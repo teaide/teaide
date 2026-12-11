@@ -1,4 +1,4 @@
-module Home exposing (Listing(..), Model, Msg, Order(..), Refusal, answered, empty, keys, listed, opened, projects, prompt, refresh, setup, update)
+module Home exposing (Listing(..), Model, Msg(..), Order(..), Refusal, answered, empty, keys, listed, opened, projects, prompt, refresh, setup, update, workspacePrompt)
 
 {-| The start surface's parts that know this machine: with no project open, the prompt that opens, clones or connects; in any window, the recent projects, the ways to start and the machines.
 -}
@@ -163,6 +163,7 @@ type alias Model =
     , remote : Maybe ( Host, Load (List Remote) )
     , busy : Busy
     , problem : Maybe Problem
+    , destination : Maybe String
     }
 
 
@@ -177,6 +178,7 @@ type Msg
     | Asked Asking
     | Visited Host
     | Focus
+    | LaunchApp String
     | Picked Item Tab
 
 
@@ -211,6 +213,7 @@ empty =
     , remote = Nothing
     , busy = Idle
     , problem = Nothing
+    , destination = Nothing
     }
 
 
@@ -846,6 +849,14 @@ run tab item model =
 update : Msg -> Model -> ( Model, List Order )
 update msg model =
     case msg of
+        LaunchApp app ->
+            case model.busy of
+                Idle ->
+                    ( { model | destination = Just app }, [ FocusField ] )
+
+                Working _ ->
+                    ( model, [] )
+
         Typed text ->
             foldersFor { model | query = text, active = 0, walk = Resting, problem = Nothing }
 
@@ -900,7 +911,7 @@ update msg model =
 
         Escaped ->
             if String.isEmpty model.query then
-                ( { model | asking = Anything, remote = Nothing, active = 0, walk = Resting, problem = Nothing }, [ SetField "", FocusField ] )
+                ( { model | asking = Anything, remote = Nothing, active = 0, walk = Resting, problem = Nothing, destination = Nothing }, [ SetField "", FocusField ] )
 
             else
                 ( { model | query = "", active = 0, walk = Resting, problem = Nothing }, [ SetField "", FocusField ] )
@@ -930,13 +941,17 @@ answered key outcome model =
         went tab value =
             case Decode.decodeValue (Decode.oneOf [ Decode.field "url" Decode.string, Decode.at [ "project", "url" ] Decode.string ]) value of
                 Ok url ->
+                    let
+                        target =
+                            url ++ Maybe.withDefault "" (Maybe.map (\app -> "&home-app=" ++ app) model.destination)
+                    in
                     ( { model | busy = Idle }
                     , (case tab of
                         SameTab ->
-                            Go url
+                            Go target
 
                         NewTab ->
-                            GoNewTab url
+                            GoNewTab target
                       )
                         :: refresh
                     )
@@ -1223,6 +1238,28 @@ tabOf found =
 
 prompt : Model -> Html Msg
 prompt model =
+    Prompt.view (projectPrompt model)
+
+
+workspacePrompt : Model -> Html Msg
+workspacePrompt model =
+    let
+        config = projectPrompt model
+    in
+    Prompt.workspace
+        { config
+            | placeholder =
+                case model.asking of
+                    Anything ->
+                        Maybe.withDefault "Open a project…" (Maybe.map (\app -> "Choose a project for " ++ app) model.destination)
+
+                    _ ->
+                        config.placeholder
+        }
+
+
+projectPrompt : Model -> Prompt.Config Msg
+projectPrompt model =
     let
         glyph item =
             case item of
@@ -1431,8 +1468,7 @@ prompt model =
                 ( Idle, Nothing ) ->
                     []
     in
-    Prompt.view
-        { heading = "Open a project"
+    { heading = "Open a project"
         , label = "Open a project"
         , placeholder =
             case model.asking of

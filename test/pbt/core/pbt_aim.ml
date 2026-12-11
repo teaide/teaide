@@ -25,15 +25,19 @@ let () =
   let count = Pbt.count 300 in
   Pbt.run
     [
-      Test.make ~name:"an ask that names no kept widget, points at none, with none open, never changes one" ~count
+      Test.make ~name:"an ask with no widget in the conversation, none named and none open never changes one" ~count
         ~print:(fun ((reach : Widgets.Aim.reach), words) -> print_reach reach ^ " / " ^ words)
         Gen.(
           bind kept (fun kept ->
-              map2
-                (fun made words -> ({ Widgets.Aim.kept; made; opened = [] }, words))
-                (option (oneof_list (name "Snake" :: kept)))
+              map
+                (fun words -> ({ Widgets.Aim.kept; made = None; opened = [] }, words))
                 (words_without (List.concat_map mentions kept @ pointing))))
         (fun (reach, words) -> match Widgets.Aim.read reach words with Fresh _ -> true | Change _ | Unsure _ -> false);
+      Test.make ~name:"a follow-up in the widget's chat updates that widget without needing its module name" ~count
+        Gen.(pair (oneof_list pool) (words_without pointing))
+        (fun (module_name, words) ->
+          let widget = name module_name in
+          Widgets.Aim.read { kept = [ widget ]; made = Some widget; opened = [] } words = Change { widget; because = In_chat });
       Test.make ~name:"an ask that names a kept widget, asking for no new one, changes that widget" ~count
         ~print:(fun ((reach : Widgets.Aim.reach), words) -> print_reach reach ^ " / " ^ words)
         Gen.(

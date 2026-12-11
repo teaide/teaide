@@ -4,6 +4,7 @@
 type t =
   | Thinking of string  (** A piece of the model's thinking, as it arrives. *)
   | Text of string  (** A piece of the reply, as it arrives. *)
+  | Message of string  (** The text received so far for a visible assistant message. *)
   | Tool of { name : string; input : Yojson.Safe.t }  (** A tool the model called, its input whole. *)
   | Usage of Llm.usage  (** The tokens one model call took so far, as the provider counts them. *)
   | Stopped of string  (** Why the model stopped: [end_turn], [max_tokens] and so on. *)

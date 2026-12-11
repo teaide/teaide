@@ -225,7 +225,7 @@ module Meter = struct
     metered ~select:(fun cue -> Option.map (fun model -> Model.named model name) (meter.select cue))
       (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
-  let turn meter ?model ~cue ?stable ~system history =
+  let turn meter ?model ~cue ?stable ?control ?action ~system history =
     let model = match model with Some model -> model | None -> Option.value ~default:meter.model (meter.select cue) in
     let opening = Option.fold ~none:"" ~some:(fun stable -> stable ^ "\n\n") stable in
     let conversation =
@@ -248,7 +248,7 @@ module Meter = struct
                         | Error (`Model problem) ->
                             fault := Some problem;
                             Error (`Llm (Llm.Transport "model")))
-                      (Model.turn model ~cue ?stable
+                      (Model.turn model ~cue ?stable ?control ?action
                          ~heard:(fun event -> meter.heard (Streamed event))
                          ~limit
                          ~system:(String.sub system (String.length opening) (String.length system - String.length opening))

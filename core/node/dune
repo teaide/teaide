@@ -1,7 +1,7 @@
 (library
  (name node)
  (public_name teaide.node)
- (libraries protocol integration design apps evidence model yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
+ (libraries protocol integration design apps evidence model sessions yojson lwt lwt.unix unix re digestif.c base64 teagent.scheme teagent.tools))
 
 (rule
  (target release.ml)

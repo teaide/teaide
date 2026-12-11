@@ -362,27 +362,61 @@ homeEditsDecoder =
         (Decode.field "added" (Decode.list startTileDecoder))
 
 type alias ChatRow =
-    { session : SessionRef, title : String, state : ChatState }
+    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String }
 
 chatRowDecoder : Decode.Decoder ChatRow
 chatRowDecoder =
-    Decode.map3
-        (\session title state ->  { session = session, title = title, state = state })
+    Decode.map4
+        (\session title state lastModel ->  { session = session, title = title, state = state, lastModel = lastModel })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
+        (Decode.oneOf [ Decode.field "last_model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+type alias WorkspaceChoice =
+    { path : String, label : String }
+
+workspaceChoiceDecoder : Decode.Decoder WorkspaceChoice
+workspaceChoiceDecoder =
+    Decode.map2
+        (\path label ->  { path = path, label = label })
+        (Decode.field "path" Decode.string)
+        (Decode.field "label" Decode.string)
+
+type alias QueuedChatMessage =
+    { number : Int, text : String }
+
+queuedChatMessageDecoder : Decode.Decoder QueuedChatMessage
+queuedChatMessageDecoder =
+    Decode.map2
+        (\number text ->  { number = number, text = text })
+        (Decode.field "number" Decode.int)
+        (Decode.field "text" Decode.string)
 
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage) }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
-    Decode.map4
-        (\session title state entries ->  { session = session, title = title, state = state, entries = entries })
+    Decode.map5
+        (\session title state entries queued ->  { session = session, title = title, state = state, entries = entries, queued = queued })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
         (Decode.field "entries" (Decode.list chatEntryDecoder))
+        (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
+
+type alias ProjectModels =
+    { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey }
+
+projectModelsDecoder : Decode.Decoder ProjectModels
+projectModelsDecoder =
+    Decode.map4
+        (\defaultLabel defaultChoice profiles anthropicKey ->  { defaultLabel = defaultLabel, defaultChoice = defaultChoice, profiles = profiles, anthropicKey = anthropicKey })
+        (Decode.oneOf [ Decode.field "default_label" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "default_choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
+        (Decode.field "profiles" (Decode.list configuredModelDecoder))
+        (Decode.field "anthropic_key" modelKeyDecoder)
 
 type alias LayoutSheet =
     { name : String, sizes : List SplitSizes, shown : List PaneShown, picks : List StackPick, marks : List ReviewMarks, placed : List ViewPlace, maximized : Maybe FramePane, tiled : Maybe TileTiling, start : Maybe StartScreen, home : Maybe HomeEdits }
@@ -945,6 +979,22 @@ baselineDecoder =
                         Decode.fail ("unknown baseline " ++ tag)
             )
 
+type ProviderAction
+    = ReviewWorkingTree
+
+providerActionDecoder : Decode.Decoder ProviderAction
+providerActionDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "review_working_tree" ->
+                        Decode.succeed ReviewWorkingTree
+
+                    _ ->
+                        Decode.fail ("unknown provider_action " ++ tag)
+            )
+
 type Target
     = InFile { path : String, room : String, anchor : String, head : String, quote : String }
     | OnWidget { widget : WidgetId }
@@ -1118,6 +1168,63 @@ widgetFailureDecoder =
 
                     _ ->
                         Decode.fail ("unknown widget_failure " ++ tag)
+            )
+
+type ConfiguredModel
+    = CodexModel { model : String, effort : String }
+    | ClaudeModel { model : String }
+    | AnthropicModel { model : String }
+    | ReplayModel { script : String }
+
+configuredModelDecoder : Decode.Decoder ConfiguredModel
+configuredModelDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "codex_model" ->
+                        Decode.map2
+                            (\model effort -> CodexModel { model = model, effort = effort })
+                            (Decode.field "model" Decode.string)
+                            (Decode.field "effort" Decode.string)
+
+                    "claude_model" ->
+                        Decode.map
+                            (\model -> ClaudeModel { model = model })
+                            (Decode.field "model" Decode.string)
+
+                    "anthropic_model" ->
+                        Decode.map
+                            (\model -> AnthropicModel { model = model })
+                            (Decode.field "model" Decode.string)
+
+                    "replay_model" ->
+                        Decode.map
+                            (\script -> ReplayModel { script = script })
+                            (Decode.field "script" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown configured_model " ++ tag)
+            )
+
+type ModelKey
+    = KeyAvailable
+    | KeyRequired
+
+modelKeyDecoder : Decode.Decoder ModelKey
+modelKeyDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "key_available" ->
+                        Decode.succeed KeyAvailable
+
+                    "key_required" ->
+                        Decode.succeed KeyRequired
+
+                    _ ->
+                        Decode.fail ("unknown model_key " ++ tag)
             )
 
 type ModelSetup
@@ -2074,9 +2181,35 @@ sessionPinDecoder =
                         Decode.fail ("unknown session_pin " ++ tag)
             )
 
+type ChatDelivery
+    = AfterTurn
+    | SendNow
+    | SendQueued { number : Maybe Int }
+
+chatDeliveryDecoder : Decode.Decoder ChatDelivery
+chatDeliveryDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "after_turn" ->
+                        Decode.succeed AfterTurn
+
+                    "send_now" ->
+                        Decode.succeed SendNow
+
+                    "send_queued" ->
+                        Decode.map
+                            (\number -> SendQueued { number = number })
+                            (Decode.oneOf [ Decode.field "number" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+
+                    _ ->
+                        Decode.fail ("unknown chat_delivery " ++ tag)
+            )
+
 type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
-    | ChatWorking { step : Maybe String }
+    | ChatWorking { step : Maybe String, question : Maybe QuestionId }
     | ChatDone
     | ChatFailed
     | ChatIdle
@@ -2095,9 +2228,10 @@ chatStateDecoder =
                             (Decode.field "options" (Decode.list Decode.string))
 
                     "working" ->
-                        Decode.map
-                            (\step -> ChatWorking { step = step })
+                        Decode.map2
+                            (\step question -> ChatWorking { step = step, question = question })
                             (Decode.oneOf [ Decode.field "step" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                            (Decode.oneOf [ Decode.field "question" (Decode.nullable (Decode.map QuestionId Decode.string)), Decode.succeed Nothing ])
 
                     "done" ->
                         Decode.succeed ChatDone
@@ -2117,7 +2251,10 @@ type ChatEntry
     | ChatAnswered { text : String }
     | ChatSteps { steps : List String }
     | ChatUnanswered { fault : QuestionFault }
-    | ChatMade { widget : WidgetId }
+    | ChatFailedReply { reason : String }
+    | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
+    | ChatEdited { diff : DiffId }
+    | ChatMade { widget : WidgetId, title : Maybe String }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -2145,10 +2282,28 @@ chatEntryDecoder =
                             (\fault -> ChatUnanswered { fault = fault })
                             (Decode.field "fault" questionFaultDecoder)
 
-                    "made" ->
+                    "failed" ->
                         Decode.map
-                            (\widget -> ChatMade { widget = widget })
+                            (\reason -> ChatFailedReply { reason = reason })
+                            (Decode.field "reason" Decode.string)
+
+                    "workspaces" ->
+                        Decode.map3
+                            (\project choices direct -> ChatWorkspaces { project = project, choices = choices, direct = direct })
+                            (Decode.field "project" Decode.string)
+                            (Decode.field "choices" (Decode.list workspaceChoiceDecoder))
+                            (Decode.oneOf [ Decode.field "direct" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+                    "edited" ->
+                        Decode.map
+                            (\diff -> ChatEdited { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "made" ->
+                        Decode.map2
+                            (\widget title -> ChatMade { widget = widget, title = title })
                             (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                            (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
@@ -2498,6 +2653,9 @@ type Problem
     | TurnNotFound { conversation : ConversationId, turn : String }
     | TurnEmpty
     | TurnTooLong { length : Int }
+    | CorrectionRefused { report : String }
+    | QuestionNotRunning { question : QuestionId }
+    | ProviderActionUnavailable { action : ProviderAction }
     | TitleEmpty
     | TitleTooLong { length : Int }
     | ContextRefused { error : Decode.Value }
@@ -2982,6 +3140,21 @@ problemDecoder =
                         Decode.map
                             (\length -> TurnTooLong { length = length })
                             (Decode.field "length" Decode.int)
+
+                    "correction_refused" ->
+                        Decode.map
+                            (\report -> CorrectionRefused { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "question_not_running" ->
+                        Decode.map
+                            (\question -> QuestionNotRunning { question = question })
+                            (Decode.field "question" (Decode.map QuestionId Decode.string))
+
+                    "provider_action_unavailable" ->
+                        Decode.map
+                            (\action -> ProviderActionUnavailable { action = action })
+                            (Decode.field "action" providerActionDecoder)
 
                     "title_empty" ->
                         Decode.succeed TitleEmpty
@@ -4661,6 +4834,29 @@ encodeAccessAnswer value =
             Encode.object [ ( "tag", Encode.string "deny" ) ]
 
 
+encodeProviderAction : ProviderAction -> Encode.Value
+encodeProviderAction value =
+    case value of
+        ReviewWorkingTree ->
+            Encode.object [ ( "tag", Encode.string "review_working_tree" ) ]
+
+
+encodeConfiguredModel : ConfiguredModel -> Encode.Value
+encodeConfiguredModel value =
+    case value of
+        CodexModel fields ->
+            Encode.object [ ( "tag", Encode.string "codex_model" ), ( "model", Encode.string fields.model ), ( "effort", Encode.string fields.effort ) ]
+
+        ClaudeModel fields ->
+            Encode.object [ ( "tag", Encode.string "claude_model" ), ( "model", Encode.string fields.model ) ]
+
+        AnthropicModel fields ->
+            Encode.object [ ( "tag", Encode.string "anthropic_model" ), ( "model", Encode.string fields.model ) ]
+
+        ReplayModel fields ->
+            Encode.object [ ( "tag", Encode.string "replay_model" ), ( "script", Encode.string fields.script ) ]
+
+
 encodeEvidenceScope : EvidenceScope -> Encode.Value
 encodeEvidenceScope value =
     case value of
@@ -4698,6 +4894,19 @@ encodeSessionRef value =
 
         ThreadSession fields ->
             Encode.object [ ( "tag", Encode.string "thread" ), ( "conversation", Encode.string (conversationIdToString fields.conversation) ) ]
+
+
+encodeChatDelivery : ChatDelivery -> Encode.Value
+encodeChatDelivery value =
+    case value of
+        AfterTurn ->
+            Encode.object [ ( "tag", Encode.string "after_turn" ) ]
+
+        SendNow ->
+            Encode.object [ ( "tag", Encode.string "send_now" ) ]
+
+        SendQueued fields ->
+            Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
 
 encodeLayoutFold : LayoutFold -> Encode.Value
@@ -4954,10 +5163,12 @@ type Body
     = GoalCreated { goal : GoalId, text : String }
     | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, title : Maybe String, role : Maybe AgentRole }
     | AgentStep { agent : AgentId, step : Int, description : String }
+    | AgentMessage { agent : AgentId, turn : Int, text : String }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
     | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep, over : Maybe Int }
     | DiffStaged { diff : DiffId, author : Author, claim : String, hunks : List Hunk, unshown : Maybe (List UnshownFile) }
+    | WorkspaceSuggested { goal : GoalId, project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
     | DiffRejected { diff : DiffId }
@@ -5010,6 +5221,7 @@ type Body
     | AgentRuled { agent : AgentId, rules : List RuleApplied }
     | QuestionAsked { question : QuestionId, text : String, items : List ContextItem, conversation : Maybe ConversationId, turn : Maybe String }
     | QuestionStep { question : QuestionId, step : Int, description : String }
+    | QuestionMessage { question : QuestionId, text : String }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
@@ -5046,6 +5258,9 @@ type Body
     | WheelInterjected { goal : GoalId, interjection : InterjectionId, agent : Maybe AgentId, by : Steerer, text : String, source : InterjectionSource }
     | WheelLetIn { interjection : InterjectionId, by : LetInBy }
     | WheelReached { interjection : InterjectionId, agent : AgentId }
+    | ChatQueued { chat : SessionRef, by : Steerer, text : String }
+    | ChatQueueStarted { number : Int }
+    | ChatQueueFinished { number : Int, failure : Maybe String }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
@@ -5098,6 +5313,8 @@ type Command
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
+    | QuestionStop { question : QuestionId }
+    | ChatAction { action : ProviderAction }
     | GoalContinue { goal : GoalId, budget : Int }
     | AgentStop { agent : AgentId }
     | AgentRetry { agent : AgentId }
@@ -5108,7 +5325,10 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
-    | ChatSay { text : String, session : Maybe SessionRef }
+    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery }
+    | ModelSettings { session : Maybe SessionRef }
+    | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
+    | ChatModel { session : SessionRef, choice : Maybe ConfiguredModel }
     | DisplayAttach { surfaces : List Held }
     | DisplayAcks { acks : List Painted }
     | SurfaceVisibility { surface : WidgetId, visibility : Visibility }
@@ -5121,6 +5341,7 @@ type Command
     | PullRule { pull : PullId, ruling : PullRuling }
     | AccessAnswer { access : AccessId, answer : AccessAnswer, note : String }
     | TrustGrant { runs : List String }
+    | TrustReview { session : Maybe SessionRef }
     | EvidenceExport { scope : EvidenceScope }
 
 type Reply
@@ -5141,6 +5362,10 @@ type Reply
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
     | ChatOpened { session : SessionRef }
+    | ModelSettingsRead { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List ProviderAction) }
+    | ModelConfigured { settings : ProjectModels, actions : Maybe (List ProviderAction) }
+    | ChatModelChanged { session : SessionRef, choice : Maybe ConfiguredModel }
+    | ModelSettingsRefused { reason : String }
     | ConversationRecorded { conversation : ConversationId, event : Decode.Value }
     | ArrangementLoaded { sheets : List LayoutSheet, documents : Maybe TabDocuments }
     | LayoutSaved { pack : String, name : String, path : String }
@@ -5187,6 +5412,12 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "step" Decode.int)
                 (Decode.field "description" Decode.string)
+        "agent.message" ->
+            Decode.map3
+                (\agent turn text -> AgentMessage { agent = agent, turn = turn, text = text })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "turn" Decode.int)
+                (Decode.field "text" Decode.string)
         "agent.finished" ->
             Decode.map2
                 (\agent summary -> AgentFinished { agent = agent, summary = summary })
@@ -5218,6 +5449,13 @@ bodyDecoder kind =
                 (Decode.field "claim" Decode.string)
                 (Decode.field "hunks" (Decode.list hunkDecoder))
                 (Decode.oneOf [ Decode.field "unshown" (Decode.nullable (Decode.list unshownFileDecoder)), Decode.succeed Nothing ])
+        "workspace.suggested" ->
+            Decode.map4
+                (\goal project choices direct -> WorkspaceSuggested { goal = goal, project = project, choices = choices, direct = direct })
+                (Decode.field "goal" (Decode.map GoalId Decode.string))
+                (Decode.field "project" Decode.string)
+                (Decode.field "choices" (Decode.list workspaceChoiceDecoder))
+                (Decode.oneOf [ Decode.field "direct" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "diff.accepted" ->
             Decode.map
                 (\diff -> DiffAccepted { diff = diff })
@@ -5526,6 +5764,11 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "step" Decode.int)
                 (Decode.field "description" Decode.string)
+        "question.message" ->
+            Decode.map2
+                (\question text -> QuestionMessage { question = question, text = text })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "text" Decode.string)
         "question.answered" ->
             Decode.map4
                 (\question answer sources tokens -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens })
@@ -5755,6 +5998,21 @@ bodyDecoder kind =
                 (\interjection agent -> WheelReached { interjection = interjection, agent = agent })
                 (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
+        "chat.queued" ->
+            Decode.map3
+                (\chat by text -> ChatQueued { chat = chat, by = by, text = text })
+                (Decode.field "chat" sessionRefDecoder)
+                (Decode.field "by" steererDecoder)
+                (Decode.field "text" Decode.string)
+        "chat.queue_started" ->
+            Decode.map
+                (\number -> ChatQueueStarted { number = number })
+                (Decode.field "number" Decode.int)
+        "chat.queue_finished" ->
+            Decode.map2
+                (\number failure -> ChatQueueFinished { number = number, failure = failure })
+                (Decode.field "number" Decode.int)
+                (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "goal.rewound" ->
             Decode.map2
                 (\goal turn -> GoalRewound { goal = goal, turn = turn })
@@ -5944,6 +6202,27 @@ replyDecoder kind =
             Decode.map
                 (\session -> ChatOpened { session = session })
                 (Decode.field "session" sessionRefDecoder)
+        "model.settings_read" ->
+            Decode.map4
+                (\settings session choice actions -> ModelSettingsRead { settings = settings, session = session, choice = choice, actions = actions })
+                (Decode.field "settings" projectModelsDecoder)
+                (Decode.oneOf [ Decode.field "session" (Decode.nullable sessionRefDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "actions" (Decode.nullable (Decode.list providerActionDecoder)), Decode.succeed Nothing ])
+        "model.configured" ->
+            Decode.map2
+                (\settings actions -> ModelConfigured { settings = settings, actions = actions })
+                (Decode.field "settings" projectModelsDecoder)
+                (Decode.oneOf [ Decode.field "actions" (Decode.nullable (Decode.list providerActionDecoder)), Decode.succeed Nothing ])
+        "chat.model_changed" ->
+            Decode.map2
+                (\session choice -> ChatModelChanged { session = session, choice = choice })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.oneOf [ Decode.field "choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
+        "model.settings_refused" ->
+            Decode.map
+                (\reason -> ModelSettingsRefused { reason = reason })
+                (Decode.field "reason" Decode.string)
         "conversation.recorded" ->
             Decode.map2
                 (\conversation event -> ConversationRecorded { conversation = conversation, event = event })
@@ -6141,6 +6420,16 @@ encodeCommand command =
                 [ ( "kind", Encode.string "goal.stop" )
                 , ( "payload", Encode.object [ ( "goal", Encode.string (goalIdToString payload.goal) ) ] )
                 ]
+        QuestionStop payload ->
+            Encode.object
+                [ ( "kind", Encode.string "question.stop" )
+                , ( "payload", Encode.object [ ( "question", Encode.string (questionIdToString payload.question) ) ] )
+                ]
+        ChatAction payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.action" )
+                , ( "payload", Encode.object [ ( "action", (encodeProviderAction payload.action) ) ] )
+                ]
         GoalContinue payload ->
             Encode.object
                 [ ( "kind", Encode.string "goal.continue" )
@@ -6194,7 +6483,22 @@ encodeCommand command =
         ChatSay payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ) ] )
+                ]
+        ModelSettings payload ->
+            Encode.object
+                [ ( "kind", Encode.string "model.settings" )
+                , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                ]
+        ModelConfigure payload ->
+            Encode.object
+                [ ( "kind", Encode.string "model.configure" )
+                , ( "payload", Encode.object [ ( "choice", (encodeConfiguredModel payload.choice) ), ( "key", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.key)) ) ] )
+                ]
+        ChatModel payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.model" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "choice", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeConfiguredModel present)) payload.choice)) ) ] )
                 ]
         DisplayAttach payload ->
             Encode.object
@@ -6255,6 +6559,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "trust.grant" )
                 , ( "payload", Encode.object [ ( "runs", (Encode.list (\item -> Encode.string item) payload.runs) ) ] )
+                ]
+        TrustReview payload ->
+            Encode.object
+                [ ( "kind", Encode.string "trust.review" )
+                , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
                 ]
         EvidenceExport payload ->
             Encode.object
