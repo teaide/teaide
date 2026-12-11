@@ -20,7 +20,7 @@ let named ~roots name =
   in
   let same candidate = Re.execp pattern (Sessions.Words.lowered candidate) in
   let called path =
-    same (Filename.basename path) || Option.fold ~none:false ~some:(fun url -> same (Filename.basename (Projects.Filing.clone_folder ~projects:"/" url))) (remote path)
+    same (Filename.basename path) || Option.fold ~none:false ~some:(fun url -> same (Filename.basename (Projects.Lookup.clone_folder ~projects:"/" url))) (remote path)
   in
   let folder path =
     match Unix.lstat path with

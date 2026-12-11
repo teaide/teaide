@@ -108,10 +108,15 @@ let waiting t ~project =
     (fun chat ->
       match (filing t chat, held t chat) with
       | Some (Filing_kept | Filing_arrived _), Some message -> Some (chat, message)
-      | Some (Filing_unfiled | Filing_left _ | Filing_kept | Filing_arrived _), _ | None, _ -> None)
+      | Some (Filing_left _ | Filing_kept | Filing_arrived _), _ | None, _ -> None)
     (List.sort_uniq compare (List.filter_map (function Held { chat; _ } when chat.project = project -> Some chat | _ -> None) t))
+
+let moved chat ~into arrived held =
+  let there = { chat with project = into } in
+  Option.fold ~none:[] ~some:(fun message -> [ Held { chat = there; message } ]) held
+  @ [ Filed { chat = there; filing = arrived }; Filed { chat; filing = Filing_left { into } } ]
 
 let returnable t chat =
   match filing t chat with
   | Some (Filing_arrived { from; from_kind = General_project; by = Moved_by_model }) -> Some from
-  | Some (Filing_arrived _ | Filing_kept | Filing_unfiled | Filing_left _) | None -> None
+  | Some (Filing_arrived _ | Filing_kept | Filing_left _) | None -> None

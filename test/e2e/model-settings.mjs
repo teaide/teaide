@@ -107,7 +107,6 @@ git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "comm
 const question = "Where is the settings test?";
 for (const profile of ["first", "second"]) {
   writeFileSync(join(project, profile + ".json"), JSON.stringify({
-    filings: [{ words: question, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }],
     questions: [{
       question,
       turns: [
@@ -208,7 +207,7 @@ try {
   assert.equal(await homeDraft.inputValue(), "Keep the Home draft.");
 
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   const draft = page.locator("#ch-say");
   await draft.fill(question);
   await draft.press("Enter");
@@ -217,7 +216,7 @@ try {
   await shoot(page, "blocked-1440");
   const unconfigured = await view(390);
   await unconfigured.locator('.hs-tray [data-dock="view:threads"]').click();
-  await unconfigured.locator("[data-chat-new]").click();
+  await newChatHere(unconfigured);
   await unconfigured.locator("#ch-say-phone").fill(question);
   await unconfigured.locator("#ch-say-phone").press("Enter");
   await unconfigured.getByRole("alert", { name: "No model yet" }).waitFor();
@@ -252,11 +251,11 @@ try {
   await picker.getByRole("button", { name: "Project model settings" }).click();
   await saveReplay(page, "second.json");
 
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await draft.fill(question);
   await draft.press("Enter");
   await page.getByText("Reply from second Replay.", { exact: true }).first().waitFor();
-  const chats = page.locator('.ch-row[data-chat^="thread:"]');
+  const chats = page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: new RegExp("^" + basename(project) + "$") }) }).locator('.ch-row[data-chat^="thread:"]');
   assert.equal(await chats.count(), 2);
   await chats.last().click();
   await waitForValue(page, "#ch-say", "Keep the first chat draft.");
@@ -486,14 +485,12 @@ try {
   await newChatHere(page);
   await draft.fill("Пожалуйста, открой sqlgg в отдельном worktree.");
   await draft.press("Enter");
-  await conversation.getByText(/Waiting for the model to plan the request/).waitFor();
   await conversation.getByText("Проверяю, какой worktree открыть.", { exact: true }).waitFor();
   const clarification = conversation.getByRole("region", { name: "Decision" });
   await clarification.getByText("Открыть существующий worktree или создать новый?").waitFor();
   assert.deepEqual(await clarification.getByRole("button").allTextContents(), ["Открыть существующий", "Создать новый"]);
   assert.doesNotMatch(await conversation.innerText(), /"target"|The project's code/);
   await clarification.getByRole("button", { name: "Открыть существующий", exact: true }).click();
-  await conversation.getByText(/Waiting for the model to apply your instructions/).waitFor();
   await conversation.getByText("Выбери существующий worktree в Projects.", { exact: true }).waitFor();
   assert.doesNotMatch(await conversation.innerText(), /"target"|Writing the widget/);
   assert.deepEqual(errors, []);

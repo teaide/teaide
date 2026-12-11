@@ -8,16 +8,21 @@ val of_events : Protocol.event list -> Chat.Conversation.t list -> t
 val rows : t -> Protocol.chat_row list
 
 (** Where a picked thread's later words go (docs/home.md, Chats). *)
-type destination = Navigation  (** They open a project: a turn of its own, never a follow-up. *) | Within of within
+type destination =
+  | Steer of Protocol.goal_id  (** The thread's work that is still going: the words go to it. *)
+  | Answer  (** Nothing going: one model turn reads them, answers, and starts work or moves the chat when it chooses. *)
 
-(** Where words that stay in the thread go. *)
-and within =
-  | Follow_up of Protocol.goal_id  (** The thread's last work that is not a navigation, unless the person stopped it. *)
-  | Answer  (** A question with nothing to follow up: the thread answers it. *)
-  | Fresh  (** Work with nothing to follow up: a new goal the thread owns. *)
+val destination : t -> Protocol.conversation_id -> destination
+val continued : t -> Protocol.conversation_id -> Protocol.goal_id option
 
-val destination : t -> Protocol.conversation_id -> delivery:Protocol.chat_delivery option -> Sessions.Words.t -> string -> destination
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
+
+(** One line of a thread's ended goals that a move carries into the project the chat goes to. *)
+type told = Told_words of string | Told_acted of Protocol.chat_action | Told_answer of string
+
+val told : t -> Protocol.conversation_id -> told list
+
+val opened : t -> Protocol.goal_id -> (Protocol.conversation_id * string) option
 
 module Delivery : sig
   type phase = Pending | Dispatching | Failed of { at : float; reason : string }

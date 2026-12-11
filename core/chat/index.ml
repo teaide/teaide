@@ -23,7 +23,7 @@ let build conversations =
                   (fun (turn : Conversation.turn) ->
                     match turn.turn with
                     | Said { text; _ } | Answered { text; _ } -> text
-                    | Unanswered _ -> "")
+                    | Unanswered _ | Moved _ | Acted _ -> "")
                   conversation.turns));
       })
     conversations

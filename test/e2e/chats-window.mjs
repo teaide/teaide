@@ -1,11 +1,11 @@
 // Chats across projects, step 3: one window. The page of one project's core (alpha) lists General and every opened
-// project (beta, gamma) with their chats; a general question asked from New chat is filed into General and answered by
+// project (beta, gamma) with their chats; a general question asked from New chat starts in General and is answered by
 // General's core in the same page; a chat started in beta is answered by beta's core in the same page, and a follow-up
 // sent from this page is answered there too. The page never leaves its address. Replay only, scratch home.
 // Usage: node chats-window.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
@@ -35,7 +35,6 @@ const followUp = "And who wrote it?";
 const followAnswer = "Beta's fixture wrote it.";
 const replay = join(scratch, "replay.json");
 writeFileSync(replay, JSON.stringify({
-  filings: [{ words: general, turns: [{ reply: ["```json", JSON.stringify({ chat: "general" }), "```"] }] }],
   questions: [
     { question: general, turns: [{ reply: generalAnswer }, { reply: generalAnswer }, { reply: generalAnswer }] },
     { question: asked, turns: [{ reply: askedAnswer }, { reply: askedAnswer }, { reply: askedAnswer }] },
@@ -121,7 +120,7 @@ try {
   await phone.locator(".ch-thread").getByText(followAnswer).waitFor({ timeout: 20000 });
   check("on a phone a chat of another project opens with its answers", true);
   if (screenshots) await phone.screenshot({ path: join(screenshots, "window-beta-390.png") });
-  const journal = (folder) => readFileSync(join(folder, ".teaide/chat/journal.jsonl"), "utf8");
+  const journal = (folder) => existsSync(join(folder, ".teaide/chat/journal.jsonl")) ? readFileSync(join(folder, ".teaide/chat/journal.jsonl"), "utf8") : "";
   check(
     "each answer is kept by the core of its chat's project, not by the window's",
     journal(join(home, "launcher")).includes(generalAnswer) && journal(beta).includes(followAnswer) && !journal(alpha).includes(generalAnswer) && !journal(alpha).includes(followAnswer),

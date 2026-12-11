@@ -196,6 +196,7 @@ let () =
                 Printf.eprintf "teaide: cannot open the conversations, %s: %s\n" path report;
                 exit 1
           in
+
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
           in
@@ -412,25 +413,27 @@ let () =
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), reading -> (
-                let started () = Lwt.bind (Converse.started converse ~by ~context:items conversation text) (function Ok _ -> opened session | Error problem -> refused problem) in
-                match Converse.destination converse conversation ~delivery reading text with
-                | Navigation -> started ()
-                | Within within -> (
-                    let steering =
-                      match (delivery, reading) with
-                      | (None | Some Protocol.Send_now), (Question _ | Follow _) -> Converse.steer converse ~author:owner conversation text
-                      | Some (After_turn | Send_queued _), _ | (None | Some Send_now), (Setting _ | Addressed _) -> None
-                    in
-                    match (steering, within) with
-                    | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                    | None, Follow_up (Goal_id key as goal) -> (
-                        match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
-                        | Error problem -> refused problem
-                        | Ok (Questioned { question; _ }) ->
-                            answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
-                        | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _) -> opened session)
-                    | None, Answer -> answered (Converse.reply converse ~author:owner ~context conversation text)
-                    | None, Fresh -> started ()))
+                let steering () =
+                  match delivery with
+                  | None | Some Protocol.Send_now -> Converse.steer converse ~author:owner conversation text
+                  | Some (After_turn | Send_queued _) -> None
+                in
+                match Converse.destination converse conversation with
+                | Steer goal -> (
+                    match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
+                    | Error problem -> refused problem
+                    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _ | Elsewhere _ | Questioned _) -> opened session)
+                | Answer -> (
+                  match steering () with
+                  | Some sent -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
+                  | None -> (
+                    match (Result.map Model.chat_transport (Model.read_for ~project:root_dir (Some session)), reading, Self.Summoning.opening_project text) with
+                    | Ok Native, (Setting _ | Addressed _ | Follow _), opening | Ok Native, Question _, (Some _ as opening) ->
+                        let kind = Option.fold ~none:Projects.Lookup.Same_work ~some:(fun _ -> Projects.Lookup.New_work) opening in
+                        Lwt.bind (Converse.worked converse ~by { thread = conversation; kind; asked = { text; attachments } }) (function
+                          | Ok () -> opened session
+                          | Error problem -> refused problem)
+                    | Ok Native, Question _, None | (Ok Hosted | Error _), _, _ -> answered (Converse.reply converse ~author:owner ~context conversation text))))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
@@ -534,6 +537,17 @@ let () =
                     reply (Protocol.Chat_opened { session = chat }))
             | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~reply
           in
+          let released ~by ~reply session (held : Projects.Places.message) =
+            send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~attachments:held.attachments ~reply:(function
+              | Protocol.Problem { problem } as refused ->
+                  Lwt.bind
+                    (Converse.unstarted converse session held
+                       (match problem with
+                       | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
+                       | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)))
+                    (fun () -> reply refused)
+              | answered -> reply answered)
+          in
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
@@ -553,21 +567,13 @@ let () =
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
                 (fun ~by ~text ~place ~attachments:uploads ~reply ->
-                  let fileable =
-                    match place with
-                    | Protocol.New_in_project _ -> Ok ()
-                    | New_unfiled -> Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Result.map ignore (Model.read ~project:root_dir))
-                  in
-                  match Result.bind fileable (fun () -> Result.bind (uploaded uploads) (fun attachments -> Converse.opened converse ~author:owner ~attachments text)) with
+                  match uploaded uploads with
                   | Error problem -> reply (Protocol.Problem { problem })
-                  | Ok conversation ->
-                      Lwt.async (fun () ->
-                          Lwt.bind (Converse.settled converse conversation place text) (function
-                            | Error problem -> reply (Protocol.Problem { problem })
-                            | Ok () ->
-                                Converse.release converse (fun session (held : Projects.Places.message) ->
-                                    send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~reply ~attachments:held.attachments)));
-                      reply (Protocol.Chat_opened { session = Thread_session { conversation } }));
+                  | Ok attachments ->
+                      Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
+                        | Error problem -> reply (Protocol.Problem { problem })
+                        | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                        | Ok (_, Here) -> Converse.release converse (released ~by ~reply)));
               chat_place =
                 (fun ~session ~change ~reply ->
                   Lwt.bind (Converse.placed converse session change) (function
@@ -586,7 +592,7 @@ let () =
                   Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_goal agents goal));
               question_stop =
                 (fun ~question ~reply ->
-                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Agents.stop_question agents question));
+                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.stopped converse question));
               goal_continue =
                 (fun ~goal ~budget ~reply ->
                   Result.fold ~ok:Lwt.return
@@ -699,7 +705,7 @@ let () =
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;
-                    relay = Relay.opened ~reach:(Converse.reach converse) ~connect:Relay.wire;
+                    relay = Relay.opened ~reach:(Converse.reach converse) ~ready:(Converse.readied converse) ~connect:Relay.wire;
                     display;
                     layouts;
                     team;
@@ -736,12 +742,11 @@ let () =
                  Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () ->
-                     Converse.watch converse ~owner ~arrived:(fun session (message : Projects.Places.message) ->
-                         let held = Team.Door.owner door in
-                         send_chat
-                           ~by:{ Protocol.person = Team.Handle.to_string held.profile.handle; name = held.profile.name }
-                           ~text:message.text ~session:(Some session) ~delivery:None
-                           ~reply:(fun _ -> Lwt.return_unit) ~attachments:message.attachments));
+                     let person = Team.Door.owner door in
+                     let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
+                     Agents.wire agents ~move:(Converse.handed converse) ~work:(fun working ->
+                         Lwt.map (Result.map_error (fun problem -> Yojson.Safe.to_string (Protocol.problem_to_json problem))) (Converse.worked converse ~by working));
+                     Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);

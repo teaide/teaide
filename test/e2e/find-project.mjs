@@ -1,10 +1,10 @@
 // Opening a project by its name: the model looks for it with the Node tools and opens or clones it in this window, and
 // the thread shows each lookup as one line. One match opens; two make the model ask which; a project only on a remote
 // is cloned after the person allows it; with nothing found the model asks in words, and a vague answer ("somewhere in
-// Home") sends it looking again. Words that open a project never file the chat: from New chat it stays in General, whose
-// core runs it with the chat's model, and the model's words are the only confirmation. The replay matches words in any
-// case and order. There is no folder field. Replay only, a scratch home: every lookup stays inside it and the remote
-// search answers from a stub file.
+// Home") sends it looking again. New chat starts in General, whose core runs the words with the chat's model; once the
+// project opens, the fresh chat moves into it with its lines, and one that opened nothing stays in General. The replay
+// matches words in any case and order. There is no folder field. Replay only, a scratch home: every lookup stays inside
+// it and the remote search answers from a stub file.
 // Usage: node find-project.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -156,12 +156,14 @@ try {
     await message.press("Enter");
     await thread.getByText(words, { exact: true }).waitFor();
   };
-  const plain = async () => {
+  const plain = async (where = "General") => {
+    if (where !== "General") await thread.getByText(`This is about ${where}, so the chat is now in ${where} and runs in its main folder.`, { exact: true }).waitFor({ timeout: 30000 });
+    await page.locator(".ch-title .ch-workspace").filter({ hasText: new RegExp("^" + where) }).waitFor({ timeout: 30000 });
     for (const summary of await thread.locator("details.ch-steps:not([open]) > summary").all()) await summary.click();
     const text = await thread.innerText();
-    assert.doesNotMatch(text, /could not ask the model|Workspace not found|Enter its folder|is open in this window/);
+    assert.doesNotMatch(text, /could not ask the model|Finding where|Workspace not found|Enter its folder|is open in this window|New chat in|Stay in/);
     assert.equal(await page.locator(".ch-trust").count(), 0);
-    assert.match(await page.locator(".ch-title .ch-workspace").innerText(), /^General/);
+    assert.match(await page.locator(".ch-title .ch-workspace").innerText(), new RegExp("^" + where));
     assert.equal(await page.locator('input[placeholder="/path/to/project"]').count(), 0);
     assert.equal(await page.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
     return text;
@@ -169,20 +171,21 @@ try {
   const decision = thread.locator(".ch-decision");
 
   await start(cases.one);
-  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
-  let text = await plain();
+  let text = await plain("sqlgg");
   assert.match(text, /Searched .* for sqlgg — found .*Work\/sqlgg/);
   assert.match(text, /Opened sqlgg/);
   assert.match(text, /sqlgg is open\./);
+  assert.match(text, /Moved to sqlgg/);
   await page.locator(".ch-list section h2 strong").filter({ hasText: /^sqlgg$/ }).waitFor({ timeout: 20000 });
-  await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^General$/ }) }).locator("[data-chat]").filter({ hasText: cases.one }).waitFor();
+  await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^sqlgg$/ }) }).locator("[data-chat]").filter({ hasText: cases.one }).waitFor();
+  assert.equal(await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^General$/ }) }).locator("[data-chat]").filter({ hasText: cases.one }).count(), 0);
   await shoot("one");
-  console.log("One match: the search line, then sqlgg opens in this window; the chat stays in General and the model's words are the only confirmation.");
+  console.log("One match: the search line, then sqlgg opens in this window and the fresh chat moves into it with its lines.");
 
   for (const words of ["Открой проект sqlgg", "sqlgg проект открой"]) {
     await start(words);
+    await plain("sqlgg");
     await thread.getByText("sqlgg открыт.", { exact: true }).waitFor({ timeout: 30000 });
-    await plain();
   }
   console.log("The replay finds a recording whatever the case and the order of the words.");
 
@@ -192,8 +195,7 @@ try {
   assert.equal(await decision.getByRole("button").count(), 2);
   await shoot("two");
   await decision.getByRole("button", { name: workTwin, exact: true }).click();
-  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
-  text = await plain();
+  text = await plain("twin");
   assert.match(text, /found .*Code\/twin, .*Work\/twin/);
   assert.match(text, /Opened twin/);
   console.log("Two matches: the model asks which, and the chosen one opens.");
@@ -205,8 +207,7 @@ try {
   assert.match(await decision.innerText(), /Clone .*cloneme\.git into .*Work\/cloneme\?/);
   await shoot("remote");
   await decision.getByRole("button", { name: /^Clone to / }).click();
-  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
-  text = await plain();
+  text = await plain("cloneme");
   assert.match(text, /Cloned .*cloneme\.git — .*Work\/cloneme/);
   assert.match(text, /Opened cloneme/);
   assert.equal(execFileSync("git", ["-C", join(home, "Work", "cloneme"), "log", "--format=%s"], { encoding: "utf8" }).trim(), "Fixture");
@@ -229,8 +230,7 @@ try {
   assert.match(await decision.innerText(), /Where is it\?/);
   await message.fill("примерно где-то в Home");
   await message.press("Enter");
-  await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
-  text = await plain();
+  text = await plain("hidden");
   assert.match(text, /примерно где-то в Home/);
   assert.match(text, /Where is it\?/);
   assert.match(text, /Searched .*Home for hidden — found .*Home\/old\/clients\/2019\/hidden/);
@@ -246,7 +246,7 @@ try {
   assert.deepEqual(opened.sort(), [sqlgg, sqlgg, sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
   const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action.tag === "looked" ? [...event.payload.action.within, ...event.payload.action.found] : []));
   assert.ok(reached.length > 0 && reached.every((path) => path === home || path.startsWith(home + "/")), JSON.stringify(reached));
-  console.log("Words that open a project are never filed: New chat keeps them in General, whose core runs them with the chat's model, and every lookup stayed inside the scratch home.");
+  console.log("Words that open a project run on General's core with the chat's model, and every lookup stayed inside the scratch home.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}

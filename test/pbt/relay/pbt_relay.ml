@@ -58,7 +58,7 @@ let routed =
           | project -> Error (Protocol.Relay_refused { project; report = "unknown" }))
       in
       let relay =
-        Relay.opened ~reach ~connect
+        Relay.opened ~reach ~ready:(fun _ -> Lwt.return_unit) ~connect
           ~here:(fun command ->
             here := command :: !here;
             Lwt.return_unit)
@@ -116,7 +116,7 @@ let answered =
           }
       in
       let relay =
-        Relay.opened
+        Relay.opened ~ready:(fun _ -> Lwt.return_unit)
           ~reach:(fun project -> Lwt.return_ok (Projects.Core.There (core project)))
           ~connect
           ~here:(fun _ -> Lwt.return_unit)

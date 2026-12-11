@@ -1381,11 +1381,6 @@ update msg model =
                     in
                     ( { model | chats = chats }, send (Chats.routed chats (Protocol.ModelSettings { session = Just chat.session })) )
 
-                Chats.StartedFrom folder ->
-                    ( { model | chats = Chats.startedFrom folder model.chats }, focus "ch-say" )
-
-                Chats.Stayed ->
-                    ( { model | chats = Chats.stayed model.chats }, focus "ch-say" )
 
                 Chats.TogglePanel ->
                     ( { model | chats = Chats.togglePanel model.chats }, Cmd.none )
@@ -2164,7 +2159,7 @@ update msg model =
                             else
                                 case Decode.decodeValue (Decode.oneOf [ Decode.at [ "project", "path" ] Decode.string, Decode.field "path" Decode.string ]) answered.result of
                                     Ok folder ->
-                                        ( { next | chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceOpened folder) next.chats }, Cmd.none )
+                                        ( { next | chats = Chats.landed folder next.chats }, focus "ch-say" )
 
                                     Err _ ->
                                         ( { next | chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem "TeaIDE could not open this workspace.") next.chats }, Cmd.none )

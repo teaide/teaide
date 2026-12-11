@@ -45,7 +45,7 @@ const draft = "Keep the source chat draft";
 const editRequest = "Add a greeting helper to lib/greet.ml";
 const replay = join(source, ".teaide", "replay.json");
 const sessions = JSON.parse(readFileSync(new URL("../../demo/agents/sessions.json", import.meta.url), "utf8"));
-const filed = (words) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project: source }), "```"] }] });
+
 const program = (said, lines, imports = ["Node"]) => [
   said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "",
   "main : Task String String", "main =", ...lines, "```",
@@ -58,7 +58,7 @@ const openUnregistered = "открой проект unregistered";
 const openMissing = "открой проект puppetx";
 const missing = "I didn't find puppetx on this computer. Where is it? A folder or a link works.";
 writeFileSync(replay, JSON.stringify({
-  filings: [filed(request), filed(editRequest)],
+
   goals: [{
     goal: request,
     planner: [{
@@ -112,39 +112,31 @@ try {
   assert.equal(await page.locator(".ch-composer").getByRole("button", { name: "Send", exact: true }).count(), 0);
   assert.equal(await page.locator(".ch-thread .ch-live button").count(), 0);
   await message.fill(draft);
-  const opened = page.locator(".ch-thread [data-opened]");
-  await opened.waitFor({ timeout: 30000 });
+  const thread = page.locator(".ch-thread");
+  await thread.getByText("This is about destination, so the chat is now in destination and runs in its main folder.", { exact: true }).waitFor({ timeout: 30000 });
+  await page.locator(".ch-title .ch-workspace").filter({ hasText: /^destination/ }).waitFor({ timeout: 30000 });
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
-  assert.match(await page.locator(".ch-thread").innerText(), /Opened destination/);
-  assert.match(await page.locator(".ch-thread").innerText(), /destination is open\./);
-  assert.doesNotMatch(await page.locator(".ch-thread").innerText(), /is open in this window/);
+  const moved = await thread.innerText();
+  assert.match(moved, /Checking the local workspace registry\./);
+  assert.match(moved, /Opened destination/);
+  assert.match(moved, /destination is open\./);
+  assert.match(moved, /Moved to destination/);
+  assert.doesNotMatch(moved, /is open in this window|New chat in|Stay in|Finding where/);
+  assert.equal(await page.getByRole("button", { name: "Back to chat", exact: true }).count(), 0);
   assert.equal(await message.inputValue(), draft);
   assert.equal(await page.locator(".ch-list section h2 strong").filter({ hasText: /^destination$/ }).count(), 1);
+  await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^destination$/ }) }).locator("[data-chat]").filter({ hasText: request }).waitFor();
   if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-opened-1440.png") });
-  await opened.getByRole("button", { name: "New chat in destination", exact: true }).click();
-  assert.equal(await message.inputValue(), "");
-  await page.locator(".ch-thread").getByText(/Opened destination/).waitFor();
-  assert.match(await page.locator(".ch-title .ch-workspace").innerText(), /destination/);
-  assert.equal(await page.getByRole("button", { name: "Back to chat", exact: true }).count(), 1);
-  if (screenshots) await page.screenshot({ path: join(screenshots, "workspace-open-1440.png") });
-  await page.getByRole("button", { name: "Back to chat", exact: true }).click();
-  await message.waitFor();
-  assert.equal(await message.inputValue(), draft);
-  assert.equal(new URL(page.url()).origin, sourceUrl.origin);
-  const events = readFileSync(join(source, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const general = join(env.TEAIDE_HOME, "launcher");
+  const events = logged(general);
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
   assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action.tag === "looked" && event.payload.action.found.includes(target)));
   assert.equal(events.some(event => event.kind === "widget.made"), false);
-  console.log("A registered project opens in this window's list and Back restores the source chat and draft.");
+  assert.equal(logged(source).filter(event => event.kind === "goal.created").length, 0);
+  console.log("New chat starts in General; once the registered project opens, the fresh chat moves into it with its lines and keeps its draft.");
 
-  await page.locator("[data-chat-new]").click();
-  await message.fill(request);
-  await message.press("Enter");
-  await page.locator(".ch-thread [data-opened]").waitFor({ timeout: 30000 });
-  await page.locator(".ch-thread [data-opened]").getByRole("button", { name: /^Stay in / }).click();
-  assert.equal(await page.locator(".ch-thread [data-opened]").count(), 0);
-
-  await page.locator("[data-chat-new]").click();
+  await page.getByRole("button", { name: "New chat in source", exact: true }).click();
   await message.fill(editRequest);
   await message.press("Enter");
   const patch = page.locator('.ch-edit[data-file="lib/greet.ml"]');
@@ -177,7 +169,7 @@ try {
     await phone.close();
   }
   console.log("A staged agent edit opens inline and in Review. Back restores the expanded diff and draft.");
-  const group = page.locator(".ch-list section").filter({ hasText: request }).first();
+  const group = page.locator(".ch-list section").filter({ hasText: editRequest }).first();
   assert.equal(await group.locator("h2 strong").innerText(), "source");
   await page.locator("[data-chat-new]").click();
   await message.fill(request);
@@ -185,22 +177,31 @@ try {
   await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).click();
   await page.locator(".ch-thread").getByText("Request stopped.", { exact: true }).waitFor();
 
-  await message.fill(openDirect);
-  await message.press("Enter");
-  await page.locator(".ch-thread [data-opened]").waitFor({ timeout: 30000 });
-  await page.locator(".ch-thread").getByText(openDirect, { exact: true }).waitFor();
-  await message.fill(openUnregistered);
-  await message.press("Enter");
-  await page.locator(".ch-thread").getByText(/Opened unregistered/).waitFor({ timeout: 30000 });
-  await page.locator(".ch-list section h2 strong").filter({ hasText: /^unregistered$/ }).waitFor({ timeout: 20000 });
-  assert.equal(new URL(page.url()).origin, sourceUrl.origin);
-  await page.locator(".ch-thread").getByText(openUnregistered, { exact: true }).waitFor();
+  const back = page.getByRole("button", { name: "Back to chat", exact: true });
+  const openedFrom = async (words, name) => {
+    await message.fill(words);
+    await message.press("Enter");
+    await back.waitFor({ timeout: 30000 });
+    await page.locator(".ch-title .ch-workspace").filter({ hasText: new RegExp("^" + name) }).waitFor();
+    await thread.getByText("Opened " + name + ". Ask a question about this workspace or start work here.", { exact: true }).waitFor();
+    assert.equal(await message.inputValue(), "");
+    assert.equal(await page.locator(".ch-list section h2 strong").filter({ hasText: new RegExp("^" + name + "$") }).count(), 1);
+    if (screenshots && name === "destination") await page.screenshot({ path: join(screenshots, "workspace-open-1440.png") });
+    await back.click();
+    await thread.getByText(words, { exact: true }).waitFor();
+    await page.locator(".ch-title .ch-workspace").filter({ hasText: /^General/ }).waitFor();
+    assert.match(await thread.innerText(), new RegExp("Opened " + name));
+    assert.equal(new URL(page.url()).origin, sourceUrl.origin);
+  };
+  await openedFrom(openDirect, "destination");
+  await openedFrom(openUnregistered, "unregistered");
+  console.log("A chat with history stays where it is: the opened project gets a new chat in this window, and Back to chat returns.");
   await message.fill(openMissing);
   await message.press("Enter");
   await page.locator(".ch-thread .ch-decision").getByText(missing, { exact: true }).waitFor({ timeout: 30000 });
   assert.equal(await page.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
   assert.equal(await page.locator(".ch-thread").getByText("Workspace not found", { exact: true }).count(), 0);
-  const directEvents = readFileSync(join(source, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
+  const directEvents = logged(general);
   for (const [text, opened] of [[openDirect, target], [openUnregistered, unregistered], [openMissing, null]]) {
     const goal = directEvents.find(event => event.kind === "goal.created" && event.payload.text === text)?.payload.goal;
     assert.ok(goal);

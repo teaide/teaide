@@ -15,6 +15,7 @@ type Kind
     | Ran
     | Edited
     | Opened
+    | Moved
     | WebSearched
     | WebRead
 
@@ -52,6 +53,9 @@ phrase kind =
 
         Opened ->
             { verb = "Opened", said = "opened", one = "project", many = "projects" }
+
+        Moved ->
+            { verb = "Moved", said = "moved", one = "chat", many = "chats" }
 
         WebSearched ->
             { verb = "Searched the web", said = "searched the web", one = "time", many = "times" }

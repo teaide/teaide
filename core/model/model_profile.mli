@@ -1,4 +1,7 @@
 val project_file : string -> string
+val local_file : project:string -> string -> string
+val read : string -> Yojson.Safe.t option
+val write : string -> string -> (unit, string) result
 val anthropic_key : project:string -> string option
 val settings : project:string -> Protocol.project_models
 val managed : project:string -> Yojson.Safe.t list option

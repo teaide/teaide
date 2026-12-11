@@ -53,6 +53,22 @@ val answering :
 (** Where a goal's or a question's agents work: the core's own folder, or the checkout of its project a chat runs in. *)
 type where = Core_folder | Checkout of Projects.Checkout.t
 
+(** A model's move of its chat into a project, and the words its turn goes on with there. *)
+type moving = {
+  thread : Protocol.conversation_id;
+  into : Projects.Lookup.destination;
+  handed : Projects.Places.message;
+  taken : string option;  (** The thread's turn a question answers; the project answers it again. *)
+}
+
+(** Where a move left the chat: in the project named, or already there. *)
+type moved_chat = Moved_into of string | Already_in of string
+
+(** A chat's turn that starts work on the person's words. *)
+type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
+
+val wire : t -> move:(moving -> (moved_chat, string) result Lwt.t) -> work:(working -> (unit, string) result Lwt.t) -> unit
+
 val start :
   t -> where:where -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
 

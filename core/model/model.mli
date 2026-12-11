@@ -12,10 +12,11 @@ type cue =
   | Asking of { question : string }  (** A read-only question about the project. *)
   | Arranging of { words : string }  (** A change of the person's arrangement of TeaIDE, in their words. *)
   | Resolving of { words : string }  (** What the person's words name, against a slice of the self map. *)
-  | Filing of { words : string }  (** Where a new chat belongs, by the person's first message. *)
   | Critiquing of { subject : string }  (** A design critic apart from the author, on what it is shown: [subject] names the work and the question. *)
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
+
+val adopted : from:string -> into:string -> (unit, string) result
 val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of Protocol.model_setup ]) result
 val carry : from:string -> into:string -> Protocol.session_ref -> (unit, string) result
 val key_state : project:string -> Protocol.model_key
