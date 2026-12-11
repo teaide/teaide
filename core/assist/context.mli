@@ -47,4 +47,7 @@ val capped : (item * string) list -> resolved list
 val paths : resolved list -> string list
 val prompt : resolved list -> string
 val to_protocol : resolved -> Protocol.context_item
+
+(** The files among the items, in their order. *)
+val attachments : Protocol.context_item list -> Protocol.chat_attachment list
 val json_of_error : error -> Yojson.Safe.t

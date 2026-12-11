@@ -181,7 +181,7 @@ let host hub ~project ~room =
   let looked tool arguments =
     let scope = Projects.Scope.of_environment () in
     let refused code path = Lwt.return_error (Control.failure code [ ("path", `String path) ]) in
-    match Projects.Lookup.read scope ~projects:(Projects.Filing.projects_folder ()) ~tool arguments with
+    match Projects.Lookup.read scope ~projects:(Projects.Lookup.projects ()) ~tool arguments with
     | Error (Missing key) -> Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])
     | Error (Outside path) -> refused "outside_search_roots" path
     | Error (Not_a_folder path) -> refused "not_a_folder" path
@@ -281,6 +281,7 @@ let host hub ~project ~room =
     | Ok (Open place) -> open_folder (Projects.Scope.path place)
     | Ok (Clone { url; into }) -> cloned url (Projects.Scope.path into)
     | Ok (Ask _) -> Lwt.return_error (Control.failure "only_agents_ask" [ ("fix", `String "an agent's call asks the person in its chat") ])
+    | Ok (Move _) -> Lwt.return_error (Control.failure "only_agents_move" [ ("fix", `String "an agent's call moves the chat it works for") ])
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     [
@@ -418,6 +419,11 @@ let host hub ~project ~room =
         Reads [ ("question", "The question, in the person's language.") ] [ "question" ] (looked "ask_person");
       tool "open_project" "Opens a folder on this computer as a project in this window: its chats join the list."
         Changes [ ("path", "The folder; ~ is the home folder.") ] [ "path" ] (looked "open_project");
+      tool "move_chat"
+        "Moves the chat you work for into a project, when the person's request is about that project's files: the chat is listed there from now on, and the request goes on in that project's checkout in a turn of its own. Use it once, before you work on the files; do nothing more after it. A general question needs no project: answer it and do not move the chat."
+        Changes
+        [ ("project", "A project TeaIDE lists, by its name, or its folder; ~ is the home folder. Find or open it first when TeaIDE does not list it.") ]
+        [ "project" ] (looked "move_chat");
       tool "clone_project"
         "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
         Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");

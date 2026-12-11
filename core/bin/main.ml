@@ -92,7 +92,11 @@ let () =
                 (List.length mend.lines) (match mend.lines with [ _ ] -> "line" | _ -> "lines") mend.backup;
               ignore (Log.append log ~session (Log_repaired { backup = mend.backup; lines = mend.lines })))
             (Log.mended log);
-          Result.iter_error (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report) (Trust.preset ~project);
+          Result.iter_error
+            (fun (`Trust (Trust.Unwritable { path; report })) -> Printf.eprintf "teaide: the trust is not saved, %s: %s\n%!" path report)
+            (match Projects.Project.of_folder ~general:(Node.Home.general (Node.Home.resolve ())) project with
+            | Ok (General _) -> Trust.grant ~project
+            | Ok (Repository _ | Folder _) | Error (`Project _) -> Trust.preset ~project);
           let adopted () =
             match Toolchain.adopt project with
             | Toolchain.Adopted found -> found
@@ -195,6 +199,7 @@ let () =
                 Printf.eprintf "teaide: cannot open the conversations, %s: %s\n" path report;
                 exit 1
           in
+          Agents.moves agents (Converse.handed converse);
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
           in
@@ -529,6 +534,17 @@ let () =
                     reply (Protocol.Chat_opened { session = chat }))
             | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~reply
           in
+          let released ~by ~reply session (held : Projects.Places.message) =
+            send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~attachments:held.attachments ~reply:(function
+              | Protocol.Problem { problem } as refused ->
+                  Lwt.bind
+                    (Converse.unstarted converse session held
+                       (match problem with
+                       | Model_not_configured _ -> "There is no model to answer with here yet. Choose one with the model chip, then send it again."
+                       | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)))
+                    (fun () -> reply refused)
+              | answered -> reply answered)
+          in
           let elsewhere =
             {
               Commands.widget_event = Widgets.Host.event host;
@@ -548,21 +564,13 @@ let () =
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               chat_new =
                 (fun ~by ~text ~place ~attachments:uploads ~reply ->
-                  let fileable =
-                    match place with
-                    | Protocol.New_in_project _ -> Ok ()
-                    | New_unfiled -> Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Result.map ignore (Model.read ~project:root_dir))
-                  in
-                  match Result.bind fileable (fun () -> Result.bind (uploaded uploads) (fun attachments -> Converse.opened converse ~author:owner ~attachments text)) with
+                  match uploaded uploads with
                   | Error problem -> reply (Protocol.Problem { problem })
-                  | Ok conversation ->
-                      Lwt.async (fun () ->
-                          Lwt.bind (Converse.settled converse conversation place text) (function
-                            | Error problem -> reply (Protocol.Problem { problem })
-                            | Ok () ->
-                                Converse.release converse (fun session (held : Projects.Places.message) ->
-                                    send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~reply ~attachments:held.attachments)));
-                      reply (Protocol.Chat_opened { session = Thread_session { conversation } }));
+                  | Ok attachments ->
+                      Lwt.bind (Converse.begun converse ~author:owner ~attachments place text) (function
+                        | Error problem -> reply (Protocol.Problem { problem })
+                        | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                        | Ok (_, Here) -> Converse.release converse (released ~by ~reply)));
               chat_place =
                 (fun ~session ~change ~reply ->
                   Lwt.bind (Converse.placed converse session change) (function
@@ -731,12 +739,12 @@ let () =
                  Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
                  Lwt.async (fun () ->
-                     Converse.watch converse ~owner ~arrived:(fun session (message : Projects.Places.message) ->
-                         let held = Team.Door.owner door in
-                         send_chat
-                           ~by:{ Protocol.person = Team.Handle.to_string held.profile.handle; name = held.profile.name }
-                           ~text:message.text ~session:(Some session) ~delivery:None
-                           ~reply:(fun _ -> Lwt.return_unit) ~attachments:message.attachments));
+                     let person = Team.Door.owner door in
+                     Converse.watch converse ~owner
+                       ~arrived:
+                         (released
+                            ~by:{ Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name }
+                            ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);

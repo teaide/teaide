@@ -31,6 +31,12 @@ type t = {
 (** Where a posted turn goes: the first turn of a new conversation, or a follow-up in one with its earlier turns. *)
 type destination = Opening of Chat.Ulid.t | Following of Chat.Conversation.t
 
+(** How a chat comes into a project: new there, or moved there by the model or the person, with the words it goes on with. *)
+type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed option }
+
+(** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
+and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
+
 let now () = int_of_float (Unix.gettimeofday () *. 1000.)
 
 let create log ~session ~project ~machine ~agents ~hub =
@@ -364,7 +370,7 @@ let listed t { query; listing; worktree; branch; limit } =
       shown
   in
   let row (c : Chat.Conversation.t) =
-    let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ -> "" in
+    let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ | Moved _ -> "" in
     `Assoc
       ([
          ("id", `String (Chat.Ulid.to_string c.id));
@@ -475,7 +481,8 @@ let shown t conversation =
                 ("sources", `List (List.map Protocol.citation_to_json sources));
                 ("tokens", `Int tokens);
               ]
-          | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", Protocol.question_fault_to_json fault) ])
+          | Unanswered { reply_to; fault } -> [ ("kind", `String "unanswered"); ("reply_to", ulid reply_to); ("fault", Protocol.question_fault_to_json fault) ]
+          | Moved { into; kind; by } -> [ ("kind", `String "moved"); ("into", `String into); ("project_kind", Protocol.project_kind_to_json kind); ("by", Protocol.chat_mover_to_json by) ])
       in
       `Assoc
         ([
@@ -627,23 +634,8 @@ let noted t entries =
             (Projects.Places.append ~home:t.machine.data entry)))
     (Ok ()) entries
 
-let opened t ~author ~attachments text =
-  match String.trim text with
-  | "" -> Error Protocol.Turn_empty
-  | text when String.length text > 16_384 -> Error (Protocol.Turn_too_long { length = String.length text })
-  | text ->
-      let id = Chat.Ulid.fresh ~time:(now ()) in
-      let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
-      let session = Protocol.Thread_session { conversation } in
-      let title = String.trim (fst (Assist.Clip.cut ~room:80 (List.hd (String.split_on_char '\n' text)))) in
-      Result.bind
-        (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ [ event t ~author id (Titled title) ])))
-        (fun () ->
-          Result.map
-            (fun () -> conversation)
-            (noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
-
 let started_core t folder =
+  Result.iter_error (fun report -> prerr_endline ("teaide: " ^ folder ^ " has no model of its own and did not take this one's: " ^ report)) (Model.adopted ~from:t.project ~into:folder);
   Lwt.catch
     (fun () ->
       Lwt.map
@@ -651,122 +643,132 @@ let started_core t folder =
         (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ])))
     (fun exn -> Lwt.return_error (Protocol.Relay_refused { project = folder; report = Printexc.to_string exn }))
 
-let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
+let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) report =
+  let said = event t ~author:starter id (Turn { turn = Said { text = message.text; context = [] }; quoted = None }) in
+  [ said; event t ~author:(Chat.Author.assistant ~model:"TeaIDE") id (Turn { turn = Unanswered { reply_to = said.id; fault = Ask_not_started { report } }; quoted = None }) ]
+
+let unstarted t (session : Protocol.session_ref) message report =
+  match session with
+  | Goal_session _ -> Lwt.return_unit
+  | Thread_session { conversation } ->
+      Result.fold ~error:(fun _ -> Lwt.return_unit)
+        ~ok:(fun (c : Chat.Conversation.t) -> Lwt.map ignore (kept t c.id (unanswered t ~starter:c.starter c.id message report)))
+        (found t conversation)
+
+let moved t (session : Protocol.session_ref) ~into ~arrival =
   match session with
   | Goal_session _ -> Lwt.return_error (refused Goal_stays)
   | Thread_session { conversation } -> (
       match (found t conversation, Projects.Project.of_folder ~general:t.machine.general into) with
       | Error problem, _ -> Lwt.return_error problem
       | Ok _, Error (`Project path) -> Lwt.return_error (refused (Unknown_folder { path }))
+      | Ok _, Ok destination when Projects.Project.key destination = Projects.Project.key t.this -> Lwt.return_ok ()
       | Ok c, Ok destination -> (
           let here = chat_of t session in
+          let there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
           let places = Projects.Places.read ~home:t.machine.data in
-          let from =
-            match (Projects.Places.filing places here, by, Projects.Project.of_folder ~general:t.machine.general t.machine.general) with
-            | Some Filing_unfiled, Moved_by_model, Ok general -> general
-            | (Some (Filing_unfiled | Filing_kept | Filing_arrived _ | Filing_left _) | None), (Moved_by_model | Moved_by_person), (Ok _ | Error (`Project _)) -> t.this
+          let held, taken =
+            match arrival with
+            | Brought { handed = Some handed; _ } -> (Some handed.message, handed.taken)
+            | Born | Brought { handed = None; _ } -> (Projects.Places.held places here, None)
           in
           let arrived : Protocol.chat_filing =
-            match Projects.Project.key from = Projects.Project.key destination with
-            | true -> Filing_kept
-            | false -> Filing_arrived { from = Projects.Project.key from; from_kind = Projects.Project.kind from; by }
+            match arrival with
+            | Born -> Filing_kept
+            | Brought { by; _ } -> Filing_arrived { from = Projects.Project.key t.this; from_kind = Projects.Project.kind t.this; by }
           in
-          match Projects.Project.key destination = Projects.Project.key t.this with
-          | true -> Lwt.return (noted t [ Filed { chat = here; filing = arrived } ])
-          | false -> (
-              let there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
-              let held = Projects.Places.held places here in
-              let carried =
-                List.fold_left
-                  (fun carried (attachment : Protocol.chat_attachment) ->
-                    Result.bind carried (fun () ->
-                        Result.map_error
-                          (fun (`Attachment error) -> Protocol.Attachment_refused { name = attachment.name; report = Attachments.explained error })
-                          (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
-                  (Ok ())
-                  (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
-              in
-              match (carried, Chat.Store.deliver ~home:(Chat.Home.resolve (Projects.Project.folder destination)) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id)) with
-              | Error problem, _ -> Lwt.return_error problem
-              | Ok (), Error error -> Lwt.return_error (unwritable error)
-              | Ok (), Ok () ->
+          let* told =
+            match arrival with
+            | Born -> Lwt.return_ok ()
+            | Brought { by; _ } ->
+                let assistant = Chat.Author.assistant ~model:"TeaIDE" in
+                kept t c.id
+                  (List.concat_map
+                     (fun (words, answer) ->
+                       let said = event t ~author:c.starter c.id (Turn { turn = Said { text = words; context = [] }; quoted = None }) in
+                       said
+                       :: Option.to_list
+                            (Option.map
+                               (fun text -> event t ~author:assistant c.id (Turn { turn = Answered { reply_to = said.id; text; sources = []; tokens = 0 }; quoted = None }))
+                               answer))
+                     (Chats.told (chats t) conversation)
+                  @ [
+                      event t ~author:c.starter c.id
+                        (Turn { turn = Moved { into = Projects.Project.name destination; kind = Projects.Project.kind destination; by }; quoted = None });
+                    ])
+          in
+          let carried =
+            List.fold_left
+              (fun carried (attachment : Protocol.chat_attachment) ->
+                Result.bind carried (fun () ->
+                    Result.map_error
+                      (fun (`Attachment error) -> Protocol.Attachment_refused { name = attachment.name; report = Attachments.explained error })
+                      (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
+              told
+              (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
+          in
+          let home = Chat.Home.resolve (Projects.Project.folder destination) in
+          let delivered =
+            Result.bind carried (fun () ->
+                Result.map_error unwritable
+                  (Chat.Store.deliver ~home
+                     (List.filter (fun (sent : Chat.Event.t) -> Some sent.id <> taken) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id))))
+          in
+          let abandoned (message : Projects.Places.message) report =
+            Result.iter_error
+              (fun _ -> prerr_endline ("teaide: " ^ Projects.Project.name destination ^ " is not told that this chat's message did not start"))
+              (Result.bind (noted t [ Released { chat = there } ]) (fun () ->
+                   Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id message report))))
+          in
+          let waited () =
+            let* started = started_core t (Projects.Project.folder destination) in
+            let rec released left =
+              match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started) with
+              | None, _ -> Lwt.return_unit
+              | Some message, Error problem ->
                   Lwt.return
-                    (Result.map
-                       (fun () ->
-                         ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by }));
-                         Lwt.async (fun () -> Lwt.map ignore (started_core t (Projects.Project.folder destination))))
-                       (noted t
-                          (Option.fold ~none:[] ~some:(fun message -> [ Projects.Places.Held { chat = there; message } ]) held
-                          @ [ Filed { chat = there; filing = arrived }; Filed { chat = here; filing = Filing_left { into = Projects.Project.key destination } } ]))))))
-
-let settled t conversation (place : Protocol.new_chat_place) text =
-  let filed () =
-    let known =
-      List.filter_map
-        (fun folder ->
-          match Projects.Project.of_folder ~general:t.machine.general folder with
-          | Ok (General _) | Error (`Project _) -> None
-          | Ok project -> Some (Projects.Project.name project, Projects.Project.folder project))
-        (List.sort_uniq String.compare (t.project :: t.machine.registered ()))
-    in
-    let node tool arguments = Integration.Hub.call t.hub ~integration:"node" ~tool (`Assoc arguments) in
-    let paths json =
-      List.filter_map
-        (fun row -> match Yojson.Safe.Util.member "path" row with `String path -> Some path | _ -> None)
-        (match Yojson.Safe.Util.member "projects" json with `List rows -> rows | _ -> [])
-    in
-    let expanded path =
-      let home = Option.value ~default:"/" (Sys.getenv_opt "HOME") in
-      if path = "~" then home else if String.starts_with ~prefix:"~/" path then Filename.concat home (String.sub path 2 (String.length path - 2)) else path
-    in
-    let general = Lwt.return (Protocol.Filed_general, t.machine.general) in
-    let* decision, folder =
-      match Model.read ~project:t.project with
-      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) }, t.project)
-      | Ok model -> (
-          let* answered =
-            Model.turn model ~cue:(Filing { words = text }) ~limit:400 ~system:(Projects.Filing.instructions known) [ ({ role = User; parts = [ Text text ] } : Llm.message) ]
+                    (abandoned message
+                       ("TeaIDE could not start " ^ Projects.Project.name destination ^ ": "
+                       ^ match problem with Relay_refused { report; _ } -> report | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)))
+              | Some message, Ok _ when left <= 0 ->
+                  Lwt.return (abandoned message (Projects.Project.name destination ^ " did not start this message within a minute. Send it again."))
+              | Some _, Ok _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> released (left - 1))
+            in
+            released 60
           in
-          match Result.bind (Result.map (fun (answer : Model.answer) -> answer.reply.text) answered) Projects.Filing.read with
-          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) }, t.project)
-          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." }, t.project)
-          | Ok General -> general
-          | Ok (Project named) when not (Filename.is_relative (expanded named)) ->
-              Lwt.return
-                (Result.fold
-                   ~ok:(fun project -> (Protocol.Filed_project { folder = Projects.Project.folder project }, Projects.Project.folder project))
-                   ~error:(fun (`Project _) -> (Protocol.Filed_unresolved { named; candidates = [] }, t.machine.general))
-                   (Projects.Project.of_folder ~general:t.machine.general (expanded named)))
-          | Ok (Project named) -> (
-              let* candidates =
-                match List.filter (fun (name, _) -> String.lowercase_ascii name = String.lowercase_ascii named) known with
-                | _ :: _ as matched -> Lwt.return (List.map snd matched)
-                | [] -> Lwt.map (function Ok json -> paths json | Error _ -> []) (node "find_project" [ ("name", `String named) ])
-              in
-              match List.sort_uniq String.compare candidates with
-              | [ folder ] -> Lwt.return (Protocol.Filed_project { folder }, folder)
-              | candidates -> Lwt.return (Protocol.Filed_unresolved { named; candidates }, t.machine.general))
-          | Ok (Clone url) -> (
-              let wanted = Projects.Filing.clone_folder ~projects:(Projects.Filing.projects_folder ()) url in
-              let+ cloned = node "clone" [ ("url", `String url); ("folder", `String wanted) ] in
-              let opened = Result.to_option (Result.map (fun json -> Yojson.Safe.Util.(member "path" (member "project" json))) cloned) in
-              match (opened, Sys.file_exists (Filename.concat wanted ".git")) with
-              | Some (`String folder), _ -> (Protocol.Filed_cloned { url; folder }, folder)
-              | _, true -> (Protocol.Filed_cloned { url; folder = wanted }, wanted)
-              | _, false -> (Protocol.Filing_failed { report = "git could not clone " ^ url }, t.project)))
-    in
-    ignore (Log.append t.log ~session:t.session (Chat_filed { conversation; decision }));
-    Lwt.return folder
+          Lwt.return
+            (Result.map
+               (fun () ->
+                 ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by = (match arrival with Born -> Moved_by_person | Brought { by; _ } -> by) }));
+                 Lwt.async waited)
+               (Result.bind delivered (fun () -> noted t (Projects.Places.moved here ~into:(Projects.Project.key destination) arrived held))))))
+
+let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
+  let where = Projects.Placement.of_new ~general:t.machine.general ~this:t.this place in
+  let ready =
+    match where with
+    | Here -> Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Result.map ignore (Model.read ~project:t.project))
+    | There _ -> Ok ()
   in
-  let* into, by =
-    match place with
-    | New_in_project { folder } -> Lwt.return (folder, Protocol.Moved_by_person)
-    | New_unfiled -> (
-        match Self.Summoning.opening_project text with
-        | Some _ -> Lwt.return (t.project, Protocol.Moved_by_person)
-        | None -> Lwt.map (fun folder -> (folder, Protocol.Moved_by_model)) (filed ()))
-  in
-  moved t (Thread_session { conversation }) ~into ~by
+  match (ready, String.trim text) with
+  | Error problem, _ -> Lwt.return_error problem
+  | Ok (), "" -> Lwt.return_error Protocol.Turn_empty
+  | Ok (), text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
+  | Ok (), text -> (
+      let id = Chat.Ulid.fresh ~time:(now ()) in
+      let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
+      let session = Protocol.Thread_session { conversation } in
+      let title = String.trim (fst (Assist.Clip.cut ~room:80 (List.hd (String.split_on_char '\n' text)))) in
+      match
+        Result.bind
+          (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ [ event t ~author id (Titled title) ])))
+          (fun () -> noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_kept } ])
+      with
+      | Error problem -> Lwt.return_error problem
+      | Ok () -> (
+          match where with
+          | Here -> Lwt.return_ok (conversation, where)
+          | There into -> Lwt.map (Result.map (fun () -> (conversation, where))) (moved t session ~into ~arrival:Born)))
 
 let release t send =
   let ledger = Chat.Store.ledger t.store in
@@ -814,10 +816,10 @@ let placed t (session : Protocol.session_ref) (change : Protocol.place_change) =
               match noted t [ Made made; Checked_out { chat = chat_of t session; path = made.path } ] with
               | Error problem -> Lwt.return_error problem
               | Ok () -> Lwt.map Result.ok (checked_out t session))))
-  | Ok (), Change_move { folder } -> moved t session ~into:folder ~by:Moved_by_person
+  | Ok (), Change_move { folder } -> moved t session ~into:folder ~arrival:(Brought { by = Moved_by_person; handed = None })
   | Ok (), Change_keep_general -> (
       Option.fold ~none:(Lwt.return_error (refused Not_filed_by_model))
-        ~some:(fun general -> moved t session ~into:general ~by:Moved_by_person)
+        ~some:(fun general -> moved t session ~into:general ~arrival:(Brought { by = Moved_by_person; handed = None }))
         (Projects.Places.returnable (Projects.Places.read ~home:t.machine.data) (chat_of t session)))
 
 let retired t path (claim : Protocol.worktree_work) =
@@ -855,6 +857,33 @@ let known t =
   in
   let+ described = Lwt_list.map_s (fun project -> Lwt.map snd (described_project places project)) projects in
   Projects.Window.projects (Projects.Listing.read ~home:t.machine.data) described
+
+let handed t (moving : Agents.moving) =
+  let* known = known t in
+  let folder =
+    match moving.into with
+    | Named name ->
+        Option.to_result ~none:("TeaIDE lists no project called " ^ name ^ ". Find it with findProject and open it with openProject first, or name its folder.")
+          (Option.map
+             (fun (project : Protocol.chat_project) -> project.folder)
+             (List.find_opt (fun (project : Protocol.chat_project) -> String.lowercase_ascii project.name = String.lowercase_ascii name) known))
+    | Folder place -> Ok (Projects.Scope.path place)
+  in
+  match Result.bind folder (fun folder -> Result.map_error (fun (`Project path) -> "There is no project at " ^ path ^ ".") (Projects.Project.of_folder ~general:t.machine.general folder)) with
+  | Error why -> Lwt.return_error why
+  | Ok destination when Projects.Project.key destination = Projects.Project.key t.this -> Lwt.return_ok (Agents.Already_in (Projects.Project.name destination))
+  | Ok destination ->
+      Lwt.map
+        (Result.fold
+           ~ok:(fun () -> Ok (Agents.Moved_into (Projects.Project.name destination)))
+           ~error:(function Protocol.Chat_place_refused { report; _ } -> Error report | problem -> Error (Yojson.Safe.to_string (Protocol.problem_to_json problem))))
+        (moved t (Thread_session { conversation = moving.thread }) ~into:(Projects.Project.folder destination)
+           ~arrival:
+             (Brought
+                {
+                  by = Moved_by_model;
+                  handed = Some { message = moving.handed; taken = Option.bind moving.taken (fun turn -> Result.to_option (Chat.Ulid.of_string turn)) };
+                }))
 
 let window t =
   let+ this, own = own_rows t in
@@ -900,11 +929,12 @@ let projects t =
 
 let watch t ~owner ~arrived =
   let rec imported () =
-    let* () = Lwt_unix.sleep 2. in
     ignore (Chat.Store.import t.store);
     let* () = release t arrived in
+    let* () = Lwt_unix.sleep 2. in
     imported ()
   in
+  let since = Log.last t.log in
   let goals = Hashtbl.create 8 in
   let link goal worktree branch =
     List.iter
@@ -928,6 +958,12 @@ let watch t ~owner ~arrived =
         | Goal_launched { goal = Goal_id goal; branch; _ } -> link goal (".teaide/worktrees/" ^ goal) branch
         | Agent_spawned { agent = Agent_id agent; goal = Goal_id goal; parent = Some _; _ } ->
             link goal (".teaide/worktrees/" ^ goal ^ "-" ^ agent) ("teaide/" ^ goal ^ "-" ^ agent)
+        | Goal_ended { goal; _ } when event.seq > since ->
+            Option.iter
+              (fun (conversation, folder) ->
+                Lwt.async (fun () ->
+                    Lwt.map ignore (moved t (Thread_session { conversation }) ~into:folder ~arrival:(Brought { by = Moved_by_model; handed = None }))))
+              (Chats.opened (chats t) goal)
         | _ -> ())
       events;
     followed (seen + List.length events)

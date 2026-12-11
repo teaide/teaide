@@ -95,7 +95,6 @@ type t = {
   questions : question list;
   threads : Chat.Conversation.t list;
   delivery : Delivery.message list;
-  filed : (Protocol.conversation_id * Protocol.filing_decision) list;  (** Where the model filed each new chat. *)
 }
 
 (** A part of a chat's standing: the state, and when it came to be. *)
@@ -122,12 +121,7 @@ let of_events events threads =
         let started_from =
           List.find_map (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None) items
         in
-        let attached =
-          List.filter_map
-            (fun (item : Protocol.context_item) ->
-              match item.source with Of_attachment { file; name; media } -> Some ({ file; name; media } : Protocol.chat_attachment) | _ -> None)
-            items
-        in
+        let attached = Assist.Context.attachments items in
         let first (item : item) =
           match (item.turn, item.said) with
           | 0, Words words -> { item with said = Words { words with attachments = words.attachments @ attached } }
@@ -248,7 +242,7 @@ let of_events events threads =
               { t with waiting = List.filter (fun (w : waiting) -> w.decision <> ask) t.waiting @ [ { decision = ask; asker; wanted = Run { commands; folder }; asked } ] })
           (goal_of asker)
     | Run_answered { ask; _ } -> unwaited (fun (w : waiting) -> w.decision <> ask) t
-    | Chat_filed { conversation; decision } -> { t with filed = (conversation, decision) :: List.remove_assoc conversation t.filed }
+
     | Decision_answered { decision; choice } ->
         Option.fold ~none:t
           ~some:(fun (w : waiting) ->
@@ -269,7 +263,7 @@ let of_events events threads =
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
   in
-  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; filed = [] } events
+  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events } events
 
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
@@ -339,7 +333,7 @@ let thread_standing t (c : Chat.Conversation.t) =
     | None ->
         Option.fold ~none:{ state = Chat_idle; at = seconds c.started }
           ~some:(fun (turn : Chat.Conversation.turn) ->
-            { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
+            { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ | Moved _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
           (List.nth_opt (List.rev c.turns) 0)
   in
   let parts = own_part :: List.map (goal_part t) (owned t c) in
@@ -416,13 +410,7 @@ let shown t session =
         let at = seconds turn.stamp in
         match turn.turn with
         | Said { text; context } ->
-            let attachments =
-              List.filter_map
-                (fun (item : Protocol.context_item) ->
-                  match item.source with Of_attachment { file; name; media } -> Some ({ file; name; media } : Protocol.chat_attachment) | _ -> None)
-                context
-            in
-            (at, Protocol.Chat_said { text; attachments = attached attachments })
+            (at, Protocol.Chat_said { text; attachments = attached (Assist.Context.attachments context) })
             :: Option.fold ~none:[]
                  ~some:(fun (q : question) ->
                    List.rev_map (fun (at, action) -> (Float.max at (seconds turn.stamp), Protocol.Chat_acted { action })) q.acted
@@ -445,7 +433,7 @@ let shown t session =
                   match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with
                   | Question _, Follow _ -> Some asked
                   | (Question _ | Setting _ | Addressed _ | Follow _), _ -> None)
-              | Said _ | Answered _ | Unanswered _ -> None
+              | Said _ | Answered _ | Unanswered _ | Moved _ -> None
             in
             (at, Protocol.Chat_answered { text })
             ::
@@ -453,7 +441,8 @@ let shown t session =
             | last :: _ when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
                 Option.to_list (Option.map (fun asked -> (at, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
             | _ -> [])
-        | Unanswered { fault; _ } -> [ (at, Chat_unanswered { fault }) ])
+        | Unanswered { fault; _ } -> [ (at, Chat_unanswered { fault }) ]
+        | Moved { into; kind; by } -> [ (at, Chat_moved_line { into; kind; by }) ])
       c.turns
   in
   let gathered entries = List.map snd (List.stable_sort (fun (one, _) (other, _) -> Float.compare one other) (entries @ failures)) in
@@ -462,18 +451,16 @@ let shown t session =
       Option.map
         (fun c ->
           let { state; _ } = thread_standing t c in
-          let entries = gathered (thread_entries c @ List.concat_map goal_entries (owned t c)) in
-          let rec put line = function
-            | (Protocol.Chat_said _ as said) :: rest -> Some (said :: line :: rest)
-            | entry :: rest -> Option.map (List.cons entry) (put line rest)
-            | [] -> None
+          let rec handed = function
+            | (Protocol.Chat_moved_line { by = Moved_by_model; _ } as moved) :: (Chat_said _ as said) :: rest -> said :: moved :: handed rest
+            | entry :: rest -> entry :: handed rest
+            | [] -> []
           in
-          let filed line = Option.value ~default:(line :: entries) (put line entries) in
           ({
              session;
              title = c.title;
              state;
-             entries = Option.fold ~none:entries ~some:(fun decision -> filed (Protocol.Chat_filed_line { decision })) (List.assoc_opt (conversation c) t.filed);
+             entries = handed (gathered (thread_entries c @ List.concat_map goal_entries (owned t c)));
              queued;
              place = None;
              filing = None;
@@ -486,3 +473,19 @@ let shown t session =
           let { state; _ } = goal_part t g in
           ({ session; title = g.text; state; entries = gathered (goal_entries g); queued; place = None; filing = None } : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))
+
+let told t conversation =
+  List.filter_map
+    (fun (g : goal) ->
+      match (g.owner = Some conversation, g.course) with
+      | true, Ended _ -> Some (g.text, List.find_map (fun (item : item) -> match item.said with Message { text; _ } | Summary text -> Some text | _ -> None) g.items)
+      | true, Going | false, (Going | Ended _) -> None)
+    t.goals
+
+let opened t goal =
+  Option.bind (List.find_opt (fun (g : goal) -> g.id = goal) t.goals) (fun (g : goal) ->
+      Option.bind g.owner (fun owner ->
+          match (List.find_opt (fun c -> conversation c = owner) t.threads, List.filter (fun (other : goal) -> other.owner = Some owner) t.goals, g.course) with
+          | Some { turns = []; _ }, [ _ ], Ended _ ->
+              Option.map (fun folder -> (owner, folder)) (List.find_map (fun (item : item) -> match item.said with Workspaces { direct; _ } -> direct | _ -> None) g.items)
+          | (Some _ | None), _, (Going | Ended _) -> None))

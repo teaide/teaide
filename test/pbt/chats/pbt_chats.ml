@@ -19,6 +19,7 @@ type op =
   | Question of int
   | Question_step of int
   | Question_done of int
+  | Open_project of int  (** The goal opened a project's folder, as words that open a project do. *)
 
 let ulid at = Chat.Ulid.make ~time:(1_700_000_000_000 + at) ~entropy:(Printf.sprintf "thread%04d" at)
 let goal n = Protocol.Goal_id (Printf.sprintf "g%d" n)
@@ -73,6 +74,7 @@ let op =
         (2, map (fun c -> Question c) small);
         (2, map (fun c -> Question_step c) small);
         (2, map (fun c -> Question_done c) small);
+        (1, map (fun g -> Open_project g) small);
       ])
 
 let scenario =
@@ -105,7 +107,8 @@ let events ops =
                incr questions;
                [ Question_asked { question = question !questions; text = "why?"; items = []; conversation = Some (thread c); turn = None } ]
            | Question_step _ -> [ Question_step { question = question !questions; step = seq; description = "reading" } ]
-           | Question_done _ -> [ Question_answered { question = question !questions; answer = "because"; sources = []; tokens = 1 } ]))
+           | Question_done _ -> [ Question_answered { question = question !questions; answer = "because"; sources = []; tokens = 1 } ]
+           | Open_project g -> [ Workspace_suggested { goal = goal g; project = "sqlgg"; choices = []; direct = Some "/w/sqlgg" } ]))
        ops)
 
 let chats (spoken, ops) = (List.mapi thread_of spoken, events ops)
@@ -186,6 +189,20 @@ let () =
           in
           let rest = match texts with [] -> [] | _ :: rest -> rest in
           shown messages = texts && shown (messages @ [ started ]) = texts && shown (messages @ [ started; finished ]) = rest);
+      Test.make ~name:"chats: a chat moves into a project only when its one goal, its first words, opened it; a question never moves it" ~count ~print scenario
+        (fun ((spoken, ops) as scenario) ->
+          let threads, events = chats scenario in
+          let t = Chats.of_events events threads in
+          let opening = List.exists (function Open_project _ -> true | _ -> false) ops in
+          List.for_all
+            (fun g ->
+              match Chats.opened t (goal g) with
+              | None -> true
+              | Some (conversation, folder) ->
+                  opening && folder = "/w/sqlgg"
+                  && List.exists (function End (ended, _) -> ended = g | _ -> false) ops
+                  && List.exists (fun (n, said) -> thread n = conversation && said = []) (List.mapi (fun n said -> (n, said)) spoken))
+            [ 0; 1; 2; 3 ]);
       Test.make ~name:"chats: an unreadable plan leaves a visible failure after the person's message" ~count
         Gen.(int_range 0 1000)
         (fun g ->

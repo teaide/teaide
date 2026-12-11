@@ -2,6 +2,7 @@ type turn =
   | Said of { text : string; context : Protocol.context_item list }
   | Answered of { reply_to : Ulid.t; text : string; sources : Protocol.citation list; tokens : int }
   | Unanswered of { reply_to : Ulid.t; fault : Protocol.question_fault }
+  | Moved of { into : string; kind : Protocol.project_kind; by : Protocol.chat_mover }
 
 type place = { worktree : string; branch : string option }
 type pin = Pinned | Unpinned
@@ -69,6 +70,8 @@ let to_json { id; conversation; stamp; author; change } =
               ]
         | Turn { turn = Unanswered { reply_to; fault }; quoted } ->
             turned quoted "unanswered" [ ("reply_to", ulid reply_to); ("fault", Protocol.question_fault_to_json fault) ]
+        | Turn { turn = Moved { into; kind; by }; quoted } ->
+            turned quoted "moved" [ ("into", `String into); ("kind", Protocol.project_kind_to_json kind); ("by", Protocol.chat_mover_to_json by) ]
         | Forked { source; through } -> tagged "forked" [ ("source", ulid source); ("through", ulid through) ]
         | Titled title -> tagged "titled" [ ("title", `String title) ]
         | Pin Pinned -> tagged "pinned" []
@@ -133,6 +136,11 @@ let of_json json =
         let* reply_to = ulid changed "reply_to" in
         let* fault = part changed "fault" Protocol.question_fault_of_json in
         turn (Unanswered { reply_to; fault })
+    | Some (`String "moved") ->
+        let* into = text changed "into" in
+        let* kind = part changed "kind" Protocol.project_kind_of_json in
+        let* by = part changed "by" Protocol.chat_mover_of_json in
+        turn (Moved { into; kind; by })
     | Some (`String "forked") ->
         let* source = ulid changed "source" in
         let* through = ulid changed "through" in

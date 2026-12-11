@@ -159,7 +159,7 @@ type Turn msg
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
-    | Opened { text : String, go : Choice msg, stay : Choice msg }
+
 
 
 view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
@@ -559,11 +559,6 @@ thread shown =
                 Offer offer ->
                     Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
 
-                Opened opened ->
-                    Html.div [ class "ch-agent", placed, attribute "data-opened" "" ]
-                        [ Html.p [] [ Html.text opened.text ]
-                        , Html.div [ class "ch-decision-actions" ] [ button "hs-primary" opened.go, button "hs-secondary" opened.stay ]
-                        ]
     in
     Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
         [ Html.div [ class "ch-head" ]

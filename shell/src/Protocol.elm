@@ -2405,8 +2405,7 @@ chatMoverDecoder =
             )
 
 type ChatFiling
-    = FilingUnfiled
-    | FilingKept
+    = FilingKept
     | FilingArrived { from : String, fromKind : ProjectKind, by : ChatMover }
     | FilingLeft { into : String }
 
@@ -2416,9 +2415,6 @@ chatFilingDecoder =
         |> Decode.andThen
             (\tag ->
                 case tag of
-                    "unfiled" ->
-                        Decode.succeed FilingUnfiled
-
                     "kept" ->
                         Decode.succeed FilingKept
 
@@ -2459,7 +2455,7 @@ runReplyDecoder =
             )
 
 type NewChatPlace
-    = NewUnfiled
+    = NewInGeneral
     | NewInProject { folder : String }
 
 newChatPlaceDecoder : Decode.Decoder NewChatPlace
@@ -2468,8 +2464,8 @@ newChatPlaceDecoder =
         |> Decode.andThen
             (\tag ->
                 case tag of
-                    "unfiled" ->
-                        Decode.succeed NewUnfiled
+                    "general" ->
+                        Decode.succeed NewInGeneral
 
                     "in_project" ->
                         Decode.map
@@ -2533,48 +2529,6 @@ worktreeWorkDecoder =
 
                     _ ->
                         Decode.fail ("unknown worktree_work " ++ tag)
-            )
-
-type FilingDecision
-    = FiledGeneral
-    | FiledProject { folder : String }
-    | FiledCloned { url : String, folder : String }
-    | FiledUnresolved { named : String, candidates : List String }
-    | FilingFailed { report : String }
-
-filingDecisionDecoder : Decode.Decoder FilingDecision
-filingDecisionDecoder =
-    Decode.field "tag" Decode.string
-        |> Decode.andThen
-            (\tag ->
-                case tag of
-                    "general" ->
-                        Decode.succeed FiledGeneral
-
-                    "project" ->
-                        Decode.map
-                            (\folder -> FiledProject { folder = folder })
-                            (Decode.field "folder" Decode.string)
-
-                    "cloned" ->
-                        Decode.map2
-                            (\url folder -> FiledCloned { url = url, folder = folder })
-                            (Decode.field "url" Decode.string)
-                            (Decode.field "folder" Decode.string)
-
-                    "unresolved" ->
-                        Decode.map2
-                            (\named candidates -> FiledUnresolved { named = named, candidates = candidates })
-                            (Decode.field "named" Decode.string)
-                            (Decode.field "candidates" (Decode.list Decode.string))
-
-                    "failed" ->
-                        Decode.map
-                            (\report -> FilingFailed { report = report })
-                            (Decode.field "report" Decode.string)
-
-                    _ ->
-                        Decode.fail ("unknown filing_decision " ++ tag)
             )
 
 type PlaceRefusal
@@ -2700,7 +2654,7 @@ type ChatEntry
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
     | ChatOffered { text : String }
-    | ChatFiledLine { decision : FilingDecision }
+    | ChatMovedLine { into : String, kind : ProjectKind, by : ChatMover }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -2757,10 +2711,12 @@ chatEntryDecoder =
                             (\text -> ChatOffered { text = text })
                             (Decode.field "text" Decode.string)
 
-                    "filed" ->
-                        Decode.map
-                            (\decision -> ChatFiledLine { decision = decision })
-                            (Decode.field "decision" filingDecisionDecoder)
+                    "moved" ->
+                        Decode.map3
+                            (\into kind by -> ChatMovedLine { into = into, kind = kind, by = by })
+                            (Decode.field "into" Decode.string)
+                            (Decode.field "kind" projectKindDecoder)
+                            (Decode.field "by" chatMoverDecoder)
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
@@ -4181,6 +4137,7 @@ type QuestionFault
     | AskHoleOpen { question : String }
     | AskStopped { cause : StopCause }
     | AskCrashed { reason : String }
+    | AskNotStarted { report : String }
 
 questionFaultDecoder : Decode.Decoder QuestionFault
 questionFaultDecoder =
@@ -4218,6 +4175,11 @@ questionFaultDecoder =
                         Decode.map
                             (\reason -> AskCrashed { reason = reason })
                             (Decode.field "reason" Decode.string)
+
+                    "not_started" ->
+                        Decode.map
+                            (\report -> AskNotStarted { report = report })
+                            (Decode.field "report" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown question_fault " ++ tag)
@@ -5492,8 +5454,8 @@ encodeRunReply value =
 encodeNewChatPlace : NewChatPlace -> Encode.Value
 encodeNewChatPlace value =
     case value of
-        NewUnfiled ->
-            Encode.object [ ( "tag", Encode.string "unfiled" ) ]
+        NewInGeneral ->
+            Encode.object [ ( "tag", Encode.string "general" ) ]
 
         NewInProject fields ->
             Encode.object [ ( "tag", Encode.string "in_project" ), ( "folder", Encode.string fields.folder ) ]
@@ -5884,7 +5846,6 @@ type Body
     | ChatQueued { chat : SessionRef, by : Steerer, text : String, attachments : Maybe (List ChatAttachment) }
     | ChatQueueStarted { number : Int }
     | ChatQueueFinished { number : Int, failure : Maybe String }
-    | ChatFiled { conversation : ConversationId, decision : FilingDecision }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | WorktreeRetired { path : String, work : WorktreeWork }
@@ -6664,11 +6625,6 @@ bodyDecoder kind =
                 (\number failure -> ChatQueueFinished { number = number, failure = failure })
                 (Decode.field "number" Decode.int)
                 (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
-        "chat.filed" ->
-            Decode.map2
-                (\conversation decision -> ChatFiled { conversation = conversation, decision = decision })
-                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
-                (Decode.field "decision" filingDecisionDecoder)
         "chat.placed" ->
             Decode.map2
                 (\session place -> ChatPlaced { session = session, place = place })

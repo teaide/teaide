@@ -935,9 +935,6 @@ settle ts body board =
         ChatQueueFinished _ ->
             board
 
-        ChatFiled _ ->
-            board
-
         ChatPlaced _ ->
             board
 

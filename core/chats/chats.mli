@@ -19,6 +19,12 @@ and within =
 val destination : t -> Protocol.conversation_id -> delivery:Protocol.chat_delivery option -> Sessions.Words.t -> string -> destination
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
 
+(** What a thread's ended goals said, oldest first: the person's words and the last answer, the words a move carries. *)
+val told : t -> Protocol.conversation_id -> (string * string option) list
+
+(** The thread a goal belongs to and the folder it opened, when that goal opened a project as a fresh chat's only turn. *)
+val opened : t -> Protocol.goal_id -> (Protocol.conversation_id * string) option
+
 module Delivery : sig
   type phase = Pending | Dispatching | Failed of { at : float; reason : string }
   type message = {

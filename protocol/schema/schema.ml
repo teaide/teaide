@@ -551,14 +551,13 @@ let protocol =
           name = "chat_filing";
           cases =
             [
-              named "unfiled" "filing_unfiled" [];
               named "kept" "filing_kept" [];
               named "arrived" "filing_arrived" [ field "from" String; field "from_kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
               named "left" "filing_left" [ field "into" String ];
             ];
         };
         { name = "run_reply"; cases = [ named "allowed" "run_allowed" []; named "not_now" "run_not_now" [] ] };
-        { name = "new_chat_place"; cases = [ named "unfiled" "new_unfiled" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
+        { name = "new_chat_place"; cases = [ named "general" "new_in_general" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
         {
           name = "place_change";
           cases =
@@ -570,17 +569,6 @@ let protocol =
             ];
         };
         { name = "worktree_work"; cases = [ named "merged" "work_merged" []; named "discarded" "work_discarded" [] ] };
-        {
-          name = "filing_decision";
-          cases =
-            [
-              named "general" "filed_general" [];
-              named "project" "filed_project" [ field "folder" String ];
-              named "cloned" "filed_cloned" [ field "url" String; field "folder" String ];
-              named "unresolved" "filed_unresolved" [ field "named" String; field "candidates" (List String) ];
-              named "failed" "filing_failed" [ field "report" String ];
-            ];
-        };
         {
           name = "place_refusal";
           cases =
@@ -622,7 +610,7 @@ let protocol =
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
               named "offered" "chat_offered" [ field "text" String ];
-              named "filed" "chat_filed_line" [ field "decision" (Variant "filing_decision") ];
+              named "moved" "chat_moved_line" [ field "into" String; field "kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
             ];
         };
         {
@@ -890,6 +878,7 @@ let protocol =
               named "hole_open" "ask_hole_open" [ field "question" String ];
               named "stopped" "ask_stopped" [ field "cause" (Variant "stop_cause") ];
               named "crashed" "ask_crashed" [ field "reason" String ];
+              named "not_started" "ask_not_started" [ field "report" String ];
             ];
         };
         {
@@ -1476,7 +1465,6 @@ let protocol =
         };
         { kind = "chat.queue_started"; fields = [ field "number" Int ] };
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
-        { kind = "chat.filed"; fields = [ field "conversation" (Id "conversation"); field "decision" (Variant "filing_decision") ] };
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };

@@ -24,6 +24,7 @@ let markdown (conversation : Conversation.t) =
                        sources);
               ])
     | Unanswered _ -> String.concat "\n\n" [ heading; "_Not answered._" ]
+    | Moved { into; _ } -> String.concat "\n\n" [ heading; "_Moved to " ^ into ^ "._" ]
   in
   String.concat "\n\n"
     ([

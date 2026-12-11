@@ -349,7 +349,7 @@ let () =
         (fun (turns, item, total) ->
           let source = conversation_of turns in
           let kept = Chat.Recall.kept ~item ~total source.turns in
-          let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ -> "(not answered)" in
+          let text (turn : Chat.Conversation.turn) = match turn.turn with Said { text; _ } | Answered { text; _ } -> text | Unanswered _ -> "(not answered)" | Moved { into; _ } -> "(moved to " ^ into ^ ")" in
           let suffix = List.filteri (fun index _ -> index >= List.length source.turns - List.length kept) source.turns in
           List.fold_left (fun sum (recalled : Chat.Recall.recalled) -> sum + String.length recalled.text) 0 kept <= total
           && List.for_all (fun (recalled : Chat.Recall.recalled) -> String.length recalled.text <= item && String.starts_with ~prefix:recalled.text (text recalled.turn) && String.is_valid_utf_8 recalled.text) kept

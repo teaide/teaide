@@ -12,6 +12,7 @@ type run = {
   context : Assist.Context.resolved list;
   goal : Protocol.goal_id;
   root : string;  (** The checkout the goal started from, named when its commands wait for the person's yes. *)
+  asked : string;  (** The person's words the goal started from. *)
   trunk : Worktree.t;
   child : name:string -> (Os.t -> (Os.t, string) result) -> Job.t;
   meter : Protocol.agent_id -> Job.t -> Model.t -> Servers.Meter.t;
@@ -80,6 +81,13 @@ type waiting = Idle of float | Waiting of { open_ : int; since : float; waited :
 
 type where = Core_folder | Checkout of Projects.Checkout.t
 
+type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destination; handed : Projects.Places.message; taken : string option }
+
+type moved_chat = Moved_into of string | Already_in of string
+
+(** Whether a model's move of its chat reaches the chats yet. *)
+type mover = Unwired | Wired of (moving -> (moved_chat, string) result Lwt.t)
+
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
 type held = Open_ask of { ask : Protocol.decision_id; commands : string list ref; answer : Protocol.run_reply Lwt.t } | Held_off
 
@@ -109,6 +117,7 @@ type t = {
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
   callers : (string, Os.t) Hashtbl.t;  (** The OS each running agent's calls run in, by the agent's id, its caller's name. *)
   held : (string, held) Hashtbl.t;  (** Each goal's ask to run code from a folder not trusted yet, by goal. *)
+  mutable mover : mover;
 }
 
 (** How an agent's session ended: with teagent's report and the model's fault if one stopped it, or broken by an
@@ -173,7 +182,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4 }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; mover = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -186,6 +195,19 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
+let moves t mover = t.mover <- Wired mover
+
+let moved t moving =
+  match t.mover with
+  | Unwired -> Lwt.return_error "this core cannot move chats"
+  | Wired mover ->
+      Lwt.map
+        (Result.map (function
+          | Moved_into name ->
+              "This chat is now in " ^ name ^ ", and the same request goes on there in a turn of its own, with that project's files. Stop here: do nothing more in this turn, and end it with one short sentence saying the chat moved to " ^ name ^ "."
+          | Already_in name -> "This chat is in " ^ name ^ " already; go on with the request here."))
+        (mover moving)
+
 let root t = function Core_folder -> t.project | Checkout (checkout : Projects.Checkout.t) -> checkout.path
 
 let noticed t agent signal =
@@ -625,7 +647,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       | Model.Planning _ -> run.settings.tuning.steps.planner
       | Doing _ -> run.settings.tuning.steps.part
       | Widget _ -> run.settings.tuning.steps.maker
-      | Arranging _ | Resolving _ | Filing _ -> run.settings.tuning.steps.arranger
+      | Arranging _ | Resolving _ -> run.settings.tuning.steps.arranger
       | Asking _ | Critiquing _ -> None)
   in
   let model = stepped run.model tuning in
@@ -947,7 +969,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
                       state )
               | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
-                  match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Filing.projects_folder ()) ~tool arguments with
+                  match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
                   | Error (Not_a_lookup _) -> integrated bound name
                   | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Ok lookup -> (
@@ -1014,6 +1036,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                 (call ()))
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
+                      | Move into ->
+                          let items = List.map Assist.Context.to_protocol run.context in
+                          Option.fold
+                            ~none:(Lwt.return (Handler.Performed (Error (Value.V_string "this request is no chat's, so there is no chat to move"), state)))
+                            ~some:(fun thread ->
+                              Lwt.map
+                                (fun result -> Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state))
+                                (moved t { thread; into; handed = { text = run.asked; attachments = Assist.Context.attachments items }; taken = None }))
+                            (List.find_map (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None) items)
                       | Clone { url; into } -> (
                           let folder = Projects.Scope.path into in
                           let* cloning = allowed ("Clone " ^ url ^ " into " ^ shown folder ^ "?") ("Clone to " ^ shown folder) in
@@ -1204,7 +1235,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         | Widget _ -> "widget maker"
         | Arranging _ -> "arranger"
         | Resolving _ -> "resolver"
-        | Filing _ -> "filer"
         | Asking _ -> "question"
         | Critiquing _ -> "critic")
     in
@@ -1522,7 +1552,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                     | Model.Planning _ -> settings.tuning.steps.planner
                     | Doing _ -> settings.tuning.steps.part
                     | Widget _ -> settings.tuning.steps.maker
-                    | Arranging _ | Resolving _ | Filing _ -> settings.tuning.steps.arranger
+                    | Arranging _ | Resolving _ -> settings.tuning.steps.arranger
                     | Asking _ | Critiquing _ -> None)))
         (Model.turn_selection ~project:t.project session)
     in
@@ -1551,7 +1581,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                        | Doing _ -> Part_turn
                        | Widget _ -> Maker_turn
                        | Critiquing _ -> Critic_turn
-                       | Arranging _ | Resolving _ | Filing _ -> Arranger_turn
+                       | Arranging _ | Resolving _ -> Arranger_turn
                        | Asking _ -> Question_turn);
                    over = (match !spent - settings.budget with over when over > 0 && before <= settings.budget -> Some over | _ -> None);
                  }));
@@ -2230,7 +2260,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                         incr merged;
                         append t (Diff_merged { diff; goal; commit }))
                   in
-                  let run = { model; settings; context; goal; root = root t where; trunk = goal_tree; child; meter = metered; merge } in
+                  let run = { model; settings; context; goal; root = root t where; asked = text; trunk = goal_tree; child; meter = metered; merge } in
                   let worked agent cancelled recorded tree (task : Plan.Task.t) ~taken ~calls ~told =
                     let steps = ref taken in
                     let rec round number notes recorded =
@@ -3078,6 +3108,21 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               | Call { name; argument } -> (
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
+                  | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
+                      let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
+                      match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
+                      | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
+                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _) ->
+                          Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
+                      | Some thread, Ok (Move into) ->
+                          Lwt.map performed
+                            (moved t
+                               {
+                                 thread = thread.conversation;
+                                 into;
+                                 handed = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
+                                 taken = Some thread.turn;
+                               }))
                   | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
                       Lwt.return
                         (Handler.Performed

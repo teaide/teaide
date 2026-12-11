@@ -208,7 +208,6 @@ let entry =
   let filing =
     oneof
       [
-        pure Protocol.Filing_unfiled;
         pure Protocol.Filing_kept;
         map3
           (fun from from_kind by -> Protocol.Filing_arrived { from; from_kind; by })
@@ -258,31 +257,69 @@ let places =
                 = (match (filing, held) with Some (Filing_kept | Filing_arrived _), Some _ -> true | _ -> false))
            chats)
 
-let filing =
-  Test.make ~name:"the model's filing reads back from its JSON block, prose around it or not, and a clone never lands outside the projects folder"
-    ~count:(Pbt.count 300)
-    Gen.(
-      triple
-        (oneof [ pure Projects.Filing.General; map (fun name -> Projects.Filing.Project name) (oneof_list [ "sqlgg"; "~/Work/puppetx"; "My Notes" ]); map (fun url -> Projects.Filing.Clone url) (oneof_list [ "https://github.com/ygrek/sqlgg"; "git@github.com:ygrek/sqlgg.git"; "file:///tmp/x/repo.git/"; "https://h/"; ".."; "a/../.." ]) ])
-        (oneof_list [ ""; "Here is where it goes.\n\n" ])
-        bool)
-    (fun (filed, prose, fenced) ->
-      let fields =
-        match filed with
-        | General -> [ ("chat", `String "general") ]
-        | Project name -> [ ("chat", `String "project"); ("project", `String name) ]
-        | Clone url -> [ ("chat", `String "clone"); ("url", `String url) ]
-      in
-      let block = Yojson.Safe.to_string (`Assoc fields) in
-      let answer = if fenced then prose ^ "```json\n" ^ block ^ "\n```\n" else block in
-      let landed = match filed with Clone url -> Some (Projects.Filing.clone_folder ~projects:"/p" url) | General | Project _ -> None in
-      (match Projects.Filing.read answer with Ok read -> read = filed | Error (`Filing _) -> false)
-      && Option.fold ~none:true ~some:(fun folder -> Filename.dirname folder = "/p" && not (List.mem (Filename.basename folder) [ ""; "."; ".." ])) landed)
+let clones =
+  Test.make ~name:"a clone never lands outside the projects folder, however its link is written" ~count:(Pbt.count 300)
+    Gen.(oneof_list [ "https://github.com/ygrek/sqlgg"; "git@github.com:ygrek/sqlgg.git"; "file:///tmp/x/repo.git/"; "https://h/"; ".."; "a/../.."; "" ])
+    (fun url ->
+      let folder = Projects.Lookup.clone_folder ~projects:"/p" url in
+      Filename.dirname folder = "/p" && not (List.mem (Filename.basename folder) [ ""; "."; ".." ]))
 
-let unfiled =
-  Test.make ~name:"an answer that names no place for the chat is refused, never guessed" ~count:(Pbt.count 200)
-    Gen.(oneof_list [ "I think sqlgg."; "```json\n{\"chat\": \"project\"}\n```"; "{\"chat\": \"clone\"}"; "{\"chat\": \"elsewhere\"}"; "```json\n{oops\n```"; "{}" ])
-    (fun answer -> match Projects.Filing.read answer with Error (`Filing _) -> true | Ok _ -> false)
+let placement =
+  Test.make ~name:"New chat at the top starts in General, never in the window's project; a project's own New chat starts in it" ~count:(Pbt.count 30)
+    Gen.(pair (oneof_list [ `General; `Folder; `Repository ]) (oneof_list [ `Top; `In `General; `In `Folder; `In `Repository ]))
+    (fun (this, place) ->
+      scratch "teaide-placement-" (fun dir ->
+          let general = Filename.concat dir "launcher" and folder = Filename.concat dir "notes" and repo = repository dir in
+          List.iter (fun path -> Sys.mkdir path 0o755) [ general; folder ];
+          let at = function `General -> general | `Folder -> folder | `Repository -> repo in
+          let place : Protocol.new_chat_place = match place with `Top -> New_in_general | `In where -> New_in_project { folder = at where } in
+          let wanted = match place with New_in_general -> general | New_in_project { folder } -> folder in
+          match Projects.Placement.of_new ~general ~this:(project ~general (at this)) place with
+          | Here -> wanted = at this
+          | There folder -> folder = wanted && wanted <> at this))
+
+let moves =
+  let keys = [ "/home/t/launcher"; "/a/.git"; "/b/.git" ] in
+  Test.make ~name:"a chat the model moves from project to project ends in exactly one, the last, and its next turns go there"
+    ~count:(Pbt.count 500)
+    ~print:(fun hops -> String.concat " → " (List.map (fun (key, held) -> key ^ Option.fold ~none:"" ~some:(fun _ -> " (with words)") held) hops))
+    Gen.(list_size (int_range 1 6) (pair (oneof_list keys) (option (map (fun text -> ({ text; attachments = [] } : Projects.Places.message)) Pbt.utf8))))
+    (fun hops ->
+      let session = Protocol.Thread_session { conversation = Conversation_id "01JD0000000000000000000001" } in
+      let described key : Protocol.chat_project =
+        { key; name = key; folder = Filename.dirname key; kind = General_project; checkouts = [ { path = Filename.dirname key; head = Head_unversioned; kind = Main_folder; owner = Persons_checkout } ] }
+      in
+      let row key : Protocol.chat_row =
+        let project = described key in
+        { session; title = key; state = Chat_idle; last_model = None; place = Some { project = key; name = key; kind = project.kind; checkout = List.hd project.checkouts }; filing = None }
+      in
+      let start = List.hd keys in
+      let last, visited, journal, handed =
+        List.fold_left
+          (fun (current, visited, journal, handed) (into, held) ->
+            match into = current with
+            | true -> (current, visited, journal, handed)
+            | false ->
+                ( into,
+                  into :: visited,
+                  journal
+                  @ Option.fold ~none:[] ~some:(fun _ -> [ Projects.Places.Released { chat = { project = current; session } } ]) handed
+                  @ Projects.Places.moved { project = current; session } ~into (Filing_arrived { from = current; from_kind = General_project; by = Moved_by_model }) held,
+                  held ))
+          (start, [ start ], [ Projects.Places.Filed { chat = { project = start; session }; filing = Filing_kept } ], None)
+          hops
+      in
+      let places = List.fold_left Projects.Places.add Projects.Places.empty journal in
+      let merged =
+        Projects.Window.merged ~this:(described start) ~own:[ row start ]
+          (List.map (fun key -> (described key, [ row key ])) (List.sort_uniq compare visited))
+          ~known:(List.map described keys) places
+      in
+      let shown = List.filter (fun (row : Protocol.chat_row) -> row.session = session) merged in
+      List.length shown = 1
+      && List.for_all (fun (row : Protocol.chat_row) -> Option.map (fun (place : Protocol.chat_location) -> place.project) row.place = Some last) shown
+      && List.for_all (fun key -> (key = last) = (match Projects.Places.filing places { project = key; session } with Some (Filing_left _) -> false | Some _ | None -> key = last)) visited
+      && List.mem_assoc { Projects.Places.project = last; session } (Projects.Places.waiting places ~project:last) = Option.is_some handed)
 
 let wire =
   let open Gen in
@@ -306,7 +343,7 @@ let wire =
       map3
         (fun text place attachments -> `Command (Protocol.Chat_new { text; place; attachments }))
         Pbt.utf8
-        (oneof_list Protocol.[ New_unfiled; New_in_project { folder = "/r" } ])
+        (oneof_list Protocol.[ New_in_general; New_in_project { folder = "/r" } ])
         (option (list_size (int_range 0 2) (map2 (fun name data -> ({ name; media = "image/png"; data } : Protocol.chat_upload)) Pbt.utf8 Pbt.utf8)));
       map2 (fun ask answer -> `Command (Protocol.Run_answer { ask = Decision_id ask; answer })) (oneof_list [ "r1"; "r12" ]) (oneof_list Protocol.[ Run_allowed; Run_not_now ]);
       map2
@@ -315,24 +352,13 @@ let wire =
         (oneof_list [ "/w/sqlgg"; "/w/b c" ]);
       map (fun answer -> `Event (Protocol.Run_answered { ask = Decision_id "r3"; answer })) (oneof_list Protocol.[ Run_allowed; Run_not_now ]);
       map
-        (fun commands -> `Thread ({ session = Thread_session { conversation = Conversation_id "01JD" }; title = "t"; state = Chat_needs_run { ask = Decision_id "r3"; commands; folder = "/w/sqlgg" }; entries = [ Chat_filed_line { decision = Filed_project { folder = "/w/sqlgg" } } ]; queued = None; place = None; filing = Some Filing_unfiled } : Protocol.chat_thread))
+        (fun commands -> `Thread ({ session = Thread_session { conversation = Conversation_id "01JD" }; title = "t"; state = Chat_needs_run { ask = Decision_id "r3"; commands; folder = "/w/sqlgg" }; entries = [ Chat_moved_line { into = "sqlgg"; kind = Repository_project { common = "/w/sqlgg/.git" }; by = Moved_by_model } ]; queued = None; place = None; filing = Some Filing_kept } : Protocol.chat_thread))
         (list_size (int_range 0 2) (oneof_list [ "dune test"; "make" ]));
       map2 (fun session change -> `Command (Protocol.Chat_place { session; change })) session change;
       map (fun work -> `Command (Protocol.Worktree_retire { path = "/w/a"; work })) (oneof_list Protocol.[ Work_merged; Work_discarded ]);
       map2 (fun session place -> `Event (Protocol.Chat_placed { session; place })) session place;
-      map
-        (fun decision -> `Event (Protocol.Chat_filed { conversation = Conversation_id "01JD"; decision }))
-        (oneof_list
-           Protocol.
-             [
-               Filed_general;
-               Filed_project { folder = "/r" };
-               Filed_cloned { url = "file:///x"; folder = "/p/x" };
-               Filed_unresolved { named = "sqlgg"; candidates = [ "/a"; "/b" ] };
-               Filing_failed { report = "r" };
-             ]);
       map2
-        (fun session place -> `Row ({ session; title = "t"; state = Chat_idle; last_model = None; place; filing = Some Filing_unfiled } : Protocol.chat_row))
+        (fun session place -> `Row ({ session; title = "t"; state = Chat_idle; last_model = None; place; filing = Some Filing_kept } : Protocol.chat_row))
         session (option place);
     ]
 
@@ -562,10 +588,10 @@ let confined =
             @ List.concat_map
                 (fun (tool, key) ->
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
-                  | Ok (Find { under = Some place; _ } | Listing place | Open place) -> [ place ]
+                  | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _) | Error _ -> [])
-                [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url") ]
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _)) | Error _ -> [])
+                [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
           && (match start with `Relative -> Option.is_none (Projects.Scope.place scope words) | `Rooted | `Home | `Elsewhere -> true)
@@ -585,14 +611,15 @@ let lookups =
     ~count:(Pbt.count 500)
     ~print:(fun (tool, name, under, (path, url)) ->
       String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
-    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "open"; "projects" ]) given given (pair given given))
+    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "open"; "projects" ]) given given (pair given given))
     (fun (tool, name, under, (path, url)) ->
       scratch "teaide-lookup-" (fun home ->
           Sys.mkdir (Filename.concat home "Work") 0o755;
           let scope = Projects.Scope.read ~home:(Some home) ~roots:None in
           let projects = Filename.concat home "Work" in
           let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
-          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under) in
+          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path) in
+          let foldered words = String.contains words '/' || String.starts_with ~prefix:"~" words in
           let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
           let folder words =
             Option.bind (Projects.Scope.place scope words) (fun place ->
@@ -615,7 +642,11 @@ let lookups =
           | "open_project", Ok (Open place) -> same (Option.bind (present path) folder) (Some place)
           | "open_project", Error (Missing "path") -> present path = None
           | "open_project", Error (Not_a_folder _ | Outside _) -> Option.bind (present path) folder = None
-          | "clone_project", Ok (Clone { url = cloned; into }) -> present url = Some cloned && Projects.Scope.path into = Projects.Filing.clone_folder ~projects cloned
+          | "clone_project", Ok (Clone { url = cloned; into }) -> present url = Some cloned && Projects.Scope.path into = Projects.Lookup.clone_folder ~projects cloned
+          | "move_chat", Ok (Move (Named named)) -> present path = Some named && not (foldered named)
+          | "move_chat", Ok (Move (Folder place)) -> Option.fold ~none:false ~some:foldered (present path) && same (Option.bind (present path) folder) (Some place)
+          | "move_chat", Error (Missing "project") -> present path = None
+          | "move_chat", Error (Not_a_folder words | Outside words) -> present path = Some words && foldered words && folder words = None
           | "clone_project", Error (Missing "url") -> present url = None
           | _, (Ok _ | Error _) -> false))
 
@@ -640,4 +671,4 @@ let scratch_clone =
           | _, (Ok _ | Error _) -> false))
 
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; clones; placement; moves; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]

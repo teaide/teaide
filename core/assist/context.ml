@@ -248,6 +248,12 @@ let source item : Protocol.context_source =
 
 let to_protocol { item; text; fit } : Protocol.context_item = { source = source item; fit; bytes = String.length text }
 
+let attachments items =
+  List.filter_map
+    (fun (item : Protocol.context_item) ->
+      match item.source with Of_attachment { file; name; media } -> Some ({ file; name; media } : Protocol.chat_attachment) | _ -> None)
+    items
+
 let prompt resolved =
   let quoted text = String.concat "&quot;" (String.split_on_char '"' (String.concat " " (String.split_on_char '\n' text))) in
   match List.filter (fun { fit; _ } -> match fit with Protocol.Left_out -> false | Whole | Clipped _ -> true) resolved with

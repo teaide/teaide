@@ -60,8 +60,22 @@ val projects : t -> Yojson.Safe.t Lwt.t
 val window : t -> Yojson.Safe.t Lwt.t
 val folders : t -> string list
 val reach : t -> string -> (Projects.Core.route, Protocol.problem) result Lwt.t
-val opened : t -> author:Chat.Author.t -> attachments:Protocol.chat_attachment list -> string -> (Protocol.conversation_id, Protocol.problem) result
-val settled : t -> Protocol.conversation_id -> Protocol.new_chat_place -> string -> (unit, Protocol.problem) result Lwt.t
+
+(** A new chat with its first message held for where it starts: General, or a project's folder. It starts [Here] when
+    that is this core's project, for [release] to send; elsewhere it moves there, and that project's core sends it. *)
+val begun :
+  t ->
+  author:Chat.Author.t ->
+  attachments:Protocol.chat_attachment list ->
+  Protocol.new_chat_place ->
+  string ->
+  (Protocol.conversation_id * Projects.Placement.t, Protocol.problem) result Lwt.t
+
+(** A model's move of the chat it works for, with the words its turn goes on with in the project. *)
+val handed : t -> Agents.moving -> (Agents.moved_chat, string) result Lwt.t
+
+(** A held message that could not start: the thread shows it with why. *)
+val unstarted : t -> Protocol.session_ref -> Projects.Places.message -> string -> unit Lwt.t
 val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t
 val placed : t -> Protocol.session_ref -> Protocol.place_change -> (unit, Protocol.problem) result Lwt.t
 val retired : t -> string -> Protocol.worktree_work -> (unit, Protocol.problem) result Lwt.t
