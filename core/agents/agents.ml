@@ -543,27 +543,111 @@ let host t =
             [ "ref" ];
         ])
 
-let answering hub ~apis ~asked (question : Device.question) =
+let capability_place t =
+  Result.fold ~ok:Projects.Project.key ~error:(fun (`Project _) -> t.project)
+    (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
+
+let reaching t = ref (Capability.standing ~remembered:(Capability.Remembered.read ~place:(capability_place t)))
+
+let capable t ~asker ~standing ~waited ~acted ~name (bound : Integration.Hub.bound) =
+  let refused why = Lwt.return_error (Device.refused ~name why) in
+  match Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments with
+  | Error Not_a_capability_call -> None
+  | Error (Missing key) -> Some (refused ("the call needs its argument " ^ key))
+  | Error (Unknown_capability named) ->
+      Some (refused (named ^ " is no capability TeaIDE offers; it offers " ^ String.concat ", " (List.map Capability.name Capability.catalogue)))
+  | Error (Not_a_url url) -> Some (refused (url ^ " is not an http or https address"))
+  | Ok (Request { capability; why }) ->
+      let granted = Lwt.return_ok (Value.V_string ("the person allowed " ^ Capability.name capability ^ " for this turn: its tools work now")) in
+      Some
+        (match Capability.requested !standing capability with
+        | Granted_already -> granted
+        | Refused_already -> refused (Capability.explained (Put_off capability))
+        | Ask -> (
+            let ask = Protocol.Decision_id (fresh t "c") and from = Log.last t.log in
+            let answer = Log.awaited t.log ~from (function Protocol.Capability_answered answered when answered.ask = ask -> Some answered.answer | _ -> None) in
+            append t (Capability_asked { ask; asker; capability = Capability.to_protocol capability; why });
+            let* answered = waited answer in
+            let reply = Capability.reply_of_protocol answered in
+            standing := Capability.answered !standing capability reply;
+            match reply with
+            | Once -> granted
+            | Always_here ->
+                Result.fold
+                  ~ok:(fun () -> granted)
+                  ~error:(fun (`Capability (Capability.Remembered.Unwritable { path; report })) ->
+                    Lwt.return_ok
+                      (Value.V_string
+                         (Printf.sprintf "the person allowed %s for this turn: its tools work now (TeaIDE could not remember it in %s: %s)"
+                            (Capability.name capability) path report)))
+                  (Capability.Remembered.keep ~place:(capability_place t) capability)
+            | Refused -> refused (Capability.explained (Put_off capability))))
+  | Ok (Use tool) ->
+      Some
+        (match Capability.reach !standing tool with
+        | Error refusal -> refused (Capability.explained refusal)
+        | Ok allowed ->
+            Lwt.map
+              (fun result ->
+                let json =
+                  match result with
+                  | Ok (Value.V_json json) -> Some json
+                  | Ok (Value.V_string text) -> ( match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
+                  | Ok _ | Error _ -> None
+                in
+                let text key json = match Yojson.Safe.Util.member key json with `String text -> text | _ -> "" | exception Yojson.Safe.Util.Type_error _ -> "" in
+                Option.iter
+                  (fun json ->
+                    acted
+                      (match Capability.allowed allowed with
+                      | Search query ->
+                          let results = match Yojson.Safe.Util.member "results" json with `List results -> results | _ -> [] | exception Yojson.Safe.Util.Type_error _ -> [] in
+                          Protocol.Action_web_searched
+                            { query; results = List.length results; output = String.concat "\n" (List.map (fun hit -> text "title" hit ^ " — " ^ text "url" hit) results) }
+                      | Fetch url ->
+                          let page = text "text" json in
+                          Action_web_read
+                            {
+                              url = Capability.Url.shown url;
+                              words = (match Yojson.Safe.Util.member "words" json with `Int words -> words | _ -> 0 | exception Yojson.Safe.Util.Type_error _ -> 0);
+                              output = String.sub page 0 (min (String.length page) 1_200);
+                            }))
+                  json;
+                result)
+              (bound.run ()))
+
+let answering hub ~apis ~standing ~asked (question : Device.question) =
+  let marker = " out with " in
+  let bound text =
+    let called at =
+      match String.sub text at (String.length marker) = marker with
+      | false -> None
+      | true -> (
+          match Yojson.Safe.from_string (String.sub text (at + String.length marker) (String.length text - at - String.length marker)) with
+          | exception Yojson.Json_error _ -> None
+          | json -> Result.to_option (Value.tool_of_json json))
+    in
+    Option.bind
+      (List.find_map called (List.init (max 0 (String.length text - String.length marker + 1)) Fun.id))
+      (function
+        | Value.Call { name; argument } -> Integration.Hub.bound hub ~name argument
+        | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
+  in
   match question with
-  | Steered _ -> asked question
-  | Plain text ->
-      let marker = " out with " in
-      let called at =
-        match String.sub text at (String.length marker) = marker with
-        | false -> None
-        | true -> (
-            match Yojson.Safe.from_string (String.sub text (at + String.length marker) (String.length text - at - String.length marker)) with
-            | exception Yojson.Json_error _ -> None
-            | json -> Result.to_option (Value.tool_of_json json))
-      in
+  | Steered { question = text; by } -> (
+      let web name = List.exists (fun prefix -> name = prefix || String.starts_with ~prefix:(prefix ^ ".") name) [ "web"; "api.Web" ] in
+      match
+        ( (match String.starts_with ~prefix:("send" ^ marker) text && List.for_all web by with true -> `Steered_by_web | false -> `Otherwise),
+          Option.map
+            (fun (bound : Integration.Hub.bound) -> Capability.read ~integration:bound.integration ~tool:bound.tool bound.arguments)
+            (bound text) )
+      with
+      | `Steered_by_web, Some (Ok (Use tool)) -> Result.fold ~ok:(fun _ -> Lwt.return Device.Agrees) ~error:(fun _ -> asked question) (Capability.reach !standing tool)
+      | `Steered_by_web, (Some (Ok (Request _) | Error _) | None) | `Otherwise, _ -> asked question)
+  | Plain text -> (
       let served =
-        Option.bind
-          (List.find_map called (List.init (max 0 (String.length text - String.length marker + 1)) Fun.id))
-          (function
-            | Value.Call { name; argument } ->
-                Option.bind (Integration.Hub.bound hub ~name argument) (fun (bound : Integration.Hub.bound) ->
-                    match bound.answered_by with `Core -> Some bound | `Server -> None)
-            | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None)
+        Option.bind (bound text) (fun (bound : Integration.Hub.bound) ->
+            match (bound.answered_by, bound.integration) with `Core, "web" | `Server, _ -> None | `Core, _ -> Some bound)
       in
       let posted =
         List.find_opt
@@ -572,7 +656,7 @@ let answering hub ~apis ~asked (question : Device.question) =
       in
       match (served, posted) with
       | Some _, _ | _, Some _ -> Lwt.return Device.Agrees
-      | None, None -> asked question
+      | None, None -> asked question)
 
 let reached t ~ask ~allow ~step ~host ~path ~access =
   let another = "another…" in
@@ -652,7 +736,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       | Asking _ | Critiquing _ -> None)
   in
   let model = stepped run.model tuning in
-  let seen = ref [] and ruled = ref [] in
+  let seen = ref [] and ruled = ref [] and reach = reaching t in
   let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None and mending = ref `Working in
   let woken () = replay := Live in
@@ -1059,7 +1143,14 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                      acted (Action_cloned { url; folder });
                                      opened folder))
                                 (call ()))))
-              | Some bound -> integrated bound name)
+              | Some bound -> (
+                  match
+                    capable t ~asker:(Asked_by_agent { agent }) ~standing:reach ~waited:(waited_on_person t run.goal agent)
+                      ~acted:(fun action -> append t (Agent_acted { agent; action }))
+                      ~name bound
+                  with
+                  | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
+                  | None -> integrated bound name))
           | Receive at when at = steer_end Second ->
               Lwt.map
                 (fun performed ->
@@ -1184,7 +1275,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       person =
         (fun question ->
           woken ();
-          answering t.hub ~apis ~asked:(fun question -> consent (Consent.teagent question)) question);
+          answering t.hub ~apis ~standing:reach ~asked:(fun question -> consent (Consent.teagent question)) question);
       handler =
         Handler.asking
           (fun ~question answers ->
@@ -3008,7 +3099,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
       in
       Hashtbl.add t.question_jobs question job;
       let stable = lazy (mapped t ~root:folder ~task:text ~budget:settings.tuning.caps.map ~apis) in
-      let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
+      let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] and reach = reaching t in
       let attaching history =
         let folder = Attachments.folder ~project:t.project in
         let attached =
@@ -3146,11 +3237,20 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       Lwt.return
                         (Handler.Performed
                            (Error (Device.refused ~name (Printf.sprintf "design.%s loads a page whose scripts may change something; a question only reads" tool)), state))
-                  | Some { access = Reads; run = call; _ } -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
-                  | Some { access = Changes; integration; tool; _ } ->
-                      Lwt.return
-                        (Handler.Performed
-                           (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))
+                  | Some bound -> (
+                      match
+                        capable t ~asker:(Asked_by_question { question }) ~standing:reach ~waited:Fun.id
+                          ~acted:(fun action -> append t (Question_acted { question; action }))
+                          ~name bound
+                      with
+                      | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
+                      | None -> (
+                          match bound with
+                          | { access = Reads; run = call; _ } -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                          | { access = Changes; integration; tool; _ } ->
+                              Lwt.return
+                                (Handler.Performed
+                                   (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))))
               | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
                   let began = Unix.gettimeofday () in
                   Lwt.map
@@ -3185,7 +3285,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     Lwt.return_error (`Llm (Llm.Transport "model"))
                 | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
           approve = (fun _ -> Lwt.return Driver.Discard);
-          person = answering t.hub ~apis ~asked:(fun _ -> Lwt.return Device.Declines);
+          person = answering t.hub ~apis ~standing:reach ~asked:(fun _ -> Lwt.return Device.Declines);
           handler = reading (Handler.staged workspace Contained);
           commit = (fun _ -> Lwt.return_ok ());
           keep = (fun ~name:_ _ -> Lwt.return_ok ());
@@ -3236,8 +3336,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                  @ [
                      ("The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.");
                      (match recalled with "" -> "Question: " | _ -> "Follow-up, given the conversation above: ") ^ text;
-                     "Read and search the project first; nothing can be changed. Then reply in plain text, without a program: \
-                      start with a direct answer and support it with project observations, citing the files as path:line in Markdown.";
+                     "Read and search the project first; nothing can be changed. If the answer needs what this turn cannot reach, such as \
+                      the web, ask the person for it with Capabilities.request. Then reply in plain text, without a program: start with a \
+                      direct answer and support it with project observations, citing the files as path:line in Markdown.";
                    ]))
           in
           Result.map_error

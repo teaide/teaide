@@ -1,0 +1,4 @@
+(library
+ (name capability)
+ (public_name teaide.capability)
+ (libraries protocol trust yojson unix))

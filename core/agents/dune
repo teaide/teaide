@@ -28,6 +28,7 @@
   widgets
   project_command
   projects
+  capability
   shell_reach
   telemetry
   trace.core

@@ -117,6 +117,7 @@ type Event
     | StopGoal Protocol.GoalId
     | Trusted (List String)
     | RunAnswered Protocol.DecisionId Protocol.RunReply
+    | CapabilityAnswered Protocol.DecisionId Protocol.CapabilityReply
     | ChangeOpened
     | ChangeClosed
     | Placed Protocol.PlaceChange
@@ -263,6 +264,9 @@ routed model command =
                     relayed
 
                 Protocol.RunAnswer _ ->
+                    relayed
+
+                Protocol.CapabilityAnswer _ ->
                     relayed
 
                 Protocol.GoalStop _ ->
@@ -559,6 +563,9 @@ say delivery model =
                                     Just Protocol.AfterTurn
 
                                 Just (ChatNeedsRun _) ->
+                                    Just Protocol.AfterTurn
+
+                                Just (ChatNeedsCapability _) ->
                                     Just Protocol.AfterTurn
 
                                 Just (ChatNeedsYou asked) ->
@@ -1096,6 +1103,9 @@ view event drawn =
                 ChatNeedsRun _ ->
                     Ui.Chat.NeedsYou
 
+                ChatNeedsCapability _ ->
+                    Ui.Chat.NeedsYou
+
                 ChatWorking _ ->
                     Ui.Chat.Working
 
@@ -1240,6 +1250,33 @@ view event drawn =
                         else
                             String.fromInt listed.folders ++ " folders"
                     , output = ""
+                    }
+
+                Protocol.ActionWebSearched searched ->
+                    { verb = "Searched the web"
+                    , target = "for \"" ++ searched.query ++ "\""
+                    , result =
+                        if searched.results == 1 then
+                            "1 result"
+
+                        else
+                            String.fromInt searched.results ++ " results"
+                    , output = searched.output
+                    }
+
+                Protocol.ActionWebRead read ->
+                    { verb = "Read"
+                    , target = read.url
+                    , result =
+                        if read.words == 1 then
+                            "1 word"
+
+                        else if read.words < 1000 then
+                            String.fromInt read.words ++ " words"
+
+                        else
+                            String.fromInt (read.words // 1000) ++ "," ++ String.right 3 ("00" ++ String.fromInt (modBy 1000 read.words)) ++ " words"
+                    , output = read.output
                     }
 
                 Protocol.ActionCloned cloned ->
@@ -1399,6 +1436,15 @@ view event drawn =
                         , runs = Ui.Chat.Commands asked.commands
                         , allow = event (RunAnswered asked.ask Protocol.RunAllowed)
                         , later = event (RunAnswered asked.ask Protocol.RunNotNow)
+                        }
+                    ]
+
+                ChatNeedsCapability asked ->
+                    [ Ui.Chat.Capability
+                        { capability = asked.capability
+                        , why = asked.why
+                        , place = Maybe.withDefault thisName (Maybe.map .name shownProject)
+                        , answer = \reply -> event (CapabilityAnswered asked.ask reply)
                         }
                     ]
 

@@ -154,6 +154,7 @@ type Turn msg
     | Edited { files : List Protocol.Hunk, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
+    | Capability { capability : Protocol.TurnCapability, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
     | Filed { text : String, keep : Maybe (Choice msg) }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
@@ -531,6 +532,24 @@ thread shown =
                             , button "hs-secondary" { label = "Not now", onPress = trust.later }
                             ]
                         ]
+
+                Capability asked ->
+                    case asked.capability of
+                        Protocol.CapabilityWeb ->
+                            Html.section [ class "ch-trust", placed, attribute "aria-label" "Search the web" ]
+                                [ Html.h3 [] [ Html.text "Let the agent search the web?" ]
+                                , Html.p []
+                                    [ Html.text "To answer, the agent wants to search the web for "
+                                    , Html.code [] [ Html.text asked.why ]
+                                    , Html.text " and read the pages it finds. This chat cannot reach the web yet."
+                                    ]
+                                , Html.p [ class "ch-trust-small" ] [ Html.text "The search service sees the query, and the pages see a visit from this computer. Without it the agent answers from what it already knows and says it did not check. Places where the web is always allowed are listed in Settings › Projects." ]
+                                , Html.div [ class "ch-decision-actions" ]
+                                    [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-capability-once", Html.Events.onClick (asked.answer Protocol.CapabilityOnce) ] [ Html.text "Allow once" ]
+                                    , button "hs-secondary" { label = "Always allow in " ++ asked.place, onPress = asked.answer Protocol.CapabilityAlways }
+                                    , button "hs-secondary" { label = "Not now", onPress = asked.answer Protocol.CapabilityNotNow }
+                                    ]
+                                ]
 
                 Blocked blocked ->
                     Html.section [ class "ch-blocked", placed, attribute "role" "alert", attribute "aria-label" blocked.title ]

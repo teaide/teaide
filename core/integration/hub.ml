@@ -971,7 +971,7 @@ let untrusted t =
     (fun entry ->
       match
         List.mem entry.config.name
-          [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding" ]
+          [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
       with
       | true -> []
       | false -> [ String.lowercase_ascii (module_name entry.config.name); "api." ^ module_name entry.config.name ])

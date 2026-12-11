@@ -1436,6 +1436,9 @@ update msg model =
                 Chats.RunAnswered ask answer ->
                     ( model, send (Chats.routed model.chats (Protocol.RunAnswer { ask = ask, answer = answer })) )
 
+                Chats.CapabilityAnswered ask answer ->
+                    ( model, send (Chats.routed model.chats (Protocol.CapabilityAnswer { ask = ask, answer = answer })) )
+
                 Chats.ChangeOpened ->
                     ( { model | chats = Chats.changeShown event model.chats }, Cmd.none )
 

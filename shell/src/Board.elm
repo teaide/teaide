@@ -950,6 +950,12 @@ settle ts body board =
         RunAnswered _ ->
             board
 
+        CapabilityAsked _ ->
+            board
+
+        CapabilityAnswered _ ->
+            board
+
         WorkspaceSuggested _ ->
             board
 
