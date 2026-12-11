@@ -42,3 +42,11 @@
  (action
   (run %{test} ../../../shell/src/Mosaic.elm ../../../shell/src/Springboard.elm))
  (libraries pbt layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
+
+(test
+ (name pbt_steps)
+ (modules pbt_steps)
+ (deps ../../../shell/src/Steps.elm)
+ (action
+  (run %{test} ../../../shell/src/Steps.elm))
+ (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))

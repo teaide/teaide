@@ -157,6 +157,7 @@ try {
     await thread.getByText(words, { exact: true }).waitFor();
   };
   const plain = async () => {
+    for (const summary of await thread.locator("details.ch-steps:not([open]) > summary").all()) await summary.click();
     const text = await thread.innerText();
     assert.doesNotMatch(text, /could not ask the model|Workspace not found|Enter its folder|is open in this window/);
     assert.equal(await page.locator(".ch-trust").count(), 0);

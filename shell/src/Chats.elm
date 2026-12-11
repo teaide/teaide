@@ -10,6 +10,7 @@ import Json.Decode as Decode
 import Json.Encode as Encode
 import Markdown
 import Protocol exposing (ChatEntry(..), ChatRow, ChatState(..), ChatThread, ModelSetup(..), QuestionFault(..), SessionRef(..))
+import Steps
 import Ui.Chat
 
 
@@ -1141,7 +1142,7 @@ view event drawn =
         acted action =
             case action of
                 Protocol.ActionRead read ->
-                    { verb = "Read"
+                    { kind = Steps.ReadFile
                     , target = read.path
                     , result =
                         Maybe.withDefault "read"
@@ -1159,7 +1160,7 @@ view event drawn =
                     }
 
                 Protocol.ActionSearched searched ->
-                    { verb = "Searched"
+                    { kind = Steps.Searched
                     , target = "\"" ++ searched.pattern ++ "\""
                     , result =
                         if searched.matches == 1 then
@@ -1171,7 +1172,7 @@ view event drawn =
                     }
 
                 Protocol.ActionLooked looked ->
-                    { verb = "Searched"
+                    { kind = Steps.Looked
                     , target =
                         (if List.isEmpty looked.within then
                             "the projects TeaIDE knows"
@@ -1191,7 +1192,7 @@ view event drawn =
                     }
 
                 Protocol.ActionListed listed ->
-                    { verb = "Listed"
+                    { kind = Steps.Listed
                     , target = tilde listed.path
                     , result =
                         if listed.folders == 1 then
@@ -1203,7 +1204,7 @@ view event drawn =
                     }
 
                 Protocol.ActionWebSearched searched ->
-                    { verb = "Searched the web"
+                    { kind = Steps.WebSearched
                     , target = "for \"" ++ searched.query ++ "\""
                     , result =
                         if searched.results == 1 then
@@ -1215,7 +1216,7 @@ view event drawn =
                     }
 
                 Protocol.ActionWebRead read ->
-                    { verb = "Read"
+                    { kind = Steps.WebRead
                     , target = read.url
                     , result =
                         if read.words == 1 then
@@ -1230,14 +1231,14 @@ view event drawn =
                     }
 
                 Protocol.ActionCloned cloned ->
-                    { verb = "Cloned"
+                    { kind = Steps.Cloned
                     , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
                     , result = tilde cloned.folder
                     , output = ""
                     }
 
                 Protocol.ActionRan ran ->
-                    { verb = "Ran"
+                    { kind = Steps.Ran
                     , target = ran.command
                     , result =
                         case ran.outcome of
@@ -1287,7 +1288,7 @@ view event drawn =
 
                 Protocol.FiledCloned cloned ->
                     [ Ui.Chat.Acted
-                        { verb = "Cloned"
+                        { kind = Steps.Cloned
                         , target = String.replace "https://" "" (String.replace "http://" "" cloned.url)
                         , result = tilde cloned.folder
                         , output = ""
@@ -1339,7 +1340,7 @@ view event drawn =
                     in
                     case ( found.direct, found.choices ) of
                         ( Just folder, _ ) ->
-                            [ Ui.Chat.Acted { verb = "Opened", target = projectNamed folder, result = tilde folder, output = "" } ]
+                            [ Ui.Chat.Acted { kind = Steps.Opened, target = projectNamed folder, result = tilde folder, output = "" } ]
 
                         ( Nothing, first :: rest ) ->
                             [ Ui.Chat.WorkspaceChoices { project = found.project, first = choice first, rest = List.map choice rest } ]
