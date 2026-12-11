@@ -1,0 +1,139 @@
+open QCheck2
+
+let words = Gen.(string_size ~gen:(oneof_list [ 'a'; 'b'; 'z'; ' '; '9'; 'y' ]) (int_range 0 12))
+
+let request =
+  Test.make ~name:"a capability request reads its capability and why, and nothing else is one" ~count:(Pbt.count 500)
+    Gen.(
+      quad
+        (oneof_list [ "capabilities"; "web"; "node"; "files" ])
+        (oneof_list [ "request"; "search"; "fetch"; "find_project" ])
+        (oneof [ map (fun name -> `Named name) (oneof_list [ "web"; "WEB"; "Web"; "camera"; "" ]); pure `Absent ])
+        (oneof [ map (fun why -> `Why why) words; pure `Absent ]))
+    ~print:(fun (integration, tool, _, _) -> integration ^ "." ^ tool)
+    (fun (integration, tool, named, why) ->
+      let arguments =
+        `Assoc
+          (List.filter_map Fun.id
+             [
+               (match named with `Named name -> Some ("capability", `String name) | `Absent -> None);
+               (match why with `Why why -> Some ("why", `String why) | `Absent -> None);
+             ])
+      in
+      match (integration, tool, Capability.read ~integration ~tool arguments) with
+      | "capabilities", "request", Ok (Request { capability = Web; why = read }) ->
+          named <> `Absent
+          && (match named with `Named name -> String.lowercase_ascii name = "web" | `Absent -> false)
+          && (match why with `Why why -> String.trim why = read && read <> "" | `Absent -> false)
+      | "capabilities", "request", Error (Missing "capability") -> (match named with `Named name -> String.trim name = "" | `Absent -> true)
+      | "capabilities", "request", Error (Unknown_capability name) -> String.lowercase_ascii name <> "web" && String.trim name <> ""
+      | "capabilities", "request", Error (Missing "why") -> (match why with `Why why -> String.trim why = "" | `Absent -> true)
+      | "capabilities", "request", (Ok (Use _) | Error _) -> false
+      | "web", ("search" | "fetch"), Error (Missing _) -> true
+      | "web", ("search" | "fetch"), (Ok _ | Error _) -> false
+      | _, _, Error Not_a_capability_call -> true
+      | _, _, (Ok _ | Error _) -> false)
+
+let url =
+  Test.make ~name:"a page address is http or https with a host, shown without its scheme" ~count:(Pbt.count 500)
+    Gen.(
+      triple
+        (oneof_list [ "https://"; "http://"; "HTTPS://"; "ftp://"; "file:///"; ""; "https://" ])
+        (oneof_list [ "example.com"; ""; "a.b.example.org"; "localhost:8080" ])
+        (oneof_list [ ""; "/"; "/eggs"; "/a b"; "?q=1"; "/x/y#z" ]))
+    ~print:(fun (scheme, host, rest) -> scheme ^ host ^ rest)
+    (fun (scheme, host, rest) ->
+      let text = scheme ^ host ^ rest in
+      let fit = List.mem (String.lowercase_ascii scheme) [ "https://"; "http://" ] && host <> "" && not (String.contains rest ' ') in
+      match Capability.Url.of_string text with
+      | Some url ->
+          fit && Capability.Url.to_string url = text
+          && Capability.Url.shown url = (match rest with "/" -> host | rest -> host ^ rest)
+      | None -> not fit)
+
+type step = Answer of Capability.reply | Try of Capability.tool
+
+let step =
+  Gen.(
+    oneof
+      [
+        map (fun reply -> Answer reply) (oneof_list Capability.[ Once; Always_here; Refused ]);
+        map (fun query -> Try (Capability.Search query)) words;
+        pure (Try (Fetch (Option.get (Capability.Url.of_string "https://example.com/eggs"))));
+      ])
+
+let gate =
+  Test.make ~name:"a tool is refused until the turn is granted its capability, runs after, and Not now keeps it off"
+    ~count:(Pbt.count 1000)
+    Gen.(pair (oneof_list [ []; [ Capability.Web ] ]) (list_size (int_range 0 12) step))
+    ~print:(fun (remembered, steps) ->
+      Printf.sprintf "remembered %d, %s" (List.length remembered)
+        (String.concat " "
+           (List.map
+              (function Answer Once -> "once" | Answer Always_here -> "always" | Answer Refused -> "no" | Try (Search _) -> "search" | Try (Fetch _) -> "fetch")
+              steps)))
+    (fun (remembered, steps) ->
+      let rec walk standing last = function
+        | [] -> true
+        | Answer reply :: rest -> walk (Capability.answered standing Web reply) (Some reply) rest
+        | Try tool :: rest ->
+            let expected =
+              match (remembered, last) with
+              | [ _ ], _ | [], Some (Once | Always_here) -> `Runs
+              | [], Some Refused -> `Put_off
+              | [], None -> `Ask
+              | _ :: _ :: _, _ -> `Runs
+            in
+            let held =
+              match (Capability.reach standing tool, Capability.requested standing Web) with
+              | Ok allowed, Granted_already -> `Runs = expected && Capability.allowed allowed = tool
+              | Error (Put_off Web), Refused_already -> `Put_off = expected
+              | Error (Not_requested Web), Ask -> `Ask = expected
+              | (Ok _ | Error _), _ -> false
+            in
+            held && walk standing last rest
+      in
+      walk (Capability.standing ~remembered) None steps)
+
+let remembered =
+  let fresh =
+    let count = ref 0 in
+    fun () ->
+      incr count;
+      let dir = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-web-%d-%d" (Unix.getpid ()) !count) in
+      Unix.mkdir dir 0o700;
+      dir
+  in
+  Test.make ~name:"Always is remembered for its place only, and survives other places' answers" ~count:(Pbt.count 200)
+    Gen.(list_size (int_range 0 8) (oneof_list [ "/w/sqlgg/.git"; "/home/t/launcher"; "/w/puppetx/.git" ]))
+    ~print:(String.concat ", ")
+    (fun kept ->
+      let config = fresh () in
+      Unix.putenv "TEAIDE_CONFIG" config;
+      Fun.protect
+        ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote config)))
+        (fun () ->
+          List.for_all (fun place -> Capability.Remembered.keep ~place Web = Ok ()) kept
+          && List.for_all
+               (fun place -> Capability.Remembered.read ~place = match List.mem place kept with true -> [ Capability.Web ] | false -> [])
+               [ "/w/sqlgg/.git"; "/home/t/launcher"; "/w/puppetx/.git"; "/elsewhere" ]
+          && (kept = [] || (Unix.stat (Filename.concat config "capabilities.json")).st_perm = 0o600)))
+
+let readable =
+  Test.make ~name:"a page reads as its visible text: no script, style or tag, entities decoded" ~count:(Pbt.count 500)
+    Gen.(
+      triple
+        (list_size (int_range 1 6) (oneof_list [ "eggs"; "boil"; "six"; "minutes"; "yolk" ]))
+        (oneof_list [ "script"; "style"; "SCRIPT"; "noscript"; "svg" ])
+        (oneof_list [ "p"; "div"; "span"; "li"; "h2" ]))
+    ~print:(fun (seen, hidden, tag) -> String.concat " " seen ^ " / " ^ hidden ^ " / " ^ tag)
+    (fun (seen, hidden, tag) ->
+      let html =
+        Printf.sprintf "<html><head><title>Eggs &amp; time</title></head><body><%s>secretmarker</%s><!-- note --><%s class=\"x\">%s &lt;ok&gt;</%s></body></html>"
+          hidden hidden tag (String.concat " " seen) tag
+      in
+      let page = Web.readable html in
+      let has part = List.exists (fun at -> String.sub page.text at (String.length part) = part) (List.init (max 0 (String.length page.text - String.length part + 1)) Fun.id) in
+      page.title = "Eggs & time" && (not (has "secretmarker")) && (not (has "note")) && has (String.concat " " seen) && has "<ok>" && not (has "class"))
+
+let () = Pbt.run [ request; url; gate; remembered; readable ]

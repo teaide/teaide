@@ -2458,6 +2458,70 @@ runReplyDecoder =
                         Decode.fail ("unknown run_reply " ++ tag)
             )
 
+type TurnCapability
+    = CapabilityWeb
+
+turnCapabilityDecoder : Decode.Decoder TurnCapability
+turnCapabilityDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "web" ->
+                        Decode.succeed CapabilityWeb
+
+                    _ ->
+                        Decode.fail ("unknown turn_capability " ++ tag)
+            )
+
+type CapabilityReply
+    = CapabilityOnce
+    | CapabilityAlways
+    | CapabilityNotNow
+
+capabilityReplyDecoder : Decode.Decoder CapabilityReply
+capabilityReplyDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "once" ->
+                        Decode.succeed CapabilityOnce
+
+                    "always" ->
+                        Decode.succeed CapabilityAlways
+
+                    "not_now" ->
+                        Decode.succeed CapabilityNotNow
+
+                    _ ->
+                        Decode.fail ("unknown capability_reply " ++ tag)
+            )
+
+type CapabilityAsker
+    = AskedByAgent { agent : AgentId }
+    | AskedByQuestion { question : QuestionId }
+
+capabilityAskerDecoder : Decode.Decoder CapabilityAsker
+capabilityAskerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "agent" ->
+                        Decode.map
+                            (\agent -> AskedByAgent { agent = agent })
+                            (Decode.field "agent" (Decode.map AgentId Decode.string))
+
+                    "question" ->
+                        Decode.map
+                            (\question -> AskedByQuestion { question = question })
+                            (Decode.field "question" (Decode.map QuestionId Decode.string))
+
+                    _ ->
+                        Decode.fail ("unknown capability_asker " ++ tag)
+            )
+
 type NewChatPlace
     = NewUnfiled
     | NewInProject { folder : String }
@@ -2645,6 +2709,7 @@ placeRefusalDecoder =
 type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
     | ChatNeedsRun { ask : DecisionId, commands : List String, folder : String }
+    | ChatNeedsCapability { ask : DecisionId, capability : TurnCapability, why : String }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId, goal : Maybe GoalId }
     | ChatDone
     | ChatFailed
@@ -2669,6 +2734,13 @@ chatStateDecoder =
                             (Decode.field "ask" (Decode.map DecisionId Decode.string))
                             (Decode.field "commands" (Decode.list Decode.string))
                             (Decode.field "folder" Decode.string)
+
+                    "needs_capability" ->
+                        Decode.map3
+                            (\ask capability why -> ChatNeedsCapability { ask = ask, capability = capability, why = why })
+                            (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                            (Decode.field "capability" turnCapabilityDecoder)
+                            (Decode.field "why" Decode.string)
 
                     "working" ->
                         Decode.map3
@@ -2797,6 +2869,8 @@ type ChatAction
     | ActionLooked { name : String, within : List String, found : List String }
     | ActionListed { path : String, folders : Int }
     | ActionCloned { url : String, folder : String }
+    | ActionWebSearched { query : String, results : Int, output : String }
+    | ActionWebRead { url : String, words : Int, output : String }
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -2841,6 +2915,20 @@ chatActionDecoder =
                             (\url folder -> ActionCloned { url = url, folder = folder })
                             (Decode.field "url" Decode.string)
                             (Decode.field "folder" Decode.string)
+
+                    "web_searched" ->
+                        Decode.map3
+                            (\query results output -> ActionWebSearched { query = query, results = results, output = output })
+                            (Decode.field "query" Decode.string)
+                            (Decode.field "results" Decode.int)
+                            (Decode.field "output" Decode.string)
+
+                    "web_read" ->
+                        Decode.map3
+                            (\url words output -> ActionWebRead { url = url, words = words, output = output })
+                            (Decode.field "url" Decode.string)
+                            (Decode.field "words" Decode.int)
+                            (Decode.field "output" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown chat_action " ++ tag)
@@ -5489,6 +5577,19 @@ encodeRunReply value =
             Encode.object [ ( "tag", Encode.string "not_now" ) ]
 
 
+encodeCapabilityReply : CapabilityReply -> Encode.Value
+encodeCapabilityReply value =
+    case value of
+        CapabilityOnce ->
+            Encode.object [ ( "tag", Encode.string "once" ) ]
+
+        CapabilityAlways ->
+            Encode.object [ ( "tag", Encode.string "always" ) ]
+
+        CapabilityNotNow ->
+            Encode.object [ ( "tag", Encode.string "not_now" ) ]
+
+
 encodeNewChatPlace : NewChatPlace -> Encode.Value
 encodeNewChatPlace value =
     case value of
@@ -5890,6 +5991,8 @@ type Body
     | WorktreeRetired { path : String, work : WorktreeWork }
     | RunAsked { ask : DecisionId, agent : AgentId, commands : List String, folder : String }
     | RunAnswered { ask : DecisionId, answer : RunReply }
+    | CapabilityAsked { ask : DecisionId, asker : CapabilityAsker, capability : TurnCapability, why : String }
+    | CapabilityAnswered { ask : DecisionId, answer : CapabilityReply }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
@@ -5977,6 +6080,7 @@ type Command
     | TrustGrant { runs : List String }
     | TrustReview { session : Maybe SessionRef }
     | RunAnswer { ask : DecisionId, answer : RunReply }
+    | CapabilityAnswer { ask : DecisionId, answer : CapabilityReply }
     | EvidenceExport { scope : EvidenceScope }
 
 type Reply
@@ -6697,6 +6801,18 @@ bodyDecoder kind =
                 (\ask answer -> RunAnswered { ask = ask, answer = answer })
                 (Decode.field "ask" (Decode.map DecisionId Decode.string))
                 (Decode.field "answer" runReplyDecoder)
+        "capability.asked" ->
+            Decode.map4
+                (\ask asker capability why -> CapabilityAsked { ask = ask, asker = asker, capability = capability, why = why })
+                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                (Decode.field "asker" capabilityAskerDecoder)
+                (Decode.field "capability" turnCapabilityDecoder)
+                (Decode.field "why" Decode.string)
+        "capability.answered" ->
+            Decode.map2
+                (\ask answer -> CapabilityAnswered { ask = ask, answer = answer })
+                (Decode.field "ask" (Decode.map DecisionId Decode.string))
+                (Decode.field "answer" capabilityReplyDecoder)
         "goal.rewound" ->
             Decode.map2
                 (\goal turn -> GoalRewound { goal = goal, turn = turn })
@@ -7279,6 +7395,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "run.answer" )
                 , ( "payload", Encode.object [ ( "ask", Encode.string (decisionIdToString payload.ask) ), ( "answer", (encodeRunReply payload.answer) ) ] )
+                ]
+        CapabilityAnswer payload ->
+            Encode.object
+                [ ( "kind", Encode.string "capability.answer" )
+                , ( "payload", Encode.object [ ( "ask", Encode.string (decisionIdToString payload.ask) ), ( "answer", (encodeCapabilityReply payload.answer) ) ] )
                 ]
         EvidenceExport payload ->
             Encode.object

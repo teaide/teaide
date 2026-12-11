@@ -22,6 +22,8 @@ val gate : standing -> earlier -> string -> gate
 
 val standing : project:string -> standing
 
+val config : unit -> string
+
 (** Records the folder as it is now as trusted by this person. *)
 val grant : project:string -> (unit, [> `Trust of error ]) result
 

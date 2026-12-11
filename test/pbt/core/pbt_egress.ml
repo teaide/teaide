@@ -69,6 +69,7 @@ let hub =
     }
   in
   Result.get_ok (Integration.Hub.host hub ~name:"agents" ~title:"Agents" ~category:"TeaIDE" ~changed:(fun () -> fst (Lwt.wait ())) (List.map tool served));
+  Result.get_ok (Web.host hub (Web.Stubbed None));
   Lwt_main.run (Integration.Hub.connected hub);
   hub
 
@@ -123,7 +124,7 @@ let () =
             Handler.booted Handler.Boot.standard ~class_of:(Os.class_of os)
               ~rules:(fun _ _ -> Handler.Allow)
               ~person:
-                (Agents.answering hub ~apis ~asked:(fun question ->
+                (Agents.answering hub ~apis ~standing:(ref (Capability.standing ~remembered:[])) ~asked:(fun question ->
                      asked := question :: !asked;
                      Lwt.return Device.Declines))
               ~journal:Fun.id
@@ -145,7 +146,7 @@ let () =
             Handler.booted ~untrusted:(Integration.Hub.untrusted hub) Handler.Boot.standard ~class_of:(Os.class_of os)
               ~rules:(fun _ _ -> Handler.Allow)
               ~person:
-                (Agents.answering hub ~apis ~asked:(fun question ->
+                (Agents.answering hub ~apis ~standing:(ref (Capability.standing ~remembered:[])) ~asked:(fun question ->
                      asked := question :: !asked;
                      Lwt.return Device.Declines))
               ~journal:Fun.id
@@ -158,4 +159,38 @@ let () =
           | [ Device.Plain question ], _ -> Test.fail_reportf "a steered call was asked as a plain one: %s" question
           | [], _ -> Test.fail_report "a steered call went ahead without asking"
           | _ :: _ :: _, _ -> Test.fail_report "asked more than once");
+      Test.make
+        ~name:"a web call steered only by the web goes ahead in a turn that holds the web; without it, steered by another, or carrying the project it asks"
+        ~count:(Pbt.count 300)
+        ~print:(fun (held, steering, carried, fetching) ->
+          Printf.sprintf "%s, steered by %s, %d project sources, %s" (match held with [] -> "no web" | _ -> "web held") steering (List.length carried)
+            (match fetching with `Fetch -> "fetch" | `Search -> "search"))
+        Gen.(
+          quad (oneof_list [ []; [ Capability.Web ] ]) (oneof_list [ "api.Web.search"; "api.Web.fetch"; "api.Chat.searchMessages" ])
+            (oneof [ pure []; sources ]) (oneof_list [ `Fetch; `Search ]))
+        (fun (held, steering, carried, fetching) ->
+          let asked = ref [] in
+          let layered =
+            Handler.booted ~untrusted:(Integration.Hub.untrusted hub) Handler.Boot.standard ~class_of:(Os.class_of os)
+              ~rules:(fun _ _ -> Handler.Allow)
+              ~person:
+                (Agents.answering hub ~apis ~standing:(ref (Capability.standing ~remembered:held)) ~asked:(fun question ->
+                     asked := question :: !asked;
+                     Lwt.return Device.Declines))
+              ~journal:Fun.id
+              { perform = (fun _ _ state -> Lwt.return (Handler.Performed (Ok Value.V_unit, state))) }
+          in
+          let call =
+            match fetching with
+            | `Fetch -> Value.Call { name = "api.Web.fetch"; argument = V_record [ ("options", V_record []); ("required", V_record [ ("url", V_string "https://example.com/eggs") ]) ] }
+            | `Search -> Value.Call { name = "api.Web.search"; argument = V_record [ ("options", V_record []); ("required", V_record [ ("query", V_string "eggs") ]) ] }
+          in
+          let step = Lwt_main.run (layered.perform call (Value.Driver steering :: carried) ()) in
+          let goes = held <> [] && carried = [] && steering <> "api.Chat.searchMessages" in
+          match (goes, !asked, step) with
+          | true, [], Performed (Ok _, ()) -> true
+          | false, [ _ ], Performed (Error _, ()) -> true
+          | true, _ :: _, _ -> Test.fail_report "a web call the turn holds asked the person"
+          | false, [], _ -> Test.fail_report "a web call went ahead without the person"
+          | _, _, _ -> Test.fail_report "another outcome");
     ]
