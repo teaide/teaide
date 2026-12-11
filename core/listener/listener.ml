@@ -752,7 +752,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
                     Lwt.cancel !following;
-                    Option.iter (fun relay -> Lwt.async (fun () -> Relay.close relay)) !relaying;
+                    Option.iter (fun relay -> Lwt.async (fun () -> Lwt.catch (fun () -> Relay.close relay) (fun _ -> Lwt.return_unit))) !relaying;
                     Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in

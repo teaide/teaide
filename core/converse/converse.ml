@@ -644,9 +644,12 @@ let opened t ~author ~attachments text =
             (noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
 
 let started_core t folder =
-  Lwt.map
-    (Result.map_error (fun error -> Protocol.Relay_refused { project = folder; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
-    (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ]))
+  Lwt.catch
+    (fun () ->
+      Lwt.map
+        (Result.map_error (fun error -> Protocol.Relay_refused { project = folder; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+        (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ])))
+    (fun exn -> Lwt.return_error (Protocol.Relay_refused { project = folder; report = Printexc.to_string exn }))
 
 let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
   match session with

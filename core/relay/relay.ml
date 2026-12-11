@@ -92,7 +92,7 @@ let rec linked t project =
                   link.phase <- Answering;
                   Lwt.wakeup_later answering ()
               | Greeted, (Some _ | None) -> ()
-              | Answering, _ -> Option.iter (fun reply -> Lwt.async (fun () -> t.reply reply)) (answered frame))
+              | Answering, _ -> Option.iter (fun reply -> Lwt.async (fun () -> Lwt.catch (fun () -> t.reply reply) (fun _ -> Lwt.return_unit))) (answered frame))
             !link
         in
         let* socket = t.connect core ~heard in
@@ -105,7 +105,7 @@ let rec linked t project =
                 let* () = socket.closed in
                 Hashtbl.remove t.links project;
                 Option.fold ~none:Lwt.return_unit
-                  ~some:(fun _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> rewatched t project))
+                  ~some:(fun _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> Lwt.catch (fun () -> rewatched t project) (fun _ -> Lwt.return_unit)))
                   (List.find_opt (fun (source : Source.t) -> source.project = project) t.watched));
             let* () = socket.post (Protocol.command_to_json (Tool_call { call = ready; integration = "agents"; tool = "waiting"; arguments = `Assoc [] })) in
             let* () = Lwt.pick [ greeted; Lwt_unix.sleep 20. ] in
