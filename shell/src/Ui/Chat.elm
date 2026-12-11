@@ -531,7 +531,13 @@ composer field =
                     []
                 ]
             )
-            [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ] ++ immediate)
+            (case field.delivery of
+                DuringWork _ _ ->
+                    [ ( "ch-say", "Tell the agent something. It hears you at its next step.", "wide" ), ( "ch-say-phone", "Tell the agent something…", "narrow" ) ]
+
+                _ ->
+                    [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ]
+            ) ++ immediate)
             ] ++ (case field.delivery of
                 DuringWork _ _ -> [ Html.small [ class "ch-shortcut" ] [ Html.text "Enter queues a message. Press Enter again or use Send now to send it." ] ]
                 _ -> [])

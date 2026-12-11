@@ -314,6 +314,7 @@ await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("input.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("input.ch-wide").press("Enter");
 await page.getByText(/Waiting for the model to draft the widget/).waitFor();
+check("while the agent works, the composer says it hears you at its next step", await settled(() => document.querySelector("input.ch-wide")?.placeholder === "Tell the agent something. It hears you at its next step." && document.querySelector("input.ch-narrow")?.placeholder === "Tell the agent something…", null, 10000), await page.evaluate(() => document.querySelector("input.ch-wide")?.placeholder));
 const correction = "Keep the layout compact.";
 await page.locator("input.ch-wide").fill(correction);
 await page.getByRole("button", { name: "Send now", exact: true }).click();
