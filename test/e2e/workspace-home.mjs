@@ -290,7 +290,7 @@ await page.locator("textarea.ch-wide").fill("Fix the posts API crash again: the 
 await page.locator("textarea.ch-wide").press("Enter");
 check("a new chat's words to change something start a goal in the chat, which stays picked", await settled(() => !!document.querySelector('.ch-row.ch-on[data-chat]') && /again/.test(document.querySelector(".ch-thread")?.innerText ?? ""), null, 30000));
 check("its agent's decision shows inline as G's card, once", await settled(() => document.querySelectorAll(".ch-thread .ch-decision").length === 1 && /Needs you/.test(document.querySelector(".ch-decision")?.innerText ?? ""), null, 90000), await page.evaluate(() => document.querySelector(".ch-thread")?.innerText.slice(-300) ?? "none"));
-check("and the chat's row says it needs you", await page.evaluate(() => document.querySelector(".ch-row.ch-on")?.dataset.standing === "needs you"));
+check("and the chat's row says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing === "needs you"), await page.evaluate(() => document.querySelector(".ch-row.ch-on")?.dataset.standing ?? "no picked row"));
 const acted = await page.evaluate(() => [...document.querySelectorAll(".ch-thread .ch-act")].map((line) => line.querySelector("summary")?.innerText ?? line.innerText));
 check("what it did before asking reads as plain action lines, with no status glyphs", acted.every((line) => /^(Read|Searched|Ran|Edited) .+ — .+$/.test(line)) && !/[◐✓▲✕]/.test(await page.locator(".ch-thread").innerText()), acted.join(" | "));
 const inlineCard = await page.evaluate(() => {
