@@ -913,5 +913,285 @@ class Component extends DCLogic {
   }
 }
 </script>
+<!-- Approved (decided 2026-12-11): one window, projects as folders in Chats, a chat belongs to its git project and runs in one of its checkouts. Open with ?projects=draft, add &device=phone for 390. -->
+<style>
+#pj{position:fixed;inset:0;z-index:1000;display:none;background:#161616;color:#f4f4f4;font:14px/20px 'IBM Plex Sans',system-ui,sans-serif}
+html[data-projects] #pj{display:grid;grid-template-rows:52px minmax(0,1fr)}
+#pj button{font:inherit}
+#pj .bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:0 16px;border-bottom:1px solid #393939}
+#pj .bar .t{font-weight:500}
+#pj .bar .r{justify-self:end}
+#pj .ghost{all:unset;cursor:pointer;display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 10px;border-radius:8px;color:#c6c6c6}
+#pj .ghost:hover{background:#262626;color:#f4f4f4}
+#pj .ghost:focus-visible,#pj .row:focus-visible,#pj .pri:focus-visible,#pj .sec:focus-visible,#pj .act:focus-visible{outline:2px solid #fff;outline-offset:2px}
+#pj .body{display:grid;grid-template-columns:320px minmax(0,1fr);min-height:0}
+#pj .side{border-right:1px solid #393939;display:flex;flex-direction:column;min-height:0}
+#pj .side-head{display:flex;justify-content:space-between;align-items:center;padding:12px 16px}
+#pj .side-head h1{font-size:16px;line-height:24px;font-weight:600;margin:0}
+#pj .list{flex:1;overflow:auto;padding:0 8px 16px}
+#pj .proj{margin-top:16px}
+#pj .proj-head{display:flex;align-items:center;gap:8px;padding:6px 8px}
+#pj .proj-name{font-weight:600}
+#pj .proj-path{color:#8d8d8d;font-family:'IBM Plex Mono',monospace;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;min-width:0}
+#pj .dot{width:8px;height:8px;border-radius:2px;flex:none}
+#pj .row{all:unset;box-sizing:border-box;cursor:pointer;display:flex;flex-direction:column;gap:2px;width:100%;padding:8px 8px 8px 24px;border-radius:8px}
+#pj .row:hover,#pj .row.on{background:#262626}
+#pj .row .title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#pj .row .where{color:#a8a8a8;font-size:12px;line-height:16px}
+#pj .row .state{color:#78a9ff}
+#pj .row .state.need{color:#f1c21b}
+#pj .empty{padding:4px 8px 4px 24px;color:#8d8d8d;font-size:13px}
+#pj .conv{display:grid;grid-template-rows:auto minmax(0,1fr) auto;min-height:0}
+#pj .conv-head{padding:12px 24px;border-bottom:1px solid #393939}
+#pj .conv-head h2{margin:0;font-size:16px;line-height:24px;font-weight:600}
+#pj .conv-head p{margin:2px 0 0;color:#a8a8a8;font-size:13px}
+#pj .feed{overflow:auto;padding:24px}
+#pj .col{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
+#pj .you{align-self:flex-end;background:#262626;border-radius:14px;padding:10px 14px;max-width:80%;font-size:15px;line-height:22px}
+#pj .say{font-size:15px;line-height:24px;margin:0}
+#pj .tool{border-left:2px solid #393939;padding:2px 0 2px 12px;font-family:'IBM Plex Mono',monospace;font-size:13px;line-height:20px;color:#c6c6c6}
+#pj .tool summary{cursor:pointer;list-style:none}
+#pj .tool summary::-webkit-details-marker{display:none}
+#pj .tool .verb{color:#f4f4f4}
+#pj .tool .out{color:#8d8d8d}
+#pj .tool pre{margin:6px 0 2px;padding:8px 10px;background:#0b0b0b;border-radius:6px;overflow:auto;color:#c6c6c6}
+#pj .tool .add{color:#42be65}
+#pj .tool .del{color:#ff8389}
+#pj .live{display:flex;align-items:center;gap:10px;color:#a8a8a8}
+#pj .spin{width:10px;height:10px;border:2px solid #393939;border-top-color:#78a9ff;border-radius:50%;animation:pjspin .8s linear infinite}
+@keyframes pjspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){#pj .spin{animation-duration:3s}}
+#pj .card{border:1px solid #393939;border-radius:12px;padding:16px;display:flex;flex-direction:column;gap:10px;background:#1c1c1c}
+#pj .card h3{margin:0;font-size:15px;line-height:22px;font-weight:600}
+#pj .card p{margin:0;color:#c6c6c6}
+#pj .card .small{color:#8d8d8d;font-size:13px}
+#pj .acts{display:flex;gap:8px;flex-wrap:wrap}
+#pj .pri{all:unset;cursor:pointer;height:36px;padding:0 14px;display:inline-flex;align-items:center;background:#0f62fe;color:#fff}
+#pj .pri:hover{background:#0353e9}
+#pj .sec{all:unset;cursor:pointer;box-sizing:border-box;height:36px;padding:0 14px;display:inline-flex;align-items:center;border:1px solid #8d8d8d;color:#f4f4f4}
+#pj .sec:hover{background:#333}
+#pj .compose{padding:12px 24px 20px;border-top:1px solid #393939}
+#pj .compose .col{gap:8px}
+#pj .compose input{box-sizing:border-box;width:100%;height:44px;padding:0 12px;border:0;border-bottom:1px solid #6f6f6f;background:#262626;color:#f4f4f4;font:inherit;font-size:15px}
+#pj .runs{display:flex;align-items:center;gap:6px;color:#a8a8a8;font-size:13px;position:relative}
+#pj .act{all:unset;cursor:pointer;color:#78a9ff;padding:2px 4px;border-radius:4px}
+#pj .act:hover{background:#262626}
+#pj .menu{position:absolute;bottom:28px;left:0;width:380px;background:#262626;border:1px solid #393939;border-radius:10px;padding:6px;display:none;z-index:2}
+#pj .menu.open{display:block}
+#pj .menu{color:#f4f4f4}
+#pj .menu .row{padding:8px 10px}
+#pj .menu .row.on{background:#393939}
+#pj .menu hr{border:0;border-top:1px solid #393939;margin:6px 0}
+#pj .back{display:none}
+#pj [hidden]{display:none !important}
+#pj .row.chat{flex-direction:row;align-items:flex-start;gap:8px;padding-left:12px}
+#pj .row.chat .txt{display:flex;flex-direction:column;gap:2px;min-width:0}
+#pj .mi{width:16px;height:16px;flex:none;margin-top:2px;color:#c6c6c6;fill:currentColor}
+#pj .box{background:#262626;border-bottom:1px solid #6f6f6f;display:flex;flex-direction:column}
+#pj .box:focus-within{outline:2px solid #fff;outline-offset:-2px}
+#pj .box textarea{all:unset;box-sizing:border-box;width:100%;min-height:44px;padding:12px 12px 4px;font-size:15px;line-height:22px;color:#f4f4f4}
+#pj .box textarea::placeholder{color:#8d8d8d}
+#pj .tools{display:flex;align-items:center;gap:4px;padding:4px 6px 6px}
+#pj .tools .sp{flex:1}
+#pj .ib{all:unset;cursor:pointer;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;border-radius:8px;color:#c6c6c6}
+#pj .ib:hover{background:#393939;color:#f4f4f4}
+#pj .ib:focus-visible,#pj .chip:focus-visible,#pj .thumb button:focus-visible{outline:2px solid #fff;outline-offset:1px}
+#pj .ib.rec{color:#ff8389}
+#pj .chip{all:unset;cursor:pointer;height:32px;display:inline-flex;align-items:center;gap:6px;padding:0 10px;border-radius:8px;color:#c6c6c6;font-size:13px}
+#pj .chip:hover{background:#393939;color:#f4f4f4}
+#pj .send{all:unset;cursor:pointer;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#0f62fe;color:#fff}
+#pj .send:hover{background:#0353e9}
+#pj .thumbs{display:flex;gap:8px;padding:10px 12px 0;flex-wrap:wrap}
+#pj .thumb{position:relative;width:72px;height:72px;border-radius:8px;overflow:hidden;border:1px solid #393939;background:#161616}
+#pj .thumb img,#pj .pics img,#pj .shot img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
+#pj .thumb button{all:unset;cursor:pointer;position:absolute;top:2px;right:2px;width:20px;height:20px;border-radius:50%;background:#161616cc;color:#f4f4f4;font-size:12px;display:flex;align-items:center;justify-content:center}
+#pj .recording{display:flex;align-items:center;gap:8px;padding:10px 12px 0;color:#ff8389;font-size:13px}
+#pj .you-wrap{align-self:flex-end;display:flex;flex-direction:column;align-items:flex-end;gap:6px;max-width:80%}
+#pj .pics{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+#pj .pics span{width:220px;height:140px;border-radius:12px;overflow:hidden;border:1px solid #393939}
+#pj .shot{margin-top:6px;width:min(420px,100%);aspect-ratio:16/10;border-radius:8px;overflow:hidden;border:1px solid #393939}
+#pj .lightbox{position:fixed;inset:0;background:#000d;display:none;align-items:center;justify-content:center;z-index:5;cursor:zoom-out}
+#pj .lightbox.open{display:flex}
+#pj .lightbox img{max-width:90vw;max-height:85vh;border-radius:8px}
+html[data-projects-phone] #pj .body{grid-template-columns:1fr}
+html[data-projects-phone] #pj .side{border-right:0}
+html[data-projects-phone] #pj.thread .side,html[data-projects-phone] #pj:not(.thread) .conv{display:none}
+html[data-projects-phone] #pj .back{display:inline-flex}
+html[data-projects-phone] #pj .feed,html[data-projects-phone] #pj .compose,html[data-projects-phone] #pj .conv-head{padding-left:16px;padding-right:16px}
+html[data-projects-phone] #pj .menu{width:calc(100vw - 32px)}
+html[data-projects-phone] #pj .bar .k{display:none}
+</style>
+<div id="pj" aria-label="Chats across projects (draft)">
+  
+  <header class="bar">
+    <div><button class="ghost">Home</button><button class="ghost k">⌥Tab</button></div>
+    <div class="t">Chats</div>
+    <div class="r"><button class="ghost">Commands</button></div>
+  </header>
+  <div class="body">
+    <nav class="side" aria-label="Projects and chats">
+      <div class="side-head"><h1>Chats</h1><button class="ghost" data-new="">New chat</button></div>
+      <div class="list" id="pj-list"></div>
+    </nav>
+    <main class="conv">
+      <div class="conv-head"><button class="ghost back" id="pj-back">‹ All chats</button><h2 id="pj-title"></h2><p id="pj-sub"></p></div>
+      <div class="feed"><div class="col" id="pj-feed"></div></div>
+      <div class="compose"><div class="col">
+        <label for="pj-input" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Message</label>
+        <div class="box" id="pj-box">
+          <div class="thumbs" id="pj-thumbs"></div>
+          <div class="recording" id="pj-rec" hidden><span class="spin" aria-hidden="true" style="border-top-color:#ff8389"></span><span id="pj-rec-text">Recording 0:00</span></div>
+          <textarea id="pj-input" rows="1" placeholder="Message sqlgg…"></textarea>
+          <div class="tools">
+            <button class="ib" id="pj-attach" aria-label="Attach files or images"><svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M28.1,18.9L13.1,3.9c-2.5-2.6-6.6-2.6-9.2-0.1S1.3,10.5,3.9,13c0,0,0.1,0.1,0.1,0.1L6.8,16l1.4-1.4l-2.9-2.9C3.6,10,3.6,7.1,5.3,5.4s4.6-1.8,6.3-0.1c0,0,0,0,0.1,0.1l14.9,14.9c1.8,1.7,1.8,4.6,0.1,6.3c-1.7,1.8-4.6,1.8-6.3,0.1c0,0,0,0-0.1-0.1l-7.4-7.4c-1-1-0.9-2.6,0-3.5c1-0.9,2.5-0.9,3.5,0l4.1,4.1l1.4-1.4c0,0-4.2-4.2-4.2-4.2c-1.8-1.7-4.6-1.6-6.3,0.2c-1.6,1.7-1.6,4.4,0,6.2l7.5,7.5c2.5,2.6,6.6,2.6,9.2,0.1S30.7,21.5,28.1,18.9z"/></svg></button>
+            <input type="file" id="pj-file" accept="image/*,.txt,.md,.json,.sql,.log" multiple hidden>
+            <button class="ib" id="pj-mic" aria-label="Record a voice message"><svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M23,14v3A7,7,0,0,1,9,17V14H7v3a9,9,0,0,0,8,8.94V28H11v2H21V28H17V25.94A9,9,0,0,0,25,17V14Z"/><path d="M16,22a5,5,0,0,0,5-5V7A5,5,0,0,0,11,7V17A5,5,0,0,0,16,22ZM13,7a3,3,0,0,1,6,0V17a3,3,0,0,1-6,0Z"/></svg></button>
+            <span class="sp"></span>
+            <button class="chip" id="pj-model" aria-label="Model for this chat"><svg class="mi" viewBox="0 0 24 24" style="margin:0" aria-hidden="true"><use href="#chat-model-claude"/></svg><span id="pj-model-name">Claude Opus 5.5</span></button>
+            <button class="send" id="pj-send" aria-label="Send"><svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M27.71,4.29a1,1,0,0,0-1.05-.23l-22,8a1,1,0,0,0,0,1.87l9.6,3.84,3.84,9.6A1,1,0,0,0,19,28h0a1,1,0,0,0,.92-.66l8-22A1,1,0,0,0,27.71,4.29ZM19,24.2l-2.79-7L21,12.41,19.59,11l-4.83,4.83L7.8,13,25.33,6.67Z"/></svg></button>
+          </div>
+        </div>
+        <div class="runs"><span id="pj-runs"></span><button class="act" id="pj-change" aria-haspopup="menu">Change</button>
+          <div class="menu" id="pj-menu" role="menu"></div>
+        </div>
+      </div></div>
+    </main>
+  </div>
+  <div class="lightbox" id="pj-light" role="dialog" aria-label="Image"><img alt=""></div>
+</div>
+<script>
+(() => {
+  const q = new URLSearchParams(location.search);
+  if (q.get('projects') !== 'draft') return;
+  document.documentElement.dataset.projects = '';
+  if (q.get('device') === 'phone') document.documentElement.dataset.projectsPhone = '';
+  const projects = [
+    { id: 'sqlgg', path: '~/Work/sqlgg', tint: '#a56eff', checkouts: [
+      { id: 'main', label: 'Main folder', branch: 'master', path: '~/Work/sqlgg' },
+      { id: 'fix-cte', label: 'Worktree fix-cte', branch: 'fix-cte', path: '~/.teaide/worktrees/sqlgg/fix-cte', made: 'Made by TeaIDE for this chat' },
+      { id: 'ts-gen', label: 'Worktree ts-gen', branch: 'ts-gen', path: '~/Work/sqlgg-ts' } ] },
+    { id: 'teaide', path: '~/Home/teaide', tint: '#08bdba', checkouts: [
+      { id: 'main', label: 'Main folder', branch: 'main', path: '~/Home/teaide' },
+      { id: 'port', label: 'Worktree port/review-into-main', branch: 'port/review-into-main', path: '~/Home/teaide/.claude/worktrees/port' } ] } ];
+  const chats = [
+    { id: 'gen', project: 'General', checkout: 'none', title: 'Postgres vs SQLite locking', state: '', model: 'claude' },
+    { id: 'cte', project: 'sqlgg', checkout: 'fix-cte', title: 'Fix CTE with UNION', state: 'working', model: 'claude' },
+    { id: 'slow', project: 'sqlgg', checkout: 'main', title: 'Why is codegen slow on big schemas?', state: '', model: 'openai' },
+    { id: 'ts', project: 'sqlgg', checkout: 'ts-gen', title: 'Add a TypeScript generator', state: 'needs you', model: 'qwen' },
+    { id: 'port', project: 'teaide', checkout: 'port', title: 'Port the review branch', state: '', model: 'claude' },
+    { id: 'open', project: 'teaide', checkout: 'main', title: 'Open puppetx', state: '', model: 'openai' } ];
+  const models = [{ id: 'claude', name: 'Claude Opus 5.5' }, { id: 'openai', name: 'GPT-6.2 Astra' }, { id: 'qwen', name: 'Qwen 4 Coder' }];
+  const shotSvg = (title, line) => 'data:image/svg+xml,' + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400"><rect width="640" height="400" fill="#0b0b0b"/><rect width="640" height="36" fill="#262626"/><circle cx="20" cy="18" r="6" fill="#ff8389"/><circle cx="40" cy="18" r="6" fill="#f1c21b"/><circle cx="60" cy="18" r="6" fill="#42be65"/><text x="84" y="23" fill="#c6c6c6" font-family="monospace" font-size="13">${title}</text><text x="24" y="80" fill="#f4f4f4" font-family="monospace" font-size="15">$ sqlgg -gen caml cte.sql</text><text x="24" y="112" fill="#ff8389" font-family="monospace" font-size="15">${line}</text><text x="24" y="144" fill="#8d8d8d" font-family="monospace" font-size="15">WITH t AS (SELECT 1 UNION SELECT 2)</text><text x="24" y="168" fill="#8d8d8d" font-family="monospace" font-size="15">                        ^^^^^</text></svg>`);
+  const extra = {};
+  let attached = [], recording = null;
+  let current = 'cte', trusted = false, opened = false, menuOpen = false, view = q.get('start') === 'list' ? 'list' : 'thread';
+  const el = (id) => document.getElementById(id);
+  const general = { id: 'General', path: 'no project', tint: '#8d8d8d', checkouts: [{ id: 'none', label: 'No project', branch: '', path: 'a scratch folder TeaIDE keeps' }] };
+  const puppetx = { id: 'puppetx', path: '~/Home/puppetx', tint: '#d2a106', checkouts: [{ id: 'main', label: 'Main folder', branch: 'main', path: '~/Home/puppetx' }] };
+  const added = [];
+  const all = () => [general].concat(projects, opened ? [puppetx] : [], added);
+  const project = (id) => all().find((p) => p.id === id);
+  let fresh = 0;
+  const checkout = (chat) => project(chat.project).checkouts.find((c) => c.id === chat.checkout);
+  const where = (c) => c.id === 'none' ? 'No project' : c.id === 'main' ? 'Main folder · ' + c.branch : c.label.replace('Worktree ', 'worktree ') + (c.branch === c.label.replace('Worktree ', '') ? '' : ' · ' + c.branch);
+  const tool = (verb, rest, out, detail) => `<details class="tool"${detail ? '' : ' open'}><summary><span class="verb">${verb}</span> ${rest}${out ? ` <span class="out">— ${out}</span>` : ''}</summary>${detail || ''}</details>`;
+  const feeds = {
+    gen: () => [`<p class="you">How does locking differ between Postgres and SQLite?</p>`, `<p class="say">Postgres takes row locks, so readers never wait for writers; SQLite locks the whole database file for each write.</p>`],
+    cte: () => [
+      `<div class="you-wrap"><div class="pics"><span><img src="${shotSvg('Terminal — sqlgg', 'Error: syntax error at 1:25')}" alt="Terminal screenshot: syntax error at 1:25"></span></div><p class="you" style="max-width:none;margin:0">The parser fails on a CTE whose body is a UNION. Fix it.</p></div>`,
+      `<p class="say">I'll reproduce it with the failing query first.</p>`,
+      tool('Read', 'src/sql_parser.mly', '412 lines', '<pre>with_clause:\n  | WITH ctes = separated_list(COMMA, cte) { ctes }\ncte:\n  | name = IDENT AS LPAREN s = select_stmt RPAREN { (name, s) }</pre>'),
+      tool('Read', 'test/sql/cte.sql', '18 lines', '<pre>WITH t AS (SELECT 1 UNION SELECT 2) SELECT * FROM t;</pre>'),
+      ...(trusted ? [
+        tool('Ran', 'dune exec test/run.exe -- test/sql/cte.sql', 'failed, exit 1', '<pre>Error: syntax error at line 1, column 25 (UNION)</pre>'),
+        `<p class="say">The grammar only allows a single <code>SELECT</code> inside <code>WITH … AS ( )</code>. I'll accept a compound select there.</p>`,
+        tool('Edited', 'src/sql_parser.mly', '+3 −1', '<pre><span class="del">-  | name = IDENT AS LPAREN s = select_stmt RPAREN { (name, s) }</span>\n<span class="add">+  | name = IDENT AS LPAREN s = compound_select RPAREN { (name, s) }</span>\n<span class="add">+compound_select:</span>\n<span class="add">+  | s = select_stmt rest = list(union_part) { compose s rest }</span></pre>'),
+        tool('Ran', 'dune build', 'done in 6 s'),
+        `<details class="tool" open><summary><span class="verb">Took a screenshot</span> of the terminal <span class="out">— after the fix</span></summary><div class="shot"><img src="${shotSvg('Terminal — sqlgg (fix-cte)', 'OK: 1 query generated')}" alt="Terminal after the fix: 1 query generated"></div></details>`,
+        `<div class="live"><span class="spin" aria-hidden="true"></span>Running dune test… <button class="sec" style="height:28px">Stop</button></div>` ] : [
+        `<section class="card" aria-label="Run code from sqlgg">
+          <h3>Let TeaIDE run code from sqlgg?</h3>
+          <p>To check the fix, the agent wants to run <code>dune exec test/run.exe</code> and <code>dune test</code> in <code>~/Work/sqlgg</code> on this Mac. TeaIDE has not run anything from this project before.</p>
+          <p class="small">Reading and editing files does not need this. Without it the agent explains and edits, but runs nothing. Allowed projects are listed in Settings › Projects.</p>
+          <div class="acts"><button class="pri" id="pj-trust">Allow running code in sqlgg</button><button class="sec">Not now</button></div>
+        </section>` ]) ],
+    slow: () => [`<p class="you">Why is codegen slow on big schemas?</p>`, `<p class="say">Most of the time goes into resolving each column against every table in scope. On a schema with 400 tables that is a quadratic walk per query.</p>`, tool('Read', 'lib/sql.ml', '1 204 lines', ''), tool('Searched', '"find_column"', '23 matches', '')],
+    ts: () => [`<p class="you">Add a TypeScript generator.</p>`, `<p class="say">Which runtime should the generated code target?</p>`, `<div class="acts"><button class="sec">node-postgres</button><button class="sec">Deno</button><button class="sec">Bun</button></div>`],
+    port: () => [`<p class="you">Port the useful parts of the review branch into main.</p>`, `<p class="say">Working in its own worktree so the main folder stays untouched.</p>`],
+    open: () => [`<p class="you">open puppetx</p>`, ...(opened ? [tool('Opened', 'puppetx', '~/Home/puppetx'), `<p class="say">puppetx is open in this window. It has no chats yet.</p>`, `<div class="acts"><button class="pri" id="pj-new-puppetx">New chat in puppetx</button><button class="sec" id="pj-back-teaide">Stay in teaide</button></div>`] : [`<div class="live"><span class="spin" aria-hidden="true"></span>Looking for puppetx…</div>`])] };
+  const render = () => {
+    const shown = all();
+    el('pj-list').innerHTML = shown.map((p) => {
+      const mine = chats.filter((c) => c.project === p.id);
+      return `<section class="proj"><div class="proj-head"><span class="dot" style="background:${p.tint}"></span><span class="proj-name">${p.id}</span><span class="proj-path">${p.path}</span><button class="ghost" data-newin="${p.id}" aria-label="New chat in ${p.id}" style="height:24px;padding:0 6px">+</button></div>` +
+        (mine.length ? mine.map((c) => { const k = p.checkouts.find((x) => x.id === c.checkout); return `<button class="row chat${c.id === current ? ' on' : ''}" data-chat="${c.id}"><svg class="mi" viewBox="0 0 24 24" role="img" aria-label="${models.find((m) => m.id === c.model).name}"><use href="#chat-model-${c.model}"/></svg><span class="txt"><span class="title">${c.title}</span><span class="where">${c.unfiled ? 'Not in a project yet' : where(k)}${c.state ? ` · <span class="state${c.state === 'needs you' ? ' need' : ''}">${c.state}</span>` : ''}</span></span></button>`; }).join('') : `<p class="empty">No chats yet</p>`) + `</section>`;
+    }).join('');
+    const chat = chats.find((c) => c.id === current), k = checkout(chat), p = project(chat.project);
+    el('pj-title').textContent = chat.title;
+    el('pj-sub').innerHTML = `<span class="dot" style="display:inline-block;margin-right:6px;background:${p.tint}"></span>${chat.unfiled ? 'Not in a project yet' : p.id + ' · ' + k.label + (k.branch ? ' · branch ' + k.branch : '')}`;
+    el('pj-feed').innerHTML = feeds[chat.id]().concat((extra[chat.id] || []).map((m) => m.agent ? m.agent : `<div class="you-wrap">${m.pics.length ? `<div class="pics">${m.pics.map((u) => u.audio ? `<span style="width:auto;height:auto;padding:8px 12px;background:#262626">Voice message · ${u.audio}</span>` : `<span><img src="${u.url}" alt="${u.name}"></span>`).join('')}</div>` : ''}${m.text ? `<p class="you" style="max-width:none;margin:0">${m.text.replace(/</g, '&lt;')}</p>` : ''}</div>`)).join('');
+    el('pj-thumbs').innerHTML = attached.map((a, i) => `<span class="thumb">${a.audio ? `<span style="display:flex;height:100%;align-items:center;justify-content:center;font-size:12px;color:#c6c6c6">Voice ${a.audio}</span>` : `<img src="${a.url}" alt="${a.name}">`}<button data-unattach="${i}" aria-label="Remove ${a.name}">✕</button></span>`).join('');
+    el('pj-thumbs').hidden = attached.length === 0;
+    const m = models.find((x) => x.id === chat.model);
+    el('pj-model').querySelector('use').setAttribute('href', '#chat-model-' + m.id);
+    el('pj-model-name').textContent = m.name;
+    el('pj-input').placeholder = chat.unfiled ? 'Ask anything, or say what to work on…' : p.id === 'General' ? 'Ask anything…' : `Message ${p.id}…`;
+    el('pj-runs').textContent = chat.unfiled ? 'Not in a project yet. Your first message decides: a general question stays in General, work on a project moves the chat there, a repository link opens or clones it.' : p.id === 'General' ? 'Runs in General, a scratch folder outside your projects' : `Runs in ${p.id} · ${k.label} (${k.path})`;
+    el('pj-change').hidden = !!chat.unfiled;
+    el('pj-menu').className = 'menu' + (menuOpen ? ' open' : '');
+    el('pj-menu').innerHTML = p.checkouts.map((c) => `<button class="row${c.id === chat.checkout ? ' on' : ''}" role="menuitemradio" aria-checked="${c.id === chat.checkout}" data-checkout="${c.id}"><span class="title">${c.label}</span><span class="where">branch ${c.branch} · ${c.path}${c.made ? ' · ' + c.made : ''}</span></button>`).join('') +
+      `<hr><button class="row" role="menuitem"><span class="title">New worktree for this chat…</span><span class="where">From ${p.checkouts[0].branch}; TeaIDE removes it when the chat's work is merged or discarded</span></button>`;
+    document.getElementById('pj').classList.toggle('thread', view === 'thread');
+  };
+  document.getElementById('pj').addEventListener('click', (e) => {
+    const t = e.target.closest('button'); if (!t) return;
+    if (t.dataset.chat) { current = t.dataset.chat; menuOpen = false; view = 'thread'; if (current === 'open' && !opened) setTimeout(() => { opened = true; render(); }, 900); }
+    else if (t.dataset.checkout) { chats.find((c) => c.id === current).checkout = t.dataset.checkout; menuOpen = false; }
+    else if (t.id === 'pj-change') menuOpen = !menuOpen;
+    else if (t.id === 'pj-trust') trusted = true;
+    else if (t.id === 'pj-new-puppetx') { chats.push({ id: 'pup', project: 'puppetx', checkout: 'main', title: 'New chat', state: '' }); feeds.pup = () => [`<p class="say">New chat in puppetx. It runs in the main folder; change that below.</p>`]; current = 'pup'; }
+    else if (t.id === 'pj-back-teaide') current = 'port';
+    else if (t.id === 'pj-back') view = 'list';
+    else if ('new' in t.dataset || t.dataset.newin) { const id = 'new' + (++fresh), into = t.dataset.newin; chats.unshift({ id, project: into || 'General', checkout: into ? project(into).checkouts[0].id : 'none', title: 'New chat', state: '', model: chats.find((x) => x.id === current).model, unfiled: !into }); feeds[id] = () => []; current = id; view = 'thread'; menuOpen = false; render(); el('pj-input').focus(); return; }
+    else if (t.dataset.keep) { const c = chats.find((x) => x.id === t.dataset.keep); c.project = 'General'; c.checkout = 'none'; extra[c.id].pop(); say(c.id, `<p class="say">Kept in General.</p>`); }
+    else if (t.id === 'pj-attach') { el('pj-file').click(); return; }
+    else if (t.dataset.unattach) attached.splice(+t.dataset.unattach, 1);
+    else if (t.id === 'pj-model') { const c = chats.find((x) => x.id === current), i = models.findIndex((x) => x.id === c.model); c.model = models[(i + 1) % models.length].id; }
+    else if (t.id === 'pj-mic') { if (recording) { clearInterval(recording.timer); attached.push({ audio: '0:0' + recording.s, name: 'Voice message' }); recording = null; el('pj-rec').hidden = true; t.classList.remove('rec'); t.setAttribute('aria-label', 'Record a voice message'); } else { recording = { s: 0, timer: setInterval(() => { recording.s++; el('pj-rec-text').textContent = 'Recording 0:0' + recording.s + ' · press the microphone again to stop'; }, 1000) }; el('pj-rec').hidden = false; el('pj-rec-text').textContent = 'Recording 0:00 · press the microphone again to stop'; t.classList.add('rec'); t.setAttribute('aria-label', 'Stop recording'); return; } }
+    else if (t.id === 'pj-send') send();
+    else return;
+    render();
+  });
+  const say = (id, html) => (extra[id] = extra[id] || []).push({ agent: html });
+  const file = (id, text) => {
+    const c = chats.find((x) => x.id === id);
+    const url = text.match(/(?:https?:\/\/)?github\.com\/[\w.-]+\/([\w.-]+)/i);
+    c.unfiled = false;
+    if (!c.title || c.title === 'New chat') c.title = text.length > 42 ? text.slice(0, 40) + '…' : text;
+    if (url) {
+      const name = url[1].replace(/\.git$/, '');
+      say(id, `<div class="live" id="pj-cloning"><span class="spin" aria-hidden="true"></span>Cloning ${url[0].replace(/^https?:\/\//, '')} into ~/Work/${name}…</div>`); render();
+      setTimeout(() => { extra[id].pop(); added.push({ id: name, path: '~/Work/' + name, tint: '#ee5396', checkouts: [{ id: 'main', label: 'Main folder', branch: 'main', path: '~/Work/' + name }] }); c.project = name; c.checkout = 'main'; say(id, `${tool('Cloned', url[0].replace(/^https?:\/\//, ''), '~/Work/' + name)}<p class="say">${name} is a new project now, and this chat lives in it.</p>`); render(); }, 1400);
+      return;
+    }
+    const hit = all().filter((p) => p.id !== 'General').find((p) => new RegExp('\\b' + p.id + '\\b', 'i').test(text)) || (/\b(parser|cte|codegen|union)\b/i.test(text) ? project('sqlgg') : null);
+    if (hit) { c.project = hit.id; c.checkout = 'main'; say(id, `<p class="say">This is about ${hit.id}, so the chat is now in ${hit.id} and runs in its main folder.</p><div class="acts"><button class="sec" data-keep="${id}">Keep it in General</button></div>`); }
+    else say(id, `<p class="say">Postgres takes row locks, so readers never wait for writers; SQLite locks the whole database file for each write…</p>`);
+    render();
+  };
+  const send = () => { const text = el('pj-input').value.trim(); if (!text && !attached.length) return; (extra[current] = extra[current] || []).push({ text, pics: attached }); attached = []; el('pj-input').value = ''; const c = chats.find((x) => x.id === current); if (c.unfiled) { const id = current; setTimeout(() => file(id, text), 700); } render(); const f = document.querySelector('#pj .feed'); f.scrollTop = f.scrollHeight; };
+  const add = (files) => { for (const f of files) attached.push(f.type.startsWith('image/') ? { url: URL.createObjectURL(f), name: f.name || 'Pasted image' } : { url: 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="72" height="72"><rect width="72" height="72" fill="#262626"/><text x="8" y="40" fill="#c6c6c6" font-size="11" font-family="sans-serif">' + f.name.slice(0, 9) + '</text></svg>'), name: f.name }); render(); };
+  addEventListener('DOMContentLoaded', () => {
+    el('pj-file').addEventListener('change', (e) => { add(e.target.files); e.target.value = ''; });
+    el('pj-box').addEventListener('paste', (e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } });
+    el('pj-box').addEventListener('dragover', (e) => e.preventDefault());
+    el('pj-box').addEventListener('drop', (e) => { e.preventDefault(); add(e.dataTransfer.files); });
+    el('pj-input').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); } });
+    document.getElementById('pj').addEventListener('click', (e) => { const img = e.target.closest('#pj .pics img, #pj .thumb img, #pj .shot img'); if (img) { el('pj-light').querySelector('img').src = img.src; el('pj-light').classList.add('open'); } else if (e.target.closest('#pj-light')) el('pj-light').classList.remove('open'); });
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (el('pj-light').classList.contains('open')) el('pj-light').classList.remove('open'); else if (menuOpen) { menuOpen = false; render(); } } });
+  addEventListener('DOMContentLoaded', render);
+})();
+</script>
 </body>
 </html>
