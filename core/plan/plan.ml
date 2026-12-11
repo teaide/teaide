@@ -105,7 +105,7 @@ let tasks = function
   | Split { first; second; rest; _ } -> first :: second :: rest
   | No_work _ | Workspace _ | Ambiguous _ | Navigate _ -> []
 
-let read answer =
+let fenced answer =
   let lines = String.split_on_char '\n' answer in
   let rec opened = function
     | [] -> None
@@ -116,12 +116,13 @@ let read answer =
     | line :: _ when String.starts_with ~prefix:"```" (String.trim line) -> String.concat "\n" (List.rev kept)
     | line :: rest -> closed (line :: kept) rest
   in
-  let block =
-    match (opened lines, String.trim answer) with
-    | Some block, _ -> Some block
-    | None, text when String.starts_with ~prefix:"{" text -> Some text
-    | None, _ -> None
-  in
+  match (opened lines, String.trim answer) with
+  | Some block, _ -> Some block
+  | None, text when String.starts_with ~prefix:"{" text -> Some text
+  | None, _ -> None
+
+let read answer =
+  let block = fenced answer in
   let open Yojson.Safe.Util in
   let text json key = Option.bind (to_string_option (member key json)) (fun value -> match String.trim value with "" -> None | value -> Some value) in
   let pointing brief =

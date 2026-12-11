@@ -1,7 +1,8 @@
 (** Ask conversations as the core runs them: a person asks or follows up, a read-only session answers with the
     earlier turns recalled, and every turn and setting is an event in the checkout's store. Shared conversations are
     published for git after redaction; sheets that arrive through git are imported. A conversation starts placed in the
-    worktree and on the branch the core runs in, and is linked to the worktrees of the goals started from it. *)
+    worktree and on the branch the core runs in, and is linked to the worktrees of the goals started from it.  A chat's
+    project and checkout are its place on this machine ([Projects.Places]); a moved thread goes to the other store. *)
 
 type t
 
@@ -23,7 +24,17 @@ type posted = {
   answer : (Agents.answered, Protocol.question_fault) result Lwt.t;
 }
 
-val create : Log.t -> project:string -> agents:Agents.t -> hub:Integration.Hub.t -> (t, [> `Store of Chat.Store.error | `Home of Chat.Home.error ]) result
+(** TeaIDE's data folder, General's folder, and the folders of the projects opened on this machine. *)
+type machine = { data : string; general : string; registered : unit -> string list }
+
+val create :
+  Log.t ->
+  session:Protocol.session_id ->
+  project:string ->
+  machine:machine ->
+  agents:Agents.t ->
+  hub:Integration.Hub.t ->
+  (t, [> `Store of Chat.Store.error | `Home of Chat.Home.error ]) result
 val person : t -> Protocol.person_id -> name:string -> colour:string -> Chat.Author.t
 val migrate : t -> asker:Chat.Author.t -> (int, Protocol.problem) result
 val ask : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> string -> (posted, Protocol.problem) result Lwt.t
@@ -40,10 +51,16 @@ val exported : t -> Protocol.conversation_id -> (Yojson.Safe.t, Protocol.problem
 val recall : t -> Protocol.conversation_id -> string option
 val recorded : t -> int -> (int * Protocol.reply list) Lwt.t
 val grown : t -> unit Lwt.t
-val watch : t -> owner:Chat.Author.t -> unit Lwt.t
-val chat_rows : t -> Yojson.Safe.t
+val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> string -> unit Lwt.t) -> unit Lwt.t
+val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
-val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
+val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
+val projects : t -> Yojson.Safe.t Lwt.t
+val opened : t -> author:Chat.Author.t -> string -> (Protocol.conversation_id, Protocol.problem) result
+val settled : t -> Protocol.conversation_id -> Protocol.new_chat_place -> string -> (unit, Protocol.problem) result Lwt.t
+val release : t -> (Protocol.session_ref -> string -> unit Lwt.t) -> unit Lwt.t
+val placed : t -> Protocol.session_ref -> Protocol.place_change -> (unit, Protocol.problem) result Lwt.t
+val retired : t -> string -> Protocol.worktree_work -> (unit, Protocol.problem) result Lwt.t
 
 val started :
   t -> by:Protocol.steerer -> context:Yojson.Safe.t list -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t

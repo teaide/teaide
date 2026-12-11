@@ -102,8 +102,20 @@ let protocol =
         { name = "start_group"; fields = [ field "name" String; field "tiles" (List (Record "start_tile")) ] };
         { name = "start_screen"; fields = [ field "groups" (List (Record "start_group")) ] };
         { name = "home_edits"; fields = [ field "hidden" (List String); field "added" (List (Record "start_tile")) ] };
-        { name = "chat_row"; fields = [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String) ] };
+        {
+          name = "chat_row";
+          fields =
+            [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "last_model" (Option String);
+              field "place" (Option (Record "chat_place"));
+              field "filing" (Option (Variant "chat_filing")) ];
+        };
         { name = "workspace_choice"; fields = [ field "path" String; field "label" String ] };
+        { name = "checkout"; fields = [ field "path" String; field "head" (Variant "checkout_head"); field "kind" (Variant "checkout_kind"); field "owner" (Variant "checkout_owner") ] };
+        {
+          name = "chat_project";
+          fields = [ field "key" String; field "name" String; field "folder" String; field "kind" (Variant "project_kind"); field "checkouts" (List (Record "checkout")) ];
+        };
+        { name = "chat_place"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
         { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
@@ -111,7 +123,9 @@ let protocol =
           name = "chat_thread";
           fields =
             [ field "session" (Variant "session_ref"); field "title" String; field "state" (Variant "chat_state"); field "entries" (List (Variant "chat_entry"));
-              field "queued" (Option (List (Record "queued_chat_message"))) ];
+              field "queued" (Option (List (Record "queued_chat_message")));
+              field "place" (Option (Record "chat_place"));
+              field "filing" (Option (Variant "chat_filing")) ];
         };
         {
           name = "project_models";
@@ -518,6 +532,71 @@ let protocol =
         { name = "session_pin"; cases = [ named "pinned" "pinned_session" []; named "unpinned" "unpinned_session" [] ] };
         { name = "chat_delivery"; cases = [ case "after_turn" []; case "send_now" []; case "send_queued" [ field "number" (Option Int) ] ] };
         {
+          name = "checkout_head";
+          cases =
+            [ named "branch" "head_branch" [ field "name" String ]; named "detached" "head_detached" [ field "commit" String ]; named "unversioned" "head_unversioned" [] ];
+        };
+        { name = "checkout_kind"; cases = [ named "main_folder" "main_folder" []; named "worktree" "linked_worktree" [] ] };
+        {
+          name = "checkout_owner";
+          cases =
+            [ named "persons" "persons_checkout" []; named "made_for" "made_for_chat" [ field "chat" (Variant "session_ref"); field "base" String; field "branch" String ] ];
+        };
+        {
+          name = "project_kind";
+          cases = [ named "repository" "repository_project" [ field "common" String ]; named "folder" "folder_project" []; named "general" "general_project" [] ];
+        };
+        { name = "chat_mover"; cases = [ named "model" "moved_by_model" []; named "person" "moved_by_person" [] ] };
+        {
+          name = "chat_filing";
+          cases =
+            [
+              named "unfiled" "filing_unfiled" [];
+              named "kept" "filing_kept" [];
+              named "arrived" "filing_arrived" [ field "from" String; field "from_kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
+              named "left" "filing_left" [ field "into" String ];
+            ];
+        };
+        { name = "new_chat_place"; cases = [ named "unfiled" "new_unfiled" []; named "in_project" "new_in_project" [ field "folder" String ] ] };
+        {
+          name = "place_change";
+          cases =
+            [
+              named "checkout" "change_checkout" [ field "path" String ];
+              named "new_worktree" "change_new_worktree" [ field "name" String; field "base" String ];
+              named "move" "change_move" [ field "folder" String ];
+              named "keep_general" "change_keep_general" [];
+            ];
+        };
+        { name = "worktree_work"; cases = [ named "merged" "work_merged" []; named "discarded" "work_discarded" [] ] };
+        {
+          name = "filing_decision";
+          cases =
+            [
+              named "general" "filed_general" [];
+              named "project" "filed_project" [ field "folder" String ];
+              named "cloned" "filed_cloned" [ field "url" String; field "folder" String ];
+              named "unresolved" "filed_unresolved" [ field "named" String; field "candidates" (List String) ];
+              named "failed" "filing_failed" [ field "report" String ];
+            ];
+        };
+        {
+          name = "place_refusal";
+          cases =
+            [
+              named "unknown_checkout" "unknown_checkout" [ field "path" String ];
+              named "goal_stays" "goal_stays" [];
+              named "not_filed_by_model" "not_filed_by_model" [];
+              named "bad_branch" "bad_branch_name" [ field "name" String ];
+              named "git_failed" "place_git_failed" [ field "report" String ];
+              named "persons_worktree" "persons_worktree" [];
+              named "work_open" "work_open" [];
+              named "has_changes" "has_changes" [ field "files" Int ];
+              named "unknown_folder" "unknown_folder" [ field "path" String ];
+              named "unwritable" "places_unwritable" [ field "path" String; field "report" String ];
+            ];
+        };
+        {
           name = "chat_state";
           cases =
             [
@@ -691,6 +770,7 @@ let protocol =
               case "conversation_gone" [ field "conversation" (Id "conversation") ];
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
               case "turn_empty" [];
+              case "chat_place_refused" [ field "refusal" (Variant "place_refusal"); field "report" String ];
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
               case "correction_refused" [ field "report" String ];
@@ -1389,6 +1469,10 @@ let protocol =
         };
         { kind = "chat.queue_started"; fields = [ field "number" Int ] };
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
+        { kind = "chat.filed"; fields = [ field "conversation" (Id "conversation"); field "decision" (Variant "filing_decision") ] };
+        { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_place") ] };
+        { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
+        { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "goal.rewound"; fields = [ field "goal" (Id "goal"); field "turn" Int ] };
         { kind = "session.set"; fields = [ field "goal" (Id "goal"); field "setting" (Variant "session_setting"); field "by" String ] };
         { kind = "session.undone"; fields = [ field "goal" (Id "goal"); field "by" String ] };
@@ -1529,6 +1613,9 @@ let protocol =
             ];
         };
         { kind = "chat.start"; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
+        { kind = "chat.new"; fields = [ field "text" String; field "place" (Variant "new_chat_place") ] };
+        { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
+        { kind = "worktree.retire"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
         { kind = "chat.model"; fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ] };

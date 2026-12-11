@@ -177,7 +177,19 @@ let () =
           in
           let agents = Agents.create log ~session ~project:root_dir ~toolchain ~hub ~skills ~studio ~core ~sight:(Widgets.Host.sighted host ~patience:15.) ~outlines:(fun () -> Widgets.Host.outlines host) ~thoughts:(Widgets.Host.thoughts host) ~person:config ~arranged ~machines in
           let converse =
-            match Converse.create log ~project:root_dir ~agents ~hub with
+            let machine = Node.Home.resolve () in
+            let registered () =
+              match Yojson.Safe.from_file (Node.Home.registry machine) with
+              | exception (Sys_error _ | Yojson.Json_error _) -> []
+              | json ->
+                  Result.fold
+                    ~ok:(fun registry -> List.map (fun (entry : Node.Registry.entry) -> entry.folder.real) (Node.Registry.entries registry))
+                    ~error:(fun _ -> [])
+                    (Node.Registry.of_json json)
+            in
+            match
+              Converse.create log ~session ~project:root_dir ~machine:{ data = machine.root; general = Node.Home.general machine; registered } ~agents ~hub
+            with
             | Ok converse -> converse
             | Error (`Store (Chat.Store.Unreadable { path; report } | Unwritable { path; report }) | `Home (Chat.Home.Unreadable { path; report } | Unwritable { path; report })) ->
                 Printf.eprintf "teaide: cannot open the conversations, %s: %s\n" path report;
@@ -524,6 +536,24 @@ let () =
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                     | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
+              chat_new =
+                (fun ~by ~text ~place ~reply ->
+                  match Converse.opened converse ~author:owner text with
+                  | Error problem -> reply (Protocol.Problem { problem })
+                  | Ok conversation ->
+                      Lwt.async (fun () ->
+                          Lwt.bind (Converse.settled converse conversation place text) (function
+                            | Error problem -> reply (Protocol.Problem { problem })
+                            | Ok () -> Converse.release converse (fun session text -> send_chat ~by ~text ~session:(Some session) ~delivery:None ~reply ~attachments:[])));
+                      reply (Protocol.Chat_opened { session = Thread_session { conversation } }));
+              chat_place =
+                (fun ~session ~change ~reply ->
+                  Lwt.bind (Converse.placed converse session change) (function
+                    | Ok () -> reply (Protocol.Chat_opened { session })
+                    | Error problem -> reply (Protocol.Problem { problem })));
+              worktree_retire =
+                (fun ~path ~work ~reply ->
+                  Lwt.bind (Converse.retired converse path work) (function Ok () -> Lwt.return_unit | Error problem -> reply (Protocol.Problem { problem })));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->
                   Widgets.Host.make host (Widgets.Blueprint.tool ~name ~integration ~tool arguments));
@@ -679,7 +709,13 @@ let () =
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async run_delivery;
                  Lwt.async (fun () -> Inbox.Pulls.run pulls);
-                 Lwt.async (fun () -> Converse.watch converse ~owner);
+                 Lwt.async (fun () ->
+                     Converse.watch converse ~owner ~arrived:(fun session text ->
+                         let held = Team.Door.owner door in
+                         send_chat
+                           ~by:{ Protocol.person = Team.Handle.to_string held.profile.handle; name = held.profile.name }
+                           ~text ~session:(Some session) ~delivery:None
+                           ~reply:(fun _ -> Lwt.return_unit) ~attachments:[]));
                  Lwt.async (fun () -> Seen.watch seen hub);
                  Option.iter (fun onboarding -> Lwt.async (fun () -> Onboarding.Host.run onboarding)) onboarding;
                  Lwt.async (fun () -> Outbox.run outbox);

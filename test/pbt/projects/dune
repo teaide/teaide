@@ -1,0 +1,3 @@
+(test
+ (name pbt_projects)
+ (libraries pbt projects chat protocol yojson lwt lwt.unix unix qcheck-core))

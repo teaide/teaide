@@ -1,4 +1,5 @@
-(** The daemon's state folder, [$TEAIDE_HOME] or [~/.teaide], and its sockets' folder; both private (0700). *)
+(** The daemon's state folder, [$TEAIDE_HOME] or [~/.teaide], and its sockets' folder; both private (0700). The
+    launcher runs in its [launcher] folder, which is also General's: the project of chats that need none. *)
 
 type t = private { root : string; run : string }
 
@@ -12,3 +13,4 @@ val logs : t -> string
 val bundles : t -> string
 
 val launcher : t -> string
+val general : t -> string

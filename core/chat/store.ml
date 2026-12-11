@@ -4,6 +4,7 @@ type published = Written | Held of (Ulid.t * Redaction.refusal) list
 type t = {
   journal : string;
   sheets : string;
+  inbox : string;
   mutable ledger : Ledger.t;
   mutable seen : (string * (float * int)) list;
   arrived : Event.t Dynarray.t;
@@ -37,7 +38,44 @@ let record t events =
           Lwt_condition.broadcast t.grew ();
           Ok ())
 
+let inbox home = List.fold_left Filename.concat home [ ".teaide"; "chat"; "inbox" ]
+
+let delivered t =
+  match Sys.readdir t.inbox with
+  | exception Sys_error _ -> Ok 0
+  | names ->
+      List.fold_left
+        (fun added name ->
+          Result.bind added (fun added ->
+              let path = Filename.concat t.inbox name in
+              match In_channel.with_open_bin path In_channel.input_all with
+              | exception Sys_error report -> Error (`Store (Unreadable { path; report }))
+              | text ->
+                  let events, _ = Sheet.read text in
+                  let before = Dynarray.length t.arrived in
+                  Result.bind (record t events) (fun () ->
+                      match Sys.remove path with
+                      | () -> Ok (added + Dynarray.length t.arrived - before)
+                      | exception Sys_error report -> unwritable path report)))
+        (Ok 0)
+        (List.sort String.compare (List.filter (fun name -> Filename.check_suffix name ".jsonl") (Array.to_list names)))
+
+let deliver ~home events =
+  let folder = inbox home in
+  let ( let* ) = Result.bind in
+  let* () = made folder in
+  let path = Filename.concat folder (Ulid.to_string (Ulid.fresh ~time:(int_of_float (Unix.gettimeofday () *. 1000.))) ^ ".jsonl") in
+  let temporary = Filename.concat folder ("." ^ Filename.basename path ^ ".part") in
+  match
+    Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 temporary (fun channel -> Out_channel.output_string channel (Sheet.write events));
+    Sys.rename temporary path
+  with
+  | () -> Ok ()
+  | exception Sys_error report -> unwritable path report
+
 let import t =
+  Result.bind (delivered t) (fun handed ->
+  Result.map (fun added -> handed + added) @@
   match Sys.readdir t.sheets with
   | exception Sys_error _ -> Ok 0
   | names ->
@@ -60,7 +98,7 @@ let import t =
                           added + Dynarray.length t.arrived - before)
                         (record t events))))
         (Ok 0)
-        (List.sort String.compare (List.filter (fun name -> Filename.check_suffix name ".jsonl") (Array.to_list names)))
+        (List.sort String.compare (List.filter (fun name -> Filename.check_suffix name ".jsonl") (Array.to_list names))))
 
 let open_ ~home =
   let folder = Filename.concat home ".teaide" in
@@ -86,6 +124,7 @@ let open_ ~home =
     {
       journal;
       sheets = Filename.concat folder "threads";
+      inbox = inbox home;
       ledger;
       seen = [];
       arrived;

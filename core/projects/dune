@@ -1,0 +1,4 @@
+(library
+ (name projects)
+ (public_name teaide.projects)
+ (libraries protocol plan yojson lwt lwt.unix unix))

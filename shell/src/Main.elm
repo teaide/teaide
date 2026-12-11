@@ -8811,6 +8811,9 @@ problemText problem =
         Protocol.TurnEmpty ->
             "Write something first."
 
+        Protocol.ChatPlaceRefused p ->
+            p.report
+
         Protocol.TurnTooLong p ->
             "That is too long for one turn (" ++ String.fromInt p.length ++ " bytes)."
 

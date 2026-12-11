@@ -9,6 +9,8 @@ type posted = {
   answer : (Agents.answered, Protocol.question_fault) result Lwt.t;
 }
 
+type machine = { data : string; general : string; registered : unit -> string list }
+
 type t = {
   log : Log.t;
   project : string;
@@ -20,6 +22,10 @@ type t = {
   hub : Integration.Hub.t;
   mutable secrets : float * Chat.Redaction.secret list;
   mutable index : (int * Chat.Index.t) option;  (** The search index and the store version it was built at. *)
+  session : Protocol.session_id;
+  machine : machine;
+  this : Projects.Project.t;  (** The project this core runs. *)
+  mutable releasing : Protocol.session_ref list;  (** Held first messages being sent now. *)
 }
 
 (** Where a posted turn goes: the first turn of a new conversation, or a follow-up in one with its earlier turns. *)
@@ -27,13 +33,32 @@ type destination = Opening of Chat.Ulid.t | Following of Chat.Conversation.t
 
 let now () = int_of_float (Unix.gettimeofday () *. 1000.)
 
-let create log ~project ~agents ~hub =
+let create log ~session ~project ~machine ~agents ~hub =
   let home = Chat.Home.resolve project in
   let here = Result.fold ~ok:(fun (place : Chat.Event.place) -> place.worktree) ~error:(fun (`Event _) -> ".") (Chat.Home.place ~home project) in
   Result.bind (Chat.Home.identity ~home) (fun identity ->
+      Result.bind
+        (Result.map_error (fun (`Project path) -> `Home (Chat.Home.Unreadable { path; report = "not a folder" })) (Projects.Project.of_folder ~general:machine.general project))
+        (fun this ->
       Result.map
-        (fun store -> { log; project; home; here; identity; store; agents; hub; secrets = (0., []); index = None })
-        (Chat.Store.open_ ~home))
+        (fun store ->
+          {
+            log;
+            project;
+            home;
+            here;
+            identity;
+            store;
+            agents;
+            hub;
+            secrets = (0., []);
+            index = None;
+            session;
+            machine;
+            this;
+            releasing = [];
+          })
+        (Chat.Store.open_ ~home)))
 
 let person t (Protocol.Person_id id) ~name ~colour = Chat.Author.person ~key:(Chat.Ulid.to_string t.identity.checkout ^ ":" ^ id) ~name ~colour
 
@@ -473,10 +498,323 @@ let recorded t seen =
 
 let grown t = Chat.Store.grown t.store (Chat.Store.version t.store)
 
-let watch t ~owner =
+let chats t =
+  Chats.of_events (Log.since t.log 0)
+    (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
+
+let real path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path
+let chat_of t session : Projects.Places.chat = { project = Projects.Project.key t.this; session }
+
+let described_project places project =
+  let+ listed = Projects.Project.checkouts project in
+  let checkouts = Result.value ~default:[ Projects.Checkout.unversioned (Projects.Project.folder project) ] listed in
+  let protocol (checkout : Projects.Checkout.t) =
+    Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)))
+  in
+  ( checkouts,
+    ({
+       key = Projects.Project.key project;
+       name = Projects.Project.name project;
+       folder = Projects.Project.folder project;
+       kind = Projects.Project.kind project;
+       checkouts = List.map protocol checkouts;
+     }
+      : Protocol.chat_project) )
+
+let placing t =
+  let places = Projects.Places.read ~home:t.machine.data in
+  let+ checkouts, project = described_project places t.this in
+  let here = real t.project in
+  let standing =
+    Option.value ~default:(Projects.Checkout.unversioned here)
+      (List.find_map Fun.id
+         [
+           List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = here) checkouts;
+           List.find_opt (fun (checkout : Projects.Checkout.t) -> checkout.kind = Main_folder) checkouts;
+         ])
+  in
+  let place session =
+    let chat = chat_of t session in
+    let checkout =
+      Option.value ~default:standing
+        (Option.bind (Projects.Places.checkout places chat) (fun path ->
+             List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = real path) checkouts))
+    in
+    ( ({
+         project = project.key;
+         name = project.name;
+         kind = project.kind;
+         checkout = Projects.Checkout.to_protocol checkout (Projects.Ownership.owner_to_protocol (Projects.Places.owner places (real checkout.path)));
+       }
+        : Protocol.chat_place),
+      Projects.Places.filing places chat )
+  in
+  (project, place)
+
+let chat_rows t =
+  let+ project, place = placing t in
+  let rows =
+    List.filter_map
+      (fun (row : Protocol.chat_row) ->
+        match place row.session with
+        | _, Some (Filing_left _) -> None
+        | where, filing -> Some { row with place = Some where; filing })
+      (Chats.rows (chats t))
+  in
+  Result.iter_error
+    (fun (`Listing (Projects.Listing.Unwritable { path; report })) -> prerr_endline ("teaide: the chat list for other windows is not written, " ^ path ^ ": " ^ report))
+    (Projects.Listing.write ~home:t.machine.data project rows);
+  `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json rows)) ]
+
+let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
+
+let chat t (session : Protocol.session_ref) =
+  let+ _, place = placing t in
+  Option.to_result
+    ~none:
+      (match session with
+      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
+      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
+    (Option.map
+       (fun (thread : Protocol.chat_thread) ->
+         let where, filing = place session in
+         Protocol.chat_thread_to_json { thread with place = Some where; filing })
+       (Chats.shown (chats t) session))
+
+let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok _ ->
+      Lwt.map
+        (fun context -> Result.bind context (fun context -> Agents.start t.agents ~context ~by:(Some by) text))
+        (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
+
+let refused (refusal : Protocol.place_refusal) =
+  let report =
+    match refusal with
+    | Unknown_checkout { path } -> path ^ " is not a checkout of this project."
+    | Goal_stays -> "A goal works in its own project; move the chat it started from instead."
+    | Not_filed_by_model -> "Only a chat TeaIDE filed out of General goes back with Keep it in General."
+    | Bad_branch_name { name } -> "git does not take " ^ name ^ " as a branch name."
+    | Place_git_failed { report } -> report
+    | Persons_worktree -> "This worktree is yours; TeaIDE removes only the worktrees it made."
+    | Work_open -> "The chat's work in this worktree is neither merged nor discarded."
+    | Has_changes { files } -> Printf.sprintf "The worktree has %d uncommitted change%s." files (if files = 1 then "" else "s")
+    | Unknown_folder { path } -> "There is no folder at " ^ path ^ "."
+    | Places_unwritable { path; report } -> "TeaIDE could not write " ^ path ^ ": " ^ report
+  in
+  Protocol.Chat_place_refused { refusal; report }
+
+let noted t entries =
+  List.fold_left
+    (fun written entry ->
+      Result.bind written (fun () ->
+          Result.map_error
+            (fun (`Places (Projects.Places.Unwritable { path; report })) -> refused (Places_unwritable { path; report }))
+            (Projects.Places.append ~home:t.machine.data entry)))
+    (Ok ()) entries
+
+let opened t ~author text =
+  match String.trim text with
+  | "" -> Error Protocol.Turn_empty
+  | text when String.length text > 16_384 -> Error (Protocol.Turn_too_long { length = String.length text })
+  | text ->
+      let id = Chat.Ulid.fresh ~time:(now ()) in
+      let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
+      let session = Protocol.Thread_session { conversation } in
+      let title = String.trim (fst (Assist.Clip.cut ~room:80 (List.hd (String.split_on_char '\n' text)))) in
+      Result.bind
+        (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ [ event t ~author id (Titled title) ])))
+        (fun () ->
+          Result.map
+            (fun () -> conversation)
+            (noted t [ Held { chat = chat_of t session; text }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
+
+let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
+  match session with
+  | Goal_session _ -> Lwt.return_error (refused Goal_stays)
+  | Thread_session { conversation } -> (
+      match (found t conversation, Projects.Project.of_folder ~general:t.machine.general into) with
+      | Error problem, _ -> Lwt.return_error problem
+      | Ok _, Error (`Project path) -> Lwt.return_error (refused (Unknown_folder { path }))
+      | Ok c, Ok destination -> (
+          match Projects.Project.key destination = Projects.Project.key t.this with
+          | true -> Lwt.return (noted t [ Filed { chat = chat_of t session; filing = Filing_kept } ])
+          | false -> (
+              let here = chat_of t session and there : Projects.Places.chat = { project = Projects.Project.key destination; session } in
+              let held = Projects.Places.held (Projects.Places.read ~home:t.machine.data) here in
+              match Chat.Store.deliver ~home:(Chat.Home.resolve (Projects.Project.folder destination)) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id) with
+              | Error error -> Lwt.return_error (unwritable error)
+              | Ok () ->
+                  Lwt.return
+                    (Result.map
+                       (fun () -> ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by })))
+                       (noted t
+                          (Option.fold ~none:[] ~some:(fun text -> [ Projects.Places.Held { chat = there; text } ]) held
+                          @ [
+                              Filed { chat = there; filing = Filing_arrived { from = Projects.Project.key t.this; from_kind = Projects.Project.kind t.this; by } };
+                              Filed { chat = here; filing = Filing_left { into = Projects.Project.key destination } };
+                            ]))))))
+
+let settled t conversation (place : Protocol.new_chat_place) text =
+  let filed () =
+    let known =
+      List.filter_map
+        (fun folder ->
+          match Projects.Project.of_folder ~general:t.machine.general folder with
+          | Ok (General _) | Error (`Project _) -> None
+          | Ok project -> Some (Projects.Project.name project, Projects.Project.folder project))
+        (List.sort_uniq String.compare (t.project :: t.machine.registered ()))
+    in
+    let node tool arguments = Integration.Hub.call t.hub ~integration:"node" ~tool (`Assoc arguments) in
+    let paths json =
+      List.filter_map
+        (fun row -> match Yojson.Safe.Util.member "path" row with `String path -> Some path | _ -> None)
+        (match Yojson.Safe.Util.member "projects" json with `List rows -> rows | _ -> [])
+    in
+    let expanded path =
+      let home = Option.value ~default:"/" (Sys.getenv_opt "HOME") in
+      if path = "~" then home else if String.starts_with ~prefix:"~/" path then Filename.concat home (String.sub path 2 (String.length path - 2)) else path
+    in
+    let general = Lwt.return (Protocol.Filed_general, t.machine.general) in
+    let* decision, folder =
+      match Model.read ~project:t.project with
+      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) }, t.machine.general)
+      | Ok model -> (
+          let* answered =
+            Model.turn model ~cue:(Filing { words = text }) ~limit:400 ~system:(Projects.Filing.instructions known) [ ({ role = User; parts = [ Text text ] } : Llm.message) ]
+          in
+          match Result.bind (Result.map (fun (answer : Model.answer) -> answer.reply.text) answered) Projects.Filing.read with
+          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) }, t.machine.general)
+          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." }, t.machine.general)
+          | Ok General -> general
+          | Ok (Project named) when not (Filename.is_relative (expanded named)) ->
+              Lwt.return
+                (Result.fold
+                   ~ok:(fun project -> (Protocol.Filed_project { folder = Projects.Project.folder project }, Projects.Project.folder project))
+                   ~error:(fun (`Project _) -> (Protocol.Filed_unresolved { named; candidates = [] }, t.machine.general))
+                   (Projects.Project.of_folder ~general:t.machine.general (expanded named)))
+          | Ok (Project named) -> (
+              let* candidates =
+                match List.filter (fun (name, _) -> String.lowercase_ascii name = String.lowercase_ascii named) known with
+                | _ :: _ as matched -> Lwt.return (List.map snd matched)
+                | [] -> Lwt.map (function Ok json -> paths json | Error _ -> []) (node "find_project" [ ("name", `String named) ])
+              in
+              match List.sort_uniq String.compare candidates with
+              | [ folder ] -> Lwt.return (Protocol.Filed_project { folder }, folder)
+              | candidates -> Lwt.return (Protocol.Filed_unresolved { named; candidates }, t.machine.general))
+          | Ok (Clone url) -> (
+              let wanted = Projects.Filing.clone_folder ~projects:(Projects.Filing.projects_folder ()) url in
+              let+ cloned = node "clone" [ ("url", `String url); ("folder", `String wanted) ] in
+              let opened = Result.to_option (Result.map (fun json -> Yojson.Safe.Util.(member "path" (member "project" json))) cloned) in
+              match (opened, Sys.file_exists (Filename.concat wanted ".git")) with
+              | Some (`String folder), _ -> (Protocol.Filed_cloned { url; folder }, folder)
+              | _, true -> (Protocol.Filed_cloned { url; folder = wanted }, wanted)
+              | _, false -> (Protocol.Filing_failed { report = "git could not clone " ^ url }, t.machine.general)))
+    in
+    ignore (Log.append t.log ~session:t.session (Chat_filed { conversation; decision }));
+    Lwt.return folder
+  in
+  let* into, by =
+    match place with
+    | New_in_project { folder } -> Lwt.return (folder, Protocol.Moved_by_person)
+    | New_unfiled -> Lwt.map (fun folder -> (folder, Protocol.Moved_by_model)) (filed ())
+  in
+  moved t (Thread_session { conversation }) ~into ~by
+
+let release t send =
+  let ledger = Chat.Store.ledger t.store in
+  let ready =
+    List.filter
+      (fun ((chat : Projects.Places.chat), _) ->
+        (not (List.mem chat.session t.releasing))
+        &&
+        match chat.session with
+        | Thread_session { conversation = Conversation_id key } ->
+            Result.fold ~error:(fun _ -> false) ~ok:(fun id -> Option.is_some (Chat.Ledger.conversation ledger id)) (Chat.Ulid.of_string key)
+        | Goal_session _ -> false)
+      (Projects.Places.waiting (Projects.Places.read ~home:t.machine.data) ~project:(Projects.Project.key t.this))
+  in
+  t.releasing <- List.map (fun ((chat : Projects.Places.chat), _) -> chat.session) ready @ t.releasing;
+  Lwt_list.iter_s
+    (fun ((chat : Projects.Places.chat), text) ->
+      Result.fold ~error:(fun _ -> Lwt.return_unit) ~ok:(fun () -> send chat.session text) (noted t [ Released { chat } ]))
+    ready
+
+let checked_out t session =
+  let+ _, place = placing t in
+  ignore (Log.append t.log ~session:t.session (Chat_placed { session; place = fst (place session) }))
+
+let placed t (session : Protocol.session_ref) (change : Protocol.place_change) =
+  let known = match session with Thread_session { conversation } -> Result.map ignore (found t conversation) | Goal_session { goal } -> Option.to_result ~none:(Protocol.Goal_not_found { goal }) (Option.map ignore (chat_state t session)) in
+  match (known, change) with
+  | Error problem, _ -> Lwt.return_error problem
+  | Ok (), Change_checkout { path } -> (
+      let* listed = Projects.Project.checkouts t.this in
+      match List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = real path) (Result.value ~default:[] listed) with
+      | None -> Lwt.return_error (refused (Unknown_checkout { path }))
+      | Some checkout -> (
+          match noted t [ Checked_out { chat = chat_of t session; path = real checkout.path } ] with
+          | Error problem -> Lwt.return_error problem
+          | Ok () -> Lwt.map Result.ok (checked_out t session)))
+  | Ok (), Change_new_worktree { name; base } -> (
+      match Projects.Ownership.Branch.of_string name with
+      | Error (`Branch name) -> Lwt.return_error (refused (Bad_branch_name { name }))
+      | Ok branch -> (
+          let* made = Projects.Ownership.make ~home:t.machine.data t.this ~chat:session ~base branch in
+          match made with
+          | Error (`Git report) -> Lwt.return_error (refused (Place_git_failed { report }))
+          | Ok made -> (
+              match noted t [ Made made; Checked_out { chat = chat_of t session; path = made.path } ] with
+              | Error problem -> Lwt.return_error problem
+              | Ok () -> Lwt.map Result.ok (checked_out t session))))
+  | Ok (), Change_move { folder } -> moved t session ~into:folder ~by:Moved_by_person
+  | Ok (), Change_keep_general -> (
+      Option.fold ~none:(Lwt.return_error (refused Not_filed_by_model))
+        ~some:(fun general -> moved t session ~into:general ~by:Moved_by_person)
+        (Projects.Places.returnable (Projects.Places.read ~home:t.machine.data) (chat_of t session)))
+
+let retired t path (claim : Protocol.worktree_work) =
+  let path = real path in
+  let owner = Projects.Places.owner (Projects.Places.read ~home:t.machine.data) path in
+  let* changes = Projects.Ownership.changes path in
+  let* work =
+    match owner with
+    | Persons -> Lwt.return Projects.Ownership.Open
+    | Made_for made -> Projects.Ownership.work made (match claim with Work_discarded -> `Discarded | Work_merged -> `Claimed_merged)
+  in
+  match (changes, Projects.Ownership.verdict owner work (Result.value ~default:Projects.Ownership.Clean changes)) with
+  | Error (`Git report), _ -> Lwt.return_error (refused (Place_git_failed { report }))
+  | Ok _, Keep Persons_worktree -> Lwt.return_error (refused Persons_worktree)
+  | Ok _, Keep Work_open -> Lwt.return_error (refused Work_open)
+  | Ok _, Keep (Has_changes files) -> Lwt.return_error (refused (Has_changes { files }))
+  | Ok _, Remove removable -> (
+      let* removed = Projects.Ownership.remove removable in
+      match removed with
+      | Error (`Git report) -> Lwt.return_error (refused (Place_git_failed { report }))
+      | Ok made ->
+          Lwt.return
+            (Result.map
+               (fun () -> ignore (Log.append t.log ~session:t.session (Worktree_retired { path = made.path; work = claim })))
+               (noted t [ Retired { path = made.path } ])))
+
+let projects t =
+  let places = Projects.Places.read ~home:t.machine.data in
+  let folders = List.sort_uniq String.compare (List.map real (t.project :: t.machine.general :: t.machine.registered ())) in
+  let projects =
+    List.fold_left
+      (fun kept project -> if List.exists (fun other -> Projects.Project.key other = Projects.Project.key project) kept then kept else kept @ [ project ])
+      []
+      (List.filter_map (fun folder -> Result.to_option (Projects.Project.of_folder ~general:t.machine.general folder)) folders)
+  in
+  let+ described = Lwt_list.map_s (fun project -> Lwt.map snd (described_project places project)) projects in
+  `Assoc [ ("projects", `List (List.map Protocol.chat_project_to_json described)) ]
+
+let watch t ~owner ~arrived =
   let rec imported () =
     let* () = Lwt_unix.sleep 2. in
     ignore (Chat.Store.import t.store);
+    let* () = release t arrived in
     imported ()
   in
   let goals = Hashtbl.create 8 in
@@ -507,27 +845,3 @@ let watch t ~owner =
     followed (seen + List.length events)
   in
   Lwt.join [ imported (); followed 0 ]
-
-let chats t =
-  Chats.of_events (Log.since t.log 0)
-    (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
-
-let chat_rows t = `Assoc [ ("chats", `List (List.map Protocol.chat_row_to_json (Chats.rows (chats t)))) ]
-
-let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
-
-let chat t (session : Protocol.session_ref) =
-  Option.to_result
-    ~none:
-      (match session with
-      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
-      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
-    (Option.map Protocol.chat_thread_to_json (Chats.shown (chats t) session))
-
-let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
-  match found t conversation with
-  | Error problem -> Lwt.return_error problem
-  | Ok _ ->
-      Lwt.map
-        (fun context -> Result.bind context (fun context -> Agents.start t.agents ~context ~by:(Some by) text))
-        (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
