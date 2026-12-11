@@ -182,7 +182,8 @@ const grid = await page.evaluate(() => {
   const cell = document.querySelector('.hs-cell[data-size="small"]').getBoundingClientRect();
   return [Math.round(box.width), Math.round(box.top), Math.round(box.left + box.width / 2), Math.round(cell.height)];
 });
-check("F's grid: 1104 wide at 208, centred, 132 px rows", JSON.stringify(grid) === JSON.stringify([1104, 208, 720, 132]), JSON.stringify(grid));
+const band = await page.evaluate(() => Math.round(document.querySelector(".hs-system-home .hs-banner")?.getBoundingClientRect().bottom ?? 0));
+check("F's grid: 1104 wide, centred, 132 px rows, at 208 or below the banner when one waits, never under it", grid[0] === 1104 && grid[2] === 720 && grid[3] === 132 && grid[1] === Math.max(208, band + 16), JSON.stringify([...grid, band]));
 await shoot("home-widgets-1440");
 await page.locator("body").click({ position: { x: 4, y: 450 } });
 await page.keyboard.press("ArrowLeft");
@@ -207,9 +208,9 @@ await page.locator(".hs-rising .hs-primary").click();
 check("answering from the card takes it away", await settled(() => !document.querySelector(".hs-rising"), null, 20000));
 
 // the system layer: the agent's consent drops in as G's banner at the top right, one at a time, over the home screen
-check("the agent's consent arrives as G's banner, answerable in place: Allow, Deny, Review", await settled(() => {
+check("the agent's consent arrives as G's banner, answerable in place with the review's own grants: Allow once first, then Deny and Review", await settled(() => {
   const banner = document.querySelector('.hs-system .hs-banner[data-held^="consent:"]');
-  return !!banner && /▲ Needs you · .+ · system/.test(banner.querySelector(".hs-held-about")?.textContent ?? "") && ["Allow", "Deny", "Review"].every((label) => !!banner.querySelector(`[data-answer="${label}"]`));
+  return !!banner && /▲ Needs you · .+ · system/.test(banner.querySelector(".hs-held-about")?.textContent ?? "") && banner.querySelector("[data-answer]")?.dataset.answer === "Allow once" && ["Deny", "Review"].every((label) => !!banner.querySelector(`[data-answer="${label}"]`));
 }, null, 120000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
 await page.waitForTimeout(400);
 const banner = await page.evaluate(() => {
@@ -258,7 +259,7 @@ const overApp = await page.evaluate(() => {
   const bar = document.querySelector(".hs-appbar").getBoundingClientRect();
   return banner ? [Math.round(banner.top - bar.bottom), Math.round(innerWidth - banner.right)] : null;
 });
-check("inside an app the consent stays in the banner, under the app bar, never over its controls", JSON.stringify(overApp) === JSON.stringify([12, 16]), JSON.stringify(overApp));
+check("inside an app the consent is a strip under the app bar, in the app's flow: the app starts below it, never under it", JSON.stringify(overApp) === JSON.stringify([8, 16]) && (await page.evaluate(() => !!document.querySelector(".hs-app > .hs-banner + .hs-app-body"))), JSON.stringify(overApp));
 const caughtInApp = await intercepted();
 check("inside an app the system layer takes the pointer only inside its cards", caughtInApp.length === 0, caughtInApp.slice(0, 6).join("; "));
 await page.locator(".hs-appbar-live").click();
@@ -313,6 +314,7 @@ await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("input.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("input.ch-wide").press("Enter");
 await page.getByText(/Waiting for the model to draft the widget/).waitFor();
+check("while the agent works, the composer says it hears you at its next step", await settled(() => document.querySelector("input.ch-wide")?.placeholder === "Tell the agent something. It hears you at its next step." && document.querySelector("input.ch-narrow")?.placeholder === "Tell the agent something…", null, 10000), await page.evaluate(() => document.querySelector("input.ch-wide")?.placeholder));
 const correction = "Keep the layout compact.";
 await page.locator("input.ch-wide").fill(correction);
 await page.getByRole("button", { name: "Send now", exact: true }).click();
@@ -380,20 +382,27 @@ const geometry = () => {
     const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-banner", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
       .flatMap((selector) => [...document.querySelectorAll(selector)])
       .filter(visible);
-    const cells = [...document.querySelectorAll(".hs-cell")].filter(visible);
-    for (const element of [...pieces, ...cells]) {
+    const scrolled = (element) => {
+      const page = element.closest(".hs-widgets")?.getBoundingClientRect();
       const box = element.getBoundingClientRect();
+      return page ? new DOMRect(box.left, Math.max(box.top, page.top), box.width, Math.max(0, Math.min(box.bottom, page.bottom) - Math.max(box.top, page.top))) : box;
+    };
+    const cells = [...document.querySelectorAll(".hs-cell")].filter(visible).filter((cell) => scrolled(cell).height > 0);
+    for (const element of [...pieces, ...cells]) {
+      const box = scrolled(element);
       if (box.left < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.top < -1) problems.push(`${element.className} leaves the window: ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}×${Math.round(box.height)}`);
     }
     const overlap = (a, b) => {
-      const p = a.getBoundingClientRect();
-      const q = b.getBoundingClientRect();
+      const p = scrolled(a);
+      const q = scrolled(b);
       return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
     };
     const all = [...pieces, ...cells];
     for (let i = 0; i < all.length; i += 1)
       for (let j = i + 1; j < all.length; j += 1)
-        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && !(cells.includes(all[j]) && all[i].matches(".hs-banner")) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
+        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
+    for (const card of [...document.querySelectorAll(".hs-system > *, .hs-app > .hs-banner")].filter(visible))
+      if (card.innerText.trim() === "") problems.push(`an empty system card: ${card.className}`);
     for (const text of [...document.querySelectorAll(".wb-home :is(.hs-word, .hs-agent-name, .hs-agent-step, .hs-widget-title, .hs-decision-question, .hs-decision-about, .hs-place, .hs-edit, .hs-primary, .hs-secondary, .ch-row-title, .ch-row-word, .hs-appbar-title, .hs-appbar-live, .hs-bar-button, .hs-calm, .hs-held-about, .hs-held-text)")].filter(visible)) {
       const ellipsis = getComputedStyle(text).textOverflow === "ellipsis";
       if (!ellipsis && (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 2)) problems.push(`text cut: ${text.className} "${text.textContent.slice(0, 30)}"`);
@@ -443,11 +452,24 @@ const widgetApp = async (tab, width, height) => {
   });
   check(`${width}×${height}: a widget app (QueryLab: two selects in a toolbar, an editor beside a second column) starts at the top under the bar, fits the width, and no two of its controls or texts overlap`, !app.missing && app.pieces >= 8 && app.gap >= 0 && app.gap <= 24 && app.right <= 1 && app.wide <= 1 && app.overlaps.length === 0, JSON.stringify(app));
   if (shots) await tab.screenshot({ path: join(shots, `QueryLab-${width}.png`) });
-  if (width === 1440) {
-    const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
-    await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();
-    check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 10000 }).then(() => true, () => false));
-  }
+  const covered = await tab.evaluate(() => {
+    const banner = document.querySelector(".hs-app > .hs-banner")?.getBoundingClientRect();
+    if (!banner || banner.width === 0) return [];
+    const found = [];
+    const walk = (node) => {
+      for (const element of node.children) {
+        if (element.matches("cds-select, cds-button, cds-icon-button, button, x-editor, cds-textarea")) {
+          const box = element.getBoundingClientRect();
+          if (box.width > 0 && Math.min(box.right, banner.right) - Math.max(box.left, banner.left) > 0 && Math.min(box.bottom, banner.bottom) - Math.max(box.top, banner.top) > 0) found.push(element.tagName.toLowerCase());
+        }
+        if (element.shadowRoot) walk(element.shadowRoot);
+        walk(element);
+      }
+    };
+    walk(document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]'));
+    return found;
+  });
+  check(`${width}×${height}: the system banner covers none of the widget app's controls: the app starts below it`, covered.length === 0, covered.join(", "));
 };
 for (const [width, height] of widths) {
   const phone = width < 768;
@@ -473,7 +495,7 @@ for (const [width, height] of widths) {
   check(`${width}: the system layer takes the pointer only inside its cards`, caughtHere.length === 0, caughtHere.slice(0, 6).join("; "));
   if (phone) {
     await tab.locator(".hs-island-line").click();
-    check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow"]'), null, { timeout: 5000 }).then(() => true, () => false));
+    check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow once"]'), null, { timeout: 5000 }).then(() => true, () => false));
     await tab.waitForTimeout(600);
     if (width === 390 && shots) await tab.screenshot({ path: join(shots, "F-pill-open-390.png") });
     await tab.locator(".hs-island-line").click();
@@ -537,7 +559,7 @@ for (const [width, height] of widths) {
     const held = await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`));
     const answered = await tab.evaluate(() => document.querySelector('.hs-banner[data-held^="consent:"]')?.dataset.held ?? "none");
     const queued = await tab.evaluate(() => /\+\d+ more/.test(document.querySelector(".hs-banner")?.innerText ?? ""));
-    await tab.locator('.hs-banner [data-answer="Allow"]').click();
+    await tab.locator('.hs-banner [data-answer="Allow once"]').click();
     check(
       "Allow in the banner answers the consent in place: it leaves the banner, and only the next one waiting takes its place",
       await tab
@@ -564,6 +586,163 @@ for (const [width, height] of widths) {
   await tab.locator(".hs-dot").nth(1).click();
   await tab.waitForTimeout(700);
   await widgetApp(tab, 1288, 560);
+  await view.close();
+}
+
+// one consent, one place: a widget's shell call waits only in the system layer (the banner, the pill on a phone), with
+// the review's grants, and the app draws no second copy beside the control; Review opens the system sheet
+// (ConsentSheet.dc.html), 560 px and centred on a desktop, a bottom sheet with a grab handle on a phone
+for (const [width, height] of [
+  [1440, 900],
+  [390, 844],
+]) {
+  const phone = width < 768;
+  const view = await browser.newContext({ viewport: { width, height }, hasTouch: phone, isMobile: phone, deviceScaleFactor: 2, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`consent ${width}: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  await tab.locator(".hs-dot").nth(1).click();
+  await tab.waitForTimeout(700);
+  await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
+  await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
+  await tab.waitForTimeout(600);
+  const card = phone ? '.hs-island-held[data-held^="consent:"]' : '.hs-app > .hs-banner[data-held^="consent:"]';
+  if (phone) await tab.locator(".hs-island-line").click();
+  for (let left = 0; left < 12 && (await tab.locator(`${card} .hs-aside`).count()) > 0; left += 1) {
+    await tab.locator(`${card} .hs-aside`).first().click();
+    await tab.waitForTimeout(250);
+  }
+  if (phone && (await tab.locator(".hs-island-open").count()) > 0) await tab.locator(".hs-island-line").click();
+  await tab.waitForTimeout(300);
+  const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+  await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();
+  if (phone) {
+    await tab.waitForFunction(() => /needs you/.test(document.querySelector(".hs-island")?.innerText ?? ""), null, { timeout: 30000 }).catch(() => {});
+    await tab.locator(".hs-island-line").click();
+  }
+  const asked = await tab
+    .waitForFunction((card) => /QueryLab wants to run a shell command: sqlgg -gen caml -dialect mysql - …$/.test(document.querySelector(`${card} .hs-held-text`)?.textContent ?? ""), card, { timeout: 30000 })
+    .then(() => true, () => false);
+  const held = await tab.evaluate((card) => {
+    const shown = document.querySelector(card);
+    const layer = document.querySelector(".wb-layer");
+    const deep = (node) => [...node.childNodes].map((child) => (child.nodeType === Node.TEXT_NODE ? child.textContent : child.nodeType === Node.ELEMENT_NODE ? (child.shadowRoot ? deep(child.shadowRoot) : "") + deep(child) : "")).join(" ");
+    return {
+      text: shown?.querySelector(".hs-held-text")?.textContent ?? "",
+      answers: [...(shown?.querySelectorAll("[data-answer]") ?? [])].map((button) => button.dataset.answer),
+      copies: layer.querySelectorAll(".wb-waiting-for-you, [data-asking]").length,
+      said: /Waiting for your (yes|OK)|Review the call/.test(deep(layer)),
+    };
+  }, card);
+  check(
+    `${width}: one consent, one place: a widget's shell call waits only in the ${phone ? "pill" : "system banner"}, the command's first line only, with the review's grants (Allow once · Deny · Review: raw shell is never Always), and the app draws no second copy beside the control`,
+    asked && JSON.stringify(held.answers) === JSON.stringify(["Allow once", "Deny", "Review"]) && held.copies === 0 && !held.said,
+    JSON.stringify(held),
+  );
+  await tab.locator(`${card} [data-answer="Review"]`).click();
+  const opened = await tab.waitForFunction(() => !!document.querySelector(".hs-sheet-layer .hs-sheet"), null, { timeout: 5000 }).then(() => true, () => false);
+  await tab.waitForTimeout(500);
+  const sheet = await tab.evaluate(() => {
+    const element = document.querySelector(".hs-sheet");
+    if (!element) return null;
+    const box = element.getBoundingClientRect();
+    const style = getComputedStyle(element);
+    return {
+      width: Math.round(box.width),
+      centre: Math.round(box.left + box.width / 2),
+      bottom: Math.round(innerHeight - box.bottom),
+      radius: style.borderTopLeftRadius,
+      background: style.backgroundColor,
+      handle: getComputedStyle(document.querySelector(".hs-sheet-handle")).display,
+      heading: document.querySelector(".hs-sheet-heading").textContent,
+      presses: [...element.querySelectorAll("[data-press]")].map((button) => `${button.dataset.press}:${button.className}`),
+      command: Math.round(document.querySelector(".hs-sheet .hs-command")?.getBoundingClientRect().height ?? 0),
+      caution: document.querySelector(".hs-sheet .hs-caution")?.textContent.trim() ?? "",
+      modal: !!document.querySelector("cds-modal[open]"),
+      scrim: getComputedStyle(document.querySelector(".hs-sheet-scrim")).backgroundColor,
+    };
+  });
+  check(
+    `${width}: Review opens the system sheet, not a Carbon modal: ${phone ? "a bottom sheet with a grab handle" : "560 wide, centred"}, rounded 18, #262626 on a dimmed screen, "QueryLab wants to run a shell command", the command folded to its first line, one caution line, Deny (secondary) and Allow once (primary)`,
+    opened &&
+      sheet !== null &&
+      !sheet.modal &&
+      sheet.radius === "18px" &&
+      sheet.background === "rgb(38, 38, 38)" &&
+      sheet.scrim === "rgba(0, 0, 0, 0.6)" &&
+      sheet.heading === "QueryLab wants to run a shell command" &&
+      sheet.presses.join(",") === "Deny:hs-secondary,Allow once:hs-primary" &&
+      sheet.command === 44 &&
+      /^It /.test(sheet.caution) &&
+      (phone ? sheet.width === width && sheet.bottom === 0 && sheet.handle === "block" : sheet.width === 560 && sheet.centre === width / 2 && sheet.handle === "none"),
+    JSON.stringify(sheet),
+  );
+  if (shots) await tab.screenshot({ path: join(shots, `consent-sheet-${width}.png`) });
+  await tab.locator(".hs-sheet .hs-command-more > summary").click();
+  const unfolded = await tab.evaluate(() => Math.round(document.querySelector(".hs-sheet .hs-command").getBoundingClientRect().height));
+  check(`${width}: the command unfolds in its own block`, unfolded > 44, String(unfolded));
+  if (phone) {
+    await tab.keyboard.press("Escape");
+    check(`${width}: Escape closes the sheet`, await tab.waitForFunction(() => !document.querySelector(".hs-sheet"), null, { timeout: 5000 }).then(() => true, () => false));
+  } else {
+    const waiting = await tab.evaluate(() => Number(/of (\d+)/.exec(document.querySelector(".hs-sheet-label")?.textContent ?? "")?.[1] ?? 0));
+    await tab.locator('.hs-sheet [data-press="Allow once"]').click();
+    check(
+      `${width}: Allow once answers it and the sheet moves on to what is left, one fewer`,
+      await tab.waitForFunction((waiting) => !/QueryLab/.test(document.querySelector(".hs-sheet-heading")?.textContent ?? "") && (waiting === 1 ? !document.querySelector(".hs-sheet") : new RegExp(`of ${waiting - 1}$`).test(document.querySelector(".hs-sheet-label")?.textContent ?? "")), waiting, { timeout: 10000 }).then(() => true, () => false),
+      String(waiting),
+    );
+    await tab.keyboard.press("Escape");
+    check(`${width}: Escape closes the sheet`, await tab.waitForFunction(() => !document.querySelector(".hs-sheet"), null, { timeout: 5000 }).then(() => true, () => false));
+    check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 30000 }).then(() => true, () => false));
+  }
+  await view.close();
+}
+
+// back and forward in the app bar: the editor's history, every file it showed, each where the cursor was
+{
+  const view = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`history: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  const open = (path, line) => tab.evaluate(([path, line]) => document.querySelector(".app").dispatchEvent(new CustomEvent("teaide-open-file", { detail: { path, line, column: 1 }, bubbles: true })), [path, line]);
+  const at = (expected) =>
+    tab
+      .waitForFunction(
+        (expected) => {
+          const editor = [...document.querySelectorAll('.wb-layer > [data-placed="here"] .code-editor[data-path]')].find((found) => found.getBoundingClientRect().width > 0);
+          const view = editor?.querySelector(".cm-content")?.cmTile?.root?.view;
+          return !!view && `${editor.dataset.path}:${view.state.doc.lineAt(view.state.selection.main.head).number}` === expected;
+        },
+        expected,
+        { timeout: 15000 },
+      )
+      .then(() => true, () => false);
+  await open("app/api/posts/route.ts", 14);
+  const first = await at("app/api/posts/route.ts:14");
+  await tab.waitForTimeout(400);
+  const disabled = await tab.evaluate(() => document.querySelector('.hs-appbar [data-step="forward"]')?.disabled ?? null);
+  await open("package.json", 3);
+  const second = await at("package.json:3");
+  await tab.waitForTimeout(400);
+  await tab.locator('.hs-appbar [data-step="back"]').click();
+  const back = await at("app/api/posts/route.ts:14");
+  await tab.locator('.hs-appbar [data-step="forward"]').click();
+  const forward = await at("package.json:3");
+  await tab.locator(".hs-appbar-title").click();
+  await tab.keyboard.press("Meta+BracketLeft");
+  const keyedBack = await at("app/api/posts/route.ts:14");
+  await tab.locator(".hs-appbar-title").click();
+  await tab.keyboard.press("Meta+BracketRight");
+  const keyedForward = await at("package.json:3");
+  check(
+    "the app bar's ‹ › walk the editor's history: Back returns to the first file at its line, Forward to the second, ⌘[ and ⌘] step too; › is off with nowhere to go",
+    first && second && back && forward && keyedBack && keyedForward && disabled === true,
+    `${first} ${second} back ${back} forward ${forward} ⌘[ ${keyedBack} ⌘] ${keyedForward} forward-off ${disabled}`,
+  );
+  if (shots) await tab.screenshot({ path: join(shots, "history-1440.png") });
   await view.close();
 }
 

@@ -1441,12 +1441,20 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
         | Streamed _ -> ());
         Widgets.Thoughts.heard t.thoughts agent event)
   in
+  let here = ref [] in
   let ending () : Protocol.goal_ending =
     match (!ran_out, Lwt.state halt.cause) with
     | Some (Job.Spent { counted = Tokens; over }), _ when over > 0 -> Over_budget { spent = !spent; budget = settings.budget; over = Some over }
     | Some (Job.Spent _ | Overtime), _ | _, Return Budget_spent -> Over_budget { spent = !spent; budget = settings.budget; over = None }
     | _, (Return Person_stopped | Return Core_restarted | Fail _) -> Stopped
-    | _, Sleep -> Completed { merged = !merged }
+    | _, Sleep -> (
+        let mine = !here in
+        let stopped_by_person =
+          List.find_opt
+            (fun (event : Protocol.event) -> match event.body with Agent_stopped { agent; cause = Person_stopped } -> List.mem agent mine | _ -> false)
+            (Log.since t.log 0)
+        in
+        match (!merged, stopped_by_person) with 0, Some _ -> Stopped | merged, (Some _ | None) -> Completed { merged })
   in
   let trees = ref [] in
   let closed ending =
@@ -1481,7 +1489,6 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
     closed body;
     Lwt.return_unit
   in
-  let here = ref [] in
   let held (Protocol.Agent_id agent_key as agent) =
     let own = halted () in
     Hashtbl.replace t.agents agent_key own;
@@ -2347,9 +2354,6 @@ let continue_goal t ~by goal ~budget =
           launch t ~model ~settings:{ (configured t goal) with budget } ~context:[] ~goal ~text:raised.from.text ~opening:(`Raised raised) ~by:None)
         (Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Model.read_for ~project:t.project (Some (model_session t goal)))))
 
-let stop_goal t (Protocol.Goal_id key as goal) =
-  Result.map_error (fun () -> Protocol.Goal_not_running { goal }) (stopped t.goals key Person_stopped)
-
 let stop_agent t (Protocol.Agent_id key as agent) =
   Result.map_error (fun () -> Protocol.Agent_not_running { agent }) (stopped t.agents key Person_stopped)
 
@@ -2387,6 +2391,19 @@ let spawned_of events goal =
           Some { agent; parent; task; title = Option.value ~default:(Plan.Task.title_of task) title }
       | _ -> None)
     events
+
+let stop_goal t (Protocol.Goal_id key as goal) =
+  let halted_goal = stopped t.goals key Person_stopped in
+  let halted_agents =
+    List.filter_map
+      (fun (known : known) ->
+        let (Protocol.Agent_id agent_key) = known.agent in
+        Result.to_option (stopped t.agents agent_key Person_stopped))
+      (spawned_of (Log.since t.log 0) goal)
+  in
+  match (halted_goal, halted_agents) with
+  | Ok (), _ | Error (), _ :: _ -> Ok ()
+  | Error (), [] -> Error (Protocol.Goal_not_running { goal })
 
 let goal_of events agent =
   Option.to_result ~none:(Protocol.Agent_not_found { agent })
@@ -2882,6 +2899,9 @@ let ask t ~thread ~recalled ~context ?action text =
       in
       let on (event : Session.event) =
         spent := Servers.Meter.charged ~fresh:(event.spent.input + event.spent.written) ~cached:event.spent.cached ~output:event.spent.output;
+        (match List.sort_uniq String.compare (List.filter (fun path -> not (List.mem path !read)) (List.map (fun (path : Tools.Path.t) -> (path :> string)) event.touched.read)) with
+        | [] -> ()
+        | fresh -> append t (Question_touched { question; read = fresh }));
         read :=
           List.fold_left
             (fun known (path : Tools.Path.t) -> match List.mem (path :> string) known with true -> known | false -> (path :> string) :: known)

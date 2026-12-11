@@ -80,6 +80,7 @@ type Turn msg
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
+    | Offer (Choice msg)
 
 
 view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
@@ -409,6 +410,9 @@ thread shown =
 
                 Invitation text ->
                     Html.p [ class "ch-agent ch-empty" ] [ Html.text text ]
+
+                Offer offer ->
+                    Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
     in
     Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
         [ Html.div [ class "ch-head" ]
@@ -527,7 +531,13 @@ composer field =
                     []
                 ]
             )
-            [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ] ++ immediate)
+            (case field.delivery of
+                DuringWork _ _ ->
+                    [ ( "ch-say", "Tell the agent something. It hears you at its next step.", "wide" ), ( "ch-say-phone", "Tell the agent something…", "narrow" ) ]
+
+                _ ->
+                    [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ]
+            ) ++ immediate)
             ] ++ (case field.delivery of
                 DuringWork _ _ -> [ Html.small [ class "ch-shortcut" ] [ Html.text "Enter queues a message. Press Enter again or use Send now to send it." ] ]
                 _ -> [])

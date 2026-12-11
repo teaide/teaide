@@ -218,7 +218,7 @@ try {
   await draft.press("Enter");
   await page.locator('.ch-thread [data-steps="doing"]').getByText(/Waiting for the model/).waitFor();
   await page.getByText("Reply from first Replay.", { exact: true }).first().waitFor();
-  assert.equal(await page.locator('.ch-thread [data-steps="done"]').count(), 0);
+  assert.deepEqual(await page.locator('.ch-thread [data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
 
   await draft.fill("Keep the first chat draft.");
   await page.locator("#ms-chat").click();
@@ -373,7 +373,7 @@ try {
   assert.equal(await conversation.getByText(correction, { exact: true }).count(), 1);
   await page.locator('.ch-row.ch-on[data-standing=""]').waitFor();
   assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").count(), 0);
-  assert.equal(await conversation.locator('[data-steps="done"]').count(), 0);
+  assert.deepEqual(await conversation.locator('[data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
   await shoot(page, "ask-answered-1440");
   assert.equal(await conversation.getByText("Hidden reasoning fixture.", { exact: true }).count(), 0);
 
@@ -416,7 +416,7 @@ try {
   await phoneAnswered.click();
   const phoneThread = phoneAsk.locator(".ch-thread");
   await phoneThread.getByText("The project contains README.md.", { exact: true }).waitFor();
-  assert.equal(await phoneThread.locator('[data-steps="done"]').count(), 0);
+  assert.deepEqual(await phoneThread.locator('[data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
   await shoot(phoneAsk, "ask-answered-390");
   await phoneAsk.getByRole("button", { name: "All chats", exact: true }).click();
   await phoneAsk.locator("[data-chat-new]").click();

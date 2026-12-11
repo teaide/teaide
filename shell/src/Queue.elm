@@ -1,4 +1,4 @@
-module Queue exposing (Actions, roleName, skeleton, standingText, view)
+module Queue exposing (Actions, Frame(..), grants, roleName, skeleton, standingText, view)
 
 import Board exposing (Board, Pending(..))
 import Dict
@@ -15,6 +15,7 @@ import Widget exposing (Direction(..), Tone(..), Widget(..))
 import Ui
 import Ui.Content
 import Ui.Notification
+import Ui.Os
 import Ui.Products
 
 
@@ -39,6 +40,13 @@ type alias Actions msg =
     , openReview : Maybe (String -> msg)
     , ignored : msg
     }
+
+
+{-| How the queue is framed: a Carbon modal in the IDE, or the OS layer's sheet over the home screen and its apps.
+-}
+type Frame
+    = InModal
+    | InSheet
 
 
 {-| A role as people read it.
@@ -96,7 +104,56 @@ skeleton close =
         []
 
 
-view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole, github : Maybe String }, token : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
+grants : Board.Consent -> { allow : String, always : Maybe String }
+grants consent =
+    { allow =
+        case consent.call of
+            AppRights _ ->
+                "Allow"
+
+            AppInstall app ->
+                case app.step of
+                    Protocol.FreshInstall ->
+                        "Install"
+
+                    Protocol.GrownRights _ ->
+                        "Update"
+
+            ToolchainSwitch _ ->
+                "Use it"
+
+            _ ->
+                "Allow once"
+    , always =
+        Board.bindable consent.call <|
+            case ( consent.call, consent.steered, consent.asker ) of
+                ( AppRights _, _, _ ) ->
+                    Nothing
+
+                ( AppInstall _, _, _ ) ->
+                    Nothing
+
+                ( ToolchainSwitch _, _, _ ) ->
+                    Nothing
+
+                ( _, Just _, _ ) ->
+                    Nothing
+
+                ( _, Nothing, ForAgent _ ) ->
+                    Just "Always for this goal"
+
+                ( _, Nothing, ForWidget _ ) ->
+                    Just "Always for this widget"
+
+                ( _, Nothing, ForReview _ ) ->
+                    Nothing
+
+                ( _, Nothing, ForTeaide ) ->
+                    Nothing
+    }
+
+
+view : Actions msg -> { frame : Frame, position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole, github : Maybe String }, token : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
 view actions at drawn board =
     let
         reviewLine item =
@@ -229,7 +286,47 @@ view actions at drawn board =
                 []
 
         modal config body footer =
-            Modal.view config (strip ++ body) footer
+            case at.frame of
+                InModal ->
+                    Modal.view config
+                        (strip ++ body)
+                        (List.map
+                            (\press ->
+                                Html.node "cds-modal-footer-button"
+                                    [ attribute "kind"
+                                        (case press.weight of
+                                            Ui.Os.Lead ->
+                                                "primary"
+
+                                            Ui.Os.Plain ->
+                                                "secondary"
+
+                                            Ui.Os.Light ->
+                                                "ghost"
+
+                                            Ui.Os.Risky ->
+                                                "danger-tertiary"
+                                        )
+                                    , Html.Events.onClick press.onPress
+                                    ]
+                                    [ Html.text press.label ]
+                            )
+                            footer
+                        )
+
+                InSheet ->
+                    Ui.Os.sheet
+                        { label =
+                            if count == 0 then
+                                "Review queue"
+
+                            else
+                                "▲ Needs you · " ++ String.fromInt (position + 1) ++ " of " ++ String.fromInt count
+                        , heading = config.heading
+                        , close = config.close
+                        , body = strip ++ body
+                        , presses = footer
+                        }
 
         count =
             List.length pending
@@ -250,8 +347,8 @@ view actions at drawn board =
         hint text =
             Html.p [ class "cds--type-helper-text-01 tone-muted" ] [ Html.text text ]
 
-        footerButton kind label msg =
-            Html.node "cds-modal-footer-button" [ attribute "kind" kind, Html.Events.onClick msg ] [ Html.text label ]
+        footerButton weight label msg =
+            { weight = weight, label = label, onPress = msg }
     in
     case List.head (List.drop position pending) of
         Nothing ->
@@ -300,52 +397,6 @@ view actions at drawn board =
 
                         ForTeaide ->
                             "Asked by TeaIDE for this project"
-
-                scope =
-                    Board.bindable consent.call <|
-                    case ( consent.call, consent.steered, consent.asker ) of
-                        ( AppRights _, _, _ ) ->
-                            Nothing
-
-                        ( AppInstall _, _, _ ) ->
-                            Nothing
-
-                        ( ToolchainSwitch _, _, _ ) ->
-                            Nothing
-
-                        ( _, Just _, _ ) ->
-                            Nothing
-
-                        ( _, Nothing, ForAgent _ ) ->
-                            Just "Always for this goal"
-
-                        ( _, Nothing, ForWidget _ ) ->
-                            Just "Always for this widget"
-
-                        ( _, Nothing, ForReview _ ) ->
-                            Nothing
-
-                        ( _, Nothing, ForTeaide ) ->
-                            Nothing
-
-                allowing =
-                    case consent.call of
-                        AppRights _ ->
-                            "Allow"
-
-                        AppInstall app ->
-                            case app.step of
-                                Protocol.FreshInstall ->
-                                    "Install"
-
-                                Protocol.GrownRights _ ->
-                                    "Update"
-
-                        ToolchainSwitch _ ->
-                            "Use it"
-
-                        _ ->
-                            "Allow once"
 
                 steering =
                     case consent.steered of
@@ -476,13 +527,11 @@ view actions at drawn board =
                               ]
                             )
 
-            in
-            modal { name = "queue", label = place, heading = heading, size = Modal.Medium, close = actions.close }
-                [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
-                    (Widget.view (Text Muted asker)
-                        :: Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
-                        :: (\( kind, title, subtitle ) -> Html.node "cds-inline-notification" [ attribute "kind" kind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" subtitle ] [ Ui.Notification.title title ])
-                            (Maybe.withDefault (case ( consent.call, consent.reach ) of
+                watchers =
+                    Html.node "x-watchers" [ Html.Attributes.property "item" (Json.Encode.string ("consent:" ++ consentIdToString consent.id)) ] []
+
+                ( cautionKind, cautionTitle, cautionText ) =
+                            Maybe.withDefault (case ( consent.call, consent.reach ) of
                                 ( AppRights app, _ ) ->
                                     case app.standing of
                                         Protocol.UnknownAuthor ->
@@ -502,15 +551,85 @@ view actions at drawn board =
 
                                 _ ->
                                     ( "warning", "It cannot be taken back.", "This call changes something outside TeaIDE. Nothing runs until you allow it." )
-                            ) (Board.containedNotice consent.asker consent.call consent.reach))
-                        :: steering
-                        ++ body
-                        ++ [ hint "J / K to move through the queue · Esc to close" ]
-                    )
-                ]
-                (footerButton "danger" "Deny" (actions.consent consent.id Deny)
-                    :: List.map (\label -> footerButton "secondary" label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton scope))
-                    ++ [ footerButton "primary" allowing (actions.consent consent.id Once) ]
+                            ) (Board.containedNotice consent.asker consent.call consent.reach)
+
+                asking =
+                    case consent.asker of
+                        ForAgent agent ->
+                            "The agent " ++ author agent
+
+                        ForWidget widget ->
+                            Maybe.withDefault (widgetIdToString widget) (Maybe.map .title (Dict.get (widgetIdToString widget) board.hosted))
+
+                        ForReview _ ->
+                            "Your ruling"
+
+                        ForTeaide ->
+                            "TeaIDE"
+            in
+            modal
+                { name = "queue"
+                , label = place
+                , heading =
+                    case ( at.frame, consent.call ) of
+                        ( InSheet, IntegrationCall call ) ->
+                            asking
+                                ++ Maybe.withDefault (" wants to call " ++ call.integration ++ "." ++ call.tool)
+                                    (Maybe.map (\_ -> " wants to run a shell command") (Board.shellCommand call))
+
+                        ( InSheet, CommandCall call ) ->
+                            asking ++ " wants to run " ++ call.title
+
+                        _ ->
+                            heading
+                , size = Modal.Medium
+                , close = actions.close
+                }
+                (case at.frame of
+                    InModal ->
+                        [ Html.div [ class "cds--stack-vertical cds--stack-scale-5" ]
+                            (Widget.view (Text Muted asker)
+                                :: watchers
+                                :: Html.node "cds-inline-notification" [ attribute "kind" cautionKind, attribute "low-contrast" "", attribute "hide-close-button" "", attribute "subtitle" cautionText ] [ Ui.Notification.title cautionTitle ]
+                                :: steering
+                                ++ body
+                                ++ [ hint "J / K to move through the queue · Esc to close" ]
+                            )
+                        ]
+
+                    InSheet ->
+                        watchers
+                            :: steering
+                            ++ (case consent.call of
+                                    IntegrationCall call ->
+                                        Maybe.withDefault body
+                                            (Maybe.map
+                                                (\command ->
+                                                    [ Ui.Os.lede (Maybe.withDefault "It runs in this project's folder, with your rights." (Maybe.map (\( _, _, said ) -> said) (Board.containedNotice consent.asker consent.call consent.reach)))
+                                                    , Ui.Os.command command
+                                                    ]
+                                                )
+                                                (Board.shellCommand call)
+                                            )
+
+                                    _ ->
+                                        body
+                               )
+                            ++ [ Ui.Os.caution
+                                    (case cautionKind of
+                                        "info" ->
+                                            Ui.Os.Passing
+
+                                        _ ->
+                                            Ui.Os.Lasting
+                                    )
+                                    cautionTitle
+                               ]
+                )
+                (List.map (\label -> footerButton Ui.Os.Light label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton (grants consent).always))
+                    ++ [ footerButton Ui.Os.Plain "Deny" (actions.consent consent.id Deny)
+                       , footerButton Ui.Os.Lead (grants consent).allow (actions.consent consent.id Once)
+                       ]
                 )
 
         Just (Clash conflict) ->
@@ -528,8 +647,8 @@ view actions at drawn board =
                     , hint "J / K to move through the queue · Esc to close"
                     ]
                 ]
-                [ footerButton "secondary" "Keep the goal branch" (actions.resolve conflict.diff Ours)
-                , footerButton "primary" "Take the agent's change" (actions.resolve conflict.diff Theirs)
+                [ footerButton Ui.Os.Plain "Keep the goal branch" (actions.resolve conflict.diff Ours)
+                , footerButton Ui.Os.Lead "Take the agent's change" (actions.resolve conflict.diff Theirs)
                 ]
 
         Just (Proposed proposal) ->
@@ -648,8 +767,8 @@ view actions at drawn board =
                     ]
                 ]
                 (ruling
-                    [ footerButton "secondary" "Decline" (actions.declineLayer proposal.id)
-                    , footerButton "primary" "Accept" (actions.acceptLayer proposal.id)
+                    [ footerButton Ui.Os.Plain "Decline" (actions.declineLayer proposal.id)
+                    , footerButton Ui.Os.Lead "Accept" (actions.acceptLayer proposal.id)
                     ]
                 )
 
@@ -668,8 +787,8 @@ view actions at drawn board =
                     ]
                 ]
                 (ruling
-                    [ footerButton "secondary" "Deny" (actions.answerAccess access.id DenyAccess)
-                    , footerButton "primary" "Allow" (actions.answerAccess access.id AllowAccess)
+                    [ footerButton Ui.Os.Plain "Deny" (actions.answerAccess access.id DenyAccess)
+                    , footerButton Ui.Os.Lead "Allow" (actions.answerAccess access.id AllowAccess)
                     ]
                 )
 
@@ -796,10 +915,10 @@ view actions at drawn board =
                     , hint "A to approve · R to ask for changes with the note · J / K to move · Esc to close"
                     ]
                 ]
-                (List.map (\open -> footerButton "ghost" "Open the review" (open key)) (Maybe.withDefault [] (Maybe.map List.singleton actions.openReview))
+                (List.map (\open -> footerButton Ui.Os.Light "Open the review" (open key)) (Maybe.withDefault [] (Maybe.map List.singleton actions.openReview))
                     ++ ruling
-                        [ footerButton "secondary" "Ask for changes" (actions.askPull snapshot.pull)
-                        , footerButton "primary" "Approve" (actions.acceptPull snapshot.pull)
+                        [ footerButton Ui.Os.Plain "Ask for changes" (actions.askPull snapshot.pull)
+                        , footerButton Ui.Os.Lead "Approve" (actions.acceptPull snapshot.pull)
                        ]
                 )
 
@@ -838,8 +957,8 @@ view actions at drawn board =
                     )
                 ]
                 (ruling
-                    [ footerButton "secondary" "Return" (actions.return diff.id)
-                    , footerButton "danger-tertiary" "Reject" (actions.reject diff.id)
-                    , footerButton "primary" "Accept" (actions.accept diff.id)
+                    [ footerButton Ui.Os.Plain "Return" (actions.return diff.id)
+                    , footerButton Ui.Os.Risky "Reject" (actions.reject diff.id)
+                    , footerButton Ui.Os.Lead "Accept" (actions.accept diff.id)
                     ]
                 )

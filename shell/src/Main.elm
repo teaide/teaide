@@ -51,6 +51,7 @@ import Portal exposing (Edits(..), File(..), Portal)
 import Presets
 import Protocol exposing (Command(..), CommandMode(..), ConsentId, ConversationId(..), ConversationSetting(..), DecisionId, DiffId, Grant(..), Inbound(..), NoticeKind, Notify(..), ProposalId, PullId, Reply(..), Side(..), WidgetId, conversationIdToString, widgetIdToString)
 import Queue
+import Visits exposing (Visits)
 import Review
 import Springboard
 import System
@@ -516,6 +517,8 @@ type alias Model =
     , firstRun : FirstRun.Facts
     , askedLayout : String
     , trail : List Spot
+    , fileVisits : Visits { path : String, line : Int }
+    , chatVisits : Visits (Maybe Protocol.SessionRef)
     , clock : Clock
     }
 
@@ -601,6 +604,7 @@ type Msg
     | Permitted Notices.Permission
     | Clicked Notices.Target
     | MovedBack String
+    | Stepped Way
     | MoveSeen String
     | ChatOpened String
     | Completed String
@@ -739,8 +743,25 @@ main =
             else
                 { model | composing = composing reads }
 
-        observed before ( watched, issued ) =
+        observed before ( moved, issued ) =
             let
+                watched =
+                    { moved
+                        | fileVisits =
+                            Maybe.withDefault moved.fileVisits
+                                (Maybe.map
+                                    (\came ->
+                                        Visits.arrive .path
+                                            { left = Maybe.map (\path -> { path = path, line = Maybe.withDefault 1 (Code.cursorLine before.code) }) (Code.activePath before.code)
+                                            , came = { path = came, line = Maybe.withDefault 1 (Code.cursorLine moved.code) }
+                                            }
+                                            moved.fileVisits
+                                    )
+                                    (Code.activePath moved.code)
+                                )
+                        , chatVisits = Visits.arrive identity { left = Just (Chats.place before.chats), came = Chats.place moved.chats } moved.chatVisits
+                    }
+
                 changed =
                     case ( watched.place, watched.revealed, ( watched.arrangement, watched.mobile.screen ) ) of
                         ( OnWidgets, _, _ ) ->
@@ -1233,6 +1254,8 @@ main =
                   , firstRun = FirstRun.unread
                   , askedLayout = flag "layout" ""
                   , trail = []
+                  , fileVisits = Visits.none
+                  , chatVisits = Visits.none
                   , clock = Unstarted
                   }
                 , Cmd.none
@@ -1481,6 +1504,9 @@ update msg model =
 
                 Chats.Trusted runs ->
                     ( model, send (TrustGrant { runs = runs }) )
+
+                Chats.DidIt text ->
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send command )) (Chats.doIt text model.chats))
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
@@ -1865,6 +1891,14 @@ update msg model =
 
                         ( Nothing, Phones offer ) ->
                             Phones (Devices.offered event offer)
+
+                        ( Nothing, Reviewing _ ) ->
+                            case ( homeShown model, visibleQueue { model | board = board } ) of
+                                ( Just _, [] ) ->
+                                    Bare
+
+                                _ ->
+                                    model.overlay
 
                         ( Nothing, _ ) ->
                             model.overlay
@@ -3441,7 +3475,7 @@ update msg model =
             ( { model | pins = pins }, Maybe.withDefault Cmd.none (Maybe.map send command) )
 
         OpenQueue position ->
-            ( { model | overlay = Reviewing position, note = "", queueFilter = External.Everything }, Cmd.none )
+            ( { model | overlay = Reviewing position, note = "", queueFilter = External.Everything, focusing = Maybe.withDefault model.focusing (Maybe.map (\_ -> Just { id = "hs-sheet", frames = 6 }) (homeShown model)) }, Cmd.none )
 
         FilterQueue filter ->
             ( { model | overlay = Reviewing 0, note = "", queueFilter = filter }, Cmd.none )
@@ -3845,6 +3879,44 @@ update msg model =
 
         Pressing (Summon prefix) ->
             summoned prefix model
+
+        Stepped way ->
+            let
+                step now visits =
+                    case way of
+                        Earlier ->
+                            Visits.back now visits
+
+                        Later ->
+                            Visits.forward now visits
+            in
+            Maybe.withDefault
+                (case way of
+                    Earlier ->
+                        update (Pressing Back) model
+
+                    Later ->
+                        ( model, Cmd.none )
+                )
+                (Maybe.andThen
+                    (\walk ->
+                        case walk of
+                            ThroughFiles ->
+                                Maybe.andThen
+                                    (\path ->
+                                        Maybe.map
+                                            (\( target, visits ) -> update (OpenFile target.path (Just target.line) Nothing) { model | fileVisits = visits })
+                                            (step { path = path, line = Maybe.withDefault 1 (Code.cursorLine model.code) } model.fileVisits)
+                                    )
+                                    (Code.activePath model.code)
+
+                            ThroughChats ->
+                                Maybe.map
+                                    (\( target, visits ) -> update (FromChats (Maybe.withDefault Chats.Back (Maybe.map Chats.Picked target))) { model | chatVisits = visits })
+                                    (step (Chats.place model.chats) model.chatVisits)
+                    )
+                    (walkOf model)
+                )
 
         Pressing Back ->
             let
@@ -5577,7 +5649,7 @@ desktopOf name model =
                 (\tree ->
                     Result.toMaybe
                         (Decode.decodeValue
-                            (Chrome.decoder (wiring { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks, catalog = model.catalog } ("w-" ++ widgetIdToString hosted.id) hosted))
+                            (Chrome.decoder (wiring { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widgetIdToString hosted.id) hosted))
                             tree
                         )
                 )
@@ -6593,7 +6665,13 @@ packView model name toasting =
         Just ( _, Just tree ) ->
             let
                 drawing =
-                    { local = model.local, all = model.board.hosted, compositor = model.composing.compositor, hooks = denseHooks, catalog = model.catalog }
+                    { local = model.local
+                    , all = model.board.hosted
+                    , compositor = model.composing.compositor
+                    , hooks = denseHooks
+                    , catalog = model.catalog
+                    , asks = Maybe.withDefault BesideTheControl (Maybe.map (\_ -> InTheSystemLayer) (homeShown model))
+                    }
 
                 drawingFor hosted =
                     if Dict.member (widgetIdToString hosted.id) model.board.packs then
@@ -6639,7 +6717,14 @@ packView model name toasting =
                                                               , body =
                                                                     Html.div
                                                                         (class "wb-document-page" :: front key)
-                                                                        (waitingForYou model hosted.id ++ [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense hosted.title (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ])
+                                                                        ((case drawing.asks of
+                                                                            InTheSystemLayer ->
+                                                                                []
+
+                                                                            BesideTheControl ->
+                                                                                waitingForYou model hosted.id
+                                                                         )
+                                                                            ++ [ Widget.surface (widgetIdToString hosted.id), Widget.page Widget.Dense hosted.title (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted) ])
                                                               }
                                                             )
                                                         )
@@ -6972,7 +7057,7 @@ packView model name toasting =
                                                                     asker =
                                                                         Dict.get (Protocol.agentIdToString decision.agent) model.board.agents
                                                                 in
-                                                                Just
+                                                                Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Question
                                                                     , about = Maybe.withDefault "An agent" (Maybe.map .title asker)
@@ -6984,47 +7069,108 @@ packView model name toasting =
                                                                     }
 
                                                             Board.Permission consent ->
-                                                                Just
-                                                                    { key = pendingKey pending
-                                                                    , held = Ui.Os.Consent
-                                                                    , about =
+                                                                let
+                                                                    granting =
+                                                                        Queue.grants consent
+
+                                                                    about =
                                                                         case consent.asker of
                                                                             Protocol.ForAgent agent ->
                                                                                 Maybe.withDefault "An agent" (Maybe.map .title (Dict.get (Protocol.agentIdToString agent) model.board.agents))
 
                                                                             Protocol.ForWidget widget ->
-                                                                                widgetIdToString widget
+                                                                                Maybe.withDefault (widgetIdToString widget) (Maybe.map .title (Dict.get (widgetIdToString widget) model.board.hosted))
 
                                                                             Protocol.ForReview _ ->
                                                                                 "A review"
 
                                                                             Protocol.ForTeaide ->
                                                                                 "TeaIDE"
-                                                                    , text =
-                                                                        Maybe.withDefault
-                                                                            (case consent.call of
-                                                                                Protocol.IntegrationCall call ->
-                                                                                    "Allow " ++ call.integration ++ "." ++ call.tool ++ "?"
 
-                                                                                Protocol.TeagentQuestion question ->
-                                                                                    question.question
+                                                                    firstLine text =
+                                                                        let
+                                                                            lines =
+                                                                                String.lines (String.trim text)
 
-                                                                                Protocol.AppRights app ->
-                                                                                    "Allow " ++ app.title ++ " its rights?"
+                                                                            lead =
+                                                                                String.trim (Maybe.withDefault "" (List.head lines))
 
-                                                                                Protocol.AppInstall app ->
-                                                                                    Board.installTitle app
+                                                                            bare =
+                                                                                if String.endsWith "\\" lead then
+                                                                                    String.trim (String.dropRight 1 lead)
 
-                                                                                Protocol.ToolchainSwitch toolchain ->
-                                                                                    "Use opam switch " ++ toolchain.switch ++ " for this project?"
+                                                                                else
+                                                                                    lead
+                                                                        in
+                                                                        if String.length bare > 64 then
+                                                                            String.left 64 bare ++ " …"
+
+                                                                        else
+                                                                            case lines of
+                                                                                _ :: _ :: _ ->
+                                                                                    bare ++ " …"
+
+                                                                                _ ->
+                                                                                    bare
+
+                                                                    wants =
+                                                                        about
+                                                                            ++ " wants to "
+                                                                            ++ (case consent.call of
+                                                                                    Protocol.IntegrationCall call ->
+                                                                                        Maybe.withDefault ("call " ++ call.integration ++ "." ++ call.tool) (Maybe.map (\command -> "run a shell command: " ++ firstLine command) (Board.shellCommand call))
+
+                                                                                    Protocol.CommandCall call ->
+                                                                                        "run " ++ call.title
+
+                                                                                    Protocol.TeagentQuestion _ ->
+                                                                                        "go on with its next call"
+
+                                                                                    Protocol.AppRights app ->
+                                                                                        "give " ++ app.title ++ " its rights"
+
+                                                                                    Protocol.AppInstall app ->
+                                                                                        "install " ++ app.title
+
+                                                                                    Protocol.ToolchainSwitch toolchain ->
+                                                                                        "use opam switch " ++ toolchain.switch
+                                                                               )
+
+                                                                    said =
+                                                                        Maybe.andThen
+                                                                            (\words ->
+                                                                                case firstLine words of
+                                                                                    "" ->
+                                                                                        Nothing
+
+                                                                                    line ->
+                                                                                        Just line
                                                                             )
                                                                             consent.said
-                                                                    , answers = [ { label = "Allow", onPress = Consent consent.id Once }, { label = "Deny", onPress = Consent consent.id Deny }, review position ]
+                                                                in
+                                                                Ui.Os.notice
+                                                                    { key = pendingKey pending
+                                                                    , held = Ui.Os.Consent
+                                                                    , about = about
+                                                                    , text =
+                                                                        case ( consent.call, said ) of
+                                                                            ( Protocol.IntegrationCall call, Just line ) ->
+                                                                                Maybe.withDefault line (Maybe.map (\_ -> wants) (Board.shellCommand call))
+
+                                                                            ( _, Just line ) ->
+                                                                                line
+
+                                                                            ( _, Nothing ) ->
+                                                                                wants
+                                                                    , answers =
+                                                                        { label = granting.allow, onPress = Consent consent.id Once }
+                                                                            :: List.map (\label -> { label = label, onPress = Consent consent.id Always }) (Maybe.withDefault [] (Maybe.map List.singleton granting.always))
+                                                                            ++ [ { label = "Deny", onPress = Consent consent.id Deny }, review position ]
                                                                     , aside = { label = "Not now", onPress = Hushed (pendingKey pending) }
                                                                     }
 
                                                             Board.Requested access ->
-                                                                Just
+                                                                Ui.Os.notice
                                                                     { key = pendingKey pending
                                                                     , held = Ui.Os.Consent
                                                                     , about = access.name
@@ -7041,7 +7187,7 @@ packView model name toasting =
                                                             (\toast ->
                                                                 case toast.severity of
                                                                     Fault ->
-                                                                        Just { key = "notice:" ++ String.fromInt toast.number, held = Ui.Os.Fault, about = "TeaIDE", text = toast.text, answers = [], aside = { label = "Dismiss", onPress = Dismissed toast.number } }
+                                                                        Ui.Os.notice { key = "notice:" ++ String.fromInt toast.number, held = Ui.Os.Fault, about = "TeaIDE", text = toast.text, answers = [], aside = { label = "Dismiss", onPress = Dismissed toast.number } }
 
                                                                     _ ->
                                                                         Nothing
@@ -7054,6 +7200,7 @@ packView model name toasting =
                                                                 []
 
                                                             newest :: older ->
+                                                                List.filterMap Ui.Os.notice
                                                                 [ { key = "aside:" ++ String.fromInt newest.seq
                                                                   , held = Ui.Os.News
                                                                   , about =
@@ -7069,10 +7216,44 @@ packView model name toasting =
                                                                   }
                                                                 ]
                                                 in
-                                                System.queue { key = .key, aside = model.hushed }
+                                                System.queue { key = \shown -> (Ui.Os.noticed shown).key, aside = model.hushed }
                                                     (List.filterMap identity (List.indexedMap asked (Board.queue model.board)) ++ told ++ setAside)
                                             , stop = \key -> Ruled (Widget.StopGoal (String.dropLeft 6 key))
                                             , more = OpenQueue 0
+                                            , history =
+                                                let
+                                                    stepTo way =
+                                                        Maybe.andThen
+                                                            (\walk ->
+                                                                case walk of
+                                                                    ThroughFiles ->
+                                                                        Maybe.map (\target -> { label = Maybe.withDefault target.path (List.head (List.reverse (String.split "/" target.path))), onPress = Stepped way })
+                                                                            (case way of
+                                                                                Earlier ->
+                                                                                    Visits.earlier model.fileVisits
+
+                                                                                Later ->
+                                                                                    Visits.later model.fileVisits
+                                                                            )
+
+                                                                    ThroughChats ->
+                                                                        Maybe.map
+                                                                            (\target ->
+                                                                                { label = Maybe.withDefault "Chats" (Maybe.andThen (\session -> Maybe.map .title (List.head (List.filter (\row -> row.session == session) model.chats.rows))) target)
+                                                                                , onPress = Stepped way
+                                                                                }
+                                                                            )
+                                                                            (case way of
+                                                                                Earlier ->
+                                                                                    Visits.earlier model.chatVisits
+
+                                                                                Later ->
+                                                                                    Visits.later model.chatVisits
+                                                                            )
+                                                            )
+                                                            (walkOf model)
+                                                in
+                                                { back = stepTo Earlier, forward = stepTo Later }
                                             }
                                         )
                                         (homeShown model)
@@ -7577,6 +7758,41 @@ reached target model =
 
         Notices.OnQuestion key ->
             ( Maybe.withDefault closed (Maybe.map (\id -> { closed | overlay = Conversing (Conversation.Talking { id = id, draft = "" }), thread = Nothing }) (Ask.thread key model.questions)), Cmd.none )
+
+
+{-| Which way a step through an app's history goes: back to where it was, or forward again.
+-}
+type Way
+    = Earlier
+    | Later
+
+
+{-| Which history the app shown walks: the files the editor showed, or the chats.
+-}
+type Walk
+    = ThroughFiles
+    | ThroughChats
+
+
+walkOf : Model -> Maybe Walk
+walkOf model =
+    Maybe.andThen
+        (\showing ->
+            case showing of
+                Start.Showing "view:threads" ->
+                    Just ThroughChats
+
+                Start.Showing key ->
+                    if key == "view:explorer" || String.startsWith "tab:" key then
+                        Just ThroughFiles
+
+                    else
+                        Nothing
+
+                Start.Home ->
+                    Nothing
+        )
+        (homeShown model)
 
 
 {-| A widget's calls that wait for the person's yes, said on the widget itself, each with the way to its card.
@@ -9206,7 +9422,10 @@ hotkey keyboard overlay bound =
                         Decode.succeed Leave
 
                     ( Bare, "[", ( Command, Unshifted ) ) ->
-                        unhandled Back
+                        unhandled (Bound (Stepped Earlier))
+
+                    ( Bare, "]", ( Command, Unshifted ) ) ->
+                        unhandled (Bound (Stepped Later))
 
                     ( Bare, "escape", ( Plain, Unshifted ) ) ->
                         case press.target of
@@ -9221,6 +9440,9 @@ hotkey keyboard overlay bound =
 
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
+
+                    ( Reviewing _, "escape", ( Plain, _ ) ) ->
+                        unhandled (Bound CloseQueue)
 
                     ( Reviewing _, "j", ( Plain, _ ) ) ->
                         plain Next
@@ -9674,7 +9896,7 @@ workbench model =
 
                                 Builtin ->
                                     Nothing
-                            , ( { position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
+                            , ( { frame = Maybe.withDefault Queue.InModal (Maybe.map (\_ -> Queue.InSheet) (homeShown model)), position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
                             , model.board
                             )
                         ]
@@ -10073,6 +10295,7 @@ workbench model =
                                                 , ( "Give the agents a goal", "⌘I" )
                                                 , ( "Back to where you were", "Esc" )
                                                 , ( "Back, outside the editor", "⌘[" )
+                                                , ( "Forward in a Home app, outside the editor", "⌘]" )
                                                 , ( "This map", "⌘/" )
                                                 ]
                                             , group "In a diff"
@@ -10619,7 +10842,7 @@ card catalog local all sight maker hosted =
                 ( Seen, _, _ ) ->
                     let
                         ( named, widget ) =
-                            case Widget.peek (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
+                            case Widget.peek (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog, asks = BesideTheControl } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted) of
                                 Stack Column ((Label label) :: rest) ->
                                     ( label, Stack Column rest )
 
@@ -10689,7 +10912,7 @@ wired drawing scope hosted tree =
 screenBody : Decode.Value -> Widget.Local -> Dict String Hosted -> WidgetId -> Html Msg
 screenBody catalog local all widget =
     Maybe.withDefault (Html.text "")
-        (Maybe.map (\hosted -> Widget.page Widget.Roomy hosted.title (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
+        (Maybe.map (\hosted -> Widget.page Widget.Roomy hosted.title (drawn { local = local, all = all, compositor = Nothing, hooks = roomyHooks, catalog = catalog, asks = BesideTheControl } ("w-" ++ Protocol.widgetIdToString hosted.id) hosted))
             (Dict.get (Protocol.widgetIdToString widget) all)
         )
 
@@ -10702,7 +10925,14 @@ typedOut sent =
 {-| What every widget tree is drawn with: the person's folds and typed texts, every hosted widget (for embeds), the compositor when the tree is drawn where the person arranges it, the hooks of its density, and the integrations (a widget whose integration gives it nothing says so above its drawing).
 -}
 type alias Drawing =
-    { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg, catalog : Decode.Value }
+    { local : Widget.Local, all : Dict String Hosted, compositor : Maybe (Widget.Compositor Msg), hooks : Widget.Hooks Msg, catalog : Decode.Value, asks : Asks }
+
+
+{-| Where a widget's consents ask: beside the control that asked (D103), or only in the system layer over the home screen.
+-}
+type Asks
+    = BesideTheControl
+    | InTheSystemLayer
 
 
 readsHosted : Hosted -> Bool
@@ -10775,7 +11005,7 @@ hooks density =
                                 Status Widget.Failed ("Widget " ++ name ++ " embeds itself")
 
                             else
-                                Widget.compact (drawn { local = via.local, all = via.embeds, compositor = via.compositor, hooks = via.hooks, catalog = Encode.null } (site ++ "~" ++ name) embedded)
+                                Widget.compact (drawn { local = via.local, all = via.embeds, compositor = via.compositor, hooks = via.hooks, catalog = Encode.null, asks = BesideTheControl } (site ++ "~" ++ name) embedded)
                         )
                         (Dict.get name via.embeds)
                     )
@@ -10787,6 +11017,14 @@ drawn : Drawing -> String -> Hosted -> Widget Msg
 drawn drawing scope hosted =
     let
         live tree =
+            case drawing.asks of
+                InTheSystemLayer ->
+                    wired drawing scope hosted tree
+
+                BesideTheControl ->
+                    beside tree
+
+        beside tree =
             List.foldl
                 (\waiting shown ->
                     Widget.beside waiting.control

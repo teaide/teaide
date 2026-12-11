@@ -45,6 +45,7 @@ type question = {
   turn : string option;  (** The turn of the thread that asks it. *)
   since : float;
   step : (float * string) option;
+  read : (float * string) list;  (** The files it read, newest first. *)
   message : (float * string) option;
   answering : answering;
 }
@@ -211,8 +212,9 @@ let of_events events threads =
         Option.fold ~none:t ~some:(fun within -> said within (Edited diff) t) (goal_of id)
     | Widget_made { goal = id; widget; source; _ } -> said id (Made { widget; title = Option.bind source Widgets.Layer.display_title }) t
     | Question_asked { question = asked; conversation; turn; _ } ->
-        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; message = None; answering = Pending } ] }
+        { t with questions = t.questions @ [ { asked; conversation; turn; since = event.ts; step = None; read = []; message = None; answering = Pending } ] }
     | Question_step { question = id; description; _ } -> question id (fun q -> { q with step = Some (event.ts, description) })
+    | Question_touched { question = id; read } -> question id (fun q -> { q with read = List.rev_map (fun path -> (event.ts, path)) read @ q.read })
     | Question_message { question = id; text } -> question id (fun q -> { q with message = Some (event.ts, text) })
     | Question_answered { question = id; _ } -> question id (fun q -> { q with answering = Answered })
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
@@ -344,11 +346,27 @@ let shown t session =
             (at, Protocol.Chat_said { text })
             :: Option.fold ~none:[]
                  ~some:(fun (q : question) ->
+                   List.rev_map (fun (at, path) -> (at, Protocol.Chat_steps { steps = [ "Read " ^ path ] })) q.read
+                   @
                    match q.answering with
                    | Pending | Failed -> Option.to_list (Option.map (fun (at, text) -> (at, Protocol.Chat_answered { text })) q.message)
                    | Answered -> [])
                  (List.find_opt (fun (q : question) -> q.turn = Some (Chat.Ulid.to_string turn.id)) t.questions)
-        | Answered { text; _ } -> [ (at, Chat_answered { text }) ]
+        | Answered { text; reply_to; _ } ->
+            let doubtful (said : Chat.Conversation.turn) =
+              match said.turn with
+              | Said { text = asked; _ } when said.id = reply_to -> (
+                  match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with
+                  | Question _, Follow _ -> Some asked
+                  | (Question _ | Setting _ | Addressed _ | Follow _), _ -> None)
+              | Said _ | Answered _ | Unanswered _ -> None
+            in
+            (at, Protocol.Chat_answered { text })
+            ::
+            (match List.rev c.turns with
+            | last :: _ when last.id = turn.id && not (List.exists (fun (g : goal) -> List.exists (fun (item : item) -> item.at >= at) g.items) (owned t c)) ->
+                Option.to_list (Option.map (fun asked -> (at, Protocol.Chat_offered { text = asked })) (List.find_map doubtful c.turns))
+            | _ -> [])
         | Unanswered { fault; _ } -> [ (at, Chat_unanswered { fault }) ])
       c.turns
   in

@@ -271,7 +271,7 @@ type alias StartParts msg =
     }
 
 
-{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, how much of a page a screen shows, the agents at work, what Edit home offers to add, and the system layer's queue with Stop for an agent and the review queue for the rest.
+{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, how much of a page a screen shows, the agents at work, what Edit home offers to add, the system layer's queue with Stop for an agent and the review queue for the rest, and the open app's way back and forward.
 -}
 type alias HomeParts msg =
     { session : Start.Session
@@ -290,6 +290,7 @@ type alias HomeParts msg =
     , held : System.Queue (Ui.Os.Notice msg)
     , stop : String -> msg
     , more : msg
+    , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
     }
 
 
@@ -3223,6 +3224,7 @@ view handlers parts arrangement current desktop =
                         , held = found.held
                         , stop = found.stop
                         , more = found.more
+                        , history = found.history
                         }
             in
             Ui.Os.root

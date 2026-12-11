@@ -2271,6 +2271,7 @@ type ChatEntry
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
+    | ChatOffered { text : String }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -2320,6 +2321,11 @@ chatEntryDecoder =
                             (\widget title -> ChatMade { widget = widget, title = title })
                             (Decode.field "widget" (Decode.map WidgetId Decode.string))
                             (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+                    "offered" ->
+                        Decode.map
+                            (\text -> ChatOffered { text = text })
+                            (Decode.field "text" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
@@ -5241,6 +5247,7 @@ type Body
     | AgentRuled { agent : AgentId, rules : List RuleApplied }
     | QuestionAsked { question : QuestionId, text : String, items : List ContextItem, conversation : Maybe ConversationId, turn : Maybe String }
     | QuestionStep { question : QuestionId, step : Int, description : String }
+    | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
@@ -5346,6 +5353,7 @@ type Command
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
     | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery }
+    | ChatStart { conversation : ConversationId, text : String }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
     | ChatModel { session : SessionRef, choice : Maybe ConfiguredModel }
@@ -5784,6 +5792,11 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "step" Decode.int)
                 (Decode.field "description" Decode.string)
+        "question.touched" ->
+            Decode.map2
+                (\question read -> QuestionTouched { question = question, read = read })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "read" (Decode.list Decode.string))
         "question.message" ->
             Decode.map2
                 (\question text -> QuestionMessage { question = question, text = text })
@@ -6504,6 +6517,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
                 , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ) ] )
+                ]
+        ChatStart payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.start" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "text", Encode.string payload.text ) ] )
                 ]
         ModelSettings payload ->
             Encode.object

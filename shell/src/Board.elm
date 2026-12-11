@@ -1308,6 +1308,9 @@ settle ts body board =
         QuestionStep _ ->
             board
 
+        QuestionTouched _ ->
+            board
+
         QuestionMessage _ ->
             board
 

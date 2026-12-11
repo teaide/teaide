@@ -1,4 +1,4 @@
 (library
  (name chats)
  (public_name teaide.chats)
- (libraries protocol chat widgets plan))
+ (libraries protocol chat widgets plan sessions))

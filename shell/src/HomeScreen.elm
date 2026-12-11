@@ -48,6 +48,7 @@ view :
         , held : System.Queue (Ui.Os.Notice msg)
         , stop : String -> msg
         , more : msg
+        , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -300,7 +301,7 @@ view config drawn =
                     (Maybe.withDefault
                         (System.keep
                             (\notice ->
-                                case notice.held of
+                                case (Ui.Os.noticed notice).held of
                                     Ui.Os.Question ->
                                         Nothing
 
@@ -353,24 +354,36 @@ view config drawn =
                     , agents = List.length agentsHere
                     , needing = needing
                     }
-                    (case session.island of
-                        Start.Folded ->
+                    (case ( session.island, front, steered ) of
+                        ( Start.Folded, _, _ ) ->
                             Ui.Os.Folded
 
-                        Start.Unfolded ->
-                            Ui.Os.Unfolded { front = front, agents = steered }
+                        ( Start.Unfolded, Just held, _ ) ->
+                            Ui.Os.Unfolded (Ui.Os.Holding held steered)
+
+                        ( Start.Unfolded, Nothing, lead :: rest ) ->
+                            Ui.Os.Unfolded (Ui.Os.Steering lead rest)
+
+                        ( Start.Unfolded, Nothing, [] ) ->
+                            Ui.Os.Folded
                     )
                 ]
+
+        banner =
+            Maybe.map (\( notice, behind ) -> Ui.Os.banner notice behind) front
 
         system =
             Ui.Os.system shown
                 (island
-                    ++ (case ( drawn.app, session.island ) of
-                            ( Just _, Start.Unfolded ) ->
-                                [ Ui.Os.agents steered ]
+                    ++ (case ( drawn.app, session.island, steered ) of
+                            ( Just _, Start.Unfolded, lead :: rest ) ->
+                                [ Ui.Os.agents ( lead, rest ) ]
 
-                            _ ->
-                                Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Ui.Os.banner notice behind ]) front)
+                            ( Just _, _, _ ) ->
+                                []
+
+                            ( Nothing, _, _ ) ->
+                                Maybe.withDefault [] (Maybe.map List.singleton banner)
                        )
                 )
 
@@ -457,35 +470,61 @@ view config drawn =
                 , commandsKey = drawn.commandsKey
                 , onCommands = event Start.Commands
                 , working =
-                    (if drawn.working == 1 then
-                        "1 agent"
+                    case steered of
+                        [] ->
+                            Nothing
 
-                     else
-                        String.fromInt drawn.working ++ " agents"
-                    )
-                        ++ " working"
-                , agents =
-                    case session.island of
-                        Start.Folded ->
-                            Ui.Os.Tucked
+                        _ :: _ ->
+                            Just
+                                { label =
+                                    case drawn.working of
+                                        0 ->
+                                            case List.length steered of
+                                                1 ->
+                                                    "1 agent"
 
-                        Start.Unfolded ->
-                            Ui.Os.Shown
+                                                many ->
+                                                    String.fromInt many ++ " agents"
+
+                                        1 ->
+                                            "1 agent working"
+
+                                        many ->
+                                            String.fromInt many ++ " agents working"
+                                , agents =
+                                    case session.island of
+                                        Start.Folded ->
+                                            Ui.Os.Tucked
+
+                                        Start.Unfolded ->
+                                            Ui.Os.Shown
+                                , onAgents =
+                                    event
+                                        (Start.Islanded
+                                            (case session.island of
+                                                Start.Folded ->
+                                                    Start.Unfolded
+
+                                                Start.Unfolded ->
+                                                    Start.Folded
+                                            )
+                                        )
+                                }
+                , history = drawn.history
                 , onHome = event Start.WentHome
                 , onSwitch = event (Start.Switched 1)
-                , onAgents =
-                    event
-                        (Start.Islanded
-                            (case session.island of
-                                Start.Folded ->
-                                    Start.Unfolded
-
-                                Start.Unfolded ->
-                                    Start.Folded
-                            )
-                        )
                 }
-            , Ui.Os.app (Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface))
+            , Ui.Os.app
+                { banner =
+                    case ( session.island, steered ) of
+                        ( Start.Unfolded, _ :: _ ) ->
+                            Nothing
+
+                        _ ->
+                            banner
+                , history = drawn.history
+                , body = Maybe.withDefault (Ui.Os.Drawn drawn.chats) (Maybe.map Ui.Os.Slot app.surface)
+                }
             ]
     in
     { screen =

@@ -4,15 +4,18 @@ module Ui.Os exposing
     , Body(..)
     , Behind
     , Card
+    , Caution(..)
     , Cell(..)
     , Held(..)
     , Here(..)
+    , Inside(..)
     , Mode(..)
     , More(..)
     , Notice
     , Offer
     , Pill(..)
     , Place
+    , Press
     , Rise(..)
     , Room(..)
     , Screen(..)
@@ -21,6 +24,7 @@ module Ui.Os exposing
     , Steered
     , Tile
     , Tone(..)
+    , Weight(..)
     , Where(..)
     , agent
     , agents
@@ -28,6 +32,8 @@ module Ui.Os exposing
     , appBar
     , banner
     , calm
+    , caution
+    , command
     , decision
     , dock
     , dots
@@ -35,11 +41,15 @@ module Ui.Os exposing
     , glyph
     , indicator
     , launcher
+    , lede
+    , notice
+    , noticed
     , pages
     , pill
     , prompt
     , root
     , screen
+    , sheet
     , switcher
     , system
     , top
@@ -99,11 +109,18 @@ type alias Agent =
     { name : String, step : String, state : State, spent : Int, tokens : String }
 
 
-{-| The agents pill: folded to its line of counts, or unfolded into what waits first and the agents.
+{-| The agents pill: folded to its line of counts, or unfolded into what it holds.
 -}
 type Pill msg
     = Folded
-    | Unfolded { front : Maybe ( Notice msg, Behind msg ), agents : List (Steered msg) }
+    | Unfolded (Inside msg)
+
+
+{-| What an unfolded pill holds, never nothing: what waits first with the agents, or the agents alone.
+-}
+type Inside msg
+    = Holding ( Notice msg, Behind msg ) (List (Steered msg))
+    | Steering (Steered msg) (List (Steered msg))
 
 
 {-| An agent in the system layer, with Stop while it works.
@@ -121,10 +138,10 @@ type Held
     | News
 
 
-{-| One held item: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
+{-| One held item, built only by `notice`, so it always has words: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
 -}
-type alias Notice msg =
-    { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
+type Notice msg
+    = Notice { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
 
 
 {-| How many more wait behind the item shown, and what showing them does.
@@ -151,6 +168,28 @@ type Rise
 -}
 type alias Action msg =
     { label : String, onPress : msg }
+
+
+{-| How much a sheet's button weighs, by what it means: the way forward, a plain choice, a quiet one, or one that destroys.
+-}
+type Weight
+    = Lead
+    | Plain
+    | Light
+    | Risky
+
+
+{-| A sheet's button: its weight, its label and what pressing it does.
+-}
+type alias Press msg =
+    { weight : Weight, label : String, onPress : msg }
+
+
+{-| What a sheet's inline mark warns of: something that cannot be undone, or plain information.
+-}
+type Caution
+    = Lasting
+    | Passing
 
 
 {-| A widget offered while editing: its key, its title and what adding it does.
@@ -264,22 +303,37 @@ system shown children =
         children
 
 
+notice : { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg } -> Maybe (Notice msg)
+notice raw =
+    case String.trim raw.text of
+        "" ->
+            Nothing
+
+        text ->
+            Just (Notice { raw | text = text })
+
+
+noticed : Notice msg -> { key : String, held : Held, text : String }
+noticed (Notice inner) =
+    { key = inner.key, held = inner.held, text = inner.text }
+
+
 held : Notice msg -> Behind msg -> List (Html msg)
-held notice behind =
+held (Notice inner) behind =
     let
         ( tone, label ) =
-            case notice.held of
+            case inner.held of
                 Question ->
-                    ( Asking, "▲ Needs you · " ++ notice.about )
+                    ( Asking, "▲ Needs you · " ++ inner.about )
 
                 Consent ->
-                    ( Asking, "▲ Needs you · " ++ notice.about ++ " · system" )
+                    ( Asking, "▲ Needs you · " ++ inner.about ++ " · system" )
 
                 Fault ->
-                    ( Bad, "✕ " ++ notice.about )
+                    ( Bad, "✕ " ++ inner.about )
 
                 News ->
-                    ( Quiet, notice.about )
+                    ( Quiet, inner.about )
 
         answer index action =
             Html.button
@@ -301,9 +355,9 @@ held notice behind =
                 [ Html.text action.label ]
     in
     [ Html.p [ class "hs-held-about" ] [ word tone label ]
-    , Html.p [ class "hs-held-text" ] [ Html.text notice.text ]
+    , Html.p [ class "hs-held-text" ] [ Html.text inner.text ]
     , Html.div [ class "hs-held-actions" ]
-        (List.indexedMap answer notice.answers
+        (List.indexedMap answer inner.answers
             ++ (if behind.count > 0 then
                     [ Html.button [ class "hs-ghost hs-more", attribute "type" "button", attribute "data-more" "", tapped behind.onMore ] [ Html.text ("+" ++ String.fromInt behind.count ++ " more") ] ]
 
@@ -311,16 +365,21 @@ held notice behind =
                     []
                )
         )
-    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (notice.aside.label ++ ": " ++ notice.about), attribute "data-aside" notice.key, tapped notice.aside.onPress ] [ Html.text "✕" ]
+    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (inner.aside.label ++ ": " ++ inner.about), attribute "data-aside" inner.key, tapped inner.aside.onPress ] [ Html.text "✕" ]
     ]
 
 
 banner : Notice msg -> Behind msg -> Html msg
-banner notice behind =
-    Html.section
+banner shown behind =
+    let
+        inner =
+            noticed shown
+    in
+    Html.node "x-band"
         [ class "hs-banner"
+        , attribute "role" "region"
         , attribute "aria-label"
-            (case notice.held of
+            (case inner.held of
                 Question ->
                     "An agent needs you"
 
@@ -333,14 +392,14 @@ banner notice behind =
                 News ->
                     "System notice"
             )
-        , attribute "data-held" notice.key
+        , attribute "data-held" inner.key
         ]
-        (held notice behind)
+        (held shown behind)
 
 
-agents : List (Steered msg) -> Html msg
-agents steered =
-    Html.section [ class "hs-agents", attribute "aria-label" "Agents at work" ] (List.map steering steered)
+agents : ( Steered msg, List (Steered msg) ) -> Html msg
+agents ( lead, rest ) =
+    Html.section [ class "hs-agents", attribute "aria-label" "Agents at work" ] (List.map steering (lead :: rest))
 
 
 steering : Steered msg -> Html msg
@@ -538,12 +597,15 @@ pill line shown =
                     Folded ->
                         []
 
-                    Unfolded open ->
+                    Unfolded (Holding ( front, behind ) steered) ->
                         [ Html.div [ class "hs-island-list" ]
-                            (Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" notice.key ] (held notice behind) ]) open.front)
-                                ++ List.map steering open.agents
+                            (Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" (noticed front).key ] (held front behind)
+                                :: List.map steering steered
                             )
                         ]
+
+                    Unfolded (Steering lead rest) ->
+                        [ Html.div [ class "hs-island-list" ] (List.map steering (lead :: rest)) ]
                )
         )
 
@@ -946,8 +1008,19 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : String, agents : More, onBack : Maybe msg, onHome : msg, onSwitch : msg, onAgents : msg, onCommands : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
 appBar bar =
+    let
+        step glyph named direction shown =
+            Html.button
+                (class "hs-bar-button hs-bar-step"
+                    :: attribute "type" "button"
+                    :: attribute "data-step" direction
+                    :: Maybe.withDefault [ attribute "aria-label" named, attribute "disabled" "" ]
+                        (Maybe.map (\action -> [ attribute "aria-label" (named ++ ": " ++ action.label), Html.Events.onClick action.onPress ]) shown)
+                )
+                [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
+    in
     Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
         [ Html.span [ class "hs-appbar-lead" ]
             (Maybe.withDefault []
@@ -957,39 +1030,71 @@ appBar bar =
                         , Html.text "Home"
                         ]
                    , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
+                   , Html.span [ class "hs-bar-steps" ] [ step "‹" "Back" "back" bar.history.back, step "›" "Forward" "forward" bar.history.forward ]
                    ]
             )
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
         , Html.span [ class "hs-appbar-trail" ]
-            [ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
+            (Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
                 [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
-            , Html.button
-                [ class "hs-appbar-live"
-                , attribute "type" "button"
-                , attribute "aria-expanded"
-                    (case bar.agents of
-                        Shown ->
-                            "true"
+                :: Maybe.withDefault []
+                    (Maybe.map
+                        (\working ->
+                            [ Html.button
+                                [ class "hs-appbar-live"
+                                , attribute "type" "button"
+                                , attribute "aria-expanded"
+                                    (case working.agents of
+                                        Shown ->
+                                            "true"
 
-                        Tucked ->
-                            "false"
+                                        Tucked ->
+                                            "false"
+                                    )
+                                , Html.Events.onClick working.onAgents
+                                ]
+                                [ Html.span [ class "hs-blue-dot" ] [], Html.text working.label ]
+                            ]
+                        )
+                        bar.working
                     )
-                , Html.Events.onClick bar.onAgents
-                ]
-                [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
-            ]
+            )
         ]
 
 
-app : Body msg -> Html msg
-app body =
-    Html.div [ class "hs-app" ]
-        (case body of
-            Slot surface ->
-                [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
+app : { banner : Maybe (Html msg), history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, body : Body msg } -> Html msg
+app shown =
+    Html.div
+        [ class "hs-app"
+        , Html.Events.preventDefaultOn "mouseup"
+            (Json.Decode.andThen
+                (\button ->
+                    Maybe.withDefault (Json.Decode.fail "no step that way")
+                        (Maybe.map (\action -> Json.Decode.succeed ( action.onPress, True ))
+                            (case button of
+                                3 ->
+                                    shown.history.back
 
-            Drawn drawn ->
-                drawn
+                                4 ->
+                                    shown.history.forward
+
+                                _ ->
+                                    Nothing
+                            )
+                        )
+                )
+                (Json.Decode.field "button" Json.Decode.int)
+            )
+        ]
+        (Maybe.withDefault [] (Maybe.map (\action -> [ Html.button [ class "hs-app-step", attribute "type" "button", attribute "data-step" "back", attribute "aria-label" ("Back: " ++ action.label), Html.Events.onClick action.onPress ] [ Html.text ("‹ " ++ action.label) ] ]) shown.history.back)
+            ++ Maybe.withDefault [] (Maybe.map List.singleton shown.banner)
+            ++ (case shown.body of
+                    Slot surface ->
+                        [ Html.node "x-slot" [ attribute "surface" surface, class "wb-slot hs-app-slot" ] [] ]
+
+                    Drawn drawn ->
+                        [ Html.div [ class "hs-app-body" ] drawn ]
+               )
         )
 
 
@@ -1004,3 +1109,96 @@ indicator button =
         , Html.Events.on "hold" (Json.Decode.succeed button.onHold)
         ]
         [ Html.span [] [] ]
+
+
+sheet : { label : String, heading : String, close : msg, body : List (Html msg), presses : List (Press msg) } -> Html msg
+sheet shown =
+    let
+        press each =
+            Html.button
+                [ class
+                    (case each.weight of
+                        Lead ->
+                            "hs-primary"
+
+                        Plain ->
+                            "hs-secondary"
+
+                        Light ->
+                            "hs-ghost"
+
+                        Risky ->
+                            "hs-ghost hs-risky"
+                    )
+                , attribute "type" "button"
+                , attribute "data-press" each.label
+                , tapped each.onPress
+                ]
+                [ Html.text each.label ]
+    in
+    Html.div
+        [ class "hs-sheet-layer"
+        , attribute "data-sheet" ""
+        , Html.Events.custom "keydown"
+            (Json.Decode.andThen
+                (\key ->
+                    case key of
+                        "Escape" ->
+                            Json.Decode.succeed { message = shown.close, stopPropagation = True, preventDefault = True }
+
+                        _ ->
+                            Json.Decode.fail key
+                )
+                (Json.Decode.field "key" Json.Decode.string)
+            )
+        ]
+        [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped shown.close ] []
+        , Html.section [ class "hs-sheet", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.heading ]
+            [ Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
+            , Html.p [ class "hs-sheet-label" ] [ word Asking shown.label ]
+            , Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
+            , Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ Html.text "✕" ]
+            , Html.div [ class "hs-sheet-body" ] shown.body
+            , Html.div [ class "hs-sheet-actions" ] (List.map press shown.presses)
+            ]
+        ]
+
+
+caution : Caution -> String -> Html msg
+caution kind said =
+    Html.p
+        [ class
+            (case kind of
+                Lasting ->
+                    "hs-caution hs-caution-lasting"
+
+                Passing ->
+                    "hs-caution hs-caution-passing"
+            )
+        ]
+        [ Html.span [ class "hs-caution-mark", attribute "aria-hidden" "true" ] [], Html.text said ]
+
+
+command : String -> Html msg
+command text =
+    case String.lines (String.trim text) of
+        (_ :: _ :: _) as lines ->
+            Html.div [ class "hs-command-fold" ]
+                [ Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+                , Html.node "details"
+                    [ class "hs-command-more" ]
+                    [ Html.node "summary"
+                        []
+                        [ Html.span [ class "hs-when-shut" ] [ Html.text ("Show all " ++ String.fromInt (List.length lines) ++ " lines") ]
+                        , Html.span [ class "hs-when-open" ] [ Html.text "Show the first line only" ]
+                        ]
+                    ]
+                ]
+
+        _ ->
+            Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+
+
+lede : String -> Html msg
+lede text =
+    Html.p [ class "hs-sheet-lede" ] [ Html.text text ]
