@@ -1,4 +1,4 @@
-module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, back, place, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, togglePanel, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Event(..), Model, Refusal(..), WorkspaceFeedback(..), actionStarted, answered, arrived, back, doIt, place, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, say, sources, started, togglePanel, workspaceFeedback, workspaceFolder, told, trusted, selectedChat, view, wrote)
 
 {-| The Chats app (the mock-ups G and the phone): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), each with its icon and word, and the chat picked in a column in the middle as the core reads it (`agents.chat`): the person's turns as bubbles, the answers as text, the steps done as one line, the step being taken live, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom whose words the core routes (a question to Ask, anything else as the command line routes it). What stops a chat from starting is said in place, with the way out. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -76,6 +76,7 @@ type Event
     | StopQuestion Protocol.QuestionId
     | StopGoal Protocol.GoalId
     | Trusted (List String)
+    | DidIt String
 
 
 empty : Model
@@ -387,6 +388,24 @@ takeWorkspace model =
             ( model, Nothing )
 
 
+doIt : String -> Model -> Maybe ( Model, Protocol.Command )
+doIt text model =
+    case model.pane of
+        Showing shown ->
+            case shown.session of
+                ThreadSession thread ->
+                    Just ( { model | pane = Showing { shown | saying = Sending "Do it" } }, Protocol.ChatStart { conversation = thread.conversation, text = text } )
+
+                GoalSession _ ->
+                    Nothing
+
+        Unpicked ->
+            Nothing
+
+        Fresh _ ->
+            Nothing
+
+
 back : Model -> Model
 back model =
     { model | pane = Unpicked }
@@ -560,6 +579,9 @@ view event drawn =
                         , open = event (OpenedDiff edited.diff)
                         }
 
+                ChatOffered offered ->
+                    Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) }
+
                 ChatMade made ->
                     let
                         name =
@@ -702,7 +724,30 @@ view event drawn =
                 Showing shown ->
                     Maybe.withDefault
                         ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows))), Ui.Chat.Doing "Opening the chat" :: sayingTurns shown.saying )
-                        (Maybe.map (\thread -> ( thread.title, List.map entry thread.entries ++ stood thread.state ++ sayingTurns shown.saying )) shown.thread)
+                        (Maybe.map
+                            (\thread ->
+                                ( thread.title
+                                , List.map entry
+                                    (List.filter
+                                        (\found ->
+                                            case ( found, shown.saying ) of
+                                                ( ChatOffered _, Writing ) ->
+                                                    True
+
+                                                ( ChatOffered _, _ ) ->
+                                                    False
+
+                                                _ ->
+                                                    True
+                                        )
+                                        thread.entries
+                                    )
+                                    ++ stood thread.state
+                                    ++ sayingTurns shown.saying
+                                )
+                            )
+                            shown.thread
+                        )
 
         currentWorkspace =
             case model.pane of

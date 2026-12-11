@@ -30,6 +30,8 @@ type elsewhere = {
       (** Runs in the background, so the socket reads the next command while a tool works; an answer whose socket closed is dropped. *)
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** "Do it" under an Ask thread's answer: the words start a goal of that thread, whatever they read as. *)
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** The Chats composer's words: a question to Ask, anything else as the command line routes it, in the chat shown. *)
   widget_create :

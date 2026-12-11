@@ -2271,6 +2271,7 @@ type ChatEntry
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
     | ChatEdited { diff : DiffId }
     | ChatMade { widget : WidgetId, title : Maybe String }
+    | ChatOffered { text : String }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -2320,6 +2321,11 @@ chatEntryDecoder =
                             (\widget title -> ChatMade { widget = widget, title = title })
                             (Decode.field "widget" (Decode.map WidgetId Decode.string))
                             (Decode.oneOf [ Decode.field "title" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+                    "offered" ->
+                        Decode.map
+                            (\text -> ChatOffered { text = text })
+                            (Decode.field "text" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
@@ -5346,6 +5352,7 @@ type Command
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
     | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery }
+    | ChatStart { conversation : ConversationId, text : String }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
     | ChatModel { session : SessionRef, choice : Maybe ConfiguredModel }
@@ -6504,6 +6511,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
                 , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ) ] )
+                ]
+        ChatStart payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.start" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "text", Encode.string payload.text ) ] )
                 ]
         ModelSettings payload ->
             Encode.object

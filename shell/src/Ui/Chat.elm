@@ -80,6 +80,7 @@ type Turn msg
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
+    | Offer (Choice msg)
 
 
 view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
@@ -409,6 +410,9 @@ thread shown =
 
                 Invitation text ->
                     Html.p [ class "ch-agent ch-empty" ] [ Html.text text ]
+
+                Offer offer ->
+                    Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
     in
     Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
         [ Html.div [ class "ch-head" ]

@@ -495,6 +495,11 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit;
               chat_say;
+              chat_start =
+                (fun ~by ~conversation ~text ~reply ->
+                  Lwt.bind (Converse.started converse ~by conversation text) (function
+                    | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
+                    | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
               widget_create =
                 (fun ~name ~integration ~tool ~arguments ->

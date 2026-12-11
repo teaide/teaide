@@ -538,6 +538,7 @@ let protocol =
               named "workspaces" "chat_workspaces" [ field "project" String; field "choices" (List (Record "workspace_choice")); field "direct" (Option String) ];
               named "edited" "chat_edited" [ field "diff" (Id "diff") ];
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
+              named "offered" "chat_offered" [ field "text" String ];
             ];
         };
         {
@@ -1494,6 +1495,7 @@ let protocol =
         };
         { kind = "conversation.fork"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "chat.say"; fields = [ field "text" String; field "session" (Option (Variant "session_ref")); field "delivery" (Option (Variant "chat_delivery")) ] };
+        { kind = "chat.start"; fields = [ field "conversation" (Id "conversation"); field "text" String ] };
         { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };
         { kind = "chat.model"; fields = [ field "session" (Variant "session_ref"); field "choice" (Option (Variant "configured_model")) ] };

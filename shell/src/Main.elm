@@ -1505,6 +1505,9 @@ update msg model =
                 Chats.Trusted runs ->
                     ( model, send (TrustGrant { runs = runs }) )
 
+                Chats.DidIt text ->
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send command )) (Chats.doIt text model.chats))
+
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
                 loaded =

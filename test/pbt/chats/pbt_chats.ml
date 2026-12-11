@@ -273,6 +273,32 @@ let () =
             (fun (row : Protocol.chat_row) ->
               Option.fold ~none:false ~some:(fun (shown : Protocol.chat_thread) -> shown.state = row.state && shown.title = row.title) (Chats.shown t row.session))
             (Chats.rows t));
+      Test.make ~name:"chats: an Ask answer offers Do it exactly when its words read as a question only in a thread, under the last answer, until a goal of the thread starts" ~count
+        Gen.(
+          triple
+            (oneof_list [ "Make the build faster?"; "Add a TS generator?"; "Why is the build slow?"; "can you add tests?"; "Add tests"; "what does it do"; "Долго добавить поддержку TS?" ])
+            (oneof_list [ `Last; `Followed ])
+            (oneof_list [ `Started; `Not_started ]))
+        (fun (asked, place, goal_started) ->
+          let author = Chat.Author.person ~key:"checkout:p1" ~name:"Ada" ~colour:"purple" in
+          let event ?(author = author) at change : Chat.Event.t =
+            { id = ulid (at + 1); conversation = ulid 0; stamp = Chat.Stamp.next Chat.Stamp.zero ~now:(1_000_000 + at); author; change }
+          in
+          let answer at = event ~author:(Chat.Author.assistant ~model:"m") at (Turn { turn = Answered { reply_to = ulid at; text = "because"; sources = []; tokens = 1 }; quoted = None }) in
+          let said at text = event at (Turn { turn = Said { text; context = [] }; quoted = None }) in
+          let turns = [ said 1 asked; answer 2 ] @ match place with `Last -> [] | `Followed -> [ said 3 "thanks"; answer 4 ] in
+          let asking = Chat.Conversation.of_events (event 0 (Titled "Asked")) turns in
+          let log = match goal_started with `Started -> events [ Create 0; Context (0, 0) ] | `Not_started -> [] in
+          let doubtful = match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with Question _, Follow _ -> [ asked ] | _ -> [] in
+          let expected = match (place, goal_started) with `Last, `Not_started -> doubtful | (`Last | `Followed), _ -> [] in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) ->
+              List.filter_map (function Protocol.Chat_offered { text } -> Some text | _ -> None) shown.entries = expected)
+            (Chats.shown (Chats.of_events log [ asking ]) (Thread_session { conversation = thread 0 })));
+      Test.make ~name:"chats: some of the words above read as doubtful asks" ~count:1 Gen.unit (fun () ->
+          List.exists
+            (fun asked -> match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with Question _, Follow _ -> true | _ -> false)
+            [ "Make the build faster?"; "Add a TS generator?" ]);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in
