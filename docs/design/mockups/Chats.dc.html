@@ -949,6 +949,12 @@ html[data-projects] #pj{display:grid;grid-template-rows:52px minmax(0,1fr)}
 #pj .col{max-width:760px;margin:0 auto;display:flex;flex-direction:column;gap:14px}
 #pj .you{align-self:flex-end;background:#262626;border-radius:14px;padding:10px 14px;max-width:80%;font-size:15px;line-height:22px}
 #pj .say{font-size:15px;line-height:24px;margin:0}
+#pj .steps>summary{cursor:pointer;list-style:none;display:flex;align-items:center;gap:8px;font-size:14px;line-height:20px;color:#a8a8a8;width:max-content}
+#pj .steps>summary::-webkit-details-marker{display:none}
+#pj .steps>summary::before{content:'';width:0;height:0;border-left:5px solid #8d8d8d;border-top:4px solid transparent;border-bottom:4px solid transparent;transition:transform 150ms cubic-bezier(0.2,0,0.38,0.9)}
+#pj .steps>summary:hover{color:#f4f4f4}
+#pj .steps[open]>summary::before{transform:rotate(90deg)}
+#pj .steps>div{display:flex;flex-direction:column;gap:12px;margin-top:10px}
 #pj .tool{border-left:2px solid #393939;padding:2px 0 2px 12px;font-family:'IBM Plex Mono',monospace;font-size:13px;line-height:20px;color:#c6c6c6}
 #pj .tool summary{cursor:pointer;list-style:none}
 #pj .tool summary::-webkit-details-marker{display:none}
@@ -1131,7 +1137,21 @@ html[data-projects-phone] #pj .bar .k{display:none}
     const chat = chats.find((c) => c.id === current), k = checkout(chat), p = project(chat.project);
     el('pj-title').textContent = chat.title;
     el('pj-sub').innerHTML = `<span class="dot" style="display:inline-block;margin-right:6px;background:${p.tint}"></span>${chat.unfiled ? 'Not in a project yet' : p.id + ' · ' + k.label + (k.branch ? ' · branch ' + k.branch : '')}`;
-    el('pj-feed').innerHTML = feeds[chat.id]().concat((extra[chat.id] || []).map((m) => m.agent ? m.agent : `<div class="you-wrap">${m.pics.length ? `<div class="pics">${m.pics.map((u) => u.audio ? `<span style="width:auto;height:auto;padding:8px 12px;background:#262626">Voice message · ${u.audio}</span>` : `<span><img src="${u.url}" alt="${u.name}"></span>`).join('')}</div>` : ''}${m.text ? `<p class="you" style="max-width:none;margin:0">${m.text.replace(/</g, '&lt;')}</p>` : ''}</div>`)).join('');
+    const grouped = (items) => {
+      const phrase = { Read: ['read', 'file', 'files'], Searched: ['searched', 'time', 'times'], Ran: ['ran', 'command', 'commands'], Edited: ['edited', 'file', 'files'], 'Took a screenshot': ['took', 'screenshot', 'screenshots'], Opened: ['opened', 'project', 'projects'] };
+      const summary = (run) => {
+        const counts = [];
+        run.forEach((line) => { const verb = (line.match(/<span class="verb">([^<]+)<\/span>/) || [])[1]; const seen = counts.find((c) => c.verb === verb); seen ? seen.n++ : counts.push({ verb, n: 1 }); });
+        const text = counts.map(({ verb, n }) => { const w = phrase[verb] || [verb.toLowerCase(), 'time', 'times']; return `${w[0]} ${n} ${n === 1 ? w[1] : w[2]}`; }).join(', ');
+        return text.charAt(0).toUpperCase() + text.slice(1);
+      };
+      const out = []; let run = [];
+      const flush = () => { if (run.length > 1) out.push(`<details class="steps"><summary>${summary(run)}</summary><div>${run.join('')}</div></details>`); else out.push(...run); run = []; };
+      items.forEach((item) => { if (item.startsWith('<details class="tool"')) run.push(item); else { flush(); out.push(item); } });
+      flush();
+      return out;
+    };
+    el('pj-feed').innerHTML = grouped(feeds[chat.id]().concat((extra[chat.id] || []).map((m) => m.agent ? m.agent : `<div class="you-wrap">${m.pics.length ? `<div class="pics">${m.pics.map((u) => u.audio ? `<span style="width:auto;height:auto;padding:8px 12px;background:#262626">Voice message · ${u.audio}</span>` : `<span><img src="${u.url}" alt="${u.name}"></span>`).join('')}</div>` : ''}${m.text ? `<p class="you" style="max-width:none;margin:0">${m.text.replace(/</g, '&lt;')}</p>` : ''}</div>`))).join('');
     el('pj-thumbs').innerHTML = attached.map((a, i) => `<span class="thumb">${a.audio ? `<span style="display:flex;height:100%;align-items:center;justify-content:center;font-size:12px;color:#c6c6c6">Voice ${a.audio}</span>` : `<img src="${a.url}" alt="${a.name}">`}<button data-unattach="${i}" aria-label="Remove ${a.name}">✕</button></span>`).join('');
     el('pj-thumbs').hidden = attached.length === 0;
     const m = models.find((x) => x.id === chat.model);
