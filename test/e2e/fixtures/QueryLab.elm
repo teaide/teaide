@@ -1,7 +1,10 @@
 module QueryLab exposing (main)
 
 import Action exposing (Action(..))
+import Feed exposing (Feed)
+import Json.Encode as Encode
 import Live
+import Terminal
 import Widget
 
 
@@ -11,6 +14,7 @@ type alias Model =
 
 type Preview
     = Ready
+    | Generating
     | GeneratorUnavailable
 
 
@@ -20,7 +24,8 @@ type Msg
     | Written String
     | Saved String
     | Sampled
-    | Ran
+    | RunNow
+    | Ran (Feed Terminal.RunCommand)
 
 
 main =
@@ -49,13 +54,21 @@ update msg model =
         Sampled ->
             ( { model | sql = "SELECT id, title FROM posts WHERE author_id = @author" }, Cmd.none )
 
-        Ran ->
+        RunNow ->
+            ( { model | status = Generating }
+            , Terminal.runCommandOnce (Encode.object [ ( "command", Encode.string ("sqlgg -gen " ++ model.generator ++ " -dialect " ++ model.dialect ++ " - \\\n  < query.sql") ) ]) Ran
+            )
+
+        Ran Feed.Waiting ->
+            ( model, Cmd.none )
+
+        Ran _ ->
             ( { model | status = GeneratorUnavailable }, Cmd.none )
 
 
 view model =
     Widget.column
-        [ Widget.paneBar [ Widget.iconButton Widget.PlayIcon "Run generator" (Tell Ran) ]
+        [ Widget.paneBar [ Widget.iconButton Widget.PlayIcon "Run generator" (Tell RunNow) ]
         , Widget.toolbar
             [ Widget.select "Generator" [ "caml", "cxx", "java", "xml" ] model.generator Generated
             , Widget.select "Dialect" [ "mysql", "postgresql", "sqlite", "tidb" ] model.dialect Dialected
@@ -72,6 +85,9 @@ view model =
             , case model.status of
                 Ready ->
                     Widget.muted "This preview shows the QueryLab layout."
+
+                Generating ->
+                    Widget.muted "Running the generator"
 
                 GeneratorUnavailable ->
                     Widget.notification Widget.Warning "Generator unavailable" "The preview does not include the sqlgg executable."

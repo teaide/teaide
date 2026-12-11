@@ -1,4 +1,4 @@
-module Queue exposing (Actions, roleName, skeleton, standingText, view)
+module Queue exposing (Actions, grants, roleName, skeleton, standingText, view)
 
 import Board exposing (Board, Pending(..))
 import Dict
@@ -94,6 +94,55 @@ skeleton close =
             ]
         ]
         []
+
+
+grants : Board.Consent -> { allow : String, always : Maybe String }
+grants consent =
+    { allow =
+        case consent.call of
+            AppRights _ ->
+                "Allow"
+
+            AppInstall app ->
+                case app.step of
+                    Protocol.FreshInstall ->
+                        "Install"
+
+                    Protocol.GrownRights _ ->
+                        "Update"
+
+            ToolchainSwitch _ ->
+                "Use it"
+
+            _ ->
+                "Allow once"
+    , always =
+        Board.bindable consent.call <|
+            case ( consent.call, consent.steered, consent.asker ) of
+                ( AppRights _, _, _ ) ->
+                    Nothing
+
+                ( AppInstall _, _, _ ) ->
+                    Nothing
+
+                ( ToolchainSwitch _, _, _ ) ->
+                    Nothing
+
+                ( _, Just _, _ ) ->
+                    Nothing
+
+                ( _, Nothing, ForAgent _ ) ->
+                    Just "Always for this goal"
+
+                ( _, Nothing, ForWidget _ ) ->
+                    Just "Always for this widget"
+
+                ( _, Nothing, ForReview _ ) ->
+                    Nothing
+
+                ( _, Nothing, ForTeaide ) ->
+                    Nothing
+    }
 
 
 view : Actions msg -> { position : Int, note : String, filter : External.Filter, me : Maybe { person : String, name : String, role : TeamRole, github : Maybe String }, token : String } -> Dict.Dict String Decode.Value -> Board -> Html msg
@@ -301,52 +350,6 @@ view actions at drawn board =
                         ForTeaide ->
                             "Asked by TeaIDE for this project"
 
-                scope =
-                    Board.bindable consent.call <|
-                    case ( consent.call, consent.steered, consent.asker ) of
-                        ( AppRights _, _, _ ) ->
-                            Nothing
-
-                        ( AppInstall _, _, _ ) ->
-                            Nothing
-
-                        ( ToolchainSwitch _, _, _ ) ->
-                            Nothing
-
-                        ( _, Just _, _ ) ->
-                            Nothing
-
-                        ( _, Nothing, ForAgent _ ) ->
-                            Just "Always for this goal"
-
-                        ( _, Nothing, ForWidget _ ) ->
-                            Just "Always for this widget"
-
-                        ( _, Nothing, ForReview _ ) ->
-                            Nothing
-
-                        ( _, Nothing, ForTeaide ) ->
-                            Nothing
-
-                allowing =
-                    case consent.call of
-                        AppRights _ ->
-                            "Allow"
-
-                        AppInstall app ->
-                            case app.step of
-                                Protocol.FreshInstall ->
-                                    "Install"
-
-                                Protocol.GrownRights _ ->
-                                    "Update"
-
-                        ToolchainSwitch _ ->
-                            "Use it"
-
-                        _ ->
-                            "Allow once"
-
                 steering =
                     case consent.steered of
                         Just steered ->
@@ -509,8 +512,8 @@ view actions at drawn board =
                     )
                 ]
                 (footerButton "danger" "Deny" (actions.consent consent.id Deny)
-                    :: List.map (\label -> footerButton "secondary" label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton scope))
-                    ++ [ footerButton "primary" allowing (actions.consent consent.id Once) ]
+                    :: List.map (\label -> footerButton "secondary" label (actions.consent consent.id Always)) (Maybe.withDefault [] (Maybe.map List.singleton (grants consent).always))
+                    ++ [ footerButton "primary" (grants consent).allow (actions.consent consent.id Once) ]
                 )
 
         Just (Clash conflict) ->

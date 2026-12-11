@@ -7,6 +7,7 @@ module Ui.Os exposing
     , Cell(..)
     , Held(..)
     , Here(..)
+    , Inside(..)
     , Mode(..)
     , More(..)
     , Notice
@@ -35,6 +36,8 @@ module Ui.Os exposing
     , glyph
     , indicator
     , launcher
+    , notice
+    , noticed
     , pages
     , pill
     , prompt
@@ -99,11 +102,18 @@ type alias Agent =
     { name : String, step : String, state : State, spent : Int, tokens : String }
 
 
-{-| The agents pill: folded to its line of counts, or unfolded into what waits first and the agents.
+{-| The agents pill: folded to its line of counts, or unfolded into what it holds.
 -}
 type Pill msg
     = Folded
-    | Unfolded { front : Maybe ( Notice msg, Behind msg ), agents : List (Steered msg) }
+    | Unfolded (Inside msg)
+
+
+{-| What an unfolded pill holds, never nothing: what waits first with the agents, or the agents alone.
+-}
+type Inside msg
+    = Holding ( Notice msg, Behind msg ) (List (Steered msg))
+    | Steering (Steered msg) (List (Steered msg))
 
 
 {-| An agent in the system layer, with Stop while it works.
@@ -121,10 +131,10 @@ type Held
     | News
 
 
-{-| One held item: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
+{-| One held item, built only by `notice`, so it always has words: its key, what it is, who asks, what it says, its answers (the first leads) and putting it aside.
 -}
-type alias Notice msg =
-    { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
+type Notice msg
+    = Notice { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg }
 
 
 {-| How many more wait behind the item shown, and what showing them does.
@@ -264,22 +274,37 @@ system shown children =
         children
 
 
+notice : { key : String, held : Held, about : String, text : String, answers : List (Action msg), aside : Action msg } -> Maybe (Notice msg)
+notice raw =
+    case String.trim raw.text of
+        "" ->
+            Nothing
+
+        text ->
+            Just (Notice { raw | text = text })
+
+
+noticed : Notice msg -> { key : String, held : Held, text : String }
+noticed (Notice inner) =
+    { key = inner.key, held = inner.held, text = inner.text }
+
+
 held : Notice msg -> Behind msg -> List (Html msg)
-held notice behind =
+held (Notice inner) behind =
     let
         ( tone, label ) =
-            case notice.held of
+            case inner.held of
                 Question ->
-                    ( Asking, "▲ Needs you · " ++ notice.about )
+                    ( Asking, "▲ Needs you · " ++ inner.about )
 
                 Consent ->
-                    ( Asking, "▲ Needs you · " ++ notice.about ++ " · system" )
+                    ( Asking, "▲ Needs you · " ++ inner.about ++ " · system" )
 
                 Fault ->
-                    ( Bad, "✕ " ++ notice.about )
+                    ( Bad, "✕ " ++ inner.about )
 
                 News ->
-                    ( Quiet, notice.about )
+                    ( Quiet, inner.about )
 
         answer index action =
             Html.button
@@ -301,9 +326,9 @@ held notice behind =
                 [ Html.text action.label ]
     in
     [ Html.p [ class "hs-held-about" ] [ word tone label ]
-    , Html.p [ class "hs-held-text" ] [ Html.text notice.text ]
+    , Html.p [ class "hs-held-text" ] [ Html.text inner.text ]
     , Html.div [ class "hs-held-actions" ]
-        (List.indexedMap answer notice.answers
+        (List.indexedMap answer inner.answers
             ++ (if behind.count > 0 then
                     [ Html.button [ class "hs-ghost hs-more", attribute "type" "button", attribute "data-more" "", tapped behind.onMore ] [ Html.text ("+" ++ String.fromInt behind.count ++ " more") ] ]
 
@@ -311,17 +336,21 @@ held notice behind =
                     []
                )
         )
-    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (notice.aside.label ++ ": " ++ notice.about), attribute "data-aside" notice.key, tapped notice.aside.onPress ] [ Html.text "✕" ]
+    , Html.button [ class "hs-aside", attribute "type" "button", attribute "aria-label" (inner.aside.label ++ ": " ++ inner.about), attribute "data-aside" inner.key, tapped inner.aside.onPress ] [ Html.text "✕" ]
     ]
 
 
 banner : Notice msg -> Behind msg -> Html msg
-banner notice behind =
+banner shown behind =
+    let
+        inner =
+            noticed shown
+    in
     Html.node "x-band"
         [ class "hs-banner"
         , attribute "role" "region"
         , attribute "aria-label"
-            (case notice.held of
+            (case inner.held of
                 Question ->
                     "An agent needs you"
 
@@ -334,14 +363,14 @@ banner notice behind =
                 News ->
                     "System notice"
             )
-        , attribute "data-held" notice.key
+        , attribute "data-held" inner.key
         ]
-        (held notice behind)
+        (held shown behind)
 
 
-agents : List (Steered msg) -> Html msg
-agents steered =
-    Html.section [ class "hs-agents", attribute "aria-label" "Agents at work" ] (List.map steering steered)
+agents : ( Steered msg, List (Steered msg) ) -> Html msg
+agents ( lead, rest ) =
+    Html.section [ class "hs-agents", attribute "aria-label" "Agents at work" ] (List.map steering (lead :: rest))
 
 
 steering : Steered msg -> Html msg
@@ -539,12 +568,15 @@ pill line shown =
                     Folded ->
                         []
 
-                    Unfolded open ->
+                    Unfolded (Holding ( front, behind ) steered) ->
                         [ Html.div [ class "hs-island-list" ]
-                            (Maybe.withDefault [] (Maybe.map (\( notice, behind ) -> [ Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" notice.key ] (held notice behind) ]) open.front)
-                                ++ List.map steering open.agents
+                            (Html.section [ class "hs-island-held", attribute "aria-label" "Needs you", attribute "data-held" (noticed front).key ] (held front behind)
+                                :: List.map steering steered
                             )
                         ]
+
+                    Unfolded (Steering lead rest) ->
+                        [ Html.div [ class "hs-island-list" ] (List.map steering (lead :: rest)) ]
                )
         )
 
@@ -947,7 +979,7 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : String, agents : More, onBack : Maybe msg, onHome : msg, onSwitch : msg, onAgents : msg, onCommands : msg } -> Html msg
+appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
 appBar bar =
     Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
         [ Html.span [ class "hs-appbar-lead" ]
@@ -962,23 +994,30 @@ appBar bar =
             )
         , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
         , Html.span [ class "hs-appbar-trail" ]
-            [ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
+            (Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
                 [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
-            , Html.button
-                [ class "hs-appbar-live"
-                , attribute "type" "button"
-                , attribute "aria-expanded"
-                    (case bar.agents of
-                        Shown ->
-                            "true"
+                :: Maybe.withDefault []
+                    (Maybe.map
+                        (\working ->
+                            [ Html.button
+                                [ class "hs-appbar-live"
+                                , attribute "type" "button"
+                                , attribute "aria-expanded"
+                                    (case working.agents of
+                                        Shown ->
+                                            "true"
 
-                        Tucked ->
-                            "false"
+                                        Tucked ->
+                                            "false"
+                                    )
+                                , Html.Events.onClick working.onAgents
+                                ]
+                                [ Html.span [ class "hs-blue-dot" ] [], Html.text working.label ]
+                            ]
+                        )
+                        bar.working
                     )
-                , Html.Events.onClick bar.onAgents
-                ]
-                [ Html.span [ class "hs-blue-dot" ] [], Html.text bar.working ]
-            ]
+            )
         ]
 
 

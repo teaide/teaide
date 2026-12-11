@@ -208,9 +208,9 @@ await page.locator(".hs-rising .hs-primary").click();
 check("answering from the card takes it away", await settled(() => !document.querySelector(".hs-rising"), null, 20000));
 
 // the system layer: the agent's consent drops in as G's banner at the top right, one at a time, over the home screen
-check("the agent's consent arrives as G's banner, answerable in place: Allow, Deny, Review", await settled(() => {
+check("the agent's consent arrives as G's banner, answerable in place with the review's own grants: Allow once first, then Deny and Review", await settled(() => {
   const banner = document.querySelector('.hs-system .hs-banner[data-held^="consent:"]');
-  return !!banner && /▲ Needs you · .+ · system/.test(banner.querySelector(".hs-held-about")?.textContent ?? "") && ["Allow", "Deny", "Review"].every((label) => !!banner.querySelector(`[data-answer="${label}"]`));
+  return !!banner && /▲ Needs you · .+ · system/.test(banner.querySelector(".hs-held-about")?.textContent ?? "") && banner.querySelector("[data-answer]")?.dataset.answer === "Allow once" && ["Deny", "Review"].every((label) => !!banner.querySelector(`[data-answer="${label}"]`));
 }, null, 120000), await page.evaluate(() => document.querySelector(".hs-system")?.innerText ?? "none"));
 await page.waitForTimeout(400);
 const banner = await page.evaluate(() => {
@@ -381,20 +381,27 @@ const geometry = () => {
     const pieces = [".hs-top .hs-edit", ".hs-prompt-top .hs-ask", ".hs-prompt-page .hs-ask", ".hs-island", ".hs-banner", ".hs-rising", ".hs-dots", ".hs-dock", ".hs-tray", ".hs-appbar", ".ch-composer input:not([style*=none])"]
       .flatMap((selector) => [...document.querySelectorAll(selector)])
       .filter(visible);
-    const cells = [...document.querySelectorAll(".hs-cell")].filter(visible);
-    for (const element of [...pieces, ...cells]) {
+    const scrolled = (element) => {
+      const page = element.closest(".hs-widgets")?.getBoundingClientRect();
       const box = element.getBoundingClientRect();
+      return page ? new DOMRect(box.left, Math.max(box.top, page.top), box.width, Math.max(0, Math.min(box.bottom, page.bottom) - Math.max(box.top, page.top))) : box;
+    };
+    const cells = [...document.querySelectorAll(".hs-cell")].filter(visible).filter((cell) => scrolled(cell).height > 0);
+    for (const element of [...pieces, ...cells]) {
+      const box = scrolled(element);
       if (box.left < -1 || box.right > innerWidth + 1 || box.bottom > innerHeight + 1 || box.top < -1) problems.push(`${element.className} leaves the window: ${Math.round(box.left)},${Math.round(box.top)} ${Math.round(box.width)}×${Math.round(box.height)}`);
     }
     const overlap = (a, b) => {
-      const p = a.getBoundingClientRect();
-      const q = b.getBoundingClientRect();
+      const p = scrolled(a);
+      const q = scrolled(b);
       return Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1;
     };
     const all = [...pieces, ...cells];
     for (let i = 0; i < all.length; i += 1)
       for (let j = i + 1; j < all.length; j += 1)
-        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && !(cells.includes(all[j]) && all[i].matches(".hs-banner")) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
+        if (!all[i].contains(all[j]) && !all[j].contains(all[i]) && overlap(all[i], all[j])) problems.push(`${all[i].className.split(" ")[0]} overlaps ${all[j].className.split(" ")[0]}`);
+    for (const card of [...document.querySelectorAll(".hs-system > *, .hs-app > .hs-banner")].filter(visible))
+      if (card.innerText.trim() === "") problems.push(`an empty system card: ${card.className}`);
     for (const text of [...document.querySelectorAll(".wb-home :is(.hs-word, .hs-agent-name, .hs-agent-step, .hs-widget-title, .hs-decision-question, .hs-decision-about, .hs-place, .hs-edit, .hs-primary, .hs-secondary, .ch-row-title, .ch-row-word, .hs-appbar-title, .hs-appbar-live, .hs-bar-button, .hs-calm, .hs-held-about, .hs-held-text)")].filter(visible)) {
       const ellipsis = getComputedStyle(text).textOverflow === "ellipsis";
       if (!ellipsis && (text.scrollWidth > text.clientWidth + 1 || text.scrollHeight > text.clientHeight + 2)) problems.push(`text cut: ${text.className} "${text.textContent.slice(0, 30)}"`);
@@ -462,11 +469,6 @@ const widgetApp = async (tab, width, height) => {
     return found;
   });
   check(`${width}×${height}: the system banner covers none of the widget app's controls: the app starts below it`, covered.length === 0, covered.join(", "));
-  if (width === 1440) {
-    const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
-    await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();
-    check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 10000 }).then(() => true, () => false));
-  }
 };
 for (const [width, height] of widths) {
   const phone = width < 768;
@@ -492,7 +494,7 @@ for (const [width, height] of widths) {
   check(`${width}: the system layer takes the pointer only inside its cards`, caughtHere.length === 0, caughtHere.slice(0, 6).join("; "));
   if (phone) {
     await tab.locator(".hs-island-line").click();
-    check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow"]'), null, { timeout: 5000 }).then(() => true, () => false));
+    check(`${width}: a tap opens the pill to the consent, answerable in place`, await tab.waitForFunction(() => !!document.querySelector('.hs-island-held[data-held^="consent:"] [data-answer="Allow once"]'), null, { timeout: 5000 }).then(() => true, () => false));
     await tab.waitForTimeout(600);
     if (width === 390 && shots) await tab.screenshot({ path: join(shots, "F-pill-open-390.png") });
     await tab.locator(".hs-island-line").click();
@@ -556,7 +558,7 @@ for (const [width, height] of widths) {
     const held = await tab.evaluate(() => [...document.querySelectorAll(".hs-banner[data-held]")].map((banner) => `${banner.dataset.held} ${banner.innerText.replace(/\s+/g, " ").slice(0, 120)}`));
     const answered = await tab.evaluate(() => document.querySelector('.hs-banner[data-held^="consent:"]')?.dataset.held ?? "none");
     const queued = await tab.evaluate(() => /\+\d+ more/.test(document.querySelector(".hs-banner")?.innerText ?? ""));
-    await tab.locator('.hs-banner [data-answer="Allow"]').click();
+    await tab.locator('.hs-banner [data-answer="Allow once"]').click();
     check(
       "Allow in the banner answers the consent in place: it leaves the banner, and only the next one waiting takes its place",
       await tab
@@ -583,6 +585,50 @@ for (const [width, height] of widths) {
   await tab.locator(".hs-dot").nth(1).click();
   await tab.waitForTimeout(700);
   await widgetApp(tab, 1288, 560);
+  await view.close();
+}
+
+// one consent, one place: a widget's shell call waits only in the system layer, with the review's grants, and the app
+// draws no second copy beside the control
+{
+  const width = 1440;
+  const view = await browser.newContext({ viewport: { width, height: 900 }, deviceScaleFactor: 2, colorScheme: "dark" });
+  const tab = await view.newPage();
+  tab.on("pageerror", (e) => errors.push(`consent ${width}: ${e}`));
+  await tab.goto(`${url}&workspace=home`);
+  await tab.waitForFunction(() => !!document.querySelector(".wb-home .hs-dot"), null, { timeout: 30000 }).catch(() => {});
+  await tab.locator(".hs-dot").nth(1).click();
+  await tab.waitForTimeout(700);
+  await tab.locator('.hs-cell [data-widget$="QueryLab"]').click();
+  await tab.waitForFunction(() => !!document.querySelector('.wb-layer > [data-surface$="QueryLab"][data-placed="here"] cds-select'), null, { timeout: 30000 }).catch(() => {});
+  await tab.waitForTimeout(600);
+  const queryLab = tab.locator('.wb-layer > [data-surface$="QueryLab"][data-placed="here"]');
+  for (let left = 0; left < 12 && (await tab.locator('.hs-app > .hs-banner[data-held^="consent:"] .hs-aside').count()) > 0; left += 1) {
+    await tab.locator('.hs-app > .hs-banner[data-held^="consent:"] .hs-aside').first().click();
+    await tab.waitForTimeout(250);
+  }
+  await queryLab.getByRole("button", { name: "Run generator", exact: true }).click();
+  const asked = await tab
+    .waitForFunction(() => /QueryLab wants to run a shell command: sqlgg -gen caml -dialect mysql - …$/.test(document.querySelector('.hs-app > .hs-banner[data-held^="consent:"] .hs-held-text')?.textContent ?? ""), null, { timeout: 30000 })
+    .then(() => true, () => false);
+  const held = await tab.evaluate(() => {
+    const banner = document.querySelector('.hs-app > .hs-banner[data-held^="consent:"]');
+    const layer = document.querySelector(".wb-layer");
+    const deep = (node) => [...node.childNodes].map((child) => (child.nodeType === Node.TEXT_NODE ? child.textContent : child.nodeType === Node.ELEMENT_NODE ? (child.shadowRoot ? deep(child.shadowRoot) : "") + deep(child) : "")).join(" ");
+    return {
+      text: banner?.querySelector(".hs-held-text")?.textContent ?? "",
+      answers: [...(banner?.querySelectorAll("[data-answer]") ?? [])].map((button) => button.dataset.answer),
+      copies: layer.querySelectorAll(".wb-waiting-for-you, [data-asking]").length,
+      said: /Waiting for your (yes|OK)|Review the call/.test(deep(layer)),
+    };
+  });
+  check(
+    "one consent, one place: a widget's shell call waits only in the system banner, the command's first line only, with the review's grants (Allow once · Deny · Review: raw shell is never Always), and the app draws no second copy beside the control",
+    asked && JSON.stringify(held.answers) === JSON.stringify(["Allow once", "Deny", "Review"]) && held.copies === 0 && !held.said,
+    JSON.stringify(held),
+  );
+  await tab.locator('.hs-app > .hs-banner[data-held^="consent:"] [data-answer="Allow once"]').click();
+  check("QueryLab explains why the preview cannot run the generator", await queryLab.getByText("The preview does not include the sqlgg executable.").waitFor({ timeout: 10000 }).then(() => true, () => false));
   await view.close();
 }
 
