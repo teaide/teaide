@@ -1,0 +1,1039 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TeaIDE OS · H4 · Editor: which project it opens</title>
+<link rel="stylesheet" href="./fonts.css">
+<link rel="stylesheet" href="./icons.css">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #161616;
+  --l1: #262626;
+  --l2: #393939;
+  --hover: #333333;
+  --chrome-hover: rgba(141, 141, 141, 0.16);
+  --line: #393939;
+  --line1: #525252;
+  --strong: #6f6f6f;
+  --text: #f4f4f4;
+  --sec: #c6c6c6;
+  --help: #a8a8a8;
+  --accent: #4589ff;
+  --link: #78a9ff;
+  --primary: #0f62fe;
+  --ok: #42be65;
+  --warn: #f1c21b;
+  --err: #ff8389;
+  --info: #4589ff;
+  --shadow: rgba(0, 0, 0, 0.8);
+  --ink-purple: #be95ff;
+  --ink-teal: #3ddbd9;
+  --ink-amber: #f1c21b;
+  --ink-gray: #c6c6c6;
+  --syn-kw: #78a9ff;
+  --syn-type: #3ddbd9;
+  --syn-comment: #42be65;
+  --syn-number: #6fdc8c;
+  --syn-string: #f4f4f4;
+  --syn-heading: #33b1ff;
+  --ease: cubic-bezier(0.2, 0, 0.38, 0.9);
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 400 14px/20px 'IBM Plex Sans', system-ui, sans-serif; }
+button, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--text); outline-offset: -2px; }
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; }
+ul, ol { list-style: none; }
+.mono { font-family: 'IBM Plex Mono', monospace; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.ink-purple { --ink: var(--ink-purple); }
+.ink-teal { --ink: var(--ink-teal); }
+.ink-amber { --ink: var(--ink-amber); }
+.ink-gray { --ink: var(--ink-gray); }
+.glyph { display: inline-block; flex: none; width: 16px; height: 16px; fill: currentColor; }
+
+/* The board's own strip: not part of the product. */
+.strip { display: grid; gap: 12px; padding: 16px; border-bottom: 1px solid var(--line); }
+.strip-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.strip-head h1 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.strip-head .grow { flex: 1; }
+.tag { display: inline-flex; align-items: center; height: 24px; padding: 0 8px; border: 1px solid var(--strong); color: var(--sec); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.tag.rec { border-color: var(--link); color: var(--link); }
+.switch { display: flex; flex-wrap: wrap; }
+.switch button { position: relative; display: inline-flex; align-items: center; gap: 8px; min-height: 32px; margin-left: -1px; padding: 0 16px; border: 1px solid var(--line1); background: transparent; color: var(--sec); white-space: nowrap; }
+.switch button:first-child { margin-left: 0; }
+.switch button:hover { background: var(--chrome-hover); color: var(--text); }
+.switch button[aria-pressed="true"] { z-index: 1; border-color: var(--text); background: var(--l1); color: var(--text); }
+.switch .tag { height: 20px; }
+.trade { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.trade p { padding-left: 12px; border-left: 3px solid var(--line); color: var(--help); max-width: 80ch; }
+.trade p b { color: var(--sec); font-weight: 600; }
+.trade p.on { border-left-color: var(--accent); color: var(--text); }
+.trade p.on b { color: var(--text); }
+.try { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.try > span { color: var(--help); font-size: 12px; line-height: 16px; margin-right: 4px; }
+.try button { min-height: 32px; padding: 0 8px; white-space: nowrap; border: 0; background: transparent; color: var(--text); }
+.try button:hover { background: var(--chrome-hover); }
+.try button:disabled { color: var(--strong); background: none; }
+@media (max-width: 719px) {
+  .switch.variants { flex-direction: column; }
+  .switch.variants button { margin-left: 0; margin-top: -1px; min-height: 44px; }
+  .switch.variants button:first-child { margin-top: 0; }
+  .trade { grid-template-columns: minmax(0, 1fr); }
+  .trade p:not(.on) { display: none; }
+  .try { flex-wrap: nowrap; overflow-x: auto; margin-inline: -16px; padding-inline: 16px; scrollbar-width: none; }
+  .try button { min-height: 44px; }
+}
+
+/* The device frame. */
+.stage { padding: 0; }
+.frame { position: relative; overflow: hidden; margin: 0 auto; width: min(1440px, 100%); height: 900px; background: var(--bg); }
+.frame.phone { width: min(390px, 100%); height: 844px; margin: 16px auto; outline: 1px solid var(--line); }
+
+/* The OS app bar (rounded small ghost buttons belong to the OS layer). */
+.app { display: grid; grid-template-rows: 52px minmax(0, 1fr); height: 100%; }
+.phone .app { grid-template-rows: 48px minmax(0, 1fr); }
+.appbar { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid var(--line); }
+.phone .appbar { gap: 4px; padding: 0 4px; }
+.appbar .side { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.appbar .side.end { justify-self: end; }
+.gb { display: inline-flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--sec); white-space: nowrap; }
+.gb:hover { background: var(--l1); color: var(--text); }
+.gb .key { color: var(--help); font-size: 12px; }
+.phone .gb { height: 44px; padding: 0 10px; }
+.phone .gb .key { display: none; }
+.title { display: flex; flex-direction: column; align-items: center; min-width: 0; text-align: center; }
+.title strong { font-weight: 500; }
+.title .ctx { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; color: var(--ink, var(--sec)); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.title .ctx span { overflow: hidden; text-overflow: ellipsis; }
+.picker { display: inline-flex; align-items: center; gap: 8px; height: 32px; max-width: 100%; padding: 0 8px 0 12px; border: 1px solid var(--line1); background: transparent; color: var(--text); }
+.picker:hover { background: var(--chrome-hover); }
+.picker .ctx-ink { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); min-width: 0; }
+.picker .ctx-ink span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .branch { color: var(--sec); white-space: nowrap; }
+.phone .picker { height: 40px; }
+
+/* Home. */
+.home { position: relative; display: grid; place-items: center; height: 100%; }
+.home .prompt { width: min(560px, 100% - 32px); height: 48px; display: flex; align-items: center; padding: 0 16px; background: var(--l1); border-bottom: 1px solid var(--strong); color: var(--help); margin-bottom: 160px; }
+.dock { position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: 20px; background: var(--l1); }
+.tile { display: flex; flex-direction: column; align-items: center; gap: 4px; width: 64px; padding: 0; border: 0; background: transparent; color: var(--sec); font-size: 11px; line-height: 14px; }
+.tile i { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 14px; background: var(--l2); color: var(--text); }
+.tile i .chat-icon { width: 20px; height: 20px; }
+.tile:hover i { background: var(--strong); }
+.tile:disabled { color: var(--help); }
+.tile:disabled i { color: var(--help); background: var(--l2); }
+.home-note { position: absolute; left: 50%; bottom: 120px; transform: translateX(-50%); color: var(--help); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.phone .home .prompt { margin-bottom: 200px; }
+.phone .dock { bottom: 32px; gap: 12px; padding: 12px; border-radius: 32px; }
+.phone .tile { width: 60px; }
+.phone .tile i { width: 60px; height: 60px; border-radius: 16px; }
+.phone .tile b { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.phone .home-note { bottom: 128px; white-space: normal; width: calc(100% - 32px); text-align: center; }
+
+/* Chats (a slim copy of board G's approved projects layout). */
+.chats { display: grid; grid-template-columns: 320px minmax(0, 1fr); min-height: 0; }
+.phone .chats { grid-template-columns: minmax(0, 1fr); }
+.side-list { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); overflow: auto; padding: 0 8px 16px; }
+.side-list h2 { padding: 12px 8px; font-size: 16px; line-height: 24px; font-weight: 600; }
+.proj { margin-top: 12px; }
+.proj-head { display: flex; align-items: center; gap: 8px; padding: 6px 8px; color: var(--ink); }
+.proj-head b { color: var(--text); font-weight: 600; }
+.proj-head .path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--help); font: 12px/16px 'IBM Plex Mono', monospace; }
+.chat-row { display: flex; gap: 8px; width: 100%; padding: 8px 8px 8px 12px; border: 0; border-radius: 8px; background: transparent; text-align: left; }
+.chat-row:hover, .chat-row.on { background: var(--l1); }
+.chat-row .txt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chat-row .txt span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-row .where { color: var(--help); font-size: 12px; line-height: 16px; }
+.chat-row .where .live { color: var(--link); }
+.model { width: 16px; height: 16px; flex: none; margin-top: 2px; color: var(--sec); fill: currentColor; }
+.proj .none { padding: 4px 8px 4px 32px; color: var(--help); font-size: 12px; line-height: 16px; }
+.conv { display: grid; grid-template-rows: auto minmax(0, 1fr) auto; min-height: 0; }
+.conv-head { padding: 12px 24px; border-bottom: 1px solid var(--line); }
+.conv-head h2 { font-size: 16px; line-height: 24px; font-weight: 600; }
+.conv-head p { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; color: var(--ink, var(--help)); font-size: 12px; line-height: 16px; }
+.feed { overflow: auto; padding: 24px; }
+.col { max-width: 760px; margin: 0 auto; display: flex; flex-direction: column; gap: 14px; }
+.you { align-self: flex-end; max-width: 80%; padding: 10px 14px; border-radius: 14px; background: var(--l1); font-size: 15px; line-height: 22px; }
+.say { font-size: 15px; line-height: 24px; }
+.act { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 2px 0 2px 12px; border-left: 2px solid var(--line); color: var(--sec); font: 13px/20px 'IBM Plex Mono', monospace; }
+.act .verb { color: var(--text); }
+.act .plus { color: var(--ok); }
+.act .minus { color: var(--err); }
+.act .open { display: inline-flex; align-items: center; gap: 6px; min-height: 24px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: var(--link); font: 13px/20px 'IBM Plex Sans', sans-serif; }
+.act .open:hover { background: var(--l1); }
+.live-line { display: flex; align-items: center; gap: 10px; color: var(--help); font-size: 14px; }
+.spin { width: 10px; height: 10px; flex: none; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } }
+.compose { padding: 12px 24px 20px; border-top: 1px solid var(--line); }
+.box { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; background: var(--l1); border-bottom: 1px solid var(--strong); color: var(--help); }
+.box span { flex: 1; }
+.send { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; background: var(--primary); color: #fff; }
+.phone .feed, .phone .compose, .phone .conv-head { padding-left: 16px; padding-right: 16px; }
+.phone .side-list { border-right: 0; }
+
+/* The editor. */
+.ed { display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; min-height: 0; position: relative; }
+.tabs { display: flex; height: 32px; overflow-x: auto; overflow-y: hidden; border-bottom: 1px solid var(--line); scrollbar-width: none; }
+.tab { display: flex; align-items: center; gap: 8px; flex: none; height: 32px; max-width: 280px; padding: 0 4px 0 16px; border: 0; border-right: 1px solid var(--line); background: transparent; color: var(--sec); }
+.tab:hover { background: var(--chrome-hover); color: var(--text); }
+.tab.on { background: var(--l1); color: var(--text); box-shadow: inset 0 2px var(--accent); }
+.tab .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tab .where { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.tab .x { display: inline-grid; place-items: center; width: 24px; height: 24px; color: var(--help); }
+.tab .x:hover { color: var(--text); background: var(--hover); }
+.tab .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--info); }
+.phone .tabs { height: 44px; }
+.phone .tab { height: 44px; max-width: 220px; }
+.phone .tab .x { width: 32px; height: 32px; }
+.fbar { display: flex; align-items: center; gap: 8px; min-width: 0; height: 32px; padding-right: 4px; border-bottom: 1px solid var(--line); }
+.phone .fbar { height: 48px; }
+.sq { display: inline-flex; align-items: center; justify-content: center; gap: 8px; flex: none; height: 32px; min-width: 32px; padding: 0 12px; border: 0; background: transparent; color: var(--text); white-space: nowrap; }
+.sq.icon { padding: 0; width: 32px; color: var(--sec); }
+.sq:hover { background: var(--chrome-hover); color: var(--text); }
+.sq[aria-pressed="true"] { background: var(--l1); box-shadow: inset 0 -2px var(--accent); }
+.phone .sq { height: 44px; min-width: 44px; }
+.phone .sq.icon { width: 44px; }
+.crumb { display: flex; align-items: baseline; gap: 12px; flex: 1; min-width: 0; white-space: nowrap; }
+.crumb .path { overflow: hidden; text-overflow: ellipsis; color: var(--sec); font: 14px/20px 'IBM Plex Mono', monospace; }
+.crumb .path b { color: var(--text); font-weight: 600; }
+.crumb .where { display: inline-flex; align-items: center; gap: 6px; align-self: center; color: var(--ink); font-size: 12px; line-height: 16px; }
+.phone .crumb .dir { display: none; }
+.sep { width: 1px; height: 16px; background: var(--line); flex: none; }
+.main { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
+.code { overflow: auto; background: var(--l1); padding: 8px 0 24px; font: 14px/20px 'IBM Plex Mono', monospace; }
+.ln { display: grid; grid-template-columns: 56px 3px minmax(0, 1fr); min-height: 20px; }
+.phone .ln { grid-template-columns: 40px 3px minmax(0, 1fr); }
+.ln .no { padding-right: 12px; text-align: right; color: var(--help); font-variant-numeric: tabular-nums; user-select: none; }
+.ln.cur .no { color: var(--text); }
+.ln .bar { background: transparent; }
+.ln.changed .bar { background: var(--info); }
+.ln.removed { background: color-mix(in srgb, var(--err) 13%, var(--l1)); }
+.ln.removed .bar { background: var(--err); }
+.ln.added-show { background: color-mix(in srgb, var(--ok) 13%, var(--l1)); }
+.ln.added-show .bar { background: var(--ok); }
+.ln code { padding-left: 16px; padding-right: 16px; white-space: pre; font: inherit; }
+.phone .ln code { padding-left: 8px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ln .caret { display: inline-block; width: 2px; height: 18px; margin-left: -1px; vertical-align: -4px; background: var(--text); }
+.k { color: var(--syn-kw); } .t { color: var(--syn-type); } .c { color: var(--syn-comment); } .n { color: var(--syn-number); } .s { color: var(--syn-string); } .h { color: var(--syn-heading); font-weight: 600; }
+.lens { display: grid; grid-template-columns: 56px 3px minmax(0, 1fr); min-height: 24px; align-items: center; }
+.phone .lens { grid-template-columns: 40px 3px minmax(0, 1fr); }
+.lens > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 2px 16px; color: var(--help); font: 12px/16px 'IBM Plex Sans', sans-serif; }
+.phone .lens > div { padding-left: 8px; }
+.ai { display: inline-grid; place-items: center; width: 20px; height: 16px; border: 1px solid var(--strong); color: var(--sec); font-size: 10px; line-height: 14px; font-weight: 600; }
+.lens .who { display: inline-flex; align-items: center; gap: 6px; color: var(--sec); }
+.lens .who svg { width: 12px; height: 12px; fill: currentColor; }
+.lens button { min-height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--link); font: inherit; }
+.lens button:hover { background: var(--hover); }
+.phone .lens button { min-height: 32px; }
+.dot-sep::before { content: '·'; color: var(--help); }
+
+/* Panels on demand. */
+.tree { width: 280px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
+.phone .tree { position: absolute; inset: 0; z-index: 3; width: auto; border-right: 0; }
+.panel-head { display: flex; align-items: center; gap: 8px; height: 32px; padding-left: 16px; flex: none; border-bottom: 1px solid var(--line); }
+.phone .panel-head { height: 48px; }
+.panel-head h2 { font-size: 14px; line-height: 18px; font-weight: 600; }
+.panel-head .ctxl { display: inline-flex; align-items: center; gap: 6px; flex: 1; min-width: 0; color: var(--ink, var(--sec)); font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; }
+.tree-body { overflow: auto; padding: 4px 0 16px; }
+.tree-sec { display: flex; align-items: center; gap: 8px; height: 24px; padding: 0 16px; margin-top: 8px; color: var(--ink); font-size: 12px; line-height: 16px; }
+.tree-sec b { color: var(--text); font-weight: 600; }
+.trow { display: flex; align-items: center; gap: 8px; width: 100%; height: 24px; padding: 0 16px; border: 0; background: transparent; color: var(--sec); text-align: left; white-space: nowrap; }
+.trow.dir { color: var(--help); }
+.trow.file { padding-left: 40px; }
+.trow.file:hover { background: var(--chrome-hover); color: var(--text); }
+.trow.on { background: var(--l1); color: var(--text); box-shadow: inset 3px 0 var(--accent); }
+.phone .trow { height: 44px; }
+.bottom { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 200px; border-top: 1px solid var(--line); background: var(--bg); }
+.phone .bottom { height: 240px; }
+.bottom-body { overflow: auto; padding: 8px 16px; }
+.prob { display: flex; align-items: flex-start; gap: 8px; min-height: 24px; }
+.prob .msg { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.prob .loc { color: var(--sec); font: 12px/20px 'IBM Plex Mono', monospace; }
+.prob .err { color: var(--err); } .prob .wrn { color: var(--warn); }
+.quiet { color: var(--sec); }
+.term { font: 14px/20px 'IBM Plex Mono', monospace; color: var(--sec); white-space: pre-wrap; overflow-wrap: anywhere; }
+.term b { color: var(--text); font-weight: 400; }
+
+/* Empty and start states inside the editor area. */
+.start { overflow: auto; background: var(--l1); padding: 24px 16px; }
+.start-col { display: flex; flex-direction: column; gap: 16px; max-width: 640px; }
+.start h2 { font-size: 14px; line-height: 18px; font-weight: 600; }
+.start p { color: var(--sec); max-width: 80ch; }
+.field { display: flex; flex-direction: column; gap: 4px; }
+.field label { color: var(--sec); font-size: 12px; line-height: 16px; }
+.field input { height: 40px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--strong); background: var(--l2); color: var(--text); }
+.field input::placeholder { color: var(--help); }
+.field .helper { color: var(--help); font-size: 12px; line-height: 16px; }
+.files { display: flex; flex-direction: column; margin-inline: -16px; border-top: 1px solid var(--line); }
+.frow { display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; }
+.frow:hover, .frow.sel { background: var(--hover); }
+.frow .nm { display: flex; align-items: baseline; gap: 8px; min-width: 0; white-space: nowrap; }
+.frow .nm .dir { overflow: hidden; text-overflow: ellipsis; color: var(--sec); font: 12px/16px 'IBM Plex Mono', monospace; }
+.frow .meta { display: inline-flex; align-items: center; gap: 8px; color: var(--help); font-size: 12px; line-height: 16px; white-space: nowrap; }
+.frow .meta .where { display: inline-flex; align-items: center; gap: 4px; color: var(--ink); }
+.frow:disabled { color: var(--help); }
+.frow > .chat-icon { color: var(--ink, var(--sec)); }
+.frow.two { min-height: 48px; padding-block: 4px; }
+.frow .sub { display: block; color: var(--sec); font-size: 12px; line-height: 16px; }
+.phone .frow { min-height: 44px; }
+.phone .frow.two { min-height: 56px; }
+.phone .frow .nm { flex-direction: column; gap: 0; }
+.phone .frow .meta .when { display: none; }
+.note { display: flex; gap: 12px; padding: 12px 16px; background: var(--bg); box-shadow: inset 3px 0 var(--info); }
+.note p { color: var(--text); }
+.ghost-link { align-self: flex-start; min-height: 32px; margin-left: -12px; padding: 0 12px; border: 0; background: transparent; color: var(--text); }
+.ghost-link:hover { background: var(--hover); }
+
+/* Quick open, commands, the project chooser and switcher. */
+.scrim { position: absolute; inset: 0; z-index: 5; }
+.dlg { position: absolute; z-index: 6; top: 64px; left: 50%; transform: translateX(-50%); width: min(560px, 100% - 32px); display: flex; flex-direction: column; background: var(--l1); border: 1px solid var(--line1); box-shadow: 0 2px 6px var(--shadow); }
+.dlg.menu { top: 48px; width: min(420px, 100% - 32px); }
+.dlg header { display: flex; align-items: center; gap: 8px; padding: 12px 16px 8px; }
+.dlg header h2 { flex: 1; font-size: 14px; line-height: 18px; font-weight: 600; }
+.dlg input { height: 32px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--strong); background: var(--l2); color: var(--text); }
+.dlg input::placeholder { color: var(--help); }
+.dlg .list { max-height: 360px; overflow: auto; }
+.dlg .frow { border-bottom: 0; border-top: 1px solid var(--line); }
+.dlg .hints { padding: 4px 16px; border-top: 1px solid var(--line); color: var(--help); font-size: 12px; line-height: 16px; }
+.dlg .empty { padding: 12px 16px; color: var(--sec); }
+.keys { color: var(--help); font-size: 12px; }
+.phone .dlg { top: auto; bottom: 0; left: 0; transform: none; width: 100%; border-radius: 18px 18px 0 0; padding-bottom: 24px; border-bottom: 0; }
+.phone .dlg::before { content: ''; align-self: center; width: 36px; height: 4px; margin-top: 8px; border-radius: 2px; background: var(--strong); }
+.phone .dlg input { height: 48px; }
+.phone .dlg .hints { display: none; }
+.phone .scrim { background: rgba(0, 0, 0, 0.5); }
+</style>
+</head>
+<body>
+<!-- Model marks by Lobe Icons. See model-icons/LICENSE. -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true" focusable="false">
+<symbol id="chat-model-openai" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"></path></symbol>
+<symbol id="chat-model-claude" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"></path></symbol>
+</svg>
+<div id="strip"></div>
+<div class="stage"><div id="frame" class="frame"></div></div>
+<script>
+(() => {
+const q = new URLSearchParams(location.search);
+const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
+const icon = (name) => `<span class="chat-icon chat-icon--${name}" aria-hidden="true"></span>`;
+const SVG = {
+  doc: '<svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M25.7,9.3l-7-7A.9.9,0,0,0,18,2H8A2.0059,2.0059,0,0,0,6,4V28a2.0059,2.0059,0,0,0,2,2H24a2.0059,2.0059,0,0,0,2-2V10A.9.9,0,0,0,25.7,9.3ZM18,4.4,23.6,10H18ZM24,28H8V4h8v6a2.0059,2.0059,0,0,0,2,2h6Z"/><path d="M10 22H22V24H10z"/><path d="M10 16H22V18H10z"/></svg>',
+  search: '<svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M29,27.5859l-7.5521-7.5521a11.0177,11.0177,0,1,0-1.4141,1.4141L27.5859,29ZM4,13a9,9,0,1,1,9,9A9.01,9.01,0,0,1,4,13Z"/></svg>',
+  warn: '<svg class="glyph" viewBox="0 0 32 32" aria-hidden="true"><path d="M16,23a1.5,1.5,0,1,0,1.5,1.5A1.5,1.5,0,0,0,16,23Z"/><path d="M15 12H17V21H15z"/><path d="M29.4592,27.6531l-13-24a1,1,0,0,0-1.7586,0l-13,24A1,1,0,0,0,2.58,29H29.42a1,1,0,0,0,.8792-1.3469ZM4.2617,27,16,5.3306,27.7383,27Z"/></svg>',
+  errorFilled: '<svg class="glyph err" viewBox="0 0 32 32" aria-hidden="true"><path d="M16,2C8.2,2,2,8.2,2,16s6.2,14,14,14s14-6.2,14-14S23.8,2,16,2z M21.4,23L16,17.6L10.6,23L9,21.4l5.4-5.4L9,10.6L10.6,9l5.4,5.4L21.4,9l1.6,1.6L17.6,16l5.4,5.4L21.4,23z"/></svg>',
+  warnFilled: '<svg class="glyph wrn" viewBox="0 0 32 32" aria-hidden="true"><path d="M29.4592,27.6531l-13-24a1,1,0,0,0-1.7586,0l-13,24A1,1,0,0,0,2.58,29H29.42a1,1,0,0,0,.8792-1.3469ZM14.875,10h2.25V20h-2.25ZM16,26a1.5,1.5,0,1,1,1.5-1.5A1.5,1.5,0,0,1,16,26Z"/></svg>',
+  down: '<svg class="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 11L3 6 3.7 5.3 8 9.6 12.3 5.3 13 6z"/></svg>',
+};
+const model = (id) => `<svg class="model" viewBox="0 0 24 24" aria-hidden="true"><use href="#chat-model-${id}"/></svg>`;
+const MODELS = { claude: 'Claude', openai: 'GPT-6.2 Astra' };
+
+const PROJECTS = {
+  teaide: { ink: 'teal', path: '~/Home/teaide', checkouts: {
+    main: { branch: 'main', kind: 'folder', path: '~/Home/teaide' },
+    port: { branch: 'port/review-into-main', kind: 'worktree', path: '~/Home/teaide/.claude/worktrees/port' } } },
+  sqlgg: { ink: 'purple', path: '~/Work/sqlgg', checkouts: {
+    master: { branch: 'master', kind: 'folder', path: '~/Work/sqlgg' },
+    'fix-cte': { branch: 'fix-cte', kind: 'worktree', path: '~/.teaide/worktrees/sqlgg/fix-cte' } } },
+  puppetx: { ink: 'amber', path: '~/Work/puppetx', checkouts: {
+    main: { branch: 'main', kind: 'folder', path: '~/Work/puppetx' } } },
+};
+const ORDER = ['teaide', 'sqlgg', 'puppetx'];
+const firstCheckout = (p) => Object.keys(PROJECTS[p].checkouts)[0];
+const branchOf = (p, c) => PROJECTS[p].checkouts[c].branch;
+const ctxText = (p, c) => `${p} · ${branchOf(p, c)}`;
+const ctxGlyph = (p, c) => icon(PROJECTS[p].checkouts[c].kind);
+const ctxLabel = (p, c) => `${ctxGlyph(p, c)}<span>${esc(ctxText(p, c))}</span>`;
+const inkOf = (p) => `ink-${p ? PROJECTS[p].ink : 'gray'}`;
+const keyOf = (p, c) => `${p}/${c}`;
+const baseName = (path) => path.split('/').pop();
+const dirName = (path) => path.includes('/') ? path.slice(0, path.lastIndexOf('/') + 1) : '';
+
+const FILES = {
+  sqlgg: {
+    'lib/syntax.ml': { lang: 'ml', cursor: 21, text:
+`open Sql
+open Prelude
+
+(* Schemas of FROM sources and of common table expressions. *)
+
+let rec resolve_source env (src, alias) =
+  match src with
+  | \`Select select ->
+    let (s, _) = eval_select env select in
+    s, alias
+  | \`Table name -> Tables.get name, alias
+  | \`Nested from -> eval_nested env from
+
+and eval_cte env ctes =
+  List.fold_left (fun env cte ->
+    let schema = infer_schema env cte.stmt in
+    { env with ctes = (cte.name, schema) :: env.ctes })
+    env ctes
+
+and infer_schema env stmt =
+  match stmt with
+  | Select s -> fst (eval_select env s)
+  | Union (a, _) -> infer_schema env a
+  | Values rows -> Schema.of_values rows` },
+    'lib/sql.ml': { lang: 'ml', cursor: 2, text:
+`type source = [ \`Select of select | \`Table of string | \`Nested of nested ]
+
+and stmt =
+  | Select of select
+  | Union of stmt * stmt
+  | Values of expr list list
+
+type cte = { name : string; stmt : stmt }` },
+    'src/gen_caml.ml': { lang: 'ml', cursor: 4, text:
+`open Printf
+
+let output_schema out schema =
+  let columns = List.sort compare_column schema in
+  List.iter (fun c -> fprintf out "  %s : %s;\\n" c.name (ml_type c)) columns
+
+let generate out stmts =
+  List.iter (fun s -> output_schema out s.schema) stmts` },
+    'test/cte.sql': { lang: 'sql', cursor: 0, text:
+`-- A CTE whose body is a UNION of two selects.
+WITH t AS (SELECT 1 AS n UNION SELECT 2)
+SELECT n FROM t;` },
+  },
+  teaide: {
+    'shell/src/Review.elm': { lang: 'elm', cursor: 11, text:
+`module Review exposing (view)
+
+import Html exposing (Html)
+import Ui.Button
+import Ui.Content
+
+
+view : Model -> Html Msg
+view model =
+    Ui.Content.page
+        [ header model
+        , Ui.Button.primary "Accept" Accept
+        , files model
+        ]` },
+    'shell/src/Chats.elm': { lang: 'elm', cursor: 5, text:
+`module Chats exposing (view)
+
+import Ui.Chat
+
+
+view : Model -> Html Msg
+view model =
+    Ui.Chat.directory (groups model.places)` },
+    'core/agents/places.ml': { lang: 'ml', cursor: 1, text:
+`type checkout = { path : string; branch : string; made_by : origin }
+
+and origin = Person | Teaide_for of string` },
+    'docs/home.md': { lang: 'md', cursor: 2, text:
+`# The home screen and apps
+
+The editor is the classic IDE with less: one file; panels on demand.` },
+  },
+  puppetx: {
+    'manifests/teaide.pp': { lang: 'pp', cursor: 2, text:
+`# TeaIDE on a build host.
+class teaide::host {
+  package { 'opam': ensure => installed }
+  file { '/srv/teaide':
+    ensure => directory,
+    owner  => 'teaide',
+  }
+}` },
+    'README.md': { lang: 'md', cursor: 0, text:
+`# puppetx
+
+Machine configuration as Puppet, tested on OrbStack.` },
+  },
+};
+
+const EDITS = {
+  cte: { chat: 'cte', p: 'sqlgg', c: 'fix-cte', path: 'lib/syntax.ml', at: 22, remove: 1, add: [
+    '  | Union (a, b) ->',
+    '    let sa = infer_schema env a and sb = infer_schema env b in',
+    '    Schema.compound ~op:"UNION" sa sb'] },
+  port: { chat: 'port', p: 'teaide', c: 'port', path: 'shell/src/Review.elm', at: 11, remove: 1, add: [
+    '        , Ui.Button.pair { secondary = ( "Ask for changes", AskChanges ), primary = ( "Accept", Accept ) }'] },
+};
+
+const CHATS = [
+  { id: 'gen', p: null, title: 'Postgres vs SQLite locking', model: 'claude', feed: [
+    { you: 'Does SQLite lock the whole file on write, like Postgres locks rows?' },
+    { say: 'Yes. SQLite takes one write lock for the whole database file, while Postgres locks only the rows it changes. In WAL mode readers keep reading during a write.' }] },
+  { id: 'port', p: 'teaide', c: 'port', title: 'Port the review branch', model: 'openai', feed: [
+    { you: 'Port the review branch onto main.' },
+    { act: 'Read', path: 'shell/src/Review.elm' },
+    { edit: 'port' },
+    { landed: 'port', say: 'The review page now ends with the decision pair, secondary then primary.' }] },
+  { id: 'open', p: 'teaide', c: 'main', title: 'Open puppetx', model: 'openai', feed: [
+    { you: 'open puppetx' },
+    { say: 'puppetx is at ~/Work/puppetx. It is in the list now.' },
+    { act: 'Read', path: 'manifests/teaide.pp', fp: 'puppetx', fc: 'main' }] },
+  { id: 'cte', p: 'sqlgg', c: 'fix-cte', title: 'Fix CTE with UNION', model: 'claude', feed: [
+    { you: 'WITH t AS (SELECT 1 UNION SELECT 2) fails with "no schema". Fix it.' },
+    { say: 'The schema of a CTE comes from the first branch of the UNION only, so the second branch is never checked.' },
+    { act: 'Read', path: 'lib/syntax.ml' },
+    { act: 'Read', path: 'test/cte.sql' },
+    { edit: 'cte' },
+    { landed: 'cte', say: 'infer_schema now combines both branches. Shall I run the CTE tests?' }] },
+  { id: 'slow', p: 'sqlgg', c: 'master', title: 'Why is codegen slow on big schemas?', model: 'openai', feed: [
+    { you: 'Why is codegen slow on big schemas?' },
+    { act: 'Read', path: 'src/gen_caml.ml' },
+    { say: 'Most of the time goes to output_schema, which sorts the columns again for every statement.' }] },
+];
+const chatById = (id) => CHATS.find((ch) => ch.id === id);
+
+const RECENT = [
+  { p: 'sqlgg', c: 'fix-cte', path: 'lib/syntax.ml', when: '5 min ago' },
+  { p: 'teaide', c: 'port', path: 'shell/src/Review.elm', when: '1 h ago' },
+  { p: 'puppetx', c: 'main', path: 'manifests/teaide.pp', when: 'Yesterday' },
+  { p: 'teaide', c: 'main', path: 'shell/src/Chats.elm', when: 'Yesterday' },
+  { p: 'sqlgg', c: 'master', path: 'src/gen_caml.ml', when: '2 days ago' },
+];
+
+const VARIANTS = {
+  a: { name: 'A · Follows the chat', text: '<b>A · Follows the chat.</b> The editor never asks where it is: it shows the checkout of the chat you came from, so you and the agent always look at the same files. It holds one project at a time, jumps when you switch chats, and after a General chat the dock has nothing to show.' },
+  b: { name: 'B · Files, not workspaces', text: '<b>B · Files, not workspaces.</b> Files are what you edit, so one editor holds files from any project side by side and needs no current workspace; a label names the project only when two could be confused. The terminal, problems and the tree follow the active tab, and a long row of tabs needs pruning.' },
+  c: { name: 'C · One per project', text: '<b>C · One per project.</b> Each project keeps its own editor and open file, so switching back restores exactly where you were and the header always says which project you are in. Opening it from the dock costs a choice, and files from two projects never sit side by side.' },
+};
+
+const fresh = () => ({
+  app: 'home', chat: 'cte', lastChat: 'cte', from: null, entry: null,
+  edits: { cte: q.get('edit') === 'landed' ? 'landed' : 'pending', port: q.get('edit') === 'landed' ? 'landed' : 'pending' },
+  showDiff: false, tree: false, bottom: null, dialog: null, query: '', sel: 0, phoneList: false,
+  a: { ctx: null, open: {} },
+  b: { tabs: [], active: -1, say: '' },
+  c: { cur: null, eds: {} },
+});
+const S = Object.assign(fresh(), { v: ['a', 'b', 'c'].includes(q.get('v')) ? q.get('v') : 'b', device: q.get('device') === 'phone' ? 'phone' : 'desktop' });
+const phone = () => S.device === 'phone' || document.getElementById('frame').clientWidth < 720;
+
+const linesOf = (p, c, path) => {
+  const lines = FILES[p][path].text.split('\n');
+  const e = Object.values(EDITS).find((x) => x.p === p && x.c === c && x.path === path);
+  if (!e || S.edits[e.chat] !== 'landed') return { lines, edit: null };
+  const before = lines.slice();
+  lines.splice(e.at, e.remove, ...e.add);
+  return { lines, edit: e, removed: before.slice(e.at, e.at + e.remove) };
+};
+
+const KW = {
+  ml: /^(let|rec|and|in|match|with|fun|function|open|type|of|if|then|else|module|struct|end)$/,
+  elm: /^(module|exposing|import|as|type|alias|case|of|let|in|if|then|else)$/,
+  sql: /^(with|as|select|union|from|where)$/i,
+  pp: /^(class|package|file|ensure|owner|installed|directory)$/,
+  md: /^$/,
+};
+const COMMENT = { ml: '\\(\\*.*?\\*\\)', elm: '--.*$', sql: '--.*$', pp: '#.*$', md: '^#.*$' };
+const hl = (line, lang) => {
+  const re = new RegExp(`(${COMMENT[lang]})|("(?:[^"\\\\]|\\\\.)*"|'[^']*')|(\\b\\d+\\b)|(\`?[A-Za-z_][\\w']*)`, 'g');
+  let out = '', last = 0, m;
+  while ((m = re.exec(line))) {
+    out += esc(line.slice(last, m.index));
+    const [tok, com, str, num, word] = m;
+    if (com) out += `<span class="${lang === 'md' ? 'h' : 'c'}">${esc(tok)}</span>`;
+    else if (str) out += `<span class="s">${esc(tok)}</span>`;
+    else if (num) out += `<span class="n">${esc(tok)}</span>`;
+    else if (word && KW[lang].test(word)) out += `<span class="k">${esc(tok)}</span>`;
+    else if (word && /^`?[A-Z]/.test(word) && lang !== 'sql' && lang !== 'md') out += `<span class="t">${esc(tok)}</span>`;
+    else out += esc(tok);
+    last = m.index + tok.length;
+    if (tok.length === 0) re.lastIndex++;
+  }
+  return out + esc(line.slice(last));
+};
+
+/* State changes. */
+const ensureTab = (p, c, path) => {
+  const i = S.b.tabs.findIndex((t) => t.p === p && t.c === c && t.path === path);
+  if (i >= 0) { S.b.active = i; return; }
+  S.b.tabs.push({ p, c, path });
+  S.b.active = S.b.tabs.length - 1;
+};
+const openFile = (p, c, path) => {
+  if (S.v === 'a') { S.a.ctx = { p, c }; S.a.open[keyOf(p, c)] = path; }
+  if (S.v === 'b') ensureTab(p, c, path);
+  if (S.v === 'c') { S.c.cur = p; S.c.eds[p] = { c, path }; }
+  S.showDiff = false;
+};
+const openFromChat = (chatId, p, c, path) => {
+  S.from = chatId; S.lastChat = chatId; S.app = 'editor'; S.dialog = null;
+  S.entry = { kind: 'chat', chatId, p, c, path };
+  openFile(p, c, path);
+};
+const lastCtx = () => {
+  const ch = chatById(S.lastChat);
+  return ch.p ? { p: ch.p, c: ch.c } : null;
+};
+const openFromDock = () => {
+  S.from = null; S.app = 'editor'; S.dialog = null; S.entry = { kind: 'dock' };
+  if (S.v === 'a') S.a.ctx = lastCtx();
+  if (S.v === 'c') { S.dialog = 'chooser'; S.sel = Math.max(0, ORDER.indexOf((lastCtx() || { p: 'sqlgg' }).p)); }
+};
+const replayEntry = () => {
+  if (S.app !== 'editor' || !S.entry) return;
+  if (S.entry.kind === 'dock') openFromDock();
+  else openFromChat(S.entry.chatId, S.entry.p, S.entry.c, S.entry.path);
+};
+const current = () => {
+  if (S.v === 'a') return S.a.ctx && S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] ? { ...S.a.ctx, path: S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] } : null;
+  if (S.v === 'b') return S.b.tabs[S.b.active] || null;
+  const ed = S.c.cur && S.c.eds[S.c.cur];
+  return ed && ed.path ? { p: S.c.cur, c: ed.c, path: ed.path } : null;
+};
+const context = () => {
+  if (S.v === 'a') return S.a.ctx;
+  if (S.v === 'b') return current();
+  return S.c.cur ? { p: S.c.cur, c: S.c.eds[S.c.cur].c } : null;
+};
+const closeFile = () => {
+  if (S.v === 'a' && S.a.ctx) S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] = null;
+  if (S.v === 'b' && S.b.active >= 0) closeTab(S.b.active);
+  if (S.v === 'c' && S.c.cur) S.c.eds[S.c.cur].path = null;
+};
+const closeTab = (i) => {
+  S.b.tabs.splice(i, 1);
+  S.b.active = Math.min(S.b.active >= i && S.b.active > 0 ? S.b.active - 1 : S.b.active, S.b.tabs.length - 1);
+};
+const editFor = (f) => f && Object.values(EDITS).find((e) => e.p === f.p && e.c === f.c && e.path === f.path);
+const timers = {};
+const schedule = () => {
+  const e = S.app === 'editor' && editFor(current());
+  if (!e || S.edits[e.chat] !== 'pending' || timers[e.chat]) return;
+  timers[e.chat] = setTimeout(() => { S.edits[e.chat] = 'landed'; delete timers[e.chat]; render(); }, 2500);
+};
+const checkoutForProject = (p) => {
+  if (S.c.eds[p]) return S.c.eds[p].c;
+  const ch = chatById(S.lastChat);
+  return ch.p === p ? ch.c : firstCheckout(p);
+};
+const chooseProject = (p) => {
+  S.c.cur = p;
+  S.c.eds[p] = S.c.eds[p] || { c: checkoutForProject(p), path: null };
+  S.dialog = null;
+};
+
+/* Candidates for quick open and the say field. */
+const candidates = () => {
+  const ctx = context();
+  if (S.v === 'a') return ctx ? Object.keys(FILES[ctx.p]).map((path) => ({ ...ctx, path })) : [];
+  if (S.v === 'c') return S.c.cur ? Object.keys(FILES[S.c.cur]).map((path) => ({ p: S.c.cur, c: S.c.eds[S.c.cur].c, path })) : [];
+  return ORDER.flatMap((p) => {
+    const tab = S.b.tabs.find((t) => t.p === p);
+    const c = tab ? tab.c : (RECENT.find((r) => r.p === p) || { c: firstCheckout(p) }).c;
+    return Object.keys(FILES[p]).map((path) => ({ p, c, path }));
+  });
+};
+const match = (list, raw) => {
+  const text = raw.trim().toLowerCase().replace(/^open\s+/, '');
+  if (!text) return list;
+  const sub = (hay) => { let i = 0; for (const ch of hay) if (ch === text[i]) i++; return i === text.length; };
+  const score = (f) => baseName(f.path).toLowerCase().startsWith(text) ? 0 : f.path.toLowerCase().includes(text) ? 1 : f.p.startsWith(text) ? 2 : sub(f.path.toLowerCase()) ? 3 : 9;
+  return list.map((f) => [score(f), f]).filter(([s]) => s < 9).sort((x, y) => x[0] - y[0]).map(([, f]) => f);
+};
+const COMMANDS = () => [
+  { id: 'quick', label: 'Go to file…', key: '⌘P' },
+  { id: 'tree', label: S.tree ? 'Hide files' : 'Show files', key: '⌘⇧E', words: 'tree files folder' },
+  { id: 'problems', label: S.bottom === 'problems' ? 'Hide problems' : 'Show problems', key: '⌘⇧M', words: 'errors warnings' },
+  { id: 'terminal', label: S.bottom === 'terminal' ? 'Hide terminal' : 'Open terminal', key: '⌃`', words: 'shell console' },
+  ...(S.v === 'c' ? [{ id: 'switcher', label: 'Switch project…', key: '', words: 'teaide sqlgg puppetx' }] : []),
+].filter((cmd) => { const t = S.query.trim().toLowerCase(); return !t || `${cmd.label} ${cmd.words || ''}`.toLowerCase().includes(t); });
+
+/* Rendering: the strip. */
+const renderStrip = () => {
+  const f = current();
+  const e = S.app === 'editor' && editFor(f);
+  const canEdit = e && S.edits[e.chat] === 'pending';
+  return `<div class="strip">
+    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">Draft, awaiting maintainer</span><span class="grow"></span>
+      <div class="switch" role="group" aria-label="Width">
+        <button data-act="device" data-arg="desktop" aria-pressed="${S.device === 'desktop'}">1440</button>
+        <button data-act="device" data-arg="phone" aria-pressed="${S.device === 'phone'}">390</button></div></div>
+    <div class="switch variants" role="group" aria-label="Answer">
+      ${['a', 'b', 'c'].map((v) => `<button data-act="variant" data-arg="${v}" aria-pressed="${S.v === v}">${VARIANTS[v].name}${v === 'b' ? ' <span class="tag rec">Recommended</span>' : ''}</button>`).join('')}</div>
+    <div class="trade">${['a', 'b', 'c'].map((v) => `<p class="${S.v === v ? 'on' : ''}">${VARIANTS[v].text}</p>`).join('')}</div>
+    <div class="try"><span>Try</span>
+      <button data-act="go-home">Home</button>
+      <button data-act="dock">Editor from the dock</button>
+      <button data-act="from" data-arg="cte">syntax.ml from the sqlgg chat</button>
+      <button data-act="from" data-arg="port">Review.elm from the teaide chat</button>
+      <button data-act="from" data-arg="open">teaide.pp from a teaide chat</button>
+      <button data-act="general">Last chat in General, then the dock</button>
+      <button data-act="land" ${canEdit ? '' : 'disabled'}>The agent edits the open file</button>
+      <button data-act="reset">Reset</button></div>
+  </div>`;
+};
+
+/* Rendering: the app bar. */
+const appBar = (title) => {
+  const ph = phone();
+  const back = S.from && S.app === 'editor'
+    ? `<button class="gb" data-act="back" aria-label="Back to chat">${icon('back')}${ph ? 'Chat' : 'Back to chat'}</button>` : '';
+  const left = ph
+    ? (back || (S.app === 'home' ? '' : `<button class="gb" data-act="go-home" aria-label="Home">${icon('home')}Home</button>`))
+    : `${back}<button class="gb" data-act="go-home">${icon('home')}Home</button><button class="gb" aria-label="Switch apps">${icon('switcher')}<span class="key">⌥Tab</span></button>`;
+  const right = S.app === 'editor'
+    ? `<button class="gb" data-act="commands" aria-label="Commands" aria-keyshortcuts="Meta+K">${icon('command')}${ph ? '' : 'Commands <span class="key">⌘K</span>'}</button>` : '';
+  return `<header class="appbar"><div class="side">${left}</div>${title}<div class="side end">${right}</div></header>`;
+};
+
+const editorTitle = () => {
+  if (S.v === 'a') {
+    const ctx = S.a.ctx;
+    return `<div class="title ${inkOf(ctx && ctx.p)}"><strong>Editor</strong>${ctx ? `<span class="ctx">${ctxLabel(ctx.p, ctx.c)}</span>` : ''}</div>`;
+  }
+  if (S.v === 'b') return `<div class="title"><strong>Editor</strong></div>`;
+  const ctx = context();
+  return ctx
+    ? `<div class="title ${inkOf(ctx.p)}"><button class="picker" data-act="switcher" aria-haspopup="menu" aria-label="Project: ${esc(ctxText(ctx.p, ctx.c))}. Switch project"><span class="ctx-ink">${ctxGlyph(ctx.p, ctx.c)}<span>${esc(ctx.p)}</span></span><span class="branch">${esc(branchOf(ctx.p, ctx.c))}</span>${SVG.down}</button></div>`
+    : `<div class="title"><strong>Editor</strong></div>`;
+};
+
+/* Rendering: Home and Chats inside the frame. */
+const renderHome = () => `<div class="app">${appBar('<div class="title"><strong>Home</strong></div>')}
+  <div class="home"><div class="prompt">Tell an agent what to do…</div>
+    ${S.homeNote ? `<p class="home-note">${esc(S.homeNote)}</p>` : ''}
+    <nav class="dock" aria-label="Dock">
+      <button class="tile" data-act="chats">${'<i>' + icon('chat') + '</i>'}<b>Chats</b></button>
+      <button class="tile" data-act="dock">${'<i>' + icon('editor') + '</i>'}<b>Editor</b></button>
+      <button class="tile" disabled>${'<i>' + icon('review') + '</i>'}<b>Review</b></button>
+      <button class="tile" disabled>${'<i>' + icon('terminal') + '</i>'}<b>Terminal</b></button>
+      ${phone() ? '' : `<button class="tile" disabled>${'<i>' + icon('store') + '</i>'}<b>Store</b></button>`}
+    </nav></div></div>`;
+
+const renderFeedItem = (ch, it) => {
+  if (it.you) return `<p class="you">${esc(it.you)}</p>`;
+  if (it.landed) return S.edits[it.landed] === 'landed' ? `<p class="say">${esc(it.say)}</p>` : '';
+  if (it.say) return `<p class="say">${esc(it.say)}</p>`;
+  const openBtn = (p, c, path) => `<button class="open" data-act="open-chat-file" data-chat="${ch.id}" data-p="${p}" data-c="${c}" data-path="${esc(path)}">${icon('editor')}Open in Editor</button>`;
+  if (it.act) {
+    const p = it.fp || ch.p, c = it.fc || ch.c;
+    return `<div class="act"><span><span class="verb">${it.act}</span> ${esc(it.path)}${it.fp ? ` <span class="quiet">in ${esc(it.fp)}</span>` : ''}</span>${openBtn(p, c, it.path)}</div>`;
+  }
+  if (it.edit) {
+    const e = EDITS[it.edit];
+    return S.edits[it.edit] === 'landed'
+      ? `<div class="act"><span><span class="verb">Edited</span> ${esc(e.path)} <span class="plus">+${e.add.length}</span> <span class="minus">−${e.remove}</span></span>${openBtn(e.p, e.c, e.path)}</div>`
+      : `<p class="live-line"><span class="spin" aria-hidden="true"></span>Editing ${esc(e.path)}…</p>`;
+  }
+  return '';
+};
+const renderChats = () => {
+  const ph = phone();
+  const ch = chatById(S.chat);
+  const row = (c) => {
+    const e = Object.values(EDITS).find((x) => x.chat === c.id);
+    const working = e && S.edits[e.chat] === 'pending';
+    return `<button class="chat-row ${c.id === S.chat && !ph ? 'on' : ''}" data-act="pick-chat" data-arg="${c.id}">${model(c.model)}<span class="txt"><span>${esc(c.title)}</span><span class="where">${c.p ? esc(ctxText(c.p, c.c)) : 'General'}${working ? ' · <span class="live">working</span>' : ''}</span></span></button>`;
+  };
+  const group = (p) => {
+    const list = CHATS.filter((c) => c.p === p);
+    const head = p
+      ? `<div class="proj-head ${inkOf(p)}">${icon('folder')}<b>${p}</b><span class="path">${esc(PROJECTS[p].path)}</span></div>`
+      : `<div class="proj-head ink-gray">${icon('chat')}<b>General</b><span class="path">no project</span></div>`;
+    return `<div class="proj">${head}${list.map(row).join('') || '<p class="none">No chats yet</p>'}</div>`;
+  };
+  const side = `<nav class="side-list" aria-label="Projects and chats"><h2>Chats</h2>${[null, ...ORDER].map(group).join('')}</nav>`;
+  const conv = `<main class="conv"><div class="conv-head ${inkOf(ch.p)}">${ph ? `<button class="gb" data-act="chat-list" style="margin-left:-10px">${icon('back')}All chats</button>` : ''}<h2>${esc(ch.title)}</h2><p>${ch.p ? ctxLabel(ch.p, ch.c) : `${icon('chat')}<span>General</span>`}</p></div>
+    <div class="feed"><div class="col">${ch.feed.map((it) => renderFeedItem(ch, it)).join('')}</div></div>
+    <div class="compose"><div class="col"><div class="box"><span>Message ${esc(ch.p || 'General')}…</span><button class="send" aria-label="Send" tabindex="-1">${icon('send')}</button></div></div></div></main>`;
+  const body = ph ? (S.phoneList ? side : conv) : side + conv;
+  return `<div class="app">${appBar('<div class="title"><strong>Chats</strong></div>')}<div class="chats">${body}</div></div>`;
+};
+
+/* Rendering: the editor. */
+const tabWhere = (t) => {
+  const many = new Set(S.b.tabs.map((x) => x.p)).size > 1;
+  const twin = S.b.tabs.some((x) => x.p === t.p && x.c !== t.c);
+  if (!many && !twin) return '';
+  const text = [many ? t.p : null, twin ? branchOf(t.p, t.c) : null].filter(Boolean).join(' · ');
+  return `<span class="where ${inkOf(t.p)}">${text}</span>`;
+};
+const renderTabs = () => S.v !== 'b' || !S.b.tabs.length ? '' : `<div class="tabs" role="tablist" aria-label="Open files">${S.b.tabs.map((t, i) => {
+  const e = editFor(t);
+  const unseen = e && S.edits[e.chat] === 'landed' && i !== S.b.active && !S.seen?.[e.chat];
+  return `<div class="tab ${i === S.b.active ? 'on' : ''}" role="tab" aria-selected="${i === S.b.active}" tabindex="0" data-act="tab" data-arg="${i}">${unseen ? '<span class="dot" aria-label="Changed by an agent"></span>' : SVG.doc}<span class="name">${esc(baseName(t.path))}</span>${tabWhere(t)}<span class="x" role="button" aria-label="Close ${esc(baseName(t.path))}" data-act="close-tab" data-arg="${i}">${icon('close')}</span></div>`;
+}).join('')}</div>`;
+
+const renderFileBar = (f) => {
+  const ph = phone();
+  const where = S.v === 'b' && f && (new Set(S.b.tabs.map((x) => x.p)).size > 1)
+    ? `<span class="where ${inkOf(f.p)}">${ctxLabel(f.p, f.c)}</span>` : '';
+  const crumb = f
+    ? `<span class="crumb"><span class="path"><span class="dir">${esc(dirName(f.path))}</span><b>${esc(baseName(f.path))}</b></span>${ph ? '' : where}</span>`
+    : '<span class="crumb"></span>';
+  return `<nav class="fbar" aria-label="File">
+    <button class="sq" data-act="tree" aria-pressed="${!!S.tree}" aria-keyshortcuts="Meta+Shift+E">${icon('folder')}Files</button>
+    ${crumb}
+    <button class="sq icon" data-act="quick" aria-label="Go to file, ⌘P">${SVG.search}</button>
+    ${context() ? `<button class="sq icon" data-act="problems" aria-pressed="${S.bottom === 'problems'}" aria-label="Problems, ⌘⇧M">${SVG.warn}</button>
+    <button class="sq icon" data-act="terminal" aria-pressed="${S.bottom === 'terminal'}" aria-label="Terminal, ⌃\`">${icon('terminal')}</button>` : ''}
+    ${f ? (ph ? `<button class="sq icon" data-act="close-file" aria-label="Close file">${icon('close')}</button>` : `<span class="sep"></span><button class="sq" data-act="close-file">Close file</button>`) : ''}
+  </nav>`;
+};
+
+const renderCode = (f) => {
+  const { lines, edit, removed } = linesOf(f.p, f.c, f.path);
+  const file = FILES[f.p][f.path];
+  const lens = (e) => {
+    const ch = chatById(e.chat);
+    const agent = MODELS[ch.model];
+    return `<div class="lens"><span></span><span></span><div><span class="ai" aria-label="AI">AI</span><span class="who">${model(ch.model).replace('class="model"', 'class=""')}${esc(agent)} edited ${e.add.length === 1 ? 'this line' : `${e.add.length} lines`}</span><span class="dot-sep"></span><button data-act="back-to" data-arg="${ch.id}">${esc(ch.title)}</button><span class="dot-sep"></span><span>just now</span><span class="dot-sep"></span><button data-act="diff" aria-pressed="${S.showDiff}">${S.showDiff ? 'Hide change' : 'Show change'}</button></div></div>`;
+  };
+  let out = '';
+  lines.forEach((text, i) => {
+    const inEdit = edit && i >= edit.at && i < edit.at + edit.add.length;
+    if (edit && i === edit.at) {
+      out += lens(edit);
+      if (S.showDiff) removed.forEach((r) => { out += `<div class="ln removed"><span class="no"></span><span class="bar"></span><code>${hl(r, file.lang)}</code></div>`; });
+    }
+    const cur = i === file.cursor;
+    out += `<div class="ln ${cur ? 'cur' : ''} ${inEdit ? (S.showDiff ? 'added-show' : 'changed') : ''}"><span class="no">${i + 1}</span><span class="bar"></span><code>${hl(text, file.lang)}${cur ? '<span class="caret" aria-hidden="true"></span>' : ''}</code></div>`;
+  });
+  return `<div class="code" role="textbox" aria-multiline="true" aria-label="${esc(f.path)}" tabindex="0">${out}</div>`;
+};
+
+const fileRow = (f, opts = {}) => `<button class="frow ${opts.sel ? 'sel' : ''}" data-act="open" data-p="${f.p}" data-c="${f.c}" data-path="${esc(f.path)}" ${opts.dlg ? 'data-dlg="1"' : ''}>${SVG.doc}<span class="nm"><span>${esc(baseName(f.path))}</span><span class="dir">${esc(dirName(f.path))}</span></span><span class="meta">${opts.where ? `<span class="where ${inkOf(f.p)}">${ctxLabel(f.p, f.c)}</span>` : ''}${f.when ? `<span class="when">${esc(f.when)}</span>` : ''}</span></button>`;
+
+const renderEmpty = () => {
+  if (S.v === 'b') {
+    const results = S.b.say.trim() ? match(candidates(), S.b.say).slice(0, 8) : RECENT;
+    return `<div class="start"><div class="start-col">
+      <div class="field"><label for="say">Open a file</label><input id="say" data-input="say" placeholder="Say a file or project…" value="${esc(S.b.say)}" autocomplete="off"><span class="helper">${phone() ? 'Searches teaide, sqlgg and puppetx.' : '⌘P searches teaide, sqlgg and puppetx from any file.'}</span></div>
+      <h2>${S.b.say.trim() ? 'Matches' : 'Recent files'}</h2>
+      <div class="files">${results.map((f) => fileRow(f, { where: true })).join('') || '<p class="quiet">No file or project by that name.</p>'}</div>
+    </div></div>`;
+  }
+  if (S.v === 'a') {
+    const ctx = S.a.ctx;
+    if (!ctx) {
+      const prev = CHATS.find((ch) => ch.id === 'cte');
+      return `<div class="start"><div class="start-col">
+        <div class="note"><p>The last chat, “${esc(chatById(S.lastChat).title)}”, is in General, which has no files.</p></div>
+        <p>The editor follows the chat you were in. Open a chat in a project, or go back to the one before.</p>
+        <button class="ghost-link" data-act="from-dock-prev">Open ${esc(ctxText(prev.p, prev.c))}, from “${esc(prev.title)}”</button>
+      </div></div>`;
+    }
+    return `<div class="start"><div class="start-col"><h2>Nothing open in ${esc(ctxText(ctx.p, ctx.c))}</h2>
+      <div class="files">${candidates().map((f) => fileRow(f)).join('')}</div></div></div>`;
+  }
+  if (!S.c.cur) return '<div class="start"></div>';
+  return `<div class="start"><div class="start-col"><h2>Nothing open in ${esc(S.c.cur)}’s editor</h2>
+    <div class="files">${candidates().map((f) => fileRow(f)).join('')}</div></div></div>`;
+};
+
+const renderTree = () => {
+  if (!S.tree) return '';
+  const f = current();
+  const sections = S.v === 'b'
+    ? (S.b.tabs.length ? [...new Map(S.b.tabs.map((t) => [keyOf(t.p, t.c), { p: t.p, c: t.c }])).values()] : ORDER.map((p) => ({ p, c: firstCheckout(p) })))
+    : (context() ? [context()] : []);
+  const body = sections.map((s) => {
+    const dirs = {};
+    Object.keys(FILES[s.p]).forEach((path) => { (dirs[dirName(path)] = dirs[dirName(path)] || []).push(path); });
+    const head = sections.length > 1 || S.v === 'b' ? `<div class="tree-sec ${inkOf(s.p)}">${ctxGlyph(s.p, s.c)}<b>${s.p}</b><span>${esc(branchOf(s.p, s.c))}</span></div>` : '';
+    return head + Object.entries(dirs).map(([dir, paths]) => (dir ? `<div class="trow dir">${icon('folder')}${esc(dir.slice(0, -1))}</div>` : '') + paths.map((path) => {
+      const on = f && f.p === s.p && f.c === s.c && f.path === path;
+      return `<button class="trow file ${on ? 'on' : ''}" ${dir ? '' : 'style="padding-left:16px"'} data-act="open" data-p="${s.p}" data-c="${s.c}" data-path="${esc(path)}" data-tree="1">${SVG.doc}${esc(baseName(path))}</button>`;
+    }).join('')).join('');
+  }).join('') || '<p class="quiet" style="padding:8px 16px">No project here yet.</p>';
+  const ctx = context();
+  const label = S.v === 'b' ? '' : (ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}</span>` : '');
+  return `<aside class="tree" aria-label="Files"><div class="panel-head"><h2>Files</h2>${label || '<span class="ctxl"></span>'}<button class="sq icon" data-act="tree" aria-label="Hide files">${icon('close')}</button></div><div class="tree-body">${body}</div></aside>`;
+};
+
+const renderBottom = () => {
+  if (!S.bottom) return '';
+  const ctx = context();
+  const label = ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}${S.v === 'b' ? '<span class="quiet">&nbsp;· the open file’s checkout</span>' : ''}</span>` : '<span class="ctxl"></span>';
+  const close = `<button class="sq icon" data-act="${S.bottom}" aria-label="Hide ${S.bottom}">${icon('close')}</button>`;
+  if (S.bottom === 'terminal') {
+    const where = ctx ? PROJECTS[ctx.p].checkouts[ctx.c] : null;
+    return `<section class="bottom" aria-label="Terminal"><div class="panel-head"><h2>Terminal</h2>${label}${close}</div><div class="bottom-body term">${where ? `${esc(where.path)} <b>(${esc(where.branch)})</b> $ <span class="caret" style="display:inline-block;width:8px;height:16px;background:var(--sec);vertical-align:-3px"></span>` : 'No checkout: General has no files. Open a file first.'}</div></section>`;
+  }
+  let probs = '<p class="quiet">No problems.</p>';
+  if (ctx && ctx.p === 'sqlgg' && ctx.c === 'fix-cte' && S.edits.cte === 'pending') probs = `<div class="prob">${SVG.errorFilled}<span class="msg"><span>Error: no schema for t (UNION)</span><span class="loc">test/cte.sql:2</span></span></div>`;
+  if (ctx && ctx.p === 'teaide' && ctx.c === 'port') probs = `<div class="prob">${SVG.warnFilled}<span class="msg"><span>Warning: unused import Ui.Content</span><span class="loc">shell/src/Review.elm:5</span></span></div>`;
+  return `<section class="bottom" aria-label="Problems"><div class="panel-head"><h2>Problems</h2>${label}${close}</div><div class="bottom-body">${probs}</div></section>`;
+};
+
+const renderDialog = () => {
+  if (!S.dialog) return '';
+  const scrim = '<div class="scrim" data-act="dismiss"></div>';
+  if (S.dialog === 'quick') {
+    const said = S.query.trim().toLowerCase().replace(/^open\s+/, '');
+    const others = said ? ORDER.filter((p) => p !== (context() || {}).p && p.startsWith(said)) : [];
+    const rows = [
+      ...(S.v === 'b' && !said ? RECENT : match(candidates(), S.query)).slice(0, 8).map((f) => ({ f })),
+      ...(S.v === 'c' ? others.map((p) => ({ p })) : []),
+    ];
+    const sel = Math.min(S.sel, Math.max(0, rows.length - 1));
+    const elsewhere = S.v === 'a' && others.length ? `<p class="empty">${others[0]} is another project. The editor shows it when you open one of its chats.</p>` : '';
+    const hint = S.v === 'a'
+      ? (S.a.ctx ? `Only ${ctxText(S.a.ctx.p, S.a.ctx.c)}. Another project opens from one of its chats.` : 'No checkout to search: the last chat is in General.')
+      : S.v === 'c' ? (S.c.cur ? `Only ${S.c.cur}. Switch project in the header or say “open teaide”.` : '') : 'Searches teaide, sqlgg and puppetx.';
+    return `${scrim}<div class="dlg" role="dialog" aria-label="Go to file"><input id="qo" data-input="query" placeholder="Go to file…" value="${esc(S.query)}" autocomplete="off" aria-label="Go to file">
+      <div class="list">${rows.map((r, i) => r.f
+        ? fileRow(r.f, { where: S.v === 'b', sel: i === sel, dlg: true })
+        : `<button class="frow ${inkOf(r.p)} ${i === sel ? 'sel' : ''}" data-act="choose" data-arg="${r.p}">${icon('folder')}<span class="nm"><span>Switch to ${r.p}’s editor</span></span><span class="meta"></span></button>`).join('') || elsewhere || '<p class="empty">No matching files.</p>'}</div>
+      <p class="hints">↑↓ choose · ↵ open · Esc close · ${esc(hint)}</p></div>`;
+  }
+  if (S.dialog === 'commands') {
+    const list = COMMANDS();
+    const sel = Math.min(S.sel, Math.max(0, list.length - 1));
+    return `${scrim}<div class="dlg" role="dialog" aria-label="Commands"><input id="cmd" data-input="query" placeholder="Say what to show…" value="${esc(S.query)}" autocomplete="off" aria-label="Commands">
+      <div class="list">${list.map((c, i) => `<button class="frow ${i === sel ? 'sel' : ''}" data-act="${c.id}" data-dlg="1"><span></span><span class="nm"><span>${esc(c.label)}</span></span><span class="meta"><span class="keys">${c.key}</span></span></button>`).join('') || '<p class="empty">No matching commands.</p>'}</div>
+      <p class="hints">Words work too: “show the tree”, “terminal”, “errors”.</p></div>`;
+  }
+  const rows = ORDER.map((p, i) => {
+    const ed = S.c.eds[p];
+    const c = checkoutForProject(p);
+    const mark = S.dialog === 'switcher' ? (S.c.cur === p ? 'Current' : '') : ((lastCtx() || {}).p === p ? 'Last used' : '');
+    const sub = ed && ed.path ? `${baseName(ed.path)} open` : 'Nothing open';
+    return `<button class="frow two ${inkOf(p)} ${i === S.sel ? 'sel' : ''}" data-act="choose" data-arg="${p}">${icon(PROJECTS[p].checkouts[c].kind)}<span class="nm"><span>${p} <span class="quiet">· ${esc(branchOf(p, c))}</span><span class="sub">${esc(sub)}</span></span></span><span class="meta">${mark}</span></button>`;
+  }).join('') + `<button class="frow two" disabled>${icon('chat')}<span class="nm"><span>General<span class="sub">No files</span></span></span><span class="meta"></span></button>`;
+  const head = S.dialog === 'chooser' ? '<header><h2>Open the editor for</h2></header>' : (phone() ? '<header><h2>Switch project</h2></header>' : '');
+  return `${S.dialog === 'chooser' && !S.c.cur ? '<div class="scrim"></div>' : scrim}<div class="dlg ${S.dialog === 'switcher' ? 'menu' : ''}" role="${S.dialog === 'switcher' ? 'menu' : 'dialog'}" aria-label="${S.dialog === 'switcher' ? 'Switch project' : 'Open the editor for'}">${head}<div class="list">${rows}</div><p class="hints">↑↓ choose · ↵ open${S.dialog === 'switcher' ? ' · Esc close' : ''}</p></div>`;
+};
+
+const renderEditor = () => {
+  const f = current();
+  const showTree = S.tree;
+  const center = f ? renderCode(f) : renderEmpty();
+  const main = phone()
+    ? `<div class="main" style="grid-template-columns:minmax(0,1fr);position:relative">${center}${showTree ? renderTree() : ''}</div>`
+    : `<div class="main" style="grid-template-columns:${showTree ? '280px ' : ''}minmax(0,1fr)">${showTree ? renderTree() : ''}${center}</div>`;
+  const bar = S.v === 'b' || context() ? renderFileBar(f) : '<div></div>';
+  return `<div class="app">${appBar(editorTitle())}<div class="ed">${renderTabs() || '<div></div>'}${bar}${main}${renderBottom() || '<div></div>'}${renderDialog()}</div></div>`;
+};
+
+/* Render loop. */
+const frame = document.getElementById('frame');
+const strip = document.getElementById('strip');
+const render = () => {
+  const active = document.activeElement;
+  const id = active && active.id;
+  const caret = active && active.selectionStart;
+  frame.className = `frame ${S.device === 'phone' ? 'phone' : ''}`;
+  if (phone()) frame.classList.add('phone');
+  strip.innerHTML = renderStrip();
+  frame.innerHTML = S.app === 'home' ? renderHome() : S.app === 'chats' ? renderChats() : renderEditor();
+  const focus = document.getElementById(S.dialog === 'quick' ? 'qo' : S.dialog === 'commands' ? 'cmd' : id);
+  if (focus && (id === focus.id || S.dialog === 'quick' || S.dialog === 'commands')) {
+    focus.focus();
+    if (focus.setSelectionRange) { const at = id === focus.id && caret != null ? caret : focus.value.length; focus.setSelectionRange(at, at); }
+  }
+  const f = current();
+  const e = editFor(f);
+  if (e && S.edits[e.chat] === 'landed' && S.app === 'editor') { S.seen = S.seen || {}; S.seen[e.chat] = true; }
+  schedule();
+};
+
+const toggleBottom = (name) => { S.bottom = S.bottom === name ? null : name; S.dialog = null; };
+const ACTIONS = {
+  device: (arg) => { S.device = arg; },
+  variant: (arg) => { S.v = arg; S.dialog = null; replayEntry(); },
+  'go-home': () => { S.app = 'home'; S.from = null; S.dialog = null; S.homeNote = ''; },
+  chats: () => { S.app = 'chats'; S.phoneList = true; },
+  'chat-list': () => { S.phoneList = true; },
+  'pick-chat': (arg) => { S.chat = arg; S.lastChat = arg; S.phoneList = false; },
+  dock: () => openFromDock(),
+  from: (arg) => {
+    const ch = chatById(arg);
+    const e = Object.values(EDITS).find((x) => x.chat === arg);
+    const act = ch.feed.find((it) => it.act);
+    if (e) openFromChat(arg, e.p, e.c, e.path);
+    else openFromChat(arg, act.fp || ch.p, act.fc || ch.c, act.path);
+  },
+  general: () => { S.lastChat = 'gen'; S.chat = 'gen'; openFromDock(); },
+  'from-dock-prev': () => { S.lastChat = 'cte'; openFromDock(); },
+  land: () => { const e = editFor(current()); if (e) { clearTimeout(timers[e.chat]); delete timers[e.chat]; S.edits[e.chat] = 'landed'; } },
+  reset: () => { const keep = { v: S.v, device: S.device }; Object.keys(timers).forEach((k) => { clearTimeout(timers[k]); delete timers[k]; }); Object.assign(S, fresh(), keep, { seen: {}, homeNote: '' }); },
+  back: () => { S.app = 'chats'; S.chat = S.from; S.phoneList = false; S.from = null; S.dialog = null; },
+  'back-to': (arg) => { S.app = 'chats'; S.chat = arg; S.phoneList = false; S.from = null; },
+  'open-chat-file': (arg, el) => openFromChat(el.dataset.chat, el.dataset.p, el.dataset.c, el.dataset.path),
+  open: (arg, el) => { openFile(el.dataset.p, el.dataset.c, el.dataset.path); S.dialog = null; S.query = ''; S.b.say = ''; if (phone() && el.dataset.tree) S.tree = false; },
+  tab: (arg) => { S.b.active = Number(arg); S.showDiff = false; },
+  'close-tab': (arg) => closeTab(Number(arg)),
+  'close-file': () => closeFile(),
+  tree: () => { S.tree = !S.tree; S.dialog = null; },
+  problems: () => toggleBottom('problems'),
+  terminal: () => toggleBottom('terminal'),
+  quick: () => { S.dialog = 'quick'; S.query = ''; S.sel = 0; },
+  commands: () => { S.dialog = 'commands'; S.query = ''; S.sel = 0; },
+  switcher: () => { S.dialog = S.dialog === 'switcher' ? null : 'switcher'; S.sel = Math.max(0, ORDER.indexOf(S.c.cur)); },
+  choose: (arg) => chooseProject(arg),
+  dismiss: () => { S.dialog = null; },
+  diff: () => { S.showDiff = !S.showDiff; },
+};
+document.addEventListener('click', (ev) => {
+  const el = ev.target.closest('[data-act]');
+  if (!el || el.disabled) return;
+  ev.stopPropagation();
+  const fn = ACTIONS[el.dataset.act];
+  if (!fn) return;
+  fn(el.dataset.arg, el);
+  render();
+});
+document.addEventListener('input', (ev) => {
+  const which = ev.target.dataset.input;
+  if (which === 'say') S.b.say = ev.target.value;
+  if (which === 'query') { S.query = ev.target.value; S.sel = 0; }
+  if (which) render();
+});
+document.addEventListener('keydown', (ev) => {
+  const mod = ev.metaKey || ev.ctrlKey;
+  if (S.app !== 'editor') return;
+  const k = ev.key.toLowerCase();
+  const run = (name) => { ev.preventDefault(); ACTIONS[name](); render(); };
+  if (mod && !ev.shiftKey && k === 'p') return run('quick');
+  if (mod && !ev.shiftKey && k === 'k') return run('commands');
+  if (mod && ev.shiftKey && k === 'e') return run('tree');
+  if (mod && ev.shiftKey && k === 'm') return run('problems');
+  if (ev.ctrlKey && ev.key === '`') return run('terminal');
+  if (ev.key === 'Escape') {
+    ev.preventDefault();
+    if (S.dialog && !(S.dialog === 'chooser' && !S.c.cur)) S.dialog = null;
+    else if (S.bottom) S.bottom = null;
+    else if (S.tree) S.tree = false;
+    return render();
+  }
+  if (S.dialog && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
+    ev.preventDefault();
+    const n = document.querySelectorAll('.dlg .frow:not(:disabled)').length;
+    S.sel = (S.sel + (ev.key === 'ArrowDown' ? 1 : n - 1)) % Math.max(1, n);
+    return render();
+  }
+  if (ev.key === 'Enter' && (S.dialog || ev.target.id === 'say')) {
+    const pick = S.dialog ? document.querySelector('.dlg .frow.sel') || document.querySelector('.dlg .frow:not(:disabled)') : document.querySelector('.start .frow');
+    if (pick) { ev.preventDefault(); pick.click(); }
+  }
+});
+window.addEventListener('resize', render);
+
+const start = q.get('start');
+if (start === 'chats') { S.app = 'chats'; S.chat = q.get('chat') || 'cte'; }
+if (start === 'dock') openFromDock();
+if (start === 'general') ACTIONS.general();
+if (['cte', 'port', 'open', 'slow'].includes(start)) ACTIONS.from(start);
+if (start === 'multi') { ACTIONS.from('cte'); ACTIONS.from('port'); ACTIONS.from('open'); ACTIONS.from('cte'); }
+if (q.get('panel') === 'tree') S.tree = true;
+if (['terminal', 'problems'].includes(q.get('panel'))) S.bottom = q.get('panel');
+if (q.get('dialog') === 'quick') { ACTIONS.quick(); S.query = q.get('q') || ''; }
+if (q.get('dialog') === 'switcher') ACTIONS.switcher();
+if (q.get('say')) S.b.say = q.get('say');
+if (q.get('diff') === '1') S.showDiff = true;
+render();
+})();
+</script>
+</body>
+</html>
