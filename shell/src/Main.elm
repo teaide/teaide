@@ -1866,6 +1866,14 @@ update msg model =
                         ( Nothing, Phones offer ) ->
                             Phones (Devices.offered event offer)
 
+                        ( Nothing, Reviewing _ ) ->
+                            case ( homeShown model, visibleQueue { model | board = board } ) of
+                                ( Just _, [] ) ->
+                                    Bare
+
+                                _ ->
+                                    model.overlay
+
                         ( Nothing, _ ) ->
                             model.overlay
                 , questions =
@@ -3441,7 +3449,7 @@ update msg model =
             ( { model | pins = pins }, Maybe.withDefault Cmd.none (Maybe.map send command) )
 
         OpenQueue position ->
-            ( { model | overlay = Reviewing position, note = "", queueFilter = External.Everything }, Cmd.none )
+            ( { model | overlay = Reviewing position, note = "", queueFilter = External.Everything, focusing = Maybe.withDefault model.focusing (Maybe.map (\_ -> Just { id = "hs-sheet", frames = 6 }) (homeShown model)) }, Cmd.none )
 
         FilterQueue filter ->
             ( { model | overlay = Reviewing 0, note = "", queueFilter = filter }, Cmd.none )
@@ -9297,6 +9305,9 @@ hotkey keyboard overlay bound =
                     ( Bare, " ", ( Plain, _ ) ) ->
                         plain (Summon "")
 
+                    ( Reviewing _, "escape", ( Plain, _ ) ) ->
+                        unhandled (Bound CloseQueue)
+
                     ( Reviewing _, "j", ( Plain, _ ) ) ->
                         plain Next
 
@@ -9749,7 +9760,7 @@ workbench model =
 
                                 Builtin ->
                                     Nothing
-                            , ( { position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
+                            , ( { frame = Maybe.withDefault Queue.InModal (Maybe.map (\_ -> Queue.InSheet) (homeShown model)), position = position, note = model.note, filter = model.queueFilter, me = model.me, token = model.githubToken }, model.arguments )
                             , model.board
                             )
                         ]

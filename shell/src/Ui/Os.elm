@@ -4,6 +4,7 @@ module Ui.Os exposing
     , Body(..)
     , Behind
     , Card
+    , Caution(..)
     , Cell(..)
     , Held(..)
     , Here(..)
@@ -14,6 +15,7 @@ module Ui.Os exposing
     , Offer
     , Pill(..)
     , Place
+    , Press
     , Rise(..)
     , Room(..)
     , Screen(..)
@@ -22,6 +24,7 @@ module Ui.Os exposing
     , Steered
     , Tile
     , Tone(..)
+    , Weight(..)
     , Where(..)
     , agent
     , agents
@@ -29,6 +32,8 @@ module Ui.Os exposing
     , appBar
     , banner
     , calm
+    , caution
+    , command
     , decision
     , dock
     , dots
@@ -36,6 +41,7 @@ module Ui.Os exposing
     , glyph
     , indicator
     , launcher
+    , lede
     , notice
     , noticed
     , pages
@@ -43,6 +49,7 @@ module Ui.Os exposing
     , prompt
     , root
     , screen
+    , sheet
     , switcher
     , system
     , top
@@ -161,6 +168,28 @@ type Rise
 -}
 type alias Action msg =
     { label : String, onPress : msg }
+
+
+{-| How much a sheet's button weighs, by what it means: the way forward, a plain choice, a quiet one, or one that destroys.
+-}
+type Weight
+    = Lead
+    | Plain
+    | Light
+    | Risky
+
+
+{-| A sheet's button: its weight, its label and what pressing it does.
+-}
+type alias Press msg =
+    { weight : Weight, label : String, onPress : msg }
+
+
+{-| What a sheet's inline mark warns of: something that cannot be undone, or plain information.
+-}
+type Caution
+    = Lasting
+    | Passing
 
 
 {-| A widget offered while editing: its key, its title and what adding it does.
@@ -1046,3 +1075,96 @@ indicator button =
         , Html.Events.on "hold" (Json.Decode.succeed button.onHold)
         ]
         [ Html.span [] [] ]
+
+
+sheet : { label : String, heading : String, close : msg, body : List (Html msg), presses : List (Press msg) } -> Html msg
+sheet shown =
+    let
+        press each =
+            Html.button
+                [ class
+                    (case each.weight of
+                        Lead ->
+                            "hs-primary"
+
+                        Plain ->
+                            "hs-secondary"
+
+                        Light ->
+                            "hs-ghost"
+
+                        Risky ->
+                            "hs-ghost hs-risky"
+                    )
+                , attribute "type" "button"
+                , attribute "data-press" each.label
+                , tapped each.onPress
+                ]
+                [ Html.text each.label ]
+    in
+    Html.div
+        [ class "hs-sheet-layer"
+        , attribute "data-sheet" ""
+        , Html.Events.custom "keydown"
+            (Json.Decode.andThen
+                (\key ->
+                    case key of
+                        "Escape" ->
+                            Json.Decode.succeed { message = shown.close, stopPropagation = True, preventDefault = True }
+
+                        _ ->
+                            Json.Decode.fail key
+                )
+                (Json.Decode.field "key" Json.Decode.string)
+            )
+        ]
+        [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped shown.close ] []
+        , Html.section [ class "hs-sheet", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.heading ]
+            [ Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
+            , Html.p [ class "hs-sheet-label" ] [ word Asking shown.label ]
+            , Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
+            , Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ Html.text "✕" ]
+            , Html.div [ class "hs-sheet-body" ] shown.body
+            , Html.div [ class "hs-sheet-actions" ] (List.map press shown.presses)
+            ]
+        ]
+
+
+caution : Caution -> String -> Html msg
+caution kind said =
+    Html.p
+        [ class
+            (case kind of
+                Lasting ->
+                    "hs-caution hs-caution-lasting"
+
+                Passing ->
+                    "hs-caution hs-caution-passing"
+            )
+        ]
+        [ Html.span [ class "hs-caution-mark", attribute "aria-hidden" "true" ] [], Html.text said ]
+
+
+command : String -> Html msg
+command text =
+    case String.lines (String.trim text) of
+        (_ :: _ :: _) as lines ->
+            Html.div [ class "hs-command-fold" ]
+                [ Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+                , Html.node "details"
+                    [ class "hs-command-more" ]
+                    [ Html.node "summary"
+                        []
+                        [ Html.span [ class "hs-when-shut" ] [ Html.text ("Show all " ++ String.fromInt (List.length lines) ++ " lines") ]
+                        , Html.span [ class "hs-when-open" ] [ Html.text "Show the first line only" ]
+                        ]
+                    ]
+                ]
+
+        _ ->
+            Html.pre [ class "hs-command" ] [ Html.text (String.trim text) ]
+
+
+lede : String -> Html msg
+lede text =
+    Html.p [ class "hs-sheet-lede" ] [ Html.text text ]
