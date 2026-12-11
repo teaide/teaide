@@ -618,7 +618,7 @@ let lookups =
           let scope = Projects.Scope.read ~home:(Some home) ~roots:None in
           let projects = Filename.concat home "Work" in
           let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
-          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "work" url) in
+          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "folder" path @ field "work" url) in
           let foldered words = String.contains words '/' || String.starts_with ~prefix:"~" words in
           let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
           let folder words =
@@ -627,7 +627,10 @@ let lookups =
           in
           let same left right = Option.map Projects.Scope.path left = Option.map Projects.Scope.path right in
           match (tool, Projects.Lookup.read scope ~projects ~tool arguments) with
-          | ("open" | "projects"), Error (Not_a_lookup other) -> other = tool
+          | "projects", Error (Not_a_lookup other) -> other = tool
+          | "open", Ok (Open place) -> same (Option.bind (present path) folder) (Some place)
+          | "open", Error (Missing "folder") -> present path = None
+          | "open", Error (Not_a_folder _ | Outside _) -> Option.bind (present path) folder = None
           | "find_project", Error (Missing "name") -> present name = None
           | "find_project", Error (Not_a_name named) -> present name = Some named && String.contains named '/'
           | "find_project", Error (Not_a_folder words) -> present under = Some words && folder words = None

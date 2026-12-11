@@ -53,6 +53,10 @@ let read scope ~projects ~tool arguments =
       | Some "same" -> Ok (Work Same_work)
       | Some other -> Error (Not_a_work other))
   | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
+  | "open" ->
+      Option.fold (text "host")
+        ~none:(Result.bind (needed "folder") (fun path -> Result.map (fun place -> Open place) (folder path)))
+        ~some:(fun _ -> Error (Not_a_lookup "open"))
   | "clone_project" ->
       Result.bind (needed "url") (fun url ->
           let reached =

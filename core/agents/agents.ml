@@ -643,7 +643,20 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
             (bound text) )
       with
       | `Steered_by_web, Some (Ok (Use tool)) -> Result.fold ~ok:(fun _ -> Lwt.return Device.Agrees) ~error:(fun _ -> asked question) (Capability.reach !standing tool)
-      | `Steered_by_web, (Some (Ok (Request _) | Error _) | None) | `Otherwise, _ -> asked question)
+      | `Steered_by_web, (Some (Ok (Request _) | Error _) | None) -> asked question
+      | `Otherwise, _ -> (
+          match
+            Option.map
+              (fun (bound : Integration.Hub.bound) ->
+                match (bound.answered_by, bound.integration, bound.tool) with
+                | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "ask_person")
+                | `Core, ("capabilities" | "ui" | "os" | "layout" | "code"), _ ->
+                    `Stays_on_this_computer
+                | (`Core | `Server), _, _ -> `May_leave)
+              (bound text)
+          with
+          | Some `Stays_on_this_computer -> Lwt.return Device.Agrees
+          | Some `May_leave | None -> asked question))
   | Plain text -> (
       let served =
         Option.bind (bound text) (fun (bound : Integration.Hub.bound) ->
@@ -3328,10 +3341,26 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Job.Spent _ | Overtime | Exhausted _ -> Protocol.Ask_stopped { cause = Budget_spent }
           | Killed _ -> Ask_stopped { cause = Person_stopped }
         in
-        let instructed =
-          "Read and search the project first; nothing can be changed. If the answer needs what this turn cannot reach, such as \
-           the web, ask the person for it with Capabilities.request. Then reply in plain text, without a program: start with a \
-           direct answer and support it with project observations, citing the files as path:line in Markdown."
+        let placed =
+          Result.fold
+            ~ok:(function
+              | Projects.Project.General _ ->
+                  "This chat is in General, which is no project: its folder holds none of the person's files, so never search it for a \
+                   project or a file the person names."
+              | (Repository _ | Folder _) as project ->
+                  "This chat is in the project " ^ Projects.Project.name project ^ " (" ^ Projects.Project.folder project ^ "). References to this project mean it.")
+            ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
+            (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
+        in
+        let instructed ~acting =
+          "Decide what the message needs, then " ^ acting
+          ^ ". A question, or text to write: read what helps, then give your final reply in plain text: start with a direct answer \
+             and support it with observations, citing files as path:line in Markdown. Projects live anywhere on this computer, never \
+             inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
+             whole home folder) or Node.folders, never grep or Ui. A message that needs anything changed, a command run, or a project \
+             opened or cloned: call Node.startWork and let the work do it; this turn changes nothing itself. A message about the \
+             files of a project TeaIDE lists while this chat is elsewhere: call Node.moveChat. If the answer needs what this turn \
+             cannot reach, such as the web, ask the person for it with Capabilities.request."
         in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
@@ -3340,9 +3369,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               (String.concat "\n\n"
                  (List.filter (fun part -> part <> "") [ recalled ]
                  @ [
-                     ("The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.");
-                     (match recalled with "" -> "Question: " | _ -> "Follow-up, given the conversation above: ") ^ text;
-                     instructed;
+                     placed;
+                     (match recalled with "" -> "Message: " | _ -> "Message, given the conversation above: ") ^ text;
+                     instructed ~acting:"act with programs as usual";
                    ]))
           in
           Result.map_error
@@ -3376,8 +3405,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         (Option.to_list map
                          @ [
                              briefing;
-                             "The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.";
-                             instructed;
+                             placed;
+                             instructed
+                               ~acting:
+                                 "act with TeaIDE's tools, which its MCP server lists by integration and tool (Node.startWork is \
+                                  node__start_work, Capabilities.request is capabilities__request), and read files with your own";
                            ])
                     in
                     progressed "Waiting for the model";
