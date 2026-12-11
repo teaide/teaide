@@ -1,8 +1,10 @@
 // Opening a project by its name: the model looks for it with the Node tools and opens or clones it in this window, and
 // the thread shows each lookup as one line. One match opens; two make the model ask which; a project only on a remote
 // is cloned after the person allows it; with nothing found the model asks in words, and a vague answer ("somewhere in
-// Home") sends it looking again. Words that open a project never file the chat, and there is no folder field. Replay
-// only, a scratch home: every lookup stays inside it and the remote search answers from a stub file.
+// Home") sends it looking again. Words that open a project never file the chat: from New chat it stays in General, whose
+// core runs it with the chat's model, and the model's words are the only confirmation. The replay matches words in any
+// case and order. There is no folder field. Replay only, a scratch home: every lookup stays inside it and the remote
+// search answers from a stub file.
 // Usage: node find-project.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -95,6 +97,7 @@ const replay = join(scratch, "replay.json");
 writeFileSync(replay, JSON.stringify({
   goals: [
     { goal: cases.one, planner: turns(find("Looking for sqlgg.", "sqlgg"), open("Found it.", sqlgg), done("sqlgg is open.")) },
+    { goal: "открой sqlgg проект", planner: turns(find("Ищу sqlgg.", "sqlgg"), open("Нашёл.", sqlgg), done("sqlgg открыт.")) },
     {
       goal: cases.two,
       planner: turns(find("Looking for twin.", "twin"), ask("Two projects are called twin. Which one?", [codeTwin, workTwin]), open("Opening it.", workTwin), done("twin is open.")),
@@ -155,7 +158,9 @@ try {
   };
   const plain = async () => {
     const text = await thread.innerText();
-    assert.doesNotMatch(text, /could not ask the model|Workspace not found|Enter its folder/);
+    assert.doesNotMatch(text, /could not ask the model|Workspace not found|Enter its folder|is open in this window/);
+    assert.equal(await page.locator(".ch-trust").count(), 0);
+    assert.match(await page.locator(".ch-title .ch-workspace").innerText(), /^General/);
     assert.equal(await page.locator('input[placeholder="/path/to/project"]').count(), 0);
     assert.equal(await page.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
     return text;
@@ -167,10 +172,18 @@ try {
   let text = await plain();
   assert.match(text, /Searched .* for sqlgg — found .*Work\/sqlgg/);
   assert.match(text, /Opened sqlgg/);
-  assert.match(await thread.locator("[data-opened]").innerText(), /sqlgg is open in this window/);
+  assert.match(text, /sqlgg is open\./);
   await page.locator(".ch-list section h2 strong").filter({ hasText: /^sqlgg$/ }).waitFor({ timeout: 20000 });
+  await page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: /^General$/ }) }).locator("[data-chat]").filter({ hasText: cases.one }).waitFor();
   await shoot("one");
-  console.log("One match: the search line, then sqlgg opens in this window.");
+  console.log("One match: the search line, then sqlgg opens in this window; the chat stays in General and the model's words are the only confirmation.");
+
+  for (const words of ["Открой проект sqlgg", "sqlgg проект открой"]) {
+    await start(words);
+    await thread.getByText("sqlgg открыт.", { exact: true }).waitFor({ timeout: 30000 });
+    await plain();
+  }
+  console.log("The replay finds a recording whatever the case and the order of the words.");
 
   await start(cases.two);
   await decision.waitFor({ timeout: 30000 });
@@ -207,7 +220,7 @@ try {
   await message.fill("never mind");
   await message.press("Enter");
   await thread.getByText("Nothing opened.", { exact: true }).waitFor({ timeout: 30000 });
-  await plain();
+  assert.match(await plain(), new RegExp(nowhere.replace(/[.?]/g, "\\$&")));
   console.log("Nothing anywhere: the model asks in words and the composer answers it.");
 
   await start(cases.vague);
@@ -218,19 +231,21 @@ try {
   await thread.locator("[data-opened]").waitFor({ timeout: 30000 });
   text = await plain();
   assert.match(text, /примерно где-то в Home/);
+  assert.match(text, /Where is it\?/);
   assert.match(text, /Searched .*Home for hidden — found .*Home\/old\/clients\/2019\/hidden/);
   assert.match(text, /Opened hidden/);
   await shoot("vague");
   console.log("A vague answer sends the same goal looking again where it points, and the project opens.");
 
-  const events = readFileSync(join(alpha, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
-  assert.equal(events.filter((event) => event.kind === "chat.filed").length, 0);
+  const logged = (folder) => readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+  assert.equal(logged(alpha).filter((event) => event.kind === "chat.filed" || event.kind === "goal.created").length, 0);
+  const events = logged(join(env.TEAIDE_HOME, "launcher"));
   for (const words of Object.values(cases)) assert.ok(events.some((event) => event.kind === "goal.created" && event.payload.text === words));
   const opened = events.filter((event) => event.kind === "workspace.suggested").map((event) => event.payload.direct);
-  assert.deepEqual(opened.sort(), [sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
+  assert.deepEqual(opened.sort(), [sqlgg, sqlgg, sqlgg, workTwin, join(home, "Work", "cloneme"), hidden].sort());
   const reached = events.flatMap((event) => (event.kind === "agent.acted" && event.payload.action.tag === "looked" ? [...event.payload.action.within, ...event.payload.action.found] : []));
   assert.ok(reached.length > 0 && reached.every((path) => path === home || path.startsWith(home + "/")), JSON.stringify(reached));
-  console.log("Words that open a project are never filed, and every lookup stayed inside the scratch home.");
+  console.log("Words that open a project are never filed: New chat keeps them in General, whose core runs them with the chat's model, and every lookup stayed inside the scratch home.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}

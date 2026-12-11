@@ -16,3 +16,4 @@ val read : string -> (t, [> `Filing of refusal ]) result
 val instructions : (string * string) list -> string
 val clone_folder : projects:string -> string -> string
 val projects_folder : unit -> string
+val landing : general:string -> Protocol.filing_decision -> string

@@ -189,15 +189,20 @@ let opening = [ "open"; "открой"; "откройте" ]
 
 let opening_project text =
   let kind = function
+    | word when List.mem word opening -> `Verb
     | "project" | "проект" -> `Project
     | word when Names.distance word "проект" = 1 -> `Project
     | word -> `Name word
   in
-  match said_words text with
-  | [ verb; first; last ] when List.mem verb opening -> (
-      match (kind first, kind last) with
-      | (`Project, `Name name) | (`Name name, `Project) when not (String.contains name '/') -> Some name
-      | _ -> None)
+  match List.map kind (said_words text) with
+  | ( [ `Verb; `Project; `Name name ]
+    | [ `Verb; `Name name; `Project ]
+    | [ `Project; `Verb; `Name name ]
+    | [ `Name name; `Verb; `Project ]
+    | [ `Project; `Name name; `Verb ]
+    | [ `Name name; `Project; `Verb ] )
+    when not (String.contains name '/') ->
+      Some name
   | _ -> None
 
 let reach text = fst (shared (said_words text))

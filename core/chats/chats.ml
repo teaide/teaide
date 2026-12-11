@@ -6,6 +6,7 @@ type said =
   | Acted of Protocol.chat_action
   | Message of { agent : Protocol.agent_id; model_turn : int; text : string }
   | Summary of string  (** What an agent said when it finished. *)
+  | Asked of string  (** A question an agent put to the person, kept once it is answered. *)
   | Failure of string
   | Workspaces of { project : string; choices : Protocol.workspace_choice list; direct : string option }
   | Edited of Protocol.diff_id
@@ -253,7 +254,15 @@ let of_events events threads =
         Option.fold ~none:t
           ~some:(fun (w : waiting) ->
             let answered = unwaited (fun (other : waiting) -> other.decision <> decision) t in
-            Option.fold ~none:answered ~some:(fun within -> said within (Words { text = choice; attachments = [] }) answered) (goal_of w.asker))
+            Option.fold ~none:answered
+              ~some:(fun within ->
+                let kept =
+                  match w.wanted with
+                  | Decision { question; _ } -> goal within (fun g -> { g with items = { at = w.asked; turn = g.turn; said = Asked question } :: g.items }) answered
+                  | Run _ -> answered
+                in
+                said within (Words { text = choice; attachments = [] }) kept)
+              (goal_of w.asker))
           (List.find_opt (fun (w : waiting) -> w.decision = decision) t.waiting)
     | Workspace_suggested { goal; project; choices; direct } -> said goal (Workspaces { project; choices; direct }) t
     | Diff_staged { diff; author = By_agent id; hunks = _ :: _; _ } ->
@@ -403,7 +412,7 @@ let shown t session =
           | Words { text; attachments } -> Some (Protocol.Chat_said { text; attachments = attached attachments })
           | Step _ -> None
           | Acted action -> Some (Chat_acted { action })
-          | Message { text; _ } | Summary text -> Some (Chat_answered { text })
+          | Message { text; _ } | Summary text | Asked text -> Some (Chat_answered { text })
           | Failure reason -> Some (Chat_failed_reply { reason })
           | Workspaces { project; choices; direct } -> Some (Chat_workspaces { project; choices; direct })
           | Edited diff -> Some (Chat_edited { diff })

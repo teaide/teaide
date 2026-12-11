@@ -47,3 +47,8 @@ let projects_folder () =
   Option.value
     ~default:(Filename.concat (Option.value ~default:"/" (Sys.getenv_opt "HOME")) "Work")
     (Option.bind (Sys.getenv_opt "TEAIDE_PROJECTS") (function "" -> None | folder -> Some folder))
+
+let landing ~general (decision : Protocol.filing_decision) =
+  match decision with
+  | Filed_project { folder } | Filed_cloned { folder; _ } -> folder
+  | Filed_general | Filed_unresolved _ | Filing_failed _ -> general

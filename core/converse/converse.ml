@@ -664,6 +664,7 @@ let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
           let from =
             match (Projects.Places.filing places here, by, Projects.Project.of_folder ~general:t.machine.general t.machine.general) with
             | Some Filing_unfiled, Moved_by_model, Ok general -> general
+            | Some Filing_unfiled, Moved_by_person, Ok general when Projects.Project.key general = Projects.Project.key destination -> general
             | (Some (Filing_unfiled | Filing_kept | Filing_arrived _ | Filing_left _) | None), (Moved_by_model | Moved_by_person), (Ok _ | Error (`Project _)) -> t.this
           in
           let arrived : Protocol.chat_filing =
@@ -685,6 +686,12 @@ let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
                           (Attachments.carried ~from:(Attachments.folder ~project:t.project) ~into:(Attachments.folder ~project:(Projects.Project.folder destination)) attachment)))
                   (Ok ())
                   (Option.fold ~none:[] ~some:(fun (message : Projects.Places.message) -> message.attachments) held)
+              in
+              let carried =
+                Result.bind carried (fun () ->
+                    Result.map_error
+                      (fun report -> refused (Places_unwritable { path = Projects.Project.folder destination; report }))
+                      (Model.carry ~from:t.project ~into:(Projects.Project.folder destination) session))
               in
               match (carried, Chat.Store.deliver ~home:(Chat.Home.resolve (Projects.Project.folder destination)) (Chat.Ledger.of_conversation (Chat.Store.ledger t.store) c.id)) with
               | Error problem, _ -> Lwt.return_error problem
@@ -719,23 +726,22 @@ let settled t conversation (place : Protocol.new_chat_place) text =
       let home = Option.value ~default:"/" (Sys.getenv_opt "HOME") in
       if path = "~" then home else if String.starts_with ~prefix:"~/" path then Filename.concat home (String.sub path 2 (String.length path - 2)) else path
     in
-    let general = Lwt.return (Protocol.Filed_general, t.machine.general) in
-    let* decision, folder =
+    let* decision =
       match Model.read ~project:t.project with
-      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) }, t.project)
+      | Error (`Model setup) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_setup_to_json setup) })
       | Ok model -> (
           let* answered =
             Model.turn model ~cue:(Filing { words = text }) ~limit:400 ~system:(Projects.Filing.instructions known) [ ({ role = User; parts = [ Text text ] } : Llm.message) ]
           in
           match Result.bind (Result.map (fun (answer : Model.answer) -> answer.reply.text) answered) Projects.Filing.read with
-          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) }, t.project)
-          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." }, t.project)
-          | Ok General -> general
+          | Error (`Model fault) -> Lwt.return (Protocol.Filing_failed { report = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) })
+          | Error (`Filing _) -> Lwt.return (Protocol.Filing_failed { report = "The model's answer named no place for the chat." })
+          | Ok General -> Lwt.return Protocol.Filed_general
           | Ok (Project named) when not (Filename.is_relative (expanded named)) ->
               Lwt.return
                 (Result.fold
-                   ~ok:(fun project -> (Protocol.Filed_project { folder = Projects.Project.folder project }, Projects.Project.folder project))
-                   ~error:(fun (`Project _) -> (Protocol.Filed_unresolved { named; candidates = [] }, t.machine.general))
+                   ~ok:(fun project -> Protocol.Filed_project { folder = Projects.Project.folder project })
+                   ~error:(fun (`Project _) -> Protocol.Filed_unresolved { named; candidates = [] })
                    (Projects.Project.of_folder ~general:t.machine.general (expanded named)))
           | Ok (Project named) -> (
               let* candidates =
@@ -744,26 +750,26 @@ let settled t conversation (place : Protocol.new_chat_place) text =
                 | [] -> Lwt.map (function Ok json -> paths json | Error _ -> []) (node "find_project" [ ("name", `String named) ])
               in
               match List.sort_uniq String.compare candidates with
-              | [ folder ] -> Lwt.return (Protocol.Filed_project { folder }, folder)
-              | candidates -> Lwt.return (Protocol.Filed_unresolved { named; candidates }, t.machine.general))
+              | [ folder ] -> Lwt.return (Protocol.Filed_project { folder })
+              | candidates -> Lwt.return (Protocol.Filed_unresolved { named; candidates }))
           | Ok (Clone url) -> (
               let wanted = Projects.Filing.clone_folder ~projects:(Projects.Filing.projects_folder ()) url in
               let+ cloned = node "clone" [ ("url", `String url); ("folder", `String wanted) ] in
               let opened = Result.to_option (Result.map (fun json -> Yojson.Safe.Util.(member "path" (member "project" json))) cloned) in
               match (opened, Sys.file_exists (Filename.concat wanted ".git")) with
-              | Some (`String folder), _ -> (Protocol.Filed_cloned { url; folder }, folder)
-              | _, true -> (Protocol.Filed_cloned { url; folder = wanted }, wanted)
-              | _, false -> (Protocol.Filing_failed { report = "git could not clone " ^ url }, t.project)))
+              | Some (`String folder), _ -> Protocol.Filed_cloned { url; folder }
+              | _, true -> Protocol.Filed_cloned { url; folder = wanted }
+              | _, false -> Protocol.Filing_failed { report = "git could not clone " ^ url }))
     in
     ignore (Log.append t.log ~session:t.session (Chat_filed { conversation; decision }));
-    Lwt.return folder
+    Lwt.return (Projects.Filing.landing ~general:t.machine.general decision)
   in
   let* into, by =
     match place with
     | New_in_project { folder } -> Lwt.return (folder, Protocol.Moved_by_person)
     | New_unfiled -> (
         match Self.Summoning.opening_project text with
-        | Some _ -> Lwt.return (t.project, Protocol.Moved_by_person)
+        | Some _ -> Lwt.return (t.machine.general, Protocol.Moved_by_person)
         | None -> Lwt.map (fun folder -> (folder, Protocol.Moved_by_model)) (filed ()))
   in
   moved t (Thread_session { conversation }) ~into ~by

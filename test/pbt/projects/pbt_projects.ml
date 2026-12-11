@@ -284,6 +284,23 @@ let unfiled =
     Gen.(oneof_list [ "I think sqlgg."; "```json\n{\"chat\": \"project\"}\n```"; "{\"chat\": \"clone\"}"; "{\"chat\": \"elsewhere\"}"; "```json\n{oops\n```"; "{}" ])
     (fun answer -> match Projects.Filing.read answer with Error (`Filing _) -> true | Ok _ -> false)
 
+let landing =
+  Test.make ~name:"a chat from New chat lands in the project its filing names, and stays in General otherwise, failures included" ~count:(Pbt.count 300)
+    Gen.(
+      pair
+        (oneof_list [ "/home/t/.teaide/launcher"; "/s/General" ])
+        (oneof
+           [
+             pure Protocol.Filed_general;
+             map (fun folder -> Protocol.Filed_project { folder }) (oneof_list [ "/w/sqlgg"; "/w/alpha" ]);
+             map (fun folder -> Protocol.Filed_cloned { url = "https://example.invalid/x.git"; folder }) (oneof_list [ "/w/x"; "/w/y" ]);
+             map (fun named -> Protocol.Filed_unresolved { named; candidates = [ "/a/" ^ named; "/b/" ^ named ] }) (oneof_list [ "twin"; "app" ]);
+             map (fun report -> Protocol.Filing_failed { report }) (oneof_list [ "replay_unmatched"; "setup_missing"; "" ]);
+           ]))
+    (fun (general, decision) ->
+      Projects.Filing.landing ~general decision
+      = match decision with Filed_project { folder } | Filed_cloned { folder; _ } -> folder | Filed_general | Filed_unresolved _ | Filing_failed _ -> general)
+
 let wire =
   let open Gen in
   let checkout =
@@ -640,4 +657,4 @@ let scratch_clone =
           | _, (Ok _ | Error _) -> false))
 
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; landing; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]
