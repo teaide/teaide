@@ -29,8 +29,6 @@ val owner : t -> string -> Ownership.owner
 val held : t -> chat -> message option
 val returnable : t -> chat -> string option
 
-(** What a move of [chat] into the project keyed [into] notes: the message it goes on with there, how it arrived, and
-    that it left. *)
 val moved : chat -> into:string -> Protocol.chat_filing -> message option -> entry list
 val waiting : t -> project:string -> (chat * message) list
 val entry_to_json : entry -> Yojson.Safe.t

@@ -16,8 +16,6 @@ type cue =
 
 val read : project:string -> (t, [> `Model of Protocol.model_setup ]) result
 
-(** Gives [into] the model setup of [from] when it has none of its own: its [model.json], a replay's script by its
-    full path, and a stored API key. *)
 val adopted : from:string -> into:string -> (unit, string) result
 val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of Protocol.model_setup ]) result
 val carry : from:string -> into:string -> Protocol.session_ref -> (unit, string) result

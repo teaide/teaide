@@ -58,7 +58,6 @@ type moving = {
 (** Where a move left the chat: in the project named, or already there. *)
 type moved_chat = Moved_into of string | Already_in of string
 
-(** Where a model's move of its chat goes, and what came of it or why it did not. *)
 val moves : t -> (moving -> (moved_chat, string) result Lwt.t) -> unit
 
 val start :

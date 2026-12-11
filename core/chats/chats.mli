@@ -24,7 +24,6 @@ type told = Told_words of string | Told_acted of Protocol.chat_action | Told_ans
 
 val told : t -> Protocol.conversation_id -> told list
 
-(** The thread a goal belongs to and the folder it opened, when that goal opened a project as a fresh chat's only turn. *)
 val opened : t -> Protocol.goal_id -> (Protocol.conversation_id * string) option
 
 module Delivery : sig

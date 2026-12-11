@@ -24,8 +24,6 @@ type error =
 (** The call of [tool] with these arguments; [projects] is the folder clones go into. *)
 val read : Scope.t -> projects:string -> tool:string -> Yojson.Safe.t -> (t, error) result
 
-(** The folder clones go into: [TEAIDE_PROJECTS], [~/Work] when it is not set. *)
 val projects : unit -> string
 
-(** The new folder in [projects] a repository's clone goes into, named after the repository. *)
 val clone_folder : projects:string -> string -> string
