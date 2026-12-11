@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, copyFileSync, existsSync, readFileSync, writeFileSync, rmdirSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve, dirname } from "node:path";
+import { basename, join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,6 +40,7 @@ if (!existsSync(join(modules, "node_modules/typescript/package.json"))) {
 const project = mkdtempSync(join(tmpdir(), "teaide-home-"));
 rmdirSync(project);
 execFileSync("git", ["clone", "-q", source, project]);
+const newChatHere = () => page.getByRole("button", { name: "New chat in " + basename(project), exact: true }).dispatchEvent("click");
 symlinkSync(join(modules, "node_modules"), join(project, "node_modules"));
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modules\n", { flag: "a" });
 mkdirSync(join(project, "widgets"));
@@ -96,13 +97,6 @@ replay.goals.unshift({
   { reply: navigationProgram(`    Node.openProject { path = "${navigationMissing}" }`) },
   { reply: ["```json", JSON.stringify({ target: "project", no_work: navigationFailed }), "```"] }],
 });
-replay.filings = [
-  "Fix the posts API crash again: the Prisma migration broke it",
-  "make a 2048 widget for the IDE",
-  "Make a widget for the queue scenario",
-  forecastRequest,
-  navigationExample,
-].map((words) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }));
 writeFileSync(titledReplay, JSON.stringify(replay));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: titledReplay }));
 execFileSync("node", [join(root, "demo/agents/threads.mjs"), taxonomyReplay, project], { env: { ...process.env, TEAIDE_NAME: "Owen" } });
@@ -300,7 +294,7 @@ await page.evaluate(() => {
     for (const line of document.querySelectorAll('.ch-thread [data-steps="doing"]')) window.teaideDoing.push(line.textContent);
   }).observe(document.body, { subtree: true, childList: true, characterData: true });
 });
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 await page.locator("textarea.ch-wide").fill("Fix the posts API crash again: the Prisma migration broke it");
 await page.locator("textarea.ch-wide").press("Enter");
 check("a new chat's words to change something start a goal in the chat, which stays picked", await settled(() => !!document.querySelector('.ch-row.ch-on[data-chat]') && /again/.test(document.querySelector(".ch-thread")?.innerText ?? ""), null, 30000));
@@ -319,7 +313,7 @@ await page.locator(".ch-decision .hs-primary").click();
 check("answering in the thread answers the agent: the card goes, the choice stays as the person's words", await settled((said) => !document.querySelector(".ch-thread .ch-decision") && [...document.querySelectorAll(".ch-thread .ch-you")].some((bubble) => bubble.textContent === said), choice, 20000), choice);
 check("the row no longer says it needs you", await settled(() => document.querySelector(".ch-row.ch-on")?.dataset.standing !== "needs you", null, 20000));
 check("the agent's live step showed as one spinner line, with no glyph", await settled(() => window.teaideDoing.some((line) => /^[A-Z]/.test(line) && !/Sending/.test(line)), null, 60000), await page.evaluate(() => [...new Set(window.teaideDoing)].join(" | ")));
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 await page.locator("textarea.ch-wide").fill("make a 2048 widget for the IDE");
 await page.locator("textarea.ch-wide").press("Enter");
 await page.getByText(/Waiting for the model to draft the widget/).waitFor();
@@ -767,7 +761,7 @@ for (const [width, height] of [
 await page.bringToFront();
 await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});
 await page.waitForSelector("[data-chat-new]", { timeout: 10000 });
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 const queueOpening = "Make a widget for the queue scenario";
 await page.locator("textarea.ch-wide").fill(queueOpening);
 await page.locator("textarea.ch-wide").press("Enter");
@@ -794,7 +788,7 @@ check("the queued follow-up gives the maker the original widget request", usedHi
   turn.cue === "widget: " + queuedText && turn.last.includes(queueOpening) && turn.last.includes(queuedText)));
 await page.locator(".ch-thread .ch-decision .hs-primary").click();
 
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 await page.locator("textarea.ch-wide").fill(forecastRequest);
 await page.locator("textarea.ch-wide").press("Enter");
 await page.locator(".ch-thread").getByText(/This widget needs an integration first.*A live forecast source is required/).waitFor();
@@ -808,7 +802,7 @@ check("the blocked retry stays in the same chat and makes no substitute widget",
     journal().some(opened => opened.kind === "goal.created" && opened.payload.goal === event.payload.goal && opened.payload.text === forecastRequest)));
 
 // a project the model cannot find: it asks where in words, the composer answers, and there is no folder field
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 await page.locator("textarea.ch-wide").fill(navigationExample);
 await page.locator("textarea.ch-wide").press("Enter");
 const whereAsked = page.locator(".ch-thread .ch-decision").filter({ hasText: navigationQuestion });
@@ -838,7 +832,7 @@ unlinkSync(join(project, ".teaide/model.json"));
 await page.bringToFront();
 await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});
 await page.waitForSelector("[data-chat-new]", { timeout: 10000 });
-await page.locator("[data-chat-new]").dispatchEvent("click");
+await newChatHere();
 await page.locator("textarea.ch-wide").fill("Fix the posts API crash once more");
 await page.locator("textarea.ch-wide").press("Enter");
 check(

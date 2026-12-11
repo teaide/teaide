@@ -107,7 +107,6 @@ git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "comm
 const question = "Where is the settings test?";
 for (const profile of ["first", "second"]) {
   writeFileSync(join(project, profile + ".json"), JSON.stringify({
-    filings: [{ words: question, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project }), "```"] }] }],
     questions: [{
       question,
       turns: [
@@ -208,7 +207,7 @@ try {
   assert.equal(await homeDraft.inputValue(), "Keep the Home draft.");
 
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   const draft = page.locator("#ch-say");
   await draft.fill(question);
   await draft.press("Enter");
@@ -217,7 +216,7 @@ try {
   await shoot(page, "blocked-1440");
   const unconfigured = await view(390);
   await unconfigured.locator('.hs-tray [data-dock="view:threads"]').click();
-  await unconfigured.locator("[data-chat-new]").click();
+  await newChatHere(unconfigured);
   await unconfigured.locator("#ch-say-phone").fill(question);
   await unconfigured.locator("#ch-say-phone").press("Enter");
   await unconfigured.getByRole("alert", { name: "No model yet" }).waitFor();
@@ -252,7 +251,7 @@ try {
   await picker.getByRole("button", { name: "Project model settings" }).click();
   await saveReplay(page, "second.json");
 
-  await page.locator("[data-chat-new]").click();
+  await newChatHere(page);
   await draft.fill(question);
   await draft.press("Enter");
   await page.getByText("Reply from second Replay.", { exact: true }).first().waitFor();

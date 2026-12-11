@@ -756,9 +756,12 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
 let begun t ~author ~attachments (place : Protocol.new_chat_place) text =
   let where = Projects.Placement.of_new ~general:t.machine.general ~this:t.this place in
   let ready =
-    match where with
-    | Here -> Result.map_error (fun (`Model setup) -> Protocol.Model_not_configured { setup }) (Result.map ignore (Model.read ~project:t.project))
-    | There _ -> Ok ()
+    Result.map_error
+      (fun (`Model setup) -> Protocol.Model_not_configured { setup })
+      (Result.map ignore
+         (match where with
+         | Here -> Model.read ~project:t.project
+         | There folder -> Result.fold ~ok:Result.ok ~error:(fun _ -> Model.read ~project:t.project) (Model.read ~project:folder)))
   in
   match (ready, String.trim text) with
   | Error problem, _ -> Lwt.return_error problem
