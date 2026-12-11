@@ -3,6 +3,32 @@ let () =
   let named = Option.value ~default:"kaiten" (Sys.getenv_opt "TEAIDE_DEMO_WORLD") in
   match (Array.to_list Sys.argv, List.assoc_opt named worlds) with
   | [ _; "catalog" ], _ -> print_string Catalog_json.text
+  | [ _; "chat"; socket ], _ -> (
+      let connection = Unix.socket PF_UNIX SOCK_STREAM 0 in
+      match Unix.connect connection (ADDR_UNIX socket) with
+      | exception Unix.Unix_error (error, _, _) ->
+          prerr_endline ("teaide-mcp chat: TeaIDE's turn is not listening at " ^ socket ^ ": " ^ Unix.error_message error);
+          exit 2
+      | () ->
+          let into = Unix.out_channel_of_descr connection and back = Unix.in_channel_of_descr connection in
+          let carried source sink =
+            let rec next () =
+              match In_channel.input_line source with
+              | None -> ()
+              | Some line ->
+                  output_string sink (line ^ "\n");
+                  flush sink;
+                  next ()
+            in
+            try next () with Sys_error _ -> ()
+          in
+          ignore
+            (Thread.create
+               (fun () ->
+                 carried stdin into;
+                 try Unix.shutdown connection SHUTDOWN_SEND with Unix.Unix_error _ -> ())
+               ());
+          carried back stdout)
   | _, None ->
       prerr_endline ("unknown TEAIDE_DEMO_WORLD " ^ named ^ ", expected " ^ String.concat "|" (List.map fst worlds));
       exit 2

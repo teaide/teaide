@@ -8,6 +8,7 @@ import Json.Decode as Decode
 
 type Provider
     = Anthropic String
+    | Endpoint { model : String, baseUrl : String }
     | Command String
     | Replay String
 
@@ -37,6 +38,9 @@ decoder =
                         case tag of
                             "anthropic" ->
                                 Decode.map Anthropic (text "model")
+
+                            "openai" ->
+                                Decode.map2 (\model baseUrl -> Endpoint { model = model, baseUrl = baseUrl }) (text "model") (text "base_url")
 
                             "command" ->
                                 Decode.map Command (text "command")
@@ -107,6 +111,9 @@ name setup =
                 Anthropic model ->
                     "Anthropic · " ++ model
 
+                Endpoint endpoint ->
+                    "OpenAI-compatible · " ++ endpoint.model
+
                 Command command ->
                     "Local command · " ++ command
 
@@ -130,6 +137,12 @@ detail setup =
 
                 ( Command _, _ ) ->
                     "A program on this machine answers; no key is needed."
+
+                ( Endpoint endpoint, Present variable ) ->
+                    endpoint.baseUrl ++ " answers; its key comes from " ++ variable ++ "."
+
+                ( Endpoint endpoint, _ ) ->
+                    endpoint.baseUrl ++ " answers, with no key."
 
                 ( Anthropic _, Present variable ) ->
                     "Its key comes from " ++ variable ++ "."

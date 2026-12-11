@@ -9,3 +9,8 @@
  (modules test_waiting)
  (deps ../../../integrations/teaide_mcp.exe)
  (libraries integration trust widgets servers display log protocol lwt lwt.unix unix yojson))
+
+(test
+ (name pbt_surface)
+ (modules pbt_surface)
+ (libraries pbt integration web capability teagent.device teagent.value lwt lwt.unix unix yojson qcheck-core))

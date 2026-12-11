@@ -3276,6 +3276,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     (inner.perform tool sources state));
         }
       in
+      let handler = reading (Handler.staged workspace Contained) in
       let world =
         {
           Driver.ask =
@@ -3299,7 +3300,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                 | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
           approve = (fun _ -> Lwt.return Driver.Discard);
           person = answering t.hub ~apis ~standing:reach ~asked:(fun _ -> Lwt.return Device.Declines);
-          handler = reading (Handler.staged workspace Contained);
+          handler;
           commit = (fun _ -> Lwt.return_ok ());
           keep = (fun ~name:_ _ -> Lwt.return_ok ());
           os;
@@ -3340,6 +3341,27 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Job.Spent _ | Overtime | Exhausted _ -> Protocol.Ask_stopped { cause = Budget_spent }
           | Killed _ -> Ask_stopped { cause = Person_stopped }
         in
+        let placed =
+          Result.fold
+            ~ok:(function
+              | Projects.Project.General _ ->
+                  "This chat is in General, which is no project: its folder holds none of the person's files, so never search it for a \
+                   project or a file the person names."
+              | (Repository _ | Folder _) as project ->
+                  "This chat is in the project " ^ Projects.Project.name project ^ " (" ^ Projects.Project.folder project ^ "). References to this project mean it.")
+            ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
+            (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project)
+        in
+        let instructed ~acting =
+          "Decide what the message needs, then " ^ acting
+          ^ ". A question, or text to write: read what helps, then give your final reply in plain text: start with a direct answer \
+             and support it with observations, citing files as path:line in Markdown. Projects live anywhere on this computer, never \
+             inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
+             whole home folder) or Node.folders, never grep or Ui. A message that needs anything changed, a command run, or a project \
+             opened or cloned: call Node.startWork and let the work do it; this turn changes nothing itself. A message about the \
+             files of a project TeaIDE lists while this chat is elsewhere: call Node.moveChat. If the answer needs what this turn \
+             cannot reach, such as the web, ask the person for it with Capabilities.request."
+        in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
           let+ report =
@@ -3347,25 +3369,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               (String.concat "\n\n"
                  (List.filter (fun part -> part <> "") [ recalled ]
                  @ [
-                     Result.fold
-                       ~ok:(function
-                         | Projects.Project.General _ ->
-                             "This chat is in General, which is no project: its folder holds none of the person's files, so never search it for a \
-                              project or a file the person names."
-                         | (Repository _ | Folder _) as project ->
-                             "This chat is in the project " ^ Projects.Project.name project ^ " (" ^ Projects.Project.folder project
-                             ^ "). References to this project mean it.")
-                       ~error:(fun (`Project _) -> "This chat is in the folder " ^ t.project ^ ".")
-                       (Projects.Project.of_folder ~general:(Node.Home.launcher (Node.Home.resolve ())) t.project);
+                     placed;
                      (match recalled with "" -> "Message: " | _ -> "Message, given the conversation above: ") ^ text;
-                     "Decide what the message needs, then act with programs as usual. A question, or text to write: read what helps, then \
-                      give your final reply in plain text: start with a direct answer and support it with observations, citing files as \
-                      path:line in Markdown. Projects live anywhere on this computer, never inside this chat's folder: to find one by name \
-                      use Node.findProject (it looks through the projects TeaIDE knows and the whole home folder) or Node.folders, never \
-                      grep or Ui. A message that needs anything changed, a command run, or a project opened or cloned: call \
-                      Node.startWork and let the work do it; this turn changes nothing itself. A message about the files of a project \
-                      TeaIDE lists while this chat is elsewhere: call Node.moveChat. If the answer needs what this turn cannot reach, such \
-                      as the web, ask the person for it with Capabilities.request.";
+                     instructed ~acting:"act with programs as usual";
                    ]))
           in
           Result.map_error
@@ -3399,14 +3405,41 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                         (Option.to_list map
                          @ [
                              briefing;
-                             "The active workspace is " ^ Filename.basename t.project ^ ". References to this project mean that workspace.";
-                             "Read and search the project. Start with a direct answer and cite the files it rests on as path:line.";
+                             placed;
+                             instructed
+                               ~acting:
+                                 "act with TeaIDE's tools, which its MCP server lists by integration and tool (Node.startWork is \
+                                  node__start_work, Capabilities.request is capabilities__request), and read files with your own";
                            ])
                     in
                     progressed "Waiting for the model";
                     (system, attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
               in
-              let+ result = Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ~system history in
+              let* hosted =
+                match action with
+                | Some Review_working_tree -> Lwt.return_none
+                | None ->
+                    Lwt.map
+                      (function
+                        | Ok hosted -> Some hosted
+                        | Error report ->
+                            prerr_endline ("teaide: this turn has no TeaIDE tools, its MCP server did not start: " ^ report);
+                            None)
+                      (Integration.Mcp_host.opened
+                         (Integration.Hub.surface t.hub ~skipped:settings.skipped)
+                         (fun (entry : Integration.Surface.entry) arguments ->
+                           Lwt.map
+                             (function
+                               | Handler.Performed (result, _) -> result
+                               | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
+                             (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)))
+              in
+              let tools = Option.map (fun hosted -> let command, args = Integration.Mcp_host.relay hosted in { Model.command; args }) hosted in
+              let+ result =
+                Lwt.finalize
+                  (fun () -> Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ?tools ~system history)
+                  (fun () -> Option.fold ~none:Lwt.return_unit ~some:Integration.Mcp_host.closed hosted)
+              in
               Result.map (fun (reply : Llm.reply) -> reply.text)
                 (Result.map_error
                    (function

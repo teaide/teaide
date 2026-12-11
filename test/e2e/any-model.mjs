@@ -1,0 +1,217 @@
+// Every model is first-class: the same four chats run on each transport, from one scenario (fake-models.mjs), and
+// must end the same way. A general question is answered in General with no action lines; "Fix the typo in the sqlgg
+// README" starts work (start_work), whose planner moves the chat (move_chat) and works in sqlgg; "открой sqlgg" in a
+// fresh chat moves it into sqlgg; a web question asks for the web (Capabilities.request), Allow once, then one search
+// and one page read, stubbed. Transports: replay (teagent), a fake Codex app server that calls TeaIDE's tools over
+// MCP, and a fake OpenAI-compatible endpoint (Qwen). Scratch homes, TEAIDE_TRUST=yes, no network.
+// Usage: node any-model.mjs [build dir] [screenshots dir] [transport…].
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { replayScript, startOpenai, writeCodex } from "./fake-models.mjs";
+
+const build = resolve(process.argv[2] ?? "../../_build/default");
+const screenshots = process.argv[3];
+const chosen = process.argv.slice(4);
+const core = join(build, "core/bin/main.exe");
+
+const call = (elm, imports, name, args) => ({ elm, imports, mcp: [name, args] });
+const words = {
+  general: "What is the capital of France?",
+  fix: "Fix the typo in the sqlgg README",
+  open: "открой sqlgg",
+  web: "How long should I boil eggs for a soft yolk?",
+};
+const said = {
+  general: "Paris is the capital of France.",
+  started: "On it.",
+  fixed: "Fixed the typo in README.md.",
+  opened: "sqlgg is open in this chat.",
+  web: "For a soft yolk, cook the eggs 6 to 7 minutes in water that already boils.",
+};
+const soft = "how long to boil eggs soft yolk";
+const scenario = {
+  asks: [
+    { words: words.general, calls: [], say: said.general },
+    { words: words.fix, calls: [call('Node.startWork { work = Just "new" }', ["Node"], "node__start_work", { work: "new" })], say: said.started },
+    { words: words.open, calls: [call('Node.moveChat { project = "sqlgg" }', ["Node"], "node__move_chat", { project: "sqlgg" })], say: said.opened },
+    {
+      words: words.web,
+      calls: [
+        call(`Capabilities.request { capability = "web", why = "${soft}" }`, ["Capabilities"], "capabilities__request", { capability: "web", why: soft }),
+        call(`Web.search { query = "${soft}" }`, ["Web"], "web__search", { query: soft }),
+        call('Web.fetch { url = "https://example.com/eggs" }', ["Web"], "web__fetch", { url: "https://example.com/eggs" }),
+      ],
+      say: said.web,
+    },
+  ],
+  plans: [
+    {
+      words: words.fix,
+      turns: [
+        { call: call('Node.moveChat { project = "sqlgg" }', ["Node"], "node__move_chat", { project: "sqlgg" }) },
+        { say: ["Reading the README.", "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "", "", "main : Task String String", "main =", '    grep { pattern = "generatr", glob = "README.md" } |> map (\\_ -> "Found")', "```"].join("\n") },
+        { say: ["```json", JSON.stringify({ target: "project", no_work: said.fixed }), "```"].join("\n") },
+      ],
+    },
+  ],
+};
+
+let failed = 0;
+const check = (transport, name, ok, detail = "") => {
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "FAIL"}  [${transport}] ${name}${ok || !detail ? "" : " — " + detail.slice(0, 600)}`);
+};
+
+const run = async (transport) => {
+  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-any-")));
+  const home = join(scratch, "state");
+  const work = join(scratch, "Work");
+  const fakes = join(scratch, "bin");
+  mkdirSync(fakes);
+  const stub = join(scratch, "web.json");
+  writeFileSync(stub, JSON.stringify({
+    searches: [{ query: soft, results: [{ title: "Soft-boiled eggs: the exact timing", url: "https://example.com/eggs", snippet: "6 minutes for runny, 7 for soft." }] }],
+    pages: [{ url: "https://example.com/eggs", html: "<html><body><h1>Soft-boiled eggs</h1><p>6 minutes gives a runny yolk, 7 a soft one.</p></body></html>" }],
+  }));
+  const scenarioFile = join(scratch, "scenario.json");
+  writeFileSync(scenarioFile, JSON.stringify(scenario));
+  const heardOpenai = [];
+  const openai = transport === "qwen" ? await startOpenai(scenario, (request) => heardOpenai.push(request)) : undefined;
+  if (transport === "codex") writeCodex(fakes, scenarioFile);
+  const model =
+    transport === "replay"
+      ? { provider: "replay", script: join(scratch, "replay.json") }
+      : transport === "codex"
+        ? { provider: "codex", model: "gpt-6-luna", effort: "medium" }
+        : { provider: "openai", base_url: openai.url, model: "qwen3-coder" };
+  if (transport === "replay") writeFileSync(model.script, JSON.stringify(replayScript(scenario)));
+  const env = {
+    ...process.env,
+    PATH: fakes + ":" + process.env.PATH,
+    TEAIDE_HOME: home,
+    TEAIDE_CONFIG: join(scratch, "config"),
+    XDG_CONFIG_HOME: join(scratch, "xdg"),
+    TEAIDE_PROJECT_SEARCH_ROOTS: scratch,
+    TEAIDE_PROJECTS: work,
+    TEAIDE_WEB_STUB: "file://" + stub,
+    TEAIDE_TRUST: "yes",
+    TEAIDE_KEYCHAIN: "off",
+    OPENAI_API_KEY: "fake-key",
+    NO_PROXY: "127.0.0.1,localhost",
+    no_proxy: "127.0.0.1,localhost",
+  };
+  const invoke = (args) => execFileSync(core, args, { env, encoding: "utf8", timeout: 30000 });
+  const repository = (path) => {
+    mkdirSync(path, { recursive: true });
+    const git = (...args) => execFileSync("git", ["-C", path, ...args], { stdio: "ignore" });
+    git("init", "-b", "main");
+    git("config", "user.name", "Fixture");
+    git("config", "user.email", "fixture@example.invalid");
+    writeFileSync(join(path, "README.md"), "sqlgg: a SQL code generatr\n");
+    git("add", "README.md");
+    git("commit", "-m", "Fixture");
+    mkdirSync(join(path, ".teaide"), { recursive: true, mode: 0o700 });
+    return path;
+  };
+  const alpha = repository(join(scratch, "alpha"));
+  const sqlgg = repository(join(work, "sqlgg"));
+  for (const folder of [alpha, join(home, "launcher")]) {
+    mkdirSync(join(folder, ".teaide"), { recursive: true, mode: 0o700 });
+    writeFileSync(join(folder, ".teaide", "model.json"), JSON.stringify(model));
+  }
+  const logged = (folder) => (existsSync(join(folder, ".teaide/log/events.jsonl")) ? readFileSync(join(folder, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)) : []);
+  const general = join(home, "launcher");
+  let browser;
+  let page;
+  try {
+    invoke(["open", sqlgg, "--json"]);
+    const address = new URL(JSON.parse(invoke(["open", alpha, "--json"])).project.url);
+    address.searchParams.set("workspace", "home");
+    browser = await chromium.launch({ channel: "chrome", headless: true });
+    page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
+    const errors = [];
+    page.on("pageerror", (error) => errors.push(String(error)));
+    await page.goto(address.href);
+    await page.locator('.hs-dock [data-dock="view:threads"]').click();
+    const say = page.locator("#ch-say");
+    const thread = page.locator(".ch-thread");
+    const header = page.locator(".ch-title .ch-workspace");
+    const ask = async (text) => {
+      await page.locator("[data-chat-new]").click();
+      await say.fill(text);
+      await say.press("Enter");
+      await thread.getByText(text, { exact: true }).waitFor({ timeout: 30000 });
+    };
+    const shot = async (name) => screenshots && page.screenshot({ path: join(screenshots, `any-${transport}-${name}-1440.png`) });
+
+    await ask(words.general);
+    await thread.getByText(said.general, { exact: true }).waitFor({ timeout: 60000 });
+    check(transport, "a general question is answered in General with no action lines",
+      /^General/.test(await header.innerText()) && (await thread.locator(".ch-act-verb").count()) === 0 && !/Moved to/.test(await thread.innerText()), await thread.innerText());
+    check(transport, "and no work started for it", !logged(general).some((event) => event.kind === "goal.created" && event.payload.text === words.general));
+    await shot("general");
+
+    await ask(words.fix);
+    await header.filter({ hasText: /^sqlgg/ }).waitFor({ timeout: 60000 });
+    await thread.getByText(said.fixed, { exact: true }).waitFor({ timeout: 90000 });
+    check(transport, "fixing sqlgg starts work in General and its planner moves the chat, with one Moved line",
+      logged(general).some((event) => event.kind === "goal.created" && event.payload.text === words.fix) && (await thread.getByText(/^Moved to sqlgg/).count()) === 1, await thread.innerText());
+    check(transport, "and the work runs in sqlgg's core, on sqlgg's files",
+      logged(sqlgg).some((event) => event.kind === "goal.created" && event.payload.text === words.fix) &&
+        logged(sqlgg).some((event) => event.kind === "agent.acted" && JSON.stringify(event.payload.action).includes("generatr")));
+    await shot("fix");
+
+    await ask(words.open);
+    await header.filter({ hasText: /^sqlgg/ }).waitFor({ timeout: 60000 });
+    await thread.getByText(said.opened, { exact: true }).last().waitFor({ timeout: 60000 });
+    check(transport, "\"открой sqlgg\" in a fresh chat moves the chat into sqlgg", (await thread.getByText(/^Moved to sqlgg/).count()) === 1, await thread.innerText());
+    check(transport, "and no project path was asked for", !/Workspace not found|could not ask the model/.test(await thread.innerText()));
+    await shot("open");
+
+    await ask(words.web);
+    const card = page.locator('.ch-trust[aria-label="Search the web"]');
+    await card.waitFor({ timeout: 60000 });
+    check(transport, "a web question asks for the web in the thread, naming the query", (await card.innerText()).includes(soft), await card.innerText());
+    await shot("web-asked");
+    await card.getByRole("button", { name: "Allow once", exact: true }).click();
+    await thread.getByText(said.web, { exact: true }).waitFor({ timeout: 60000 });
+    const folded = thread.locator(".ch-steps");
+    check(transport, "after Allow once the same turn searches and reads, folded into one line",
+      (await folded.count()) === 1 && (await folded.locator(":scope > summary").innerText()) === "Searched the web 1 time, read 1 page", await thread.innerText());
+    check(transport, "the web was asked once, in General", logged(general).filter((event) => event.kind === "capability.asked").length === 1);
+    await shot("web");
+
+    if (transport === "codex") {
+      const heard = readFileSync(scenarioFile + ".heard.jsonl", "utf8").trim().split("\n").map((line) => JSON.parse(line));
+      const threads = heard.filter((entry) => entry.thread).map((entry) => entry.thread);
+      check(transport, "every Codex thread has Codex's own web search off", threads.length > 0 && threads.every((started) => started.config.web_search === "disabled"));
+      check(transport, "a chat's turn gets TeaIDE's MCP server, a planner's none",
+        threads.some((started) => started.config.mcp_servers?.teaide?.args?.[0] === "chat") && threads.some((started) => !started.config.mcp_servers?.teaide));
+      const asked = heard.filter((entry) => entry.ask);
+      check(transport, "the MCP server lists the same tools a teagent program calls",
+        asked.length > 0 && asked.every((entry) => ["node__start_work", "node__move_chat", "capabilities__request", "web__search", "web__fetch"].every((name) => entry.names.includes(name))), JSON.stringify(asked.map((entry) => entry.names)));
+      check(transport, "and every call was answered without error", asked.every((entry) => entry.results.every((result) => result && result.isError === false)), JSON.stringify(asked));
+    }
+    if (transport === "qwen") {
+      check(transport, "the endpoint got chat completions with the key, streamed",
+        heardOpenai.length > 0 && heardOpenai.every((request) => request.path === "/v1/chat/completions" && request.authorization === "Bearer fake-key" && request.body.stream === true && request.body.model === "qwen3-coder"),
+        JSON.stringify(heardOpenai.map((request) => [request.path, request.authorization, request.body.stream, request.body.model])));
+    }
+    check(transport, "no page errors", errors.length === 0, errors.join(" | "));
+  } catch (error) {
+    failed += 1;
+    console.log(`FAIL  [${transport}] ` + (error?.stack ?? error));
+    if (page) console.log("thread: " + (await page.locator(".ch-main").innerText().catch(() => "")).slice(0, 1500));
+  } finally {
+    if (browser) await browser.close();
+    try { invoke(["daemon", "stop"]); } catch {}
+    openai?.close();
+  }
+};
+
+for (const transport of chosen.length > 0 ? chosen : ["replay", "codex", "qwen"]) await run(transport);
+console.log(failed === 0 ? "any-model: all passed" : `any-model: ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

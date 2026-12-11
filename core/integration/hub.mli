@@ -82,6 +82,9 @@ val changing : t -> string -> reach list
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val apis : t -> Api.t list
 
+(** The tools of every connected integration but the [skipped] ones, as each transport offers them to a model. *)
+val surface : t -> skipped:string list -> Surface.t
+
 val untrusted : t -> string list
 val bound : t -> name:string -> Value.t -> bound option
 val host :

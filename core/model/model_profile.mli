@@ -3,6 +3,9 @@ val local_file : project:string -> string -> string
 val read : string -> Yojson.Safe.t option
 val write : string -> string -> (unit, string) result
 val anthropic_key : project:string -> string option
+
+(** The key of an OpenAI-compatible endpoint: kept in TeaIDE's config, else [OPENAI_API_KEY]; a local one needs none. *)
+val openai_key : project:string -> string option
 val settings : project:string -> Protocol.project_models
 val managed : project:string -> Yojson.Safe.t list option
 val fields : Protocol.configured_model -> (string * Yojson.Safe.t) list

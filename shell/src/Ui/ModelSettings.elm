@@ -18,6 +18,7 @@ type Provider
     = Codex
     | Claude
     | Anthropic
+    | Compatible
     | Replay
 
 
@@ -61,6 +62,7 @@ type Event
     | ModelPicked String
     | EffortPicked String
     | KeyEntered String
+    | BaseUrlEntered String
     | ReplayEntered String
     | Save
     | Use SessionRef (Maybe ConfiguredModel)
@@ -206,6 +208,9 @@ provider choice =
         AnthropicModel _ ->
             Anthropic
 
+        OpenaiModel _ ->
+            Compatible
+
         ReplayModel _ ->
             Replay
 
@@ -221,6 +226,9 @@ baseline kind =
 
         Anthropic ->
             AnthropicModel { model = "claude-opus-5-5" }
+
+        Compatible ->
+            OpenaiModel { baseUrl = "http://localhost:11434/v1", model = "qwen3-coder" }
 
         Replay ->
             ReplayModel { script = "" }
@@ -238,6 +246,9 @@ models kind =
         Anthropic ->
             [ ( "claude-opus-5-5", "Claude Opus 5.5" ), ( "claude-sonnet-5-5", "Claude Sonnet 5.5" ) ]
 
+        Compatible ->
+            []
+
         Replay ->
             []
 
@@ -254,6 +265,9 @@ label choice =
                     named.model
 
                 AnthropicModel named ->
+                    named.model
+
+                OpenaiModel named ->
                     named.model
 
                 ReplayModel _ ->
@@ -302,6 +316,9 @@ named model choice =
 
         AnthropicModel _ ->
             AnthropicModel { model = model }
+
+        OpenaiModel endpoint ->
+            OpenaiModel { endpoint | model = model }
 
         ReplayModel _ ->
             choice
@@ -369,6 +386,14 @@ update event model =
 
         ( KeyEntered key, Settings edit ) ->
             ( { model | screen = Settings { edit | key = key, phase = Drafting Nothing } }, Nothing )
+
+        ( BaseUrlEntered url, Settings edit ) ->
+            case edit.choice of
+                OpenaiModel endpoint ->
+                    ( { model | screen = Settings { edit | choice = OpenaiModel { endpoint | baseUrl = url }, phase = Drafting Nothing } }, Nothing )
+
+                _ ->
+                    ( model, Nothing )
 
         ( ReplayEntered script, Settings edit ) ->
             ( { model | screen = Settings { edit | choice = ReplayModel { script = script }, phase = Drafting Nothing } }, Nothing )
@@ -457,6 +482,13 @@ chip event origin session model anchor =
                 Just (AnthropicModel _) ->
                     brand "claude"
 
+                Just (OpenaiModel endpoint) ->
+                    if String.startsWith "qwen" (String.toLower endpoint.model) then
+                        brand "qwen"
+
+                    else
+                        Ui.Os.glyph "bot"
+
                 Just (ReplayModel _) ->
                     Ui.Os.glyph "bot"
 
@@ -504,6 +536,7 @@ form event model =
                     [ ( Codex, "Codex CLI", "Your ChatGPT sign-in" )
                     , ( Claude, "Claude Code", "Your Claude sign-in" )
                     , ( Anthropic, "Anthropic API", "Your API key" )
+                    , ( Compatible, "OpenAI-compatible", "Any endpoint, such as Qwen" )
                     , ( Replay, "Replay", "Recorded replies" )
                     ]
 
@@ -517,6 +550,12 @@ form event model =
                         , Html.select [ id key, value kept, disabled saving, onInput (event << change) ]
                             (List.map (\( code, words ) -> Html.option [ value code, selected (kept == code) ] [ Html.text words ]) options)
                         , Ui.Os.glyph "chevron--down"
+                        ]
+
+                typed key title kind kept hint change =
+                    Html.div [ class "ms-field" ]
+                        [ Html.label [ attribute "for" key ] [ Html.text title ]
+                        , Html.input [ id key, type_ kind, disabled saving, attribute "autocomplete" "off", attribute "placeholder" hint, value kept, onInput (event << change) ] []
                         ]
 
                 toggle =
@@ -547,6 +586,13 @@ form event model =
                                     []
                                 ]
                             , select "ms-model" "Model" anthropic.model (models kind) ModelPicked
+                            ]
+
+                        OpenaiModel endpoint ->
+                            [ Html.p [] [ Html.text "Sends the project’s text to the endpoint you name: OpenAI, OpenRouter, vLLM, or Ollama on this machine." ]
+                            , typed "ms-base" "Base URL" "text" endpoint.baseUrl "http://localhost:11434/v1" BaseUrlEntered
+                            , typed "ms-model" "Model" "text" endpoint.model "qwen3-coder" ModelPicked
+                            , typed "ms-key" "API key" "password" edit.key "None for a local endpoint" KeyEntered
                             ]
 
                         ReplayModel replay ->
@@ -634,12 +680,12 @@ picker event model =
                     Maybe.withDefault [] (Maybe.map .profiles model.current)
                         |> List.concatMap
                             (\profile ->
-                                case provider profile of
-                                    Replay ->
+                                case models (provider profile) of
+                                    [] ->
                                         [ profile ]
 
-                                    kind ->
-                                        List.map (\( code, _ ) -> named code profile) (models kind)
+                                    known ->
+                                        List.map (\( code, _ ) -> named code profile) known
                             )
 
                 row title sub choice =
@@ -654,6 +700,7 @@ picker event model =
                         Codex -> "Codex CLI"
                         Claude -> "Claude Code"
                         Anthropic -> "Anthropic API"
+                        Compatible -> "OpenAI-compatible"
                         Replay -> "Recorded replies"
             in
             Html.section [ class "ms-picker", attribute "role" "dialog", attribute "aria-labelledby" "ms-picker-title", escape (event Close) ]
@@ -716,18 +763,19 @@ quick event model =
                         Codex -> "Codex CLI"
                         Claude -> "Claude Code"
                         Anthropic -> "Anthropic API"
+                        Compatible -> "OpenAI-compatible"
                         Replay -> "Recorded replies"
 
                 options =
                     Maybe.withDefault [] (Maybe.map .profiles model.current)
                         |> List.concatMap
                             (\profile ->
-                                case provider profile of
-                                    Replay ->
+                                case models (provider profile) of
+                                    [] ->
                                         [ profile ]
 
-                                    kind ->
-                                        List.map (\( code, _ ) -> named code profile) (models kind)
+                                    known ->
+                                        List.map (\( code, _ ) -> named code profile) known
                             )
 
                 ( title, note, rows ) =

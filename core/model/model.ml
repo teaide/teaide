@@ -34,6 +34,9 @@ type provider =
   | Claude of Claude.t  (** [claude -p], apart from the person's own Claude Code. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
+  | Openai of { base_url : string; model : string; key : string option }
+      (** An OpenAI-compatible chat completions endpoint, such as Qwen served by Ollama, vLLM or OpenRouter; a local one
+          needs no key. *)
   | Replay of {
       script : string;
       goals : goal list;
@@ -54,6 +57,8 @@ type t = { provider : provider; tape : string option; cwd : string option }
 
 (** A step from a replay script's top down to the list a recorded turn goes in. *)
 type step = Entry of { collection : string; field : string; name : string } | Turns of { list : string; index : int }
+
+type tools = { command : string; args : string list }
 
 type cue =
   | Widget of { wish : string }
@@ -78,13 +83,13 @@ let read_for ~project session =
       let open Yojson.Safe.Util in
       let text key = to_string_option (member key json) in
       match (text "provider", standing) with
-      | Some ("command" | "codex" | "claude"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
+      | Some ("command" | "codex" | "claude" | "openai"), Untrusted _ -> Error (`Model Protocol.Setup_untrusted)
       | Some "codex", Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
           let effort = Option.value ~default:"xhigh" (text "effort") in
           Ok (Command {
             command = "codex";
-            args = [ "exec"; "--json"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-" ];
+            args = [ "exec"; "--json"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-c"; "web_search=\"disabled\""; "-" ];
             speaks = Codex_jsonl;
           })
       | Some "claude", Trusted ->
@@ -100,6 +105,10 @@ let read_for ~project session =
                  | _, Some "stream-json" -> Command { command; args; speaks = Streamed }
                  | _, (Some _ | None) -> Command { command; args; speaks = Plain })
                (text "command"))
+      | Some "openai", Trusted ->
+          Option.to_result ~none:(`Model (Protocol.Setup_unreadable { report = "An OpenAI-compatible model needs base_url and model in .teaide/model.json." }))
+            (Option.bind (text "base_url") (fun base_url ->
+                 Option.map (fun model -> Openai { base_url; model; key = Model_profile.openai_key ~project }) (text "model")))
       | Some "anthropic", (Trusted | Untrusted _) ->
           Option.to_result ~none:(`Model (Protocol.Key_missing { variable = "ANTHROPIC_API_KEY" }))
             (Option.map
@@ -194,11 +203,14 @@ let carry ~from ~into session =
         (Some
            (match carried with
            | Replay_model { script } when Filename.is_relative script -> Replay_model { script = Filename.concat from script }
-           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ -> carried)))
+           | Replay_model _ | Codex_model _ | Claude_model _ | Anthropic_model _ | Openai_model _ -> carried)))
     (Option.fold ~none:(Model_profile.settings ~project:from).default_choice ~some:Option.some (Model_profile.choice ~project:from session))
 
 let key_state ~project =
   match Model_profile.anthropic_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
+
+let endpoint_key_state ~project =
+  match Model_profile.openai_key ~project with Some _ -> Protocol.Key_available | None -> Protocol.Key_required
 
 let turn_selection ~project session =
   match Model_profile.choice ~project session with
@@ -231,6 +243,7 @@ let name t =
   | Command { command; args; _ } -> Trust.shown (command :: args)
   | Claude claude -> Trust.shown (Claude.shown claude)
   | Anthropic { model; _ } -> model
+  | Openai { base_url; model; _ } -> model ^ " at " ^ base_url
   | Replay { script; _ } -> "replay " ^ Filename.basename script
   | Absent -> "none"
 
@@ -244,7 +257,7 @@ let chosen t =
   | Command { command; args; speaks = Codex_jsonl } -> Option.value ~default:(Filename.basename command) (argument "--model" args)
   | Command { command; _ } -> Filename.basename command
   | Claude claude -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
-  | Anthropic { model; _ } -> model
+  | Anthropic { model; _ } | Openai { model; _ } -> model
   | Replay { stepped; script; _ } -> Option.value ~default:("replay " ^ Filename.basename script) stepped
   | Absent -> "none"
 
@@ -261,6 +274,8 @@ let chat_transport model =
 let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
+  | Openai _ when String.starts_with ~prefix:"claude-" chosen -> t
+  | Openai openai -> { t with provider = Openai { openai with model = chosen } }
   | Command { speaks = Codex_jsonl; _ } when String.starts_with ~prefix:"claude-" chosen -> t
   | Command { command; args; speaks } ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
@@ -337,9 +352,9 @@ let conversation ~project ?stable ~varying history =
 
 let longest = 16000
 
-let cache_life t = match t.provider with Anthropic _ | Claude _ | Command _ | Replay _ | Absent -> 300.
+let cache_life t = match t.provider with Anthropic _ | Openai _ | Claude _ | Command _ | Replay _ | Absent -> 300.
 
-let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system history =
+let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
@@ -500,6 +515,58 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
       (function
         | Lwt.Canceled -> Lwt.fail Lwt.Canceled
         | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = command ^ ": " ^ Printexc.to_string problem })))
+  in
+  let posted ~url ~headers ~parsed body =
+    let stopped = Atomic.make false in
+    let request = Yojson.Safe.to_string body in
+    let worked =
+      Lwt_preemptive.detach
+        (fun () ->
+          let raw = Buffer.create 2048 in
+          let lines = ref Streaming.Lines.empty and reply = ref Streaming.Reply.empty in
+          let listened line =
+            List.iter
+              (fun event ->
+                reply := Streaming.Reply.heard !reply event;
+                Lwt_preemptive.run_in_main (fun () ->
+                    heard event;
+                    Lwt.return_unit))
+              (parsed line)
+          in
+          let curl = Curl.init () in
+          Fun.protect
+            ~finally:(fun () -> Curl.cleanup curl)
+            (fun () ->
+              Curl.set_url curl url;
+              Curl.set_post curl true;
+              Curl.set_timeout curl 1800;
+              Curl.set_httpheader curl headers;
+              Curl.set_postfields curl request;
+              Curl.set_writefunction curl (fun chunk ->
+                  match Atomic.get stopped with
+                  | true -> 0
+                  | false ->
+                      Buffer.add_string raw (String.sub chunk 0 (min (String.length chunk) (max 0 (2000 - Buffer.length raw))));
+                      let whole, rest = Streaming.Lines.fed !lines chunk in
+                      lines := rest;
+                      List.iter listened whole;
+                      String.length chunk);
+              match Curl.perform curl with
+              | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
+              | () -> (
+                  Option.iter listened (Streaming.Lines.rest !lines);
+                  match streamed !reply with
+                  | Error (`Model (Protocol.Answer_garbled _)) ->
+                      Error (`Model (Protocol.Answer_garbled { report = Printf.sprintf "HTTP %d: %s" (Curl.get_responsecode curl) (Buffer.contents raw) }))
+                  | other -> other)))
+        ()
+    in
+    let waiter, wakener = Lwt.task () in
+    Lwt.on_cancel waiter (fun () -> Atomic.set stopped true);
+    Lwt.on_any worked
+      (fun result -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later wakener result | Return _ | Fail _ -> ())
+      (fun problem -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later_exn wakener problem | Return _ | Fail _ -> ());
+    waiter
   in
   Telemetry.Span.lwt Nested "model.turn"
     [ ("teaide.model", `String (name t)); ("teaide.turn", `Int (List.length history)) ]
@@ -672,7 +739,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
           | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
   | Command { args; speaks = Codex_jsonl; _ }
-    when Option.is_some control || Option.is_some action || (match cue with Planning _ -> true | _ -> false) ->
+    when Option.is_some control || Option.is_some action || Option.is_some tools || (match cue with Planning _ -> true | _ -> false) ->
       let effort_key = "model_reasoning_effort=" in
       (match (t.cwd, argument "--model" args, argument "-c" args) with
       | Some cwd, Some model, Some setting when String.starts_with ~prefix:effort_key setting ->
@@ -708,7 +775,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
             (fun () ->
               Lwt.map
                 (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report })))
-                (Codex_server.turn ~cwd ~model ~effort ~operation ~heard ~control:(Option.value ~default:ignore control)))
+                (Codex_server.turn ~cwd ~model ~effort ~tools:(Option.map (fun { command; args } -> (command, args)) tools) ~operation ~heard ~control:(Option.value ~default:ignore control)))
             (function
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
               | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem })))
@@ -729,81 +796,49 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
           with Sys_error _ -> ()));
       spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed
   | Anthropic { model; key; project } ->
-      let stopped = Atomic.make false in
       let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
       let conversation = conversation ~project ?stable ~varying history in
-      let request =
-        Yojson.Safe.to_string
-          (`Assoc
-             ([
-                ("model", `String model);
-                ("max_tokens", `Int (max 1 (min longest limit)));
-                ("stream", `Bool true);
-                ("thinking", `Assoc [ ("type", `String "adaptive"); ("display", `String "summarized") ]);
-                ( "output_config",
-                  `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ | Resolving _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
-              ]
-             @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
-             @ [
-                 cached;
-                 ("system", conversation.system);
-                 ("messages", conversation.messages);
-               ]))
+      posted ~url:"https://api.anthropic.com/v1/messages"
+        ~headers:[ "content-type: application/json"; "anthropic-version: 2023-06-01"; "anthropic-beta: server-side-fallback-2026-07-01"; "x-api-key: " ^ key ]
+        ~parsed:Streaming.Messages.parsed
+        (`Assoc
+          ([
+             ("model", `String model);
+             ("max_tokens", `Int (max 1 (min longest limit)));
+             ("stream", `Bool true);
+             ("thinking", `Assoc [ ("type", `String "adaptive"); ("display", `String "summarized") ]);
+             ( "output_config",
+               `Assoc [ ("effort", `String (match cue with Widget _ -> "medium" | Critiquing _ | Resolving _ -> "low" | Planning _ | Doing _ | Asking _ | Arranging _ -> "high")) ] );
+           ]
+          @ (match String.starts_with ~prefix:"claude-haiku" model with true -> [] | false -> [ ("fallbacks", `String "default") ])
+          @ [ cached; ("system", conversation.system); ("messages", conversation.messages) ]))
+  | Openai { base_url; model; key } ->
+      let message (message : Llm.message) =
+        let images = List.filter_map (function Llm.Image { media; data } -> Some ("data:" ^ media ^ ";base64," ^ data) | Text _ -> None) message.parts in
+        `Assoc
+          [
+            ("role", `String (match message.role with User -> "user" | Assistant -> "assistant"));
+            ( "content",
+              match images with
+              | [] -> `String (words message)
+              | _ :: _ ->
+                  `List
+                    (`Assoc [ ("type", `String "text"); ("text", `String (words message)) ]
+                    :: List.map (fun url -> `Assoc [ ("type", `String "image_url"); ("image_url", `Assoc [ ("url", `String url) ]) ]) images) );
+          ]
       in
-      let worked =
-        Lwt_preemptive.detach
-          (fun () ->
-            let raw = Buffer.create 2048 in
-            let lines = ref Streaming.Lines.empty and reply = ref Streaming.Reply.empty in
-            let listened line =
-              List.iter
-                (fun event ->
-                  reply := Streaming.Reply.heard !reply event;
-                  Lwt_preemptive.run_in_main (fun () ->
-                      heard event;
-                      Lwt.return_unit))
-                (Streaming.Messages.parsed line)
-            in
-            let curl = Curl.init () in
-            Fun.protect
-              ~finally:(fun () -> Curl.cleanup curl)
-              (fun () ->
-                Curl.set_url curl "https://api.anthropic.com/v1/messages";
-                Curl.set_post curl true;
-                Curl.set_timeout curl 1800;
-                Curl.set_httpheader curl
-                  [
-                    "content-type: application/json";
-                    "anthropic-version: 2023-06-01";
-                    "anthropic-beta: server-side-fallback-2026-07-01";
-                    "x-api-key: " ^ key;
-                  ];
-                Curl.set_postfields curl request;
-                Curl.set_writefunction curl (fun chunk ->
-                    match Atomic.get stopped with
-                    | true -> 0
-                    | false ->
-                        Buffer.add_string raw (String.sub chunk 0 (min (String.length chunk) (max 0 (2000 - Buffer.length raw))));
-                        let whole, rest = Streaming.Lines.fed !lines chunk in
-                        lines := rest;
-                        List.iter listened whole;
-                        String.length chunk);
-                match Curl.perform curl with
-                | exception Curl.CurlException (_, _, report) -> Error (`Model (Protocol.Request_failed { report }))
-                | () -> (
-                    Option.iter listened (Streaming.Lines.rest !lines);
-                    match streamed !reply with
-                    | Error (`Model (Protocol.Answer_garbled _)) ->
-                        Error (`Model (Protocol.Answer_garbled { report = Printf.sprintf "HTTP %d: %s" (Curl.get_responsecode curl) (Buffer.contents raw) }))
-                    | other -> other)))
-          ()
-      in
-      let waiter, wakener = Lwt.task () in
-      Lwt.on_cancel waiter (fun () -> Atomic.set stopped true);
-      Lwt.on_any worked
-        (fun result -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later wakener result | Return _ | Fail _ -> ())
-        (fun problem -> match Lwt.state waiter with Sleep -> Lwt.wakeup_later_exn wakener problem | Return _ | Fail _ -> ());
-      waiter
+      posted
+        ~url:((match String.ends_with ~suffix:"/" base_url with true -> String.sub base_url 0 (String.length base_url - 1) | false -> base_url) ^ "/chat/completions")
+        ~headers:("content-type: application/json" :: Option.fold ~none:[] ~some:(fun key -> [ "authorization: Bearer " ^ key ]) key)
+        ~parsed:Streaming.Chat_completions.parsed
+        (`Assoc
+          [
+            ("model", `String model);
+            ("max_tokens", `Int (max 1 (min longest limit)));
+            ("stream", `Bool true);
+            ("stream_options", `Assoc [ ("include_usage", `Bool true) ]);
+            ("messages", `List (`Assoc [ ("role", `String "system"); ("content", `String system) ] :: List.map message history));
+          ])
 
 let adopted ~from ~into =
   let target = Model_profile.project_file into in

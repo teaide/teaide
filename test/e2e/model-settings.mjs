@@ -6,6 +6,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { chromium } from "playwright-core";
+import { mcpClient } from "./fake-models.mjs";
 import { start, stop } from "./harness.mjs";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -18,11 +19,13 @@ writeFileSync(join(providers, "codex"), `#!/usr/bin/env node
 const { createInterface } = require("node:readline");
 if (!process.argv.includes("app-server")) process.exit(2);
 if (process.cwd() !== process.env.TEAIDE_TEST_PROJECT) process.exit(3);
+${mcpClient}
+let tools;
 const threadId = "fixture-thread";
 const turnId = "fixture-turn";
 const send = event => process.stdout.write(JSON.stringify(event) + "\\n");
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
-createInterface({ input: process.stdin }).on("line", line => {
+createInterface({ input: process.stdin }).on("line", async line => {
   const { id, method, params } = JSON.parse(line);
   const reply = result => send({ id, result });
   switch (method) {
@@ -30,7 +33,8 @@ createInterface({ input: process.stdin }).on("line", line => {
       reply({});
       break;
     case "thread/start":
-      if (params.cwd !== process.cwd() || params.sandbox !== "read-only" || params.approvalPolicy !== "never") process.exit(4);
+      if (params.cwd !== process.cwd() || params.sandbox !== "read-only" || params.approvalPolicy !== "never" || params.config?.web_search !== "disabled") process.exit(4);
+      tools = params.config.mcp_servers.teaide;
       reply({ thread: { id: threadId } });
       break;
     case "turn/start": {
@@ -54,6 +58,15 @@ createInterface({ input: process.stdin }).on("line", line => {
       }
       if (prompt.includes("Проверишь?") && (!prompt.includes("Which files are in this project?") || !prompt.includes("The project contains README.md."))) {
         process.exit(8);
+      }
+      if (tools && prompt.includes("открой sqlgg в отдельном worktree")) {
+        reply({ turn: { id: turnId } });
+        notify("turn/started", { turn: { id: turnId } });
+        const { results } = await mcpCall(tools, [["node__start_work", { work: "new" }]]);
+        if (results[0]?.isError !== false) process.exit(10);
+        notify("item/agentMessage/delta", { itemId: "final", delta: "On it." });
+        notify("turn/completed", { turn: { id: turnId, status: "completed" } });
+        break;
       }
       if (prompt.includes("открой sqlgg в отдельном worktree")) {
         const plan = prompt.includes("The person clarified: Открыть существующий")

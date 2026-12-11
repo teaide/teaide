@@ -323,6 +323,7 @@ let protocol =
               case "codex_model" [ field "model" String; field "effort" String ];
               case "claude_model" [ field "model" String ];
               case "anthropic_model" [ field "model" String ];
+              case "openai_model" [ field "base_url" String; field "model" String ];
               case "replay_model" [ field "script" String ];
             ];
         };

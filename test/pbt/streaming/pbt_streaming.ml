@@ -139,6 +139,46 @@ let () =
   let total (usage : Llm.usage) = usage.input + usage.written + usage.output + ((usage.cached + 9) / 10) in
   Pbt.run
     [
+      Test.make ~name:"chat completions: any chunking of an OpenAI-compatible stream gives its text, reasoning and tokens, and ends answered"
+        ~count:(Pbt.count 300) ~print:(fun (reply, _) -> print_reply reply)
+        Gen.(pair reply cuts)
+        (fun (reply, cuts) ->
+          let chunk fields = "data: " ^ Yojson.Safe.to_string (`Assoc (("id", `String "c") :: fields)) ^ "\n\n" in
+          let delta key piece = chunk [ ("choices", `List [ `Assoc [ ("index", `Int 0); ("delta", `Assoc [ (key, `String piece) ]); ("finish_reason", `Null) ] ]) ] in
+          let wire =
+            String.concat ""
+              (List.map (delta "reasoning_content") reply.thinking
+              @ List.map (delta "content") reply.text
+              @ [
+                  chunk [ ("choices", `List [ `Assoc [ ("index", `Int 0); ("delta", `Assoc []); ("finish_reason", `String "stop") ] ]) ];
+                  chunk
+                    [
+                      ("choices", `List []);
+                      ( "usage",
+                        `Assoc
+                          [
+                            ("prompt_tokens", `Int (reply.usage.input + reply.usage.cached));
+                            ("completion_tokens", `Int reply.usage.output);
+                            ("prompt_tokens_details", `Assoc [ ("cached_tokens", `Int reply.usage.cached) ]);
+                          ] );
+                    ];
+                  "data: [DONE]\n\n";
+                ])
+          in
+          let events = parsed Streaming.Chat_completions.parsed (cut wire cuts) in
+          let whole = assembled events in
+          joined written events = String.concat "" reply.text
+          && joined thought events = String.concat "" reply.thinking
+          && Streaming.Reply.ending whole = Answered
+          && Streaming.Reply.usage whole = { reply.usage with written = 0 }
+          || Test.fail_reportf "events: %d, text %S" (List.length events) (Streaming.Reply.text whole));
+      Test.make ~name:"chat completions: an error body, streamed or not, fails the reply with the endpoint's words" ~count:(Pbt.count 100)
+        Gen.(pair Pbt.utf8 bool)
+        (fun (message, streamed) ->
+          let body = Yojson.Safe.to_string (`Assoc [ ("error", `Assoc [ ("message", `String message); ("type", `String "invalid_request_error") ]) ]) in
+          match Streaming.Reply.ending (assembled (Streaming.Chat_completions.parsed (if streamed then "data: " ^ body else body))) with
+          | Failed { code = "invalid_request_error"; message = said } -> said = message
+          | Coming | Answered | Refused _ | Failed _ -> false);
       Test.make ~name:"Codex exec: any chunking keeps public messages separate and returns the final message" ~count:(Pbt.count 300)
         Gen.(triple Pbt.utf8 Pbt.utf8 cuts)
         (fun (first, final, cuts) ->
