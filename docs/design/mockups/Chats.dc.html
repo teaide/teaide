@@ -1001,6 +1001,8 @@ html[data-projects] #pj{display:grid;grid-template-rows:52px minmax(0,1fr)}
 #pj .chip:hover{background:#393939;color:#f4f4f4}
 #pj .send{all:unset;cursor:pointer;width:32px;height:32px;display:inline-flex;align-items:center;justify-content:center;background:#0f62fe;color:#fff}
 #pj .send:hover{background:#0353e9}
+#pj .send.stop{background:#393939;color:#f4f4f4}
+#pj .send.stop:hover{background:#4c4c4c}
 #pj .thumbs{display:flex;gap:8px;padding:10px 12px 0;flex-wrap:wrap}
 #pj .thumb{position:relative;width:72px;height:72px;border-radius:8px;overflow:hidden;border:1px solid #393939;background:#161616}
 #pj .thumb img,#pj .pics img,#pj .shot img{width:100%;height:100%;object-fit:cover;display:block;cursor:zoom-in}
@@ -1108,7 +1110,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
         tool('Edited', 'src/sql_parser.mly', '+3 −1', '<pre><span class="del">-  | name = IDENT AS LPAREN s = select_stmt RPAREN { (name, s) }</span>\n<span class="add">+  | name = IDENT AS LPAREN s = compound_select RPAREN { (name, s) }</span>\n<span class="add">+compound_select:</span>\n<span class="add">+  | s = select_stmt rest = list(union_part) { compose s rest }</span></pre>'),
         tool('Ran', 'dune build', 'done in 6 s'),
         `<details class="tool" open><summary><span class="verb">Took a screenshot</span> of the terminal <span class="out">— after the fix</span></summary><div class="shot"><img src="${shotSvg('Terminal — sqlgg (fix-cte)', 'OK: 1 query generated')}" alt="Terminal after the fix: 1 query generated"></div></details>`,
-        `<div class="live"><span class="spin" aria-hidden="true"></span>Running dune test… <button class="sec" style="height:28px">Stop</button></div>` ] : [
+        `<div class="live"><span class="spin" aria-hidden="true"></span>Running dune test…</div>` ] : [
         `<section class="card" aria-label="Run code from sqlgg">
           <h3>Let TeaIDE run code from sqlgg?</h3>
           <p>To check the fix, the agent wants to run <code>dune exec test/run.exe</code> and <code>dune test</code> in <code>~/Work/sqlgg</code> on this Mac. TeaIDE has not run anything from this project before.</p>
@@ -1135,6 +1137,10 @@ html[data-projects-phone] #pj .bar .k{display:none}
     const m = models.find((x) => x.id === chat.model);
     el('pj-model').querySelector('use').setAttribute('href', '#chat-model-' + m.id);
     el('pj-model-name').textContent = m.name;
+    const busy = chat.state === 'working' && !(chat.id === 'cte' && !trusted);
+    el('pj-send').setAttribute('aria-label', busy ? 'Stop' : 'Send');
+    el('pj-send').classList.toggle('stop', busy);
+    el('pj-send').innerHTML = busy ? '<svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><rect x="8" y="8" width="16" height="16"/></svg>' : '<svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M27.71,4.29a1,1,0,0,0-1.05-.23l-22,8a1,1,0,0,0,0,1.87l9.6,3.84,3.84,9.6A1,1,0,0,0,19,28h0a1,1,0,0,0,.92-.66l8-22A1,1,0,0,0,27.71,4.29ZM19,24.2l-2.79-7L21,12.41,19.59,11l-4.83,4.83L7.8,13,25.33,6.67Z"/></svg>';
     el('pj-input').placeholder = chat.unfiled ? 'Ask anything, or say what to work on…' : p.id === 'General' ? 'Ask anything…' : `Message ${p.id}…`;
     el('pj-runs').textContent = chat.unfiled ? 'Not in a project yet. Your first message decides: a general question stays in General, work on a project moves the chat there, a repository link opens or clones it.' : p.id === 'General' ? 'Runs in General, a scratch folder outside your projects' : `Runs in ${p.id} · ${k.label} (${k.path})`;
     el('pj-change').hidden = !!chat.unfiled;
@@ -1158,6 +1164,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
     else if (t.dataset.unattach) attached.splice(+t.dataset.unattach, 1);
     else if (t.id === 'pj-model') { const c = chats.find((x) => x.id === current), i = models.findIndex((x) => x.id === c.model); c.model = models[(i + 1) % models.length].id; }
     else if (t.id === 'pj-mic') { if (recording) { clearInterval(recording.timer); attached.push({ audio: '0:0' + recording.s, name: 'Voice message' }); recording = null; el('pj-rec').hidden = true; t.classList.remove('rec'); t.setAttribute('aria-label', 'Record a voice message'); } else { recording = { s: 0, timer: setInterval(() => { recording.s++; el('pj-rec-text').textContent = 'Recording 0:0' + recording.s + ' · press the microphone again to stop'; }, 1000) }; el('pj-rec').hidden = false; el('pj-rec-text').textContent = 'Recording 0:00 · press the microphone again to stop'; t.classList.add('rec'); t.setAttribute('aria-label', 'Stop recording'); return; } }
+    else if (t.id === 'pj-send' && t.classList.contains('stop')) { const c = chats.find((x) => x.id === current); c.state = ''; say(c.id, `<p class="say">Stopped.</p>`); }
     else if (t.id === 'pj-send') send();
     else return;
     render();
