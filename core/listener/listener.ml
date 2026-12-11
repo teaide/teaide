@@ -17,6 +17,7 @@ type commands = {
   layouts : Layout.Store.t;
   team : team;
   standing : unit -> Trust.standing;
+  folder : string;
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
   use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
@@ -223,7 +224,7 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?models commands =
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?attachments ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -577,7 +578,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
               Some
                 (match (principal, commands.standing ()) with
                 | Launch, Trusted -> say (Info { info = Folder_trusted })
-                | Launch, Untrusted runs -> say (Trust_asked { runs })
+                | Launch, Untrusted runs -> say (Trust_asked { runs; folder = Some commands.folder })
                 | (Phone _ | Member _), _ -> problem Owner_only)
           | Protocol.Trust_grant { runs }, _, _ ->
               Some
@@ -585,7 +586,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
                 | Launch, Trusted -> say (Info { info = Folder_trusted })
                 | Launch, Untrusted now when now = runs ->
                     Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> say (Info { info = Folder_trusted })) ~error:problem)
-                | Launch, Untrusted now -> say (Trust_asked { runs = now })
+                | Launch, Untrusted now -> say (Trust_asked { runs = now; folder = Some commands.folder })
                 | (Phone _ | Member _), (Trusted | Untrusted _) -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
@@ -668,7 +669,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
         let greeting () =
           Lwt.bind (say (admission member)) (fun () ->
               match (principal, commands.standing ()) with
-              | Launch, Untrusted runs -> say (Trust_asked { runs })
+              | Launch, Untrusted runs -> say (Trust_asked { runs; folder = Some commands.folder })
               | Launch, Trusted | (Phone _ | Member _), (Trusted | Untrusted _) -> Lwt.return_unit)
         in
         let rec listen () =
@@ -775,6 +776,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
                         | None, _ -> respond output "403 Forbidden" [] ""
                         | Some _, None -> respond output "404 Not Found" [] ""
                         | Some _, Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        (fun () -> Lwt_io.flush output)
+                  | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->
+                      let name = String.sub path 13 (String.length path - 13) in
+                      Lwt.bind
+                        (match (principal side request, Option.bind attachments (fun found -> found name)) with
+                        | None, _ -> respond output "403 Forbidden" [] ""
+                        | Some _, None -> respond output "404 Not Found" [] ""
+                        | Some _, Some (media, bytes) ->
+                            respond output "200 OK" [ ("Content-Type", media); ("Cache-Control", "private, max-age=31536000, immutable"); ("X-Content-Type-Options", "nosniff"); ("Content-Security-Policy", "sandbox") ] bytes)
                         (fun () -> Lwt_io.flush output)
                   | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
                       let meth, body =

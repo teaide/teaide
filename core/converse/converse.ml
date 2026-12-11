@@ -524,10 +524,10 @@ let chat t (session : Protocol.session_ref) =
       | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
     (Option.map Protocol.chat_thread_to_json (Chats.shown (chats t) session))
 
-let started t ~by (Protocol.Conversation_id key as conversation) text =
+let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem
   | Ok _ ->
       Lwt.map
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~context ~by:(Some by) text))
-        (resolved t (`List [ `Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] ]))
+        (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))

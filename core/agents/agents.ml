@@ -739,7 +739,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           Telemetry.Span.lwt Nested "agents.call" [ ("teaide.agent", `String agent_key); ("teaide.call", `String called) ] @@ fun _ ->
           woken ();
           noticed t agent (Began (Awaiting_tool { tool = called }));
-          Lwt.finalize (fun () ->
+          let began = Unix.gettimeofday () in
+          Lwt.map
+            (fun performed ->
+              (match performed with
+              | Handler.Performed (result, _) ->
+                  Option.iter (fun action -> append t (Agent_acted { agent; action })) (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
+              | Blocked | Exhausted -> ());
+              performed)
+          @@ Lwt.finalize (fun () ->
           match tool with
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
@@ -1048,7 +1056,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                            (fun (resolved : Assist.Context.resolved) ->
                              match resolved.item with
                              | Conversation { conversation = Conversation_id id } -> Some ("TeaIDE-Thread: " ^ id)
-                             | File _ | Lines _ | Selection _ | Symbol _ | Terminal _ | Output _ | Commit _ | Diff _ | Problem _ | Url _ | Tool _ | Goal _ -> None)
+                             | File _ | Lines _ | Selection _ | Symbol _ | Terminal _ | Output _ | Commit _ | Diff _ | Problem _ | Url _ | Tool _ | Goal _ | Attachment _ -> None)
                            run.context))
              in
              Option.fold ~none:(Lwt.return_ok ()) ~some:(fun diff -> waited_on_person t run.goal agent (run.merge ~diff ~cancelled tree)) !staged));
@@ -2840,6 +2848,29 @@ let ask t ~thread ~recalled ~context ?action text =
       Hashtbl.add t.question_jobs question job;
       let stable = lazy (mapped t ~root:t.project ~task:text ~budget:settings.tuning.caps.map ~apis) in
       let fault = ref None and step = ref None and steps = ref 0 and spent = ref 0 and read = ref [] in
+      let attaching history =
+        let folder = Attachments.folder ~project:t.project in
+        let attached =
+          List.filter_map
+            (fun (resolved : Assist.Context.resolved) ->
+              match resolved.item with
+              | Attachment { file; name; _ } ->
+                  Option.bind (Attachments.found ~folder file) (fun (found : Attachments.found) ->
+                      match (found.kind, In_channel.with_open_bin found.path In_channel.input_all) with
+                      | Image, bytes -> Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
+                      | Text, text -> Some (Llm.Text (Printf.sprintf "\n\nThe person attached %s:\n%s" name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                      | (Sound | Document), _ -> None
+                      | exception Sys_error _ -> None)
+              | _ -> None)
+            context
+        in
+        let rec placed = function
+          | ({ Llm.role = User; parts } : Llm.message) :: rest -> { Llm.role = User; parts = parts @ attached } :: rest
+          | message :: rest -> message :: placed rest
+          | [] -> []
+        in
+        match attached with [] -> history | _ :: _ -> placed history
+      in
       let progressed description =
         if !step <> Some description then (
           step := Some description;
@@ -2895,6 +2926,7 @@ let ask t ~thread ~recalled ~context ?action text =
             | Streamed (Tool { name = "command_execution"; _ }) -> progressed "Codex is running a command"
             | Streamed (Tool { name = "mcp_tool_call"; _ }) -> progressed "Codex is using an integration"
             | Streamed (Tool { name = "web_search"; _ }) -> progressed "Codex is searching the web"
+            | Streamed (Other item) -> Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_codex item)
             | Began | Over | Streamed _ -> ())
       in
       let on (event : Session.event) =
@@ -2926,7 +2958,16 @@ let ask t ~thread ~recalled ~context ?action text =
                       Lwt.return
                         (Handler.Performed
                            (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something; a question only reads" integration tool)), state)))
-              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> inner.perform tool sources state);
+              | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
+                  let began = Unix.gettimeofday () in
+                  Lwt.map
+                    (fun performed ->
+                      (match performed with
+                      | Handler.Performed (result, _) ->
+                          Option.iter (fun action -> append t (Question_acted { question; action })) (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
+                      | Blocked | Exhausted -> ());
+                      performed)
+                    (inner.perform tool sources state));
         }
       in
       let world =
@@ -2943,7 +2984,7 @@ let ask t ~thread ~recalled ~context ?action text =
                      in
                      progressed "Waiting for the model";
                      let system = String.concat "\n\n" (Option.to_list map @ [ system ]) in
-                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing history))
+                     Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing (attaching history)))
                 (function
                 | Ok reply -> Lwt.return_ok reply
                 | Error (`Model (problem : Protocol.model_fault)) ->
@@ -3042,7 +3083,7 @@ let ask t ~thread ~recalled ~context ?action text =
                            ])
                     in
                     progressed "Waiting for the model";
-                    (system, [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
+                    (system, attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
               in
               let+ result = Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ~system history in
               Result.map (fun (reply : Llm.reply) -> reply.text)

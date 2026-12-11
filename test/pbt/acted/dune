@@ -1,0 +1,3 @@
+(test
+ (name pbt_acted)
+ (libraries pbt acted protocol teagent.value yojson qcheck-core))

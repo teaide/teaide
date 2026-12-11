@@ -1,0 +1,4 @@
+(library
+ (name acted)
+ (public_name teaide.acted)
+ (libraries protocol yojson teagent.value))

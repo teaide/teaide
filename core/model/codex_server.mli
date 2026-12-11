@@ -1,5 +1,7 @@
 type steer = string -> (unit, string) result Lwt.t
-type operation = Prompt of string | Review_working_tree
+
+(** What a turn asks: words with the local images that go with them, or Codex's own review of the working tree. *)
+type operation = Prompt of { text : string; images : string list } | Review_working_tree
 
 val turn :
   cwd:string ->

@@ -30,6 +30,7 @@ type commands = {
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
   team : team;
   standing : unit -> Trust.standing;  (** Whether the owner trusts this folder ([Trust]); asked on the owner's sockets until they do. *)
+  folder : string;  (** The folder the trust is asked for. *)
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;  (** Records the owner's trust and starts what it lets run. *)
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
       (** Keeps a secret an integration needs in the Keychain and starts that integration live with it; owner only. *)
@@ -56,7 +57,8 @@ type started = { url : string; origin : string; stopped : unit Lwt.t }
     WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. With [pairing],
     [/pair], [/device] and [/unpair] pair phones, a paired device's cookie opens every socket a token opens, and its
     sockets close when it is revoked. With [lan], a second listener on that address admits only paired devices and
-    pairing. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits. *)
+    pairing. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits;
+    with [attachments], [/attachments/<file>] answers a file attached to a chat (its media type and bytes) the same way. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
   root:string ->
@@ -67,6 +69,7 @@ val start :
   ?lan:Devices.Lan.t ->
   ?notifier:notifier ->
   ?shots:(string -> string option) ->
+  ?attachments:(string -> (string * string) option) ->
   ?models:(Protocol.command -> Protocol.reply option) ->
   commands ->
   started Lwt.t

@@ -411,6 +411,9 @@ sourceLabel source =
         OfDiff diff ->
             "Changes in " ++ diff.path
 
+        OfAttachment attachment ->
+            attachment.name
+
         OfProblem problem ->
             problem.path ++ ":" ++ String.fromInt problem.line
 

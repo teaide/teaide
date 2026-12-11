@@ -1,13 +1,13 @@
 open Lwt.Syntax
 
 type steer = string -> (unit, string) result Lwt.t
-type operation = Prompt of string | Review_working_tree
+type operation = Prompt of { text : string; images : string list } | Review_working_tree
 
 let turn ~cwd ~model ~effort ~operation ~heard ~control =
   let obj fields = `Assoc fields and str value = `String value in
   let field key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null in
   let string key json = Yojson.Safe.Util.to_string_option (field key json) in
-  let input text = `List [ obj [ ("type", str "text"); ("text", str text) ] ] in
+  let input ?(images = []) text = `List (obj [ ("type", str "text"); ("text", str text) ] :: List.map (fun path -> obj [ ("type", str "localImage"); ("path", str path) ]) images) in
   let process = Lwt_process.open_process ~cwd ("codex", [| "codex"; "app-server" |]) in
   let request_id = ref 0 in
   let requests = Hashtbl.create 4 in
@@ -60,6 +60,7 @@ let turn ~cwd ~model ~effort ~operation ~heard ~control =
         (match string "type" item with
         | Some "agentMessage" -> Option.iter (fun text -> emit (Message text)) (string "text" item)
         | Some "exitedReviewMode" -> Option.iter (fun text -> emit (Message text)) (string "review" item)
+        | Some "commandExecution" -> emit (Other item)
         | _ -> ())
     | "item/started" when in_turn params -> (
         match string "type" (field "item" params) with
@@ -132,7 +133,7 @@ let turn ~cwd ~model ~effort ~operation ~heard ~control =
     thread := Some thread_id;
     let*? started =
       match operation with
-      | Prompt prompt -> request "turn/start" (obj [ ("threadId", str thread_id); ("input", input prompt); ("effort", str effort) ])
+      | Prompt { text; images } -> request "turn/start" (obj [ ("threadId", str thread_id); ("input", input ~images text); ("effort", str effort) ])
       | Review_working_tree ->
           request "review/start" (obj [ ("threadId", str thread_id); ("delivery", str "inline"); ("target", obj [ ("type", str "uncommittedChanges") ]) ])
     in

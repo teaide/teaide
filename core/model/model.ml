@@ -584,6 +584,16 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
                          `String
                            (Option.fold ~none:"" ~some:words
                               (List.find_opt (fun (message : Llm.message) -> message.role = User) (List.rev history))) );
+                       ( "images",
+                         `List
+                           (List.concat_map
+                              (fun (message : Llm.message) ->
+                                List.filter_map
+                                  (function
+                                    | Llm.Image { media; data } -> Some (`Assoc [ ("media", `String media); ("bytes", `Int (String.length data * 3 / 4)) ])
+                                    | Text _ -> None)
+                                  message.parts)
+                              history) );
                        ( "estimated",
                          `Assoc [ ("input", `Int prompted); ("output", `Int (Result.fold ~ok:(fun (turn : turn) -> estimated turn.reply) ~error:(fun _ -> 0) answered)) ] );
                      ])
@@ -635,7 +645,28 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
           let operation =
             match action with
             | Some Protocol.Review_working_tree -> Codex_server.Review_working_tree
-            | None -> Prompt (system ^ "\n\n" ^ Claude.transcript history)
+            | None ->
+                let images =
+                  List.concat_map
+                    (fun (message : Llm.message) ->
+                      List.filter_map
+                        (function
+                          | Llm.Image { media; data } -> (
+                              match Base64.decode data with
+                              | Error (`Msg _) -> None
+                              | Ok bytes -> (
+                                  let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-images" in
+                                  let path = Filename.concat folder (Digest.to_hex (Digest.string bytes) ^ match String.split_on_char '/' media with [ _; kind ] -> "." ^ kind | _ -> "") in
+                                  try
+                                    (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
+                                    Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 path (fun channel -> Out_channel.output_string channel bytes);
+                                    Some path
+                                  with Sys_error _ -> None))
+                          | Text _ -> None)
+                        message.parts)
+                    history
+                in
+                Prompt { text = system ^ "\n\n" ^ Claude.transcript history; images }
           in
           Lwt.catch
             (fun () ->

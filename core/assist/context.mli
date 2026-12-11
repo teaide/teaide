@@ -16,6 +16,7 @@ type item = private
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }  (** A reading tool's answer. *)
   | Goal of { goal : Protocol.goal_id }
   | Conversation of { conversation : Protocol.conversation_id }  (** An Ask conversation's turns. *)
+  | Attachment of { file : string; name : string; media : string }  (** A file attached to the message, as the chat keeps it. *)
 
 (** Why the context of a goal could not be read; [index] is the item's place in the list. *)
 type error =

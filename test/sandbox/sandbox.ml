@@ -220,7 +220,7 @@ let () =
                   let started = Protocol.Goal_id (fresh "g") in
                   Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
                   reply (Protocol.Info { info = Goal_started { goal = started } }));
-          chat_say = (fun ~by:_ ~text:_ ~session:_ ~delivery:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
+          chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
           chat_start = (fun ~by:_ ~conversation:_ ~text:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.start" } }));
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
           widget_create =
@@ -275,6 +275,7 @@ let () =
                        access = (fun ~by:_ access _ ~note:_ -> Error (Access_not_found { access }));
                      });
                 standing = (fun () -> Trust.standing ~project);
+                folder = project;
                 trusted =
                   (fun () ->
                     match Trust.grant ~project with

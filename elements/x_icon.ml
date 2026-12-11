@@ -132,6 +132,7 @@ end = struct
       "at";
       "attachment";
       "send";
+      "microphone";
       "chevron--down";
       "chevron--right";
       "chevron--up";

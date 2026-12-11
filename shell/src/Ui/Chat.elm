@@ -1,17 +1,17 @@
-module Ui.Chat exposing (Choice, Delivery(..), Pane(..), Panel(..), Pin(..), Row, Standing(..), Turn(..), Workspace, composer, list, thread, view)
+module Ui.Chat exposing (Action, Attached, Checkout(..), Choice, Delivery(..), Mark(..), Pane(..), Panel(..), Picture(..), Pin(..), Row, Standing(..), Turn(..), Workspace, composer, list, thread, view)
 
-{-| The Chats app's components (the mock-ups G and the phone): the list of chats with its rows, the thread column with its turns (the person's words, the steps, the answers, a decision card, a widget card, what stops a chat from starting), and the composer. Styled by the OS layer's sheet, `home.css`.
+{-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
 
 import Char
 import Html exposing (Html)
-import Protocol
-import Unified
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
 import Json.Decode
 import Json.Encode
+import Protocol
 import Ui.Os
+import Unified
 
 
 {-| Which pane a phone shows: the list, or the thread pushed in over it.
@@ -41,14 +41,30 @@ type Standing
     | Idle
 
 
-{-| A chat in the list: its key, its title, how it stands, and what picking it does.
+{-| Where a chat runs in its project: the main folder on its branch, or a worktree.
+-}
+type Checkout
+    = MainFolder (Maybe String)
+    | Worktree { name : String, branch : String }
+
+
+{-| A project a chat belongs to: its id, its name, its folder and the checkout the chat runs in.
 -}
 type alias Workspace =
-    { project : String, name : String, checkout : Maybe String }
+    { project : String, name : String, path : String, checkout : Checkout }
 
 
+{-| The mark of the model that answered a chat last, or the plain chat glyph when it is not known.
+-}
+type Mark
+    = Brand { brand : String, model : String }
+    | Plain
+
+
+{-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, and what picking it does.
+-}
 type alias Row msg =
-    { key : String, title : String, workspace : Maybe Workspace, standing : Standing, lastModel : Maybe String, onPick : msg }
+    { key : String, title : String, workspace : Maybe Workspace, standing : Standing, mark : Mark, onPick : msg }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -64,11 +80,30 @@ type Pin msg
     | OffHome msg
 
 
-{-| A turn in the thread: the person's words, the steps done, the step being taken, a failure, an answer drawn by the caller, a decision the agent waits on, a widget made, what stops the chat from starting with the way out, or the empty thread's invitation.
+{-| Where a picture's bytes are: a file the core keeps for the chat, or a draft's data in the page.
+-}
+type Picture
+    = Kept String
+    | Drafted String
+
+
+{-| A file that goes with the person's words: its name, media type and bytes.
+-}
+type alias Attached =
+    { name : String, media : String, picture : Picture }
+
+
+{-| One action as a line: its verb, what it acted on, how it came out, and the output it opens to.
+-}
+type alias Action =
+    { verb : String, target : String, result : String, output : String }
+
+
+{-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, or the empty thread's invitation.
 -}
 type Turn msg
-    = You String
-    | Finished (List String)
+    = You { text : String, attached : List Attached }
+    | Acted Action
     | Doing String
     | Reading { step : String, stop : msg, stopLabel : String }
     | Stopped
@@ -78,6 +113,7 @@ type Turn msg
     | WorkspaceChoices { project : String, choices : List { label : String, path : String, open : msg }, folder : String, onFolder : String -> msg, openFolder : msg }
     | Edited { files : List Protocol.Hunk, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
+    | Trust { project : String, folder : String, runs : List String, allow : msg, later : msg }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
@@ -101,82 +137,120 @@ view pane drawn =
         [ drawn.list, drawn.thread ]
 
 
+tone : Workspace -> String
+tone workspace =
+    let
+        slot =
+            workspace.project
+                |> String.dropLeft 1
+                |> String.toInt
+                |> Maybe.map (\number -> number - 1)
+                |> Maybe.withDefault (String.foldl (\letter value -> 31 * value + Char.toCode letter) 0 workspace.name)
+    in
+    case modBy 5 slot of
+        0 ->
+            "purple"
+
+        1 ->
+            "teal"
+
+        2 ->
+            "amber"
+
+        3 ->
+            "green"
+
+        _ ->
+            "magenta"
+
+
+picture : String -> Attached -> Html msg
+picture kind attached =
+    Html.node "x-chat-image"
+        ([ class kind, attribute "alt" attached.name ]
+            ++ (case attached.picture of
+                    Kept file ->
+                        [ attribute "file" file ]
+
+                    Drafted data ->
+                        [ attribute "src" data ]
+               )
+        )
+        []
+
+
 list : { picked : Maybe String, rows : List (Row msg), onNew : msg, onNewHere : msg, here : Maybe Workspace, panel : Pane, onBack : msg } -> Html msg
 list shown =
     let
+        named workspace =
+            Maybe.map (\known -> ( known.project, known.name )) workspace
+
+        checkoutWords checkout =
+            case checkout of
+                MainFolder (Just branch) ->
+                    "Main folder · " ++ branch
+
+                MainFolder Nothing ->
+                    "Main folder"
+
+                Worktree worktree ->
+                    "worktree " ++ worktree.name
+
         groups =
             List.foldl
-                (\row found ->
-                    if List.member row.workspace found then
+                (\workspace found ->
+                    if List.member (named workspace) (List.map named found) then
                         found
+
                     else
-                        found ++ [ row.workspace ]
+                        found ++ [ workspace ]
                 )
                 []
-                shown.rows
-                |> (\found ->
-                        case shown.here of
-                            Just _ ->
-                                if List.member shown.here found then found else found ++ [ shown.here ]
-
-                            Nothing ->
-                                found
-                   )
+                (List.map .workspace shown.rows ++ Maybe.withDefault [] (Maybe.map (\here -> [ Just here ]) shown.here))
 
         chat row =
-
             let
                 mark =
-                    row.lastModel
-                        |> Maybe.andThen
-                            (\model ->
-                                let
-                                    names =
-                                        String.toLower model
+                    case row.mark of
+                        Brand brand ->
+                            Html.img
+                                [ attribute "src" ("/icons/models/" ++ brand.brand ++ ".svg")
+                                , attribute "alt" brand.model
+                                , attribute "width" "16"
+                                , attribute "height" "16"
+                                ]
+                                []
 
-                                    program =
-                                        names |> String.words |> List.head |> Maybe.withDefault "" |> String.split "/" |> List.reverse |> List.head |> Maybe.withDefault ""
-
-                                    icon =
-                                        if program == "codex" || String.startsWith "gpt-" names then
-                                            Just "openai"
-
-                                        else if program == "claude" || String.startsWith "claude-" names then
-                                            Just "claude"
-
-                                        else if String.startsWith "qwen" names then
-                                            Just "qwen"
-
-                                        else
-                                            Nothing
-                                in
-                                Maybe.map
-                                    (\brand ->
-                                        Html.img
-                                            [ attribute "src" ("/icons/models/" ++ brand ++ ".svg")
-                                            , attribute "alt" model
-                                            , attribute "width" "16"
-                                            , attribute "height" "16"
-                                            ]
-                                            []
-                                    )
-                                    icon
-                            )
-                        |> Maybe.withDefault (Ui.Os.glyph "chat")
+                        Plain ->
+                            Ui.Os.glyph "chat"
 
                 status =
                     case row.standing of
                         NeedsYou ->
-                            Just ( Ui.Os.Asking, "▲ needs you" )
+                            [ Html.text " · ", Ui.Os.word Ui.Os.Asking "needs you" ]
 
                         Working ->
-                            Just ( Ui.Os.Busy, "◐ working" )
+                            [ Html.text " · ", Ui.Os.word Ui.Os.Busy "working" ]
 
                         Failed ->
-                            Just ( Ui.Os.Bad, "✕ failed" )
+                            [ Html.text " · ", Ui.Os.word Ui.Os.Bad "failed" ]
 
                         Idle ->
-                            Nothing
+                            []
+
+                standing =
+                    case row.standing of
+                        NeedsYou ->
+                            "needs you"
+
+                        Working ->
+                            "working"
+
+                        Failed ->
+                            "failed"
+
+                        Idle ->
+                            ""
             in
             Html.button
                 [ class
@@ -188,56 +262,33 @@ list shown =
                     )
                 , attribute "type" "button"
                 , attribute "data-chat" row.key
-                , attribute "data-standing" (Maybe.withDefault "" (Maybe.map Tuple.second status))
+                , attribute "data-standing" standing
                 , Html.Events.onClick row.onPick
                 ]
-                (Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
-                    :: (case status of
-                            Just ( tone, word ) ->
-                                [ Html.span [ class "ch-row-word" ] [ Ui.Os.word tone word ] ]
-
-                            Nothing ->
-                                []
-                       )
-                )
+                [ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
+                , Html.span [ class "ch-row-word" ]
+                    (Html.text (Maybe.withDefault "No project" (Maybe.map (.checkout >> checkoutWords) row.workspace)) :: status)
+                ]
 
         heading workspace =
-            let
-                mark tone icon =
-                    Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" tone ] [ Ui.Os.glyph icon ]
-            in
             Html.h2 [ class "ch-workspace" ]
                 (case workspace of
                     Nothing ->
-                        [ mark "neutral" "chat", Html.text "Without a workspace" ]
+                        [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Without a workspace" ]
 
                     Just known ->
-                        let
-                            slot =
-                                known.project
-                                    |> String.dropLeft 1
-                                    |> String.toInt
-                                    |> Maybe.map (\number -> number - 1)
-                                    |> Maybe.withDefault (String.foldl (\letter value -> 31 * value + Char.toCode letter) 0 known.name)
-
-                            color =
-                                case modBy 5 slot of
-                                    0 -> "purple"
-                                    1 -> "teal"
-                                    2 -> "amber"
-                                    3 -> "green"
-                                    _ -> "magenta"
-                        in
-                        [ mark color "folder", Html.strong [] [ Html.text known.name ] ]
-                            ++ Maybe.withDefault [] (Maybe.map (\checkout -> [ Html.text checkout ]) known.checkout)
-                            ++ (if workspace == shown.here then
+                        [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone known) ] []
+                        , Html.strong [] [ Html.text known.name ]
+                        , Html.code [] [ Html.text known.path ]
+                        ]
+                            ++ (if named workspace == named shown.here then
                                     [ Html.button
                                         [ attribute "type" "button"
                                         , attribute "data-chat-new-here" ""
-                                        , attribute "aria-label" ("New chat in " ++ known.name ++ Maybe.withDefault "" (Maybe.map ((++) " · ") known.checkout))
+                                        , attribute "aria-label" ("New chat in " ++ known.name)
                                         , Html.Events.onClick shown.onNewHere
                                         ]
-                                        [ Html.text "+ New chat" ]
+                                        [ Ui.Os.glyph "add" ]
                                     ]
 
                                 else
@@ -250,13 +301,14 @@ list shown =
             [ case shown.panel of
                 ListShown ->
                     Html.h1 [ class "ch-large" ] [ Html.text "All chats" ]
+
                 ThreadShown _ ->
                     Html.button [ class "ch-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "chat", Html.text "All chats" ]
             , Html.button [ class "hs-secondary ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick shown.onNew ] [ Html.text "+ New chat" ]
             ]
             :: List.map
                 (\workspace ->
-                    Html.section [] (heading workspace :: List.map chat (List.filter (\row -> row.workspace == workspace) shown.rows))
+                    Html.section [] (heading workspace :: List.map chat (List.filter (\row -> named row.workspace == named workspace) shown.rows))
                 )
                 groups
         )
@@ -268,42 +320,72 @@ thread shown =
         button kind choice =
             Html.button [ class kind, attribute "type" "button", Html.Events.onClick choice.onPress ] [ Html.text choice.label ]
 
+        line verb target result =
+            [ Html.span [ class "ch-act-verb" ] [ Html.text verb ]
+            , Html.text (" " ++ target)
+            , Html.span [ class "ch-act-out" ] [ Html.text (" — " ++ result) ]
+            ]
+
+        live words stop =
+            Html.p [ class "ch-live", attribute "data-steps" "doing", attribute "role" "status" ]
+                (Html.span [ class "ch-spin", attribute "aria-hidden" "true" ] [] :: Html.text words :: stop)
+
         drawn at turn =
             let
                 placed =
                     attribute "data-turn" (String.fromInt at)
             in
             case turn of
-                You text ->
-                    Html.p [ class "ch-you", placed ] [ Html.text text ]
+                You said ->
+                    let
+                        ( pictures, files ) =
+                            List.partition (\attached -> String.startsWith "image/" attached.media) said.attached
+                    in
+                    Html.div [ class "ch-you-wrap", placed ]
+                        ((if List.isEmpty pictures then
+                            []
 
-                Finished steps ->
-                    Html.node "details" [ class "ch-steps ch-step-history", placed, attribute "data-steps" "done" ]
-                        [ Html.node "summary" [] [ Html.text "Work activity" ]
-                        , Html.ul [] (List.map (\step -> Html.li [] [ Html.text step ]) steps)
-                        ]
+                          else
+                            [ Html.div [ class "ch-pics" ] (List.map (picture "ch-pic") pictures) ]
+                         )
+                            ++ List.map (\file -> Html.span [ class "ch-file" ] [ Ui.Os.glyph "document", Html.text file.name ]) files
+                            ++ (if String.isEmpty said.text then
+                                    []
+
+                                else
+                                    [ Html.p [ class "ch-you" ] [ Html.text said.text ] ]
+                               )
+                        )
+
+                Acted action ->
+                    if String.isEmpty action.output then
+                        Html.p [ class "ch-act", placed ] (line action.verb action.target action.result)
+
+                    else
+                        Html.node "details" [ class "ch-act", placed ]
+                            [ Html.node "summary" [] (line action.verb action.target action.result)
+                            , Html.pre [] [ Html.text action.output ]
+                            ]
 
                 Doing step ->
-                    Html.p [ class "ch-steps", placed, attribute "data-steps" "doing" ] [ Ui.Os.word Ui.Os.Busy ("◐ " ++ step) ]
+                    live step []
 
                 Reading reading ->
-                    Html.div [ class "ch-steps ch-reading", placed, attribute "data-steps" "doing" ]
-                        [ Ui.Os.word Ui.Os.Busy ("◐ " ++ reading.step)
-                        , Html.button [ attribute "type" "button", class "hs-ghost ch-stop", attribute "aria-label" reading.stopLabel, Html.Events.onClick reading.stop ] [ Ui.Os.glyph "stop--filled", Html.text "Stop" ]
-                        ]
+                    live reading.step
+                        [ Html.button [ attribute "type" "button", class "hs-secondary ch-stop", attribute "aria-label" reading.stopLabel, Html.Events.onClick reading.stop ] [ Html.text "Stop" ] ]
 
                 Stopped ->
-                    Html.p [ class "ch-steps", placed ] [ Html.text "Stopped" ]
+                    Html.p [ class "ch-act", placed ] [ Html.text "Stopped" ]
 
                 Broke text ->
-                    Html.p [ class "ch-steps", placed, attribute "data-steps" "broke" ] [ Ui.Os.word Ui.Os.Bad ("✕ " ++ text) ]
+                    Html.p [ class "ch-broke", placed, attribute "data-steps" "broke" ] [ Ui.Os.word Ui.Os.Bad text ]
 
                 Answer body ->
                     Html.div [ class "ch-agent", placed ] [ body ]
 
                 Decision decision ->
                     Html.section [ class "ch-decision", placed, attribute "aria-label" "Decision", attribute "data-decision" decision.id ]
-                        [ Html.p [ class "ch-decision-label" ] [ Html.text "▲ Needs you" ]
+                        [ Html.p [ class "ch-decision-label" ] [ Html.text "Needs you" ]
                         , Html.p [ class "ch-decision-question" ] [ Html.text decision.question ]
                         , Html.div [ class "ch-decision-actions" ]
                             (List.indexedMap
@@ -326,17 +408,20 @@ thread shown =
                         (case found.choices of
                             [] ->
                                 let
-                                    folderId = "ch-folder-" ++ String.fromInt at
+                                    folderId =
+                                        "ch-folder-" ++ String.fromInt at
                                 in
                                 [ Html.strong [] [ Html.text "Workspace not found" ]
                                 , Html.p [] [ Html.text ("TeaIDE couldn’t find a workspace for “" ++ found.project ++ "”. Enter its folder to open it.") ]
                                 , Html.form [ Html.Events.onSubmit found.openFolder ]
                                     [ Html.label [ attribute "for" folderId ] [ Html.text "Project folder" ]
                                     , Html.input
-                                        [ id folderId, attribute "placeholder" "/path/to/project"
+                                        [ id folderId
+                                        , attribute "placeholder" "/path/to/project"
                                         , property "value" (Json.Encode.string found.folder)
                                         , Html.Events.onInput found.onFolder
-                                        ] []
+                                        ]
+                                        []
                                     , Html.button [ class "hs-secondary", attribute "type" "submit", Html.Attributes.disabled (String.isEmpty (String.trim found.folder)) ] [ Html.text "Open folder" ]
                                     ]
                                 ]
@@ -345,11 +430,13 @@ thread shown =
                                 [ Html.strong [] [ Html.text found.project ]
                                 , Html.ol []
                                     (List.map
-                                        (\choice -> Html.li []
-                                            [ button "hs-ghost" { label = "Open " ++ choice.label, onPress = choice.open }
-                                            , Html.code [] [ Html.text choice.path ]
-                                            ]
-                                        ) choices
+                                        (\choice ->
+                                            Html.li []
+                                                [ button "hs-ghost" { label = "Open " ++ choice.label, onPress = choice.open }
+                                                , Html.code [] [ Html.text choice.path ]
+                                                ]
+                                        )
+                                        choices
                                     )
                                 ]
                         )
@@ -357,30 +444,30 @@ thread shown =
                 Edited edited ->
                     if List.isEmpty edited.files then
                         Html.text ""
+
                     else
                         Html.section [ class "ch-edits", placed ]
                             (List.map
                                 (\hunk ->
                                     let
-                                        counts = Unified.counts hunk.before hunk.after
-                                        name = Maybe.withDefault hunk.file (List.head (List.reverse (String.split "/" hunk.file)))
+                                        counts =
+                                            Unified.counts hunk.before hunk.after
                                     in
-                                    Html.node "details" [ class "ch-edit", attribute "data-file" hunk.file ]
-                                        [ Html.node "summary" []
-                                            [ Ui.Os.glyph "code"
-                                            , Html.span [] [ Html.text "Edited ", Html.code [] [ Html.text name ] ]
-                                            , Html.span [ class "ch-edit-added" ] [ Html.text ("+" ++ String.fromInt counts.added) ]
-                                            , Html.span [ class "ch-edit-removed" ] [ Html.text ("−" ++ String.fromInt counts.removed) ]
+                                    Html.node "details"
+                                        [ class "ch-act ch-edit", attribute "data-file" hunk.file ]
+                                        [ Html.node "summary" [] (line "Edited" hunk.file ("+" ++ String.fromInt counts.added ++ " −" ++ String.fromInt counts.removed))
+                                        , Html.node "x-diff"
+                                            [ property "doc"
+                                                (Json.Encode.object
+                                                    [ ( "path", Json.Encode.string hunk.file )
+                                                    , ( "language", Json.Encode.string "" )
+                                                    , ( "before", Json.Encode.string hunk.before )
+                                                    , ( "after", Json.Encode.string hunk.after )
+                                                    , ( "layout", Json.Encode.string "unified" )
+                                                    ]
+                                                )
                                             ]
-                                        , Html.node "x-diff" [ property "doc"
-                                            (Json.Encode.object
-                                                [ ( "path", Json.Encode.string hunk.file )
-                                                , ( "language", Json.Encode.string "" )
-                                                , ( "before", Json.Encode.string hunk.before )
-                                                , ( "after", Json.Encode.string hunk.after )
-                                                , ( "layout", Json.Encode.string "unified" )
-                                                ]
-                                            ) ] []
+                                            []
                                         , button "hs-ghost" { label = "Open full diff", onPress = edited.open }
                                         ]
                                 )
@@ -394,10 +481,34 @@ thread shown =
                         , button "hs-ghost" { label = "Open", onPress = made.open }
                         , case made.pin of
                             OnHome unpin ->
-                                button "hs-secondary ch-pin" { label = "On home ✓", onPress = unpin }
+                                button "hs-secondary ch-pin" { label = "On home", onPress = unpin }
 
                             OffHome pin ->
                                 button "hs-secondary ch-pin" { label = "Pin to home", onPress = pin }
+                        ]
+
+                Trust trust ->
+                    let
+                        commands =
+                            case List.reverse trust.runs of
+                                last :: (_ :: _ as earlier) ->
+                                    String.join ", " (List.reverse earlier) ++ " and " ++ last
+
+                                _ ->
+                                    String.concat trust.runs
+                    in
+                    Html.section [ class "ch-trust", placed, attribute "aria-label" ("Run code from " ++ trust.project) ]
+                        [ Html.h3 [] [ Html.text ("Let TeaIDE run code from " ++ trust.project ++ "?") ]
+                        , Html.p []
+                            [ Html.text ("To go on, the agent wants to run " ++ commands ++ " in ")
+                            , Html.code [] [ Html.text trust.folder ]
+                            , Html.text " on this computer. TeaIDE has not run anything from this project before."
+                            ]
+                        , Html.p [ class "ch-trust-small" ] [ Html.text "Reading and editing files does not need this. Without it the agent explains and edits, but runs nothing. Allowed projects are listed in Settings › Projects." ]
+                        , Html.div [ class "ch-decision-actions" ]
+                            [ Html.button [ class "hs-primary", attribute "type" "button", id "ch-trust-allow", Html.Events.onClick trust.allow ] [ Html.text ("Allow running code in " ++ trust.project) ]
+                            , button "hs-secondary" { label = "Not now", onPress = trust.later }
+                            ]
                         ]
 
                 Blocked blocked ->
@@ -419,21 +530,53 @@ thread shown =
             [ Html.div []
                 [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ] ]
             , Html.div [ class "ch-title" ]
-                (Html.h1 [] [ Html.text shown.title ]
-                    :: [ Html.span [ class "ch-workspace" ]
-                            (case shown.workspace of
-                                Just workspace -> [ Ui.Os.glyph "folder", Html.text (workspace.name ++ Maybe.withDefault "" (Maybe.map ((++) " · ") workspace.checkout)) ]
-                                Nothing -> [ Ui.Os.glyph "chat", Html.text "Without a workspace" ]
-                            )
-                       ]
-                )
-            , Html.button [ class "ch-back ch-panel-toggle", attribute "type" "button", attribute "aria-expanded" (case shown.panel of
-                    PanelOpen -> "true"
-                    PanelClosed -> "false"), Html.Events.onClick shown.onToggle ]
+                [ Html.h1 [] [ Html.text shown.title ]
+                , Html.span [ class "ch-workspace" ]
+                    (case shown.workspace of
+                        Just workspace ->
+                            [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone workspace) ] []
+                            , Html.text
+                                (workspace.name
+                                    ++ " · "
+                                    ++ (case workspace.checkout of
+                                            MainFolder (Just branch) ->
+                                                "Main folder · branch " ++ branch
+
+                                            MainFolder Nothing ->
+                                                "Main folder"
+
+                                            Worktree worktree ->
+                                                "Worktree " ++ worktree.name ++ " · branch " ++ worktree.branch
+                                       )
+                                )
+                            ]
+
+                        Nothing ->
+                            [ Html.text "Without a workspace" ]
+                    )
+                ]
+            , Html.button
+                [ class "ch-back ch-panel-toggle"
+                , attribute "type" "button"
+                , attribute "aria-expanded"
+                    (case shown.panel of
+                        PanelOpen ->
+                            "true"
+
+                        PanelClosed ->
+                            "false"
+                    )
+                , Html.Events.onClick shown.onToggle
+                ]
                 [ Ui.Os.glyph "open-panel--left"
-                , Html.text (case shown.panel of
-                    PanelOpen -> "Hide panel"
-                    PanelClosed -> "Show panel")
+                , Html.text
+                    (case shown.panel of
+                        PanelOpen ->
+                            "Hide panel"
+
+                        PanelClosed ->
+                            "Show panel"
+                    )
                 ]
             ]
         , Html.div [ class "ch-scroll" ] [ Html.div [ class "ch-thread" ] (List.indexedMap drawn shown.turns) ]
@@ -441,12 +584,25 @@ thread shown =
         ]
 
 
-composer : { draft : String, model : Html msg, picker : Html msg, onInput : String -> msg, onSend : msg, delivery : Delivery msg } -> Html msg
+composer :
+    { draft : String
+    , attached : List Attached
+    , model : Html msg
+    , picker : Html msg
+    , onInput : String -> msg
+    , onSend : msg
+    , onAttach : { name : String, media : String, data : String } -> msg
+    , onRemove : Int -> msg
+    , delivery : Delivery msg
+    , runs : Maybe Workspace
+    }
+    -> Html msg
 composer field =
     let
         queued messages =
             if List.isEmpty messages then
                 []
+
             else
                 [ Html.section [ class "ch-queued", attribute "aria-label" "Message queue" ]
                     [ Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
@@ -456,90 +612,193 @@ composer field =
 
         messages =
             case field.delivery of
-                Ordinary -> []
-                WaitingQueue texts -> queued texts
-                DuringWork texts _ -> queued texts
+                Ordinary ->
+                    []
+
+                WaitingQueue texts ->
+                    queued texts
+
+                DuringWork texts _ ->
+                    queued texts
 
         immediate =
             case field.delivery of
                 DuringWork texts send ->
-                    [ Html.button [ class "hs-secondary", attribute "type" "button", Html.Attributes.disabled (List.isEmpty texts && String.isEmpty (String.trim field.draft)), Html.Events.onClick send ] [ Html.text "Send now" ] ]
-                _ -> []
+                    [ Html.button [ class "hs-secondary ch-send-now", attribute "type" "button", Html.Attributes.disabled (List.isEmpty texts && String.isEmpty (String.trim field.draft)), Html.Events.onClick send ] [ Html.text "Send now" ] ]
+
+                _ ->
+                    []
 
         enter =
             case field.delivery of
                 DuringWork _ send ->
-                    if String.isEmpty (String.trim field.draft) then send else field.onSend
+                    if String.isEmpty (String.trim field.draft) && List.isEmpty field.attached then
+                        send
+
+                    else
+                        field.onSend
 
                 _ ->
                     field.onSend
 
+        thumbs =
+            if List.isEmpty field.attached then
+                []
+
+            else
+                [ Html.div [ class "ch-thumbs" ]
+                    (List.indexedMap
+                        (\index attached ->
+                            Html.span [ class "ch-thumb" ]
+                                [ case ( String.split "/" attached.media, attached.picture ) of
+                                    ( "image" :: _, _ ) ->
+                                        picture "ch-thumb-picture" attached
+
+                                    ( "audio" :: _, Drafted data ) ->
+                                        Html.audio [ attribute "controls" "", attribute "src" data, attribute "aria-label" attached.name ] []
+
+                                    _ ->
+                                        Html.span [ class "ch-thumb-name" ] [ Html.text attached.name ]
+                                , Html.button
+                                    [ attribute "type" "button"
+                                    , attribute "aria-label" ("Remove " ++ attached.name)
+                                    , Html.Events.onClick (field.onRemove index)
+                                    ]
+                                    [ Ui.Os.glyph "close" ]
+                                ]
+                        )
+                        field.attached
+                    )
+                ]
+
         recorder =
-            Html.node "x-chat-recorder" []
-                [ Html.node "cds-button"
-                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "data-record" "" ]
-                    [ Html.text "Record audio" ]
-                , Html.node "dialog" [ attribute "aria-labelledby" "ch-recording-title" ]
+            Html.node "x-chat-recorder"
+                []
+                [ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-record" "", attribute "aria-label" "Record a voice message" ] [ Ui.Os.glyph "microphone" ]
+                , Html.node "dialog"
+                    [ attribute "aria-labelledby" "ch-recording-title" ]
                     [ Html.h2 [ id "ch-recording-title" ] [ Html.text "Allow Chats to use your microphone?" ]
-                    , Html.p [] [ Html.text "Start one recording on this device. Stop to listen or download it." ]
+                    , Html.p [] [ Html.text "Start one recording on this device. Stop to attach it to your message." ]
                     , Html.label [ attribute "for" "ch-recording-input" ] [ Html.text "Microphone" ]
                     , Html.node "select" [ id "ch-recording-input" ] []
                     , Html.footer []
-                        [ Html.button
-                            [ attribute "type" "button", attribute "data-record-deny" "" ]
-                            [ Html.text "Deny" ]
-                        , Html.button
-                            [ attribute "type" "button", attribute "data-record-allow" "" ]
-                            [ Html.text "Allow once" ]
+                        [ Html.button [ attribute "type" "button", attribute "data-record-deny" "" ] [ Html.text "Deny" ]
+                        , Html.button [ attribute "type" "button", attribute "data-record-allow" "" ] [ Html.text "Allow once" ]
                         ]
                     ]
-                , Html.p [ attribute "data-record-status" "", attribute "role" "status", attribute "hidden" "" ] []
-                , Html.node "cds-button"
-                    [ attribute "kind" "ghost", attribute "size" "sm", attribute "data-record-stop" "", attribute "hidden" "" ]
-                    [ Html.text "Stop recording" ]
-                , Html.node "audio" [ attribute "controls" "", attribute "hidden" "" ] []
-                , Html.a [ attribute "data-record-download" "", attribute "hidden" "" ] [ Html.text "Download recording" ]
+                , Html.p [ class "ch-recording", attribute "data-record-status" "", attribute "role" "status", attribute "hidden" "" ] []
+                , Html.button [ class "hs-secondary ch-stop", attribute "type" "button", attribute "data-record-stop" "", attribute "hidden" "" ] [ Html.text "Stop recording" ]
                 ]
-    in
-    Html.div [ class "ch-composer" ]
-        (messages ++ [ Html.div [ class "ch-send-row" ] (List.concatMap
-            (\( key, words, form ) ->
-                [ Html.label [ class ("hs-sr ch-" ++ form), attribute "for" key ] [ Html.text "Message" ]
-                , Html.input
-                    [ id key
-                    , class ("ch-say ch-" ++ form)
-                    , attribute "placeholder" words
-                    , attribute "autocomplete" "off"
-                    , property "value" (Json.Encode.string field.draft)
-                    , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
-                    , Html.Events.on "keydown"
-                        (Json.Decode.map3 (\key composing repeating -> ( key, composing, repeating ))
-                            (Json.Decode.field "key" Json.Decode.string)
-                            (Json.Decode.oneOf [ Json.Decode.field "isComposing" Json.Decode.bool, Json.Decode.succeed False ])
-                            (Json.Decode.oneOf [ Json.Decode.field "repeat" Json.Decode.bool, Json.Decode.succeed False ])
-                            |> Json.Decode.andThen
-                                (\pressed ->
-                                    case pressed of
-                                        ( "Enter", False, False ) ->
-                                            Json.Decode.succeed enter
 
-                                        _ ->
-                                            Json.Decode.fail "Not a send key"
-                                )
+        attaching =
+            Json.Decode.at [ "detail" ]
+                (Json.Decode.map3 (\name media data -> field.onAttach { name = name, media = media, data = data })
+                    (Json.Decode.field "name" Json.Decode.string)
+                    (Json.Decode.field "media" Json.Decode.string)
+                    (Json.Decode.field "data" Json.Decode.string)
+                )
+
+        typed ( key, words, form ) =
+            [ Html.label [ class ("hs-sr ch-" ++ form), attribute "for" key ] [ Html.text "Message" ]
+            , Html.textarea
+                [ id key
+                , class ("ch-say ch-" ++ form)
+                , attribute "placeholder" words
+                , attribute "rows" "1"
+                , attribute "autocomplete" "off"
+                , property "value" (Json.Encode.string field.draft)
+                , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
+                , Html.Events.preventDefaultOn "keydown"
+                    (Json.Decode.map4
+                        (\pressed shifted composing repeating ->
+                            if shifted || composing || repeating then
+                                ""
+
+                            else
+                                pressed
                         )
-                    ]
-                    []
+                        (Json.Decode.field "key" Json.Decode.string)
+                        (Json.Decode.oneOf [ Json.Decode.field "shiftKey" Json.Decode.bool, Json.Decode.succeed False ])
+                        (Json.Decode.oneOf [ Json.Decode.field "isComposing" Json.Decode.bool, Json.Decode.succeed False ])
+                        (Json.Decode.oneOf [ Json.Decode.field "repeat" Json.Decode.bool, Json.Decode.succeed False ])
+                        |> Json.Decode.andThen
+                            (\pressed ->
+                                case pressed of
+                                    "Enter" ->
+                                        Json.Decode.succeed ( enter, True )
+
+                                    _ ->
+                                        Json.Decode.fail "Not a send key"
+                            )
+                    )
                 ]
-            )
-            (case field.delivery of
+                []
+            ]
+
+        ( wide, narrow ) =
+            case field.delivery of
                 DuringWork _ _ ->
-                    [ ( "ch-say", "Tell the agent something. It hears you at its next step.", "wide" ), ( "ch-say-phone", "Tell the agent something…", "narrow" ) ]
+                    ( "Tell the agent something. It hears you at its next step.", "Tell the agent something…" )
 
                 _ ->
-                    [ ( "ch-say", "Reply, or tell the agent what to do…", "wide" ), ( "ch-say-phone", "Reply…", "narrow" ) ]
-            ) ++ immediate)
-            ] ++ (case field.delivery of
-                DuringWork _ _ -> [ Html.small [ class "ch-shortcut" ] [ Html.text "Enter queues a message. Press Enter again or use Send now to send it." ] ]
-                _ -> [])
-            ++ [ Html.div [ class "ch-model" ] [ field.model, field.picker, recorder ] ]
+                    Maybe.withDefault ( "Ask anything…", "Ask anything…" ) (Maybe.map (\workspace -> ( "Message " ++ workspace.name ++ "…", "Message " ++ workspace.name ++ "…" )) field.runs)
+    in
+    Html.div [ class "ch-composer" ]
+        (messages
+            ++ [ Html.node "x-chat-attach"
+                    [ class "ch-box", Html.Events.on "chat-attached" attaching ]
+                    (thumbs
+                        ++ List.concatMap typed [ ( "ch-say", wide, "wide" ), ( "ch-say-phone", narrow, "narrow" ) ]
+                        ++ [ Html.div [ class "ch-tools" ]
+                                ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
+                                 , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
+                                 , recorder
+                                 , Html.span [ class "ch-tools-gap" ] []
+                                 , Html.div [ class "ch-model" ] [ field.model, field.picker ]
+                                 ]
+                                    ++ immediate
+                                    ++ [ Html.button
+                                            [ class "ch-send"
+                                            , attribute "type" "button"
+                                            , attribute "aria-label" "Send"
+                                            , Html.Attributes.disabled (String.isEmpty (String.trim field.draft))
+                                            , Html.Events.onClick field.onSend
+                                            ]
+                                            [ Ui.Os.glyph "send" ]
+                                       ]
+                                )
+                           ]
+                    )
+               ]
+            ++ (case field.delivery of
+                    DuringWork _ _ ->
+                        [ Html.small [ class "ch-shortcut" ] [ Html.text "Enter queues a message. Press Enter again or use Send now to send it." ] ]
+
+                    _ ->
+                        []
+               )
+            ++ Maybe.withDefault []
+                (Maybe.map
+                    (\workspace ->
+                        [ Html.p [ class "ch-runs" ]
+                            [ Html.text
+                                ("Runs in "
+                                    ++ workspace.name
+                                    ++ " · "
+                                    ++ (case workspace.checkout of
+                                            MainFolder _ ->
+                                                "Main folder"
+
+                                            Worktree worktree ->
+                                                "Worktree " ++ worktree.name
+                                       )
+                                    ++ " ("
+                                    ++ workspace.path
+                                    ++ ")"
+                                )
+                            ]
+                        ]
+                    )
+                    field.runs
+                )
         )

@@ -45,4 +45,5 @@ val chat_rows : t -> Yojson.Safe.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
 
-val started : t -> by:Protocol.steerer -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t
+val started :
+  t -> by:Protocol.steerer -> context:Yojson.Safe.t list -> Protocol.conversation_id -> string -> (Protocol.goal_id, Protocol.problem) result Lwt.t

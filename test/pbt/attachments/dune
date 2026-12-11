@@ -1,0 +1,3 @@
+(test
+ (name pbt_attachments)
+ (libraries pbt attachments protocol base64 unix qcheck-core))

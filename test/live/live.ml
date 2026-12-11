@@ -59,6 +59,7 @@ let () =
                     web = (fun ~origin:_ _ -> Lwt.return_none);
                   };
                 standing = (fun () -> Trust.Trusted);
+                folder = project;
                 trusted = (fun () -> Lwt.return_ok ());
                 pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));

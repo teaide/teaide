@@ -1,0 +1,34 @@
+let kept = 8_000
+
+let ran ~command ~code ~seconds ~output : Protocol.chat_action =
+  let tail =
+    match String.length output - kept with
+    | over when over > 0 ->
+        let cut = String.sub output over kept in
+        Option.fold ~none:cut ~some:(fun newline -> String.sub cut (newline + 1) (String.length cut - newline - 1)) (String.index_opt cut '\n')
+    | _ -> output
+  in
+  Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail }
+
+let of_tool (tool : Value.tool) result ~seconds =
+  let rec plain = function Value.V_labelled { value; _ } -> plain value | value -> value in
+  match (tool, Result.map plain result) with
+  | Read path, Ok (V_string text) ->
+      let lines = List.length (String.split_on_char '\n' text) - match String.ends_with ~suffix:"\n" text with true -> 1 | false -> 0 in
+      Some (Protocol.Action_read { path; lines = Some lines })
+  | Grep { pattern; _ }, Ok (V_list found) -> Some (Action_searched { pattern; matches = List.length found })
+  | Shell command, Ok (V_record fields) -> (
+      match (Option.map plain (List.assoc_opt "code" fields), Option.map plain (List.assoc_opt "out" fields)) with
+      | Some (V_number code), output ->
+          Some (ran ~command ~code:(Float.to_int code) ~seconds ~output:(match output with Some (V_string text) -> text | Some _ | None -> ""))
+      | (Some _ | None), _ -> None)
+  | (Read _ | Grep _ | Shell _ | Write _ | Edit _ | Call _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _), _ -> None
+
+let of_codex item =
+  let field key = match item with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+  match (field "type", field "command", field "exitCode") with
+  | Some (`String "commandExecution"), Some (`String command), Some (`Int code) ->
+      let seconds = match field "durationMs" with Some (`Int ms) -> float_of_int ms /. 1000. | Some _ | None -> 0. in
+      let output = match field "aggregatedOutput" with Some (`String text) -> text | Some _ | None -> "" in
+      Some (ran ~command ~code ~seconds ~output)
+  | _ -> None

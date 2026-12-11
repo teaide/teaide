@@ -12,6 +12,7 @@ type item =
   | Tool of { integration : string; tool : string; arguments : Yojson.Safe.t }
   | Goal of { goal : Protocol.goal_id }
   | Conversation of { conversation : Protocol.conversation_id }
+  | Attachment of { file : string; name : string; media : string }
 
 type error =
   | Malformed of { index : int; report : string }
@@ -103,6 +104,11 @@ let parse json =
     | "conversation" | "thread" ->
         let* conversation = given "conversation" (function `String text when String.trim text <> "" -> Some text | _ -> None) in
         Ok (Conversation { conversation = Protocol.Conversation_id (String.trim conversation) })
+    | "attachment" ->
+        let* file = text "file" in
+        let* name = text "name" in
+        let* media = text "media" in
+        Ok (Attachment { file; name; media })
     | other -> malformed ("unknown kind " ^ other)
   in
   let listed =
@@ -203,6 +209,7 @@ let resolve ~project ~hub ~recall log items =
         | found -> Lwt.return (Ok (String.concat "\n" (List.map (fun event -> Yojson.Safe.to_string (Protocol.event_to_json event)) found))))
     | Conversation { conversation = Conversation_id key as conversation } ->
         Lwt.return (Option.to_result ~none:(`Context (Unknown_conversation { index; conversation = key })) (recall conversation))
+    | Attachment { name; media; _ } -> Lwt.return (Ok (Printf.sprintf "The person attached %s (%s) to this message." name media))
   in
   Lwt.map
     (Result.map (fun raw -> capped (List.rev raw)))
@@ -219,7 +226,7 @@ let paths resolved =
     (fun { item; _ } ->
       match item with
       | File { path } | Lines { path; _ } | Selection { path; _ } | Symbol { path; _ } | Diff { path } | Problem { path; _ } -> Some path
-      | Terminal _ | Output _ | Commit _ | Url _ | Tool _ | Goal _ | Conversation _ -> None)
+      | Terminal _ | Output _ | Commit _ | Url _ | Tool _ | Goal _ | Conversation _ | Attachment _ -> None)
     resolved
 
 let source item : Protocol.context_source =
@@ -237,6 +244,7 @@ let source item : Protocol.context_source =
   | Tool { integration; tool; _ } -> Of_tool { integration; tool }
   | Goal { goal } -> Of_goal { goal }
   | Conversation { conversation } -> Of_conversation { conversation }
+  | Attachment { file; name; media } -> Of_attachment { file; name; media }
 
 let to_protocol { item; text; fit } : Protocol.context_item = { source = source item; fit; bytes = String.length text }
 

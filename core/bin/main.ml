@@ -332,7 +332,7 @@ let () =
               ~error:(fun (`Export error) -> Protocol.Problem { problem = Evidence_unexported { report = Evidence.Export.explained error } })
               (Result.bind scope (fun scope -> Evidence.Export.beside ~project:root_dir ~now:(Unix.gettimeofday ()) scope { authors = Any_author; standing = Any_standing }))
           in
-          let input_submit ~by ~text ~reply =
+          let input_submit ~context ~by ~text ~reply =
             Lwt.bind (Store.Service.listed store) (fun listed ->
             let opened view said = reply (Protocol.Info { info = Store_opened { view; said } }) in
             match Option.map (fun asked -> (asked, Store.Asked.view asked)) (Store.Asked.read ~listed text) with
@@ -362,7 +362,7 @@ let () =
                   (Result.fold
                      ~ok:(fun goal -> Protocol.Info { info = Goal_started { goal } })
                      ~error:(fun problem -> Protocol.Problem { problem })
-                     (Agents.start agents ~context:[] ~by:(Some by) text)))
+                     (Agents.start agents ~context ~by:(Some by) text)))
           in
           let opened_chat ~reply posted =
             Lwt.bind posted (function
@@ -371,17 +371,29 @@ let () =
                   Lwt.async (fun () -> Lwt.map ignore posted.answer);
                   reply (Protocol.Chat_opened { session = Thread_session { conversation = posted.conversation } }))
           in
-          let send_chat ~(by : Protocol.steerer) ~text ~session ~delivery ~reply =
+          let send_chat ~(by : Protocol.steerer) ~text ~attachments ~session ~delivery ~reply =
             let opened session = reply (Protocol.Chat_opened { session }) in
+            let items =
+              List.map
+                (fun (attachment : Protocol.chat_attachment) ->
+                  `Assoc [ ("kind", `String "attachment"); ("file", `String attachment.file); ("name", `String attachment.name); ("media", `String attachment.media) ])
+                attachments
+            in
+            let context = `List items in
+            Lwt.bind
+              (Result.fold ~error:(fun _ -> Lwt.return [])
+                 ~ok:(fun parsed -> Lwt.map (Result.value ~default:[]) (Assist.Context.resolve ~project:root_dir ~hub ~recall:(Converse.recall converse) log parsed))
+                 (Assist.Context.parse context))
+            @@ fun resolved ->
             let refused problem = reply (Protocol.Problem { problem }) in
             let answered posted = opened_chat ~reply posted in
             let scope : Sessions.Words.scope =
               match (session : Protocol.session_ref option) with Some (Thread_session _) -> Conversation | None | Some (Goal_session _) -> Standalone
             in
             match (session, Sessions.Words.read ~scope text) with
-            | None, Question _ -> answered (Converse.ask converse ~author:owner ~context:(`List []) text)
+            | None, Question _ -> answered (Converse.ask converse ~author:owner ~context text)
             | None, (Setting _ | Addressed _ | Follow _) ->
-                input_submit ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
+                input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), reading ->
                 let steering =
                   match (delivery, reading) with
@@ -390,11 +402,11 @@ let () =
                 in
                 (match (steering, reading) with
                 | Some sent, _ -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                | None, Question _ -> answered (Converse.reply converse ~author:owner ~context:(`List []) conversation text)
+                | None, Question _ -> answered (Converse.reply converse ~author:owner ~context conversation text)
                 | None, (Setting _ | Addressed _ | Follow _) ->
-                    Lwt.bind (Converse.started converse ~by conversation text) (function Ok _ -> opened session | Error problem -> refused problem))
+                    Lwt.bind (Converse.started converse ~by ~context:items conversation text) (function Ok _ -> opened session | Error problem -> refused problem))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
-                match Agents.send agents ~by:by.name ~author:(Some by) ~context:[] ~to_:(Goal goal) ~mixed:Keep_here text with
+                match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
                 | Ok (Questioned { question; _ }) ->
                     answered (Converse.ask converse ~author:owner ~context:(`List [ `Assoc [ ("kind", `String "goal"); ("goal", `String key) ] ]) question)
@@ -408,7 +420,7 @@ let () =
             delivery_log (Chat_queue_started { number = item.number });
             let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
             let send () =
-              send_chat ~by:item.by ~text:item.text ~session:(Some item.chat) ~delivery
+              send_chat ~by:item.by ~text:item.text ~attachments:item.attachments ~session:(Some item.chat) ~delivery
                 ~reply:(fun response -> answered := response; Lwt.return_unit)
             in
             Lwt.bind (Lwt.catch send (fun _ -> Lwt.return_unit)) (fun () ->
@@ -454,7 +466,18 @@ let () =
             in
             drain ()
           in
-          let chat_say ~by ~text ~session ~delivery ~reply =
+          let chat_say ~by ~text ~attachments:uploads ~session ~delivery ~reply =
+            let folder = Attachments.folder ~project:root_dir in
+            match
+              List.fold_left
+                (fun kept (upload : Protocol.chat_upload) ->
+                  Result.bind kept (fun kept ->
+                      Result.map (fun attachment -> kept @ [ attachment ])
+                        (Result.map_error (fun (`Attachment error) -> Protocol.Attachment_refused { name = upload.name; report = Attachments.explained error }) (Attachments.kept ~folder upload))))
+                (Ok []) uploads
+            with
+            | Error problem -> reply (Protocol.Problem { problem })
+            | Ok attachments ->
             match (delivery, session) with
             | Some (Protocol.Send_queued { number }), Some chat ->
                 (match
@@ -480,9 +503,9 @@ let () =
                              (match chat with Goal_session { goal } -> Goal_not_found { goal } | Thread_session { conversation } -> Conversation_not_found { conversation });
                          })
                 | _, Some _ ->
-                    delivery_log (Chat_queued { chat; by; text });
+                    delivery_log (Chat_queued { chat; by; text; attachments = (match attachments with [] -> None | _ :: _ -> Some attachments) });
                     reply (Protocol.Chat_opened { session = chat }))
-            | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~session ~delivery ~reply
+            | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~reply
           in
           let elsewhere =
             {
@@ -493,11 +516,11 @@ let () =
                   Lwt.bind (Integration.Hub.call hub ~integration ~tool arguments) (function
                     | Ok result -> reply (Protocol.Tool_answered { call; result })
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
-              input_submit;
+              input_submit = (fun ~by ~text ~reply -> input_submit ~context:[] ~by ~text ~reply);
               chat_say;
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
-                  Lwt.bind (Converse.started converse ~by conversation text) (function
+                  Lwt.bind (Converse.started converse ~by ~context:[] conversation text) (function
                     | Ok _ -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                     | Error problem -> reply (Protocol.Problem { problem })));
               chat_action = (fun ~action ~reply -> opened_chat ~reply (Converse.action converse ~author:owner action));
@@ -612,6 +635,11 @@ let () =
              in
              Lwt.bind
                (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
+                  ~attachments:(fun file ->
+                    Option.bind (Attachments.found ~folder:(Attachments.folder ~project:root_dir) file) (fun (found : Attachments.found) ->
+                        match In_channel.with_open_bin found.path In_channel.input_all with
+                        | bytes -> Some (found.media, bytes)
+                        | exception Sys_error _ -> None))
                   ~models:(Model.settings_command ~project:root_dir)
                   {
                     handle = Commands.handle kernel elsewhere;
@@ -620,6 +648,7 @@ let () =
                     layouts;
                     team;
                     standing;
+                    folder = root_dir;
                     trusted =
                       (fun () ->
                         match Trust.grant ~project with

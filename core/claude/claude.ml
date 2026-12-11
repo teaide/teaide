@@ -35,7 +35,7 @@ let shown t = (t.program :: "-p" :: choices t)
 
 let transcript history =
   let words (message : Llm.message) =
-    String.concat "" (List.map (function Llm.Text text -> text | Image { media; _ } -> "(an image, " ^ media ^ ", not shown here)") message.parts)
+    String.concat "" (List.map (function Llm.Text text -> text | Image { media; _ } -> "(an image, " ^ media ^ ")") message.parts)
   in
   match history with
   | [ ({ Llm.role = User; _ } as message) ] -> words message
@@ -65,6 +65,17 @@ let argv t file =
 let command t = argv t "<TeaIDE's system prompt>"
 
 let run t ~folder ~environment ?stable ~system history =
+  let images =
+    List.concat_map
+      (fun (message : Llm.message) ->
+        List.filter_map
+          (function
+            | Llm.Image { media; data } ->
+                Some (`Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ])
+            | Text _ -> None)
+          message.parts)
+      history
+  in
   let text = match Option.value stable ~default:system with "" -> "You answer TeaIDE's harness." | text -> text in
   let prefix = { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text } in
   let switched = [ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] in
@@ -77,7 +88,7 @@ let run t ~folder ~environment ?stable ~system history =
       "HTTP_PROXY"; "HTTPS_PROXY"; "NO_PROXY"; "ALL_PROXY"; "http_proxy"; "https_proxy"; "no_proxy"; "all_proxy"; "NODE_EXTRA_CA_CERTS"; "SSL_CERT_FILE"; "SSL_CERT_DIR";
     ] in
   {
-    argv = argv t prefix.file;
+    argv = (argv t prefix.file @ match images with [] -> [] | _ :: _ -> [ "--input-format"; "stream-json" ]);
     environment =
       Array.of_list
         (List.filter
@@ -87,5 +98,16 @@ let run t ~folder ~environment ?stable ~system history =
            (Array.to_list environment)
         @ List.map (fun name -> name ^ "=1") switched);
     prefix;
-    input = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]);
+    input =
+      (let text = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]) in
+       match images with
+       | [] -> text
+       | _ :: _ ->
+           Yojson.Safe.to_string
+             (`Assoc
+               [
+                 ("type", `String "user");
+                 ("message", `Assoc [ ("role", `String "user"); ("content", `List (`Assoc [ ("type", `String "text"); ("text", `String text) ] :: images)) ]);
+               ])
+           ^ "\n");
   }

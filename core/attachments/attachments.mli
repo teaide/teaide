@@ -1,0 +1,24 @@
+(** The files a person attaches to a chat message: kept with the chat's data, in [.teaide/chat/attachments] of the
+    project's main checkout (out of git, never among the person's files), each named by the digest of its bytes. *)
+
+(** What a kept file is, by its media type. *)
+type kind = Image | Text | Sound | Document
+
+type error =
+  | Unsupported of string  (** A media type TeaIDE does not keep. *)
+  | Undecodable  (** The data is not base64. *)
+  | Empty
+  | Too_large of int  (** Its bytes, over [most]. *)
+  | Unwritable of { path : string; report : string }
+
+(** A kept file: its media type, what it is, and where it lies. *)
+type found = { media : string; kind : kind; path : string }
+
+val most : int
+val folder : project:string -> string
+
+val kept : folder:string -> Protocol.chat_upload -> (Protocol.chat_attachment, [> `Attachment of error ]) result
+
+val found : folder:string -> string -> found option
+
+val explained : error -> string

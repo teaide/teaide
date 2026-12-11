@@ -110,6 +110,21 @@ let events ops =
 
 let chats (spoken, ops) = (List.mapi thread_of spoken, events ops)
 
+let action =
+  Gen.(
+    let word = string_size ~gen:(oneof_list [ 'a'; 'b'; '/'; '.' ]) (int_range 1 8) in
+    oneof
+      [
+        map2 (fun path lines -> Protocol.Action_read { path; lines }) word (option nat_small);
+        map2 (fun pattern matches -> Protocol.Action_searched { pattern; matches }) word nat_small;
+        map3
+          (fun command code output ->
+            Protocol.Action_ran { command; outcome = (if code = 0 then Ran_done { seconds = 1. } else Ran_failed { code }); output })
+          word (int_range 0 2) word;
+      ])
+
+let acted_entries entries = List.filter_map (function Protocol.Chat_acted { action } -> Some action | _ -> None) entries
+
 let needing (rows : Protocol.chat_row list) =
   List.filter_map (fun (row : Protocol.chat_row) -> match row.state with Chat_needs_you { decision; _ } -> Some decision | _ -> None) rows
 
@@ -159,7 +174,7 @@ let () =
           let chat = Protocol.Goal_session { goal = goal 0 } in
           let by : Protocol.steerer = { person = "ada"; name = "Ada" } in
           let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
-          let messages = List.mapi (fun index text -> logged (index + 1) (Chat_queued { chat; by; text })) texts in
+          let messages = List.mapi (fun index text -> logged (index + 1) (Chat_queued { chat; by; text; attachments = None })) texts in
           let later seq body = logged (List.length texts + seq) body in
           let started = later 1 (Chat_queue_started { number = 1 }) in
           let finished = later 2 (Chat_queue_finished { number = 1; failure = None }) in
@@ -299,7 +314,7 @@ let () =
           List.exists
             (fun asked -> match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with Question _, Follow _ -> true | _ -> false)
             [ "Make the build faster?"; "Add a TS generator?" ]);
-      Test.make ~name:"chats: an Ask thread shows the files its question read, in the order read, as one Work activity under the person's words" ~count
+      Test.make ~name:"chats: an Ask thread shows the files its question read, in the order read, as Read lines under the person's words" ~count
         Gen.(pair (list_size (int_range 0 5) (list_size (int_range 1 3) (oneof_list [ "README.md"; "src/main.ml"; "docs/home.md" ]))) (oneof_list [ `Answering; `Answered ]))
         (fun (reads, answering) ->
           let question = Protocol.Question_id "q1" in
@@ -309,10 +324,40 @@ let () =
             :: List.mapi (fun at read -> logged (at + 1) (Protocol.Question_touched { question; read })) reads
             @ match answering with `Answered -> [ logged 99 (Question_answered { question; answer = "because"; sources = []; tokens = 1 }) ] | `Answering -> []
           in
-          let expected = Protocol.Chat_said { text = "why?" } :: (match List.concat reads with [] -> [] | read -> [ Protocol.Chat_steps { steps = List.map (fun path -> "Read " ^ path) read } ]) in
+          let expected =
+            Protocol.Chat_said { text = "why?"; attachments = None }
+            :: List.map (fun path -> Protocol.Chat_acted { action = Action_read { path; lines = None } }) (List.concat reads)
+          in
           Option.fold ~none:false
             ~some:(fun (shown : Protocol.chat_thread) -> shown.entries = expected)
             (Chats.shown (Chats.of_events log [ thread_of 0 [ Says ] ]) (Thread_session { conversation = thread 0 })));
+      Test.make ~name:"chats: an agent's actions show once each, in order, after the person's words" ~count
+        Gen.(pair (int_range 0 30) (list_size (int_range 0 12) action))
+        (fun (g, actions) ->
+          let base = events [ Create g; Spawn (g, g) ] in
+          let acted = List.mapi (fun index action : Protocol.event -> { seq = 10 + index; ts = 3000. +. float_of_int index; session = Session_id "s"; body = Agent_acted { agent = agent g; action } }) actions in
+          match Chats.shown (Chats.of_events (base @ acted) []) (Goal_session { goal = goal g }) with
+          | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
+          | Some _ | None -> false);
+      Test.make ~name:"chats: files attached to the first words stay with them" ~count
+        Gen.(pair (int_range 0 30) (list_size (int_range 0 4) (oneof_list [ "a.png"; "b.txt"; "c.webm" ])))
+        (fun (g, names) ->
+          let attachments = List.mapi (fun index name : Protocol.chat_attachment -> { file = Printf.sprintf "%064d.png" index; name; media = "image/png" }) names in
+          let items = List.map (fun ({ file; name; media } : Protocol.chat_attachment) : Protocol.context_item -> { source = Of_attachment { file; name; media }; fit = Whole; bytes = 1 }) attachments in
+          let log = events [ Create g ] @ [ { Protocol.seq = 5; ts = 2005.; session = Session_id "s"; body = Goal_contexted { goal = goal g; items } } ] in
+          match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
+          | Some { entries = Chat_said { attachments = shown; _ } :: _; _ } -> shown = (match attachments with [] -> None | _ -> Some attachments)
+          | Some _ | None -> false);
+      Test.make ~name:"chats: a question's actions show after the words that asked it" ~count
+        Gen.(list_size (int_range 0 8) action)
+        (fun actions ->
+          let said = thread_of 0 [ Says ] in
+          let turn = Option.map (fun (first : Chat.Conversation.turn) -> Chat.Ulid.to_string first.id) (List.nth_opt said.turns 0) in
+          let asked : Protocol.event = { seq = 1; ts = 1.; session = Session_id "s"; body = Question_asked { question = Question_id "q1"; text = "why?"; items = []; conversation = Some (thread 0); turn } } in
+          let acted = List.mapi (fun index action : Protocol.event -> { seq = 2 + index; ts = 2. +. float_of_int index; session = Session_id "s"; body = Question_acted { question = Question_id "q1"; action } }) actions in
+          match Chats.shown (Chats.of_events (asked :: acted) [ said ]) (Thread_session { conversation = thread 0 }) with
+          | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
+          | Some _ | None -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in

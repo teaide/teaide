@@ -64,6 +64,7 @@ import Tiles
 import Tiling
 import Ui
 import Ui.Callout
+import Ui.Chat
 import Ui.Content
 import Ui.Notification
 import Ui.ModelSettings
@@ -1457,6 +1458,15 @@ update msg model =
                 Chats.Wrote text ->
                     ( { model | chats = Chats.wrote text model.chats }, Cmd.none )
 
+                Chats.Attached upload ->
+                    ( { model | chats = Chats.attached upload model.chats }, Cmd.none )
+
+                Chats.Unattached index ->
+                    ( { model | chats = Chats.unattached index model.chats }, Cmd.none )
+
+                Chats.TrustLater ->
+                    ( { model | chats = Chats.trustLater model.chats }, Cmd.none )
+
                 Chats.Sent delivery ->
                     case ( Chats.say delivery model.chats, model.connection ) of
                         ( Nothing, _ ) ->
@@ -1492,9 +1502,6 @@ update msg model =
 
                 Chats.Unpinned tile ->
                     startEvent (Start.UnpinnedKey tile) model
-
-                Chats.ReviewTrust ->
-                    ( model, send (Protocol.TrustReview { session = Maybe.map .session (Chats.selectedChat model.chats) }) )
 
                 Chats.StopQuestion question ->
                     ( model, send (Protocol.QuestionStop { question = question }) )
@@ -1969,7 +1976,7 @@ update msg model =
                     model.chats
             of
                 Just chats ->
-                    ( { model | chats = chats }, Cmd.none )
+                    ( { model | chats = chats }, Maybe.withDefault Cmd.none (Maybe.map send (Chats.trustReview chats)) )
 
                 Nothing ->
                     let
@@ -2053,10 +2060,10 @@ update msg model =
             case reply.info of
                 Protocol.FolderTrusted ->
                     let
-                        ( chats, continuing ) =
-                            Maybe.withDefault ( model.chats, Cmd.none ) (Maybe.map (Tuple.mapSecond send) (Chats.trusted model.chats))
+                        ( ( chats, continuing ), told ) =
+                            Maybe.withDefault ( ( model.chats, Cmd.none ), notice News (infoText reply.info) ) (Maybe.map (\resumed -> ( Tuple.mapSecond send resumed, identity )) (Chats.trusted model.chats))
                     in
-                    ( notice News (infoText reply.info)
+                    ( told
                         { model
                             | chats = chats
                             , overlay =
@@ -2359,8 +2366,15 @@ update msg model =
             ( model, Cmd.none )
 
         FromSocket (Received (Replied (TrustAsked asked))) ->
-            Maybe.withDefault ( { model | overlay = Trusting asked.runs }, Cmd.none )
-                (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.refused (Chats.Untrusted asked.runs) model.chats))
+            Maybe.withDefault
+                ( if model.workspace == Packed "home" then
+                    model
+
+                  else
+                    { model | overlay = Trusting asked.runs }
+                , Cmd.none
+                )
+                (Maybe.map (\chats -> ( { model | chats = chats }, Cmd.none )) (Chats.trustAsked { runs = asked.runs, folder = Maybe.withDefault "" asked.folder } model.chats))
 
         FromSocket (Received (Replied (Protocol.ModelSettingsRead read))) ->
             ( { model | models = Ui.ModelSettings.changed read model.models }, Cmd.none )
@@ -7002,24 +7016,36 @@ packView model name toasting =
                                                     Chats.view FromChats
                                                         { chats = model.chats
                                                         , here =
-                                                            Maybe.map (\here -> { project = here.project, name = here.name, checkout = Changes.branch model.changes }) model.hosts.here
+                                                            Maybe.map (\here -> { project = here.project, name = here.name, path = here.path, checkout = Ui.Chat.MainFolder (Changes.branch model.changes) }) model.hosts.here
+                                                        , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , workspace = \session ->
                                                             let
-                                                                shown checkout =
-                                                                    Maybe.map (\here -> { project = here.project, name = here.name, checkout = checkout }) model.hosts.here
+                                                                main =
+                                                                    Maybe.map (\here -> { project = here.project, name = here.name, path = here.path, checkout = Ui.Chat.MainFolder (Changes.branch model.changes) }) model.hosts.here
+
+                                                                branched branch =
+                                                                    Maybe.map
+                                                                        (\here ->
+                                                                            if String.startsWith "teaide/" branch then
+                                                                                { project = here.project, name = here.name, path = here.path ++ "/.teaide/worktrees/" ++ String.dropLeft 7 branch, checkout = Ui.Chat.Worktree { name = String.dropLeft 7 branch, branch = branch } }
+
+                                                                            else
+                                                                                { project = here.project, name = here.name, path = here.path, checkout = Ui.Chat.MainFolder (Just branch) }
+                                                                        )
+                                                                        model.hosts.here
                                                             in
                                                             case session of
                                                                 Just (Protocol.GoalSession ids) ->
                                                                     Maybe.andThen (\goal ->
                                                                         case ( goal.target, goal.course ) of
-                                                                            ( Just Protocol.Project, Board.Launched course ) -> shown (Just course.branch)
-                                                                            ( Just Protocol.Project, Board.Ended course _ ) -> shown (Just course.branch)
-                                                                            ( Just Protocol.Project, Board.Written ) -> shown (Changes.branch model.changes)
+                                                                            ( Just Protocol.Project, Board.Launched course ) -> branched course.branch
+                                                                            ( Just Protocol.Project, Board.Ended course _ ) -> branched course.branch
+                                                                            ( Just Protocol.Project, Board.Written ) -> main
                                                                             _ -> Nothing
                                                                     ) (goalOf (Protocol.goalIdToString ids.goal))
 
                                                                 Just (Protocol.ThreadSession _) ->
-                                                                    shown (Changes.branch model.changes)
+                                                                    main
 
                                                                 Nothing ->
                                                                     Nothing
@@ -8497,6 +8523,9 @@ problemText problem =
             "The widget " ++ widgetIdToString id
     in
     case problem of
+        Protocol.AttachmentRefused p ->
+            "TeaIDE could not keep " ++ p.name ++ ": " ++ p.report
+
         Protocol.CommandNotJson p ->
             "The core could not read the command as JSON: " ++ p.report
 

@@ -535,6 +535,9 @@ settle ts body board =
         GoalRouted routed ->
             goalOf routed.goal (\g -> { g | target = Just routed.target })
 
+        AgentActed _ ->
+            board
+
         GoalContexted contexted ->
             goalOf contexted.goal (\g -> { g | context = contexted.items })
 
@@ -1309,6 +1312,9 @@ settle ts body board =
             board
 
         QuestionTouched _ ->
+            board
+
+        QuestionActed _ ->
             board
 
         QuestionMessage _ ->

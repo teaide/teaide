@@ -10,7 +10,14 @@ val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
 
 module Delivery : sig
   type phase = Pending | Dispatching | Failed of { at : float; reason : string }
-  type message = { number : int; chat : Protocol.session_ref; by : Protocol.steerer; text : string; phase : phase }
+  type message = {
+    number : int;
+    chat : Protocol.session_ref;
+    by : Protocol.steerer;
+    text : string;
+    attachments : Protocol.chat_attachment list;
+    phase : phase;
+  }
 
   val of_events : Protocol.event list -> message list
 end

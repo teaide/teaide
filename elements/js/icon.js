@@ -108,6 +108,7 @@ import wDataBase16 from "@carbon/icons/es/data--base/16.js";
 import wAt16 from "@carbon/icons/es/at/16.js";
 import wAttachment16 from "@carbon/icons/es/attachment/16.js";
 import wSend16 from "@carbon/icons/es/send/16.js";
+import wMicrophone16 from "@carbon/icons/es/microphone/16.js";
 import wChevronDown16 from "@carbon/icons/es/chevron--down/16.js";
 import wChevronRight16 from "@carbon/icons/es/chevron--right/16.js";
 import wChevronUp16 from "@carbon/icons/es/chevron--up/16.js";
@@ -239,6 +240,7 @@ const icons = {
   "at": wAt16,
   "attachment": wAttachment16,
   "send": wSend16,
+  "microphone": wMicrophone16,
   "chevron--down": wChevronDown16,
   "chevron--right": wChevronRight16,
   "chevron--up": wChevronUp16,

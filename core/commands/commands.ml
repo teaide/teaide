@@ -23,7 +23,14 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   input_submit : by:Protocol.steerer -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
-  chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_say :
+    by:Protocol.steerer ->
+    text:string ->
+    attachments:Protocol.chat_upload list ->
+    session:Protocol.session_ref option ->
+    delivery:Protocol.chat_delivery option ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
@@ -108,7 +115,7 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
-  | Chat_say { text; session; delivery } -> elsewhere.chat_say ~by ~text ~session ~delivery ~reply
+  | Chat_say { text; session; delivery; attachments } -> elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path

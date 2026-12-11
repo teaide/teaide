@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -34,6 +34,15 @@ createInterface({ input: process.stdin }).on("line", line => {
       break;
     case "turn/start": {
       const prompt = params.input[0].text;
+      if (prompt.includes("What is in this picture?")) {
+        const picture = params.input.find(part => part.type === "localImage");
+        if (!picture || !require("node:fs").existsSync(picture.path)) process.exit(9);
+        reply({ turn: { id: turnId } });
+        notify("turn/started", { turn: { id: turnId } });
+        notify("item/agentMessage/delta", { itemId: "final", delta: "A small picture." });
+        notify("turn/completed", { turn: { id: turnId, status: "completed" } });
+        break;
+      }
       if (prompt.includes("Проверишь?") && (!prompt.includes("Which files are in this project?") || !prompt.includes("The project contains README.md."))) {
         process.exit(8);
       }
@@ -57,6 +66,7 @@ createInterface({ input: process.stdin }).on("line", line => {
         reply({ turn: { id: turnId } });
         notify("turn/started", { turn: { id: turnId } });
         notify("item/started", { item: { type: "commandExecution", command: "git ls-files" } });
+        notify("item/completed", { item: { type: "commandExecution", command: "git ls-files", exitCode: 0, durationMs: 1200, aggregatedOutput: "README.md\\n" } });
         notify("item/reasoning/summaryTextDelta", { itemId: "reasoning", delta: "Hidden reasoning fixture." });
         notify("item/agentMessage/delta", { itemId: "live", delta: "I am checking the project files." });
       };
@@ -193,7 +203,7 @@ try {
   await draft.fill(question);
   await draft.press("Enter");
   await page.getByRole("alert", { name: "No model yet" }).waitFor();
-  assert.deepEqual(await checkBlocker(page), [true, true, 12, 8]);
+  assert.deepEqual(await checkBlocker(page), [true, true, 37, 4]);
   await shoot(page, "blocked-1440");
   const unconfigured = await view(390);
   await unconfigured.locator('.hs-tray [data-dock="view:threads"]').click();
@@ -201,7 +211,7 @@ try {
   await unconfigured.locator("#ch-say-phone").fill(question);
   await unconfigured.locator("#ch-say-phone").press("Enter");
   await unconfigured.getByRole("alert", { name: "No model yet" }).waitFor();
-  assert.deepEqual(await checkBlocker(unconfigured), [true, true, 12, 8]);
+  assert.deepEqual(await checkBlocker(unconfigured), [true, true, 24, 10]);
   await shoot(unconfigured, "blocked-390");
   await unconfigured.getByRole("button", { name: "Set up a model" }).click();
   await unconfigured.getByRole("heading", { name: "Model", exact: true }).waitFor();
@@ -244,7 +254,7 @@ try {
 
   await draft.fill(question);
   await draft.press("Enter");
-  await page.locator('.ch-row.ch-on[data-standing="◐ working"]').waitFor();
+  await page.locator('.ch-row.ch-on[data-standing="working"]').waitFor();
   await page.locator("#ms-chat").click();
   await picker.getByRole("button", { name: /Project default/ }).click();
   await page.locator("#ms-chat").getByText("Project default", { exact: true }).waitFor();
@@ -327,32 +337,46 @@ try {
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
   await page.getByRole("button", { name: /Make a widget that draws a triangle on a canvas/ }).click();
   await page.locator(".ch-thread").getByText(/The replay has no turn for this request/).waitFor();
-  await page.locator('.ch-row.ch-on[data-standing="✕ failed"]').waitFor();
+  await page.locator('.ch-row.ch-on[data-standing="failed"]').waitFor();
 
   writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "command", command: "/usr/bin/false" }));
   await page.locator("[data-chat-new]").click();
   const pending = "Which files are in this project?";
   await draft.fill(pending);
   await draft.press("Enter");
-  await page.getByRole("button", { name: "Review folder trust" }).click();
-  const trust = page.locator("#trust-folder[open]");
+  const trust = page.getByRole("region", { name: /^Run code from / });
   await trust.getByText(/model command/).waitFor();
+  assert.equal(await page.locator("#trust-folder[open]").count(), 0);
+  await shoot(page, "trust-1440");
   await trust.getByRole("button", { name: "Not now" }).click();
-  await page.getByRole("button", { name: "Review folder trust" }).click();
-  await trust.getByRole("button", { name: "Trust and run" }).click();
+  await trust.waitFor({ state: "hidden" });
+  await waitForValue(page, "#ch-say", pending);
+  await draft.press("Enter");
+  await trust.getByRole("button", { name: /^Allow running code in / }).click();
+  await trust.waitFor({ state: "hidden" });
   await waitForValue(page, "#ch-say", "");
   await page.locator(".ch-thread .ch-you", { hasText: pending }).waitFor();
+  assert.doesNotMatch(await page.locator(".ch-thread").innerText(), /Allowed|✓/);
 
   writeFileSync(join(project, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));
   await page.reload();
-  await trust.getByRole("button", { name: "Trust and run" }).click();
   await page.locator('.hs-dock [data-dock="view:threads"]').click();
   await page.locator("[data-chat-new]").click();
+  await draft.fill("Which files");
+  await draft.press("Shift+Enter");
+  await draft.pressSequentially("are here?");
+  assert.equal(await draft.inputValue(), "Which files\nare here?");
   await draft.fill(pending);
   await draft.press("Enter");
+  await trust.getByRole("button", { name: /^Allow running code in / }).click();
   const conversation = page.locator(".ch-thread");
   await conversation.getByText("I am checking the project files.", { exact: true }).waitFor();
   await conversation.getByText(/Receiving the model's reply/).waitFor();
+  const ran = conversation.locator("details.ch-act", { hasText: "Ran git ls-files" });
+  assert.equal(await ran.locator("summary").innerText(), "Ran git ls-files — done in 1 s");
+  await ran.locator("summary").click();
+  assert.equal((await ran.locator("pre").innerText()).trim(), "README.md");
+  assert.doesNotMatch(await conversation.innerText(), /[◐✓▲✕]/);
   const activity = readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.ok(activity.some(event => event.kind === "question.step" && event.payload.description === "Codex is running a command"));
   assert.equal(await conversation.getByText("The project contains README.md.", { exact: true }).count(), 0);
@@ -372,9 +396,10 @@ try {
   await queue.waitFor({ state: "hidden" });
   assert.equal(await conversation.getByText(correction, { exact: true }).count(), 1);
   await page.locator('.ch-row.ch-on[data-standing=""]').waitFor();
-  assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").count(), 0);
-  assert.deepEqual(await conversation.locator('[data-steps="done"] li').evaluateAll((rows) => rows.filter((row) => !/^Read \S/.test(row.textContent))), []);
+  assert.equal(await page.locator(".ch-row.ch-on .ch-row-word").innerText(), "Main folder · main");
+  assert.equal(await conversation.locator('[data-steps="done"]').count(), 0);
   await shoot(page, "ask-answered-1440");
+
   assert.equal(await conversation.getByText("Hidden reasoning fixture.", { exact: true }).count(), 0);
 
   await draft.fill("Проверишь?");
@@ -397,6 +422,19 @@ try {
   await conversation.getByText("No findings in the working tree.", { exact: true }).waitFor();
 
   await page.locator("[data-chat-new]").click();
+  await page.locator("x-chat-attach [data-attach-files]").setInputFiles({ name: "dot.png", mimeType: "image/png", buffer: Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==", "base64") });
+  await page.locator(".ch-thumb x-chat-image img").waitFor();
+  await draft.fill("What is in this picture?");
+  await draft.press("Enter");
+  await conversation.getByText("A small picture.", { exact: true }).waitFor();
+  assert.equal(await page.locator(".ch-thumb").count(), 0);
+  await page.waitForFunction(() => document.querySelector(".ch-thread .ch-pic img")?.naturalWidth > 0);
+  assert.ok(readdirSync(join(project, ".teaide/chat/attachments")).some(file => /^[0-9a-f]{64}\.png$/.test(file)));
+  await conversation.locator(".ch-pic button").click();
+  await page.locator("dialog.ch-lightbox[open]").waitFor();
+  await page.keyboard.press("Escape");
+  await page.locator("dialog.ch-lightbox").waitFor({ state: "detached" });
+  await page.locator("[data-chat-new]").click();
   await draft.fill("What about early correction?");
   await draft.press("Enter");
   await conversation.getByText(/Waiting for the model/).waitFor();
@@ -411,7 +449,7 @@ try {
   await phoneAsk.locator('.hs-tray [data-dock="view:threads"]').click();
   const phoneAnswered = phoneAsk.locator(".ch-row[data-chat]").filter({ hasText: "What about early correction?" });
   await phoneAnswered.waitFor();
-  assert.equal(await phoneAnswered.locator(".ch-row-word").count(), 0);
+  assert.equal(await phoneAnswered.locator(".ch-row-word").innerText(), "Main folder · main");
   await shoot(phoneAsk, "chat-list-390");
   await phoneAnswered.click();
   const phoneThread = phoneAsk.locator(".ch-thread");

@@ -393,6 +393,28 @@ queuedChatMessageDecoder =
         (Decode.field "number" Decode.int)
         (Decode.field "text" Decode.string)
 
+type alias ChatUpload =
+    { name : String, media : String, data : String }
+
+chatUploadDecoder : Decode.Decoder ChatUpload
+chatUploadDecoder =
+    Decode.map3
+        (\name media data ->  { name = name, media = media, data = data })
+        (Decode.field "name" Decode.string)
+        (Decode.field "media" Decode.string)
+        (Decode.field "data" Decode.string)
+
+type alias ChatAttachment =
+    { file : String, name : String, media : String }
+
+chatAttachmentDecoder : Decode.Decoder ChatAttachment
+chatAttachmentDecoder =
+    Decode.map3
+        (\file name media ->  { file = file, name = name, media = media })
+        (Decode.field "file" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "media" Decode.string)
+
 type alias ChatThread =
     { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage) }
 
@@ -2263,9 +2285,9 @@ chatStateDecoder =
             )
 
 type ChatEntry
-    = ChatSaid { text : String }
+    = ChatSaid { text : String, attachments : Maybe (List ChatAttachment) }
     | ChatAnswered { text : String }
-    | ChatSteps { steps : List String }
+    | ChatActed { action : ChatAction }
     | ChatUnanswered { fault : QuestionFault }
     | ChatFailedReply { reason : String }
     | ChatWorkspaces { project : String, choices : List WorkspaceChoice, direct : Maybe String }
@@ -2280,19 +2302,20 @@ chatEntryDecoder =
             (\tag ->
                 case tag of
                     "said" ->
-                        Decode.map
-                            (\text -> ChatSaid { text = text })
+                        Decode.map2
+                            (\text attachments -> ChatSaid { text = text, attachments = attachments })
                             (Decode.field "text" Decode.string)
+                            (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
 
                     "answered" ->
                         Decode.map
                             (\text -> ChatAnswered { text = text })
                             (Decode.field "text" Decode.string)
 
-                    "steps" ->
+                    "acted" ->
                         Decode.map
-                            (\steps -> ChatSteps { steps = steps })
-                            (Decode.field "steps" (Decode.list Decode.string))
+                            (\action -> ChatActed { action = action })
+                            (Decode.field "action" chatActionDecoder)
 
                     "unanswered" ->
                         Decode.map
@@ -2329,6 +2352,64 @@ chatEntryDecoder =
 
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
+            )
+
+type RanOutcome
+    = RanDone { seconds : Float }
+    | RanFailed { code : Int }
+
+ranOutcomeDecoder : Decode.Decoder RanOutcome
+ranOutcomeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "done" ->
+                        Decode.map
+                            (\seconds -> RanDone { seconds = seconds })
+                            (Decode.field "seconds" Decode.float)
+
+                    "failed" ->
+                        Decode.map
+                            (\code -> RanFailed { code = code })
+                            (Decode.field "code" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown ran_outcome " ++ tag)
+            )
+
+type ChatAction
+    = ActionRead { path : String, lines : Maybe Int }
+    | ActionSearched { pattern : String, matches : Int }
+    | ActionRan { command : String, outcome : RanOutcome, output : String }
+
+chatActionDecoder : Decode.Decoder ChatAction
+chatActionDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "read" ->
+                        Decode.map2
+                            (\path lines -> ActionRead { path = path, lines = lines })
+                            (Decode.field "path" Decode.string)
+                            (Decode.oneOf [ Decode.field "lines" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+
+                    "searched" ->
+                        Decode.map2
+                            (\pattern matches -> ActionSearched { pattern = pattern, matches = matches })
+                            (Decode.field "pattern" Decode.string)
+                            (Decode.field "matches" Decode.int)
+
+                    "ran" ->
+                        Decode.map3
+                            (\command outcome output -> ActionRan { command = command, outcome = outcome, output = output })
+                            (Decode.field "command" Decode.string)
+                            (Decode.field "outcome" ranOutcomeDecoder)
+                            (Decode.field "output" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown chat_action " ++ tag)
             )
 
 type DockSide
@@ -2675,6 +2756,7 @@ type Problem
     | TurnNotFound { conversation : ConversationId, turn : String }
     | TurnEmpty
     | TurnTooLong { length : Int }
+    | AttachmentRefused { name : String, report : String }
     | CorrectionRefused { report : String }
     | QuestionNotRunning { question : QuestionId }
     | ProviderActionUnavailable { action : ProviderAction }
@@ -3163,6 +3245,12 @@ problemDecoder =
                             (\length -> TurnTooLong { length = length })
                             (Decode.field "length" Decode.int)
 
+                    "attachment_refused" ->
+                        Decode.map2
+                            (\name report -> AttachmentRefused { name = name, report = report })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "report" Decode.string)
+
                     "correction_refused" ->
                         Decode.map
                             (\report -> CorrectionRefused { report = report })
@@ -3476,6 +3564,7 @@ type ContextSource
     | OfTool { integration : String, tool : String }
     | OfGoal { goal : GoalId }
     | OfConversation { conversation : ConversationId }
+    | OfAttachment { file : String, name : String, media : String }
 
 contextSourceDecoder : Decode.Decoder ContextSource
 contextSourceDecoder =
@@ -3556,6 +3645,13 @@ contextSourceDecoder =
                         Decode.map
                             (\conversation -> OfConversation { conversation = conversation })
                             (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+
+                    "attachment" ->
+                        Decode.map3
+                            (\file name media -> OfAttachment { file = file, name = name, media = media })
+                            (Decode.field "file" Decode.string)
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "media" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown context_source " ++ tag)
@@ -5170,6 +5266,10 @@ encodeStartGroup : StartGroup -> Encode.Value
 encodeStartGroup value =
     Encode.object [ ( "name", Encode.string value.name ), ( "tiles", (Encode.list (\item -> (encodeStartTile item)) value.tiles) ) ]
 
+encodeChatUpload : ChatUpload -> Encode.Value
+encodeChatUpload value =
+    Encode.object [ ( "name", Encode.string value.name ), ( "media", Encode.string value.media ), ( "data", Encode.string value.data ) ]
+
 encodeHeld : Held -> Encode.Value
 encodeHeld value =
     Encode.object [ ( "surface", Encode.string (widgetIdToString value.surface) ), ( "have", Encode.int value.have ) ]
@@ -5190,6 +5290,7 @@ type Body
     | AgentSpawned { agent : AgentId, goal : GoalId, parent : Maybe AgentId, task : String, title : Maybe String, role : Maybe AgentRole }
     | AgentStep { agent : AgentId, step : Int, description : String }
     | AgentMessage { agent : AgentId, turn : Int, text : String }
+    | AgentActed { agent : AgentId, action : ChatAction }
     | AgentFinished { agent : AgentId, summary : String }
     | AgentFailed { agent : AgentId, reason : String }
     | BudgetTick { agent : AgentId, inputTokens : Int, outputTokens : Int, counted : Maybe TokenCount, cachedTokens : Maybe Int, writtenTokens : Maybe Int, model : Maybe String, step : Maybe TurnStep, over : Maybe Int }
@@ -5249,6 +5350,7 @@ type Body
     | QuestionStep { question : QuestionId, step : Int, description : String }
     | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String }
+    | QuestionActed { question : QuestionId, action : ChatAction }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
@@ -5285,7 +5387,7 @@ type Body
     | WheelInterjected { goal : GoalId, interjection : InterjectionId, agent : Maybe AgentId, by : Steerer, text : String, source : InterjectionSource }
     | WheelLetIn { interjection : InterjectionId, by : LetInBy }
     | WheelReached { interjection : InterjectionId, agent : AgentId }
-    | ChatQueued { chat : SessionRef, by : Steerer, text : String }
+    | ChatQueued { chat : SessionRef, by : Steerer, text : String, attachments : Maybe (List ChatAttachment) }
     | ChatQueueStarted { number : Int }
     | ChatQueueFinished { number : Int, failure : Maybe String }
     | GoalRewound { goal : GoalId, turn : Int }
@@ -5352,7 +5454,7 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
-    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery }
+    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload) }
     | ChatStart { conversation : ConversationId, text : String }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
@@ -5376,7 +5478,7 @@ type Reply
     = Problem { problem : Problem }
     | Info { info : Info }
     | FileListed { query : String, paths : List String }
-    | TrustAsked { runs : List String }
+    | TrustAsked { runs : List String, folder : Maybe String }
     | FileOpened { path : String, text : String, version : String, access : FileAccess }
     | ToolAnswered { call : String, result : Decode.Value }
     | ToolRefused { call : String, problem : Problem }
@@ -5446,6 +5548,11 @@ bodyDecoder kind =
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "turn" Decode.int)
                 (Decode.field "text" Decode.string)
+        "agent.acted" ->
+            Decode.map2
+                (\agent action -> AgentActed { agent = agent, action = action })
+                (Decode.field "agent" (Decode.map AgentId Decode.string))
+                (Decode.field "action" chatActionDecoder)
         "agent.finished" ->
             Decode.map2
                 (\agent summary -> AgentFinished { agent = agent, summary = summary })
@@ -5802,6 +5909,11 @@ bodyDecoder kind =
                 (\question text -> QuestionMessage { question = question, text = text })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "text" Decode.string)
+        "question.acted" ->
+            Decode.map2
+                (\question action -> QuestionActed { question = question, action = action })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "action" chatActionDecoder)
         "question.answered" ->
             Decode.map4
                 (\question answer sources tokens -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens })
@@ -6032,11 +6144,12 @@ bodyDecoder kind =
                 (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
         "chat.queued" ->
-            Decode.map3
-                (\chat by text -> ChatQueued { chat = chat, by = by, text = text })
+            Decode.map4
+                (\chat by text attachments -> ChatQueued { chat = chat, by = by, text = text, attachments = attachments })
                 (Decode.field "chat" sessionRefDecoder)
                 (Decode.field "by" steererDecoder)
                 (Decode.field "text" Decode.string)
+                (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
         "chat.queue_started" ->
             Decode.map
                 (\number -> ChatQueueStarted { number = number })
@@ -6148,9 +6261,10 @@ replyDecoder kind =
                 (Decode.field "query" Decode.string)
                 (Decode.field "paths" (Decode.list Decode.string))
         "trust.asked" ->
-            Decode.map
-                (\runs -> TrustAsked { runs = runs })
+            Decode.map2
+                (\runs folder -> TrustAsked { runs = runs, folder = folder })
                 (Decode.field "runs" (Decode.list Decode.string))
+                (Decode.oneOf [ Decode.field "folder" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "file.opened" ->
             Decode.map4
                 (\path text version access -> FileOpened { path = path, text = text, version = version, access = access })
@@ -6516,7 +6630,7 @@ encodeCommand command =
         ChatSay payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ) ] )
                 ]
         ChatStart payload ->
             Encode.object

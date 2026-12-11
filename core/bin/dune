@@ -1,4 +1,4 @@
 (executable
  (name main)
  (public_name teaide)
- (libraries protocol store evidence trust log display collab devices push outbox listener commands workspace widgets apps self integration pty maker agents skills studio chat chats converse sessions roster layout layers onboarding inbox team organization telemetry lwt lwt.unix unix toolchain switches node machines yojson))
+ (libraries protocol attachments assist store evidence trust log display collab devices push outbox listener commands workspace widgets apps self integration pty maker agents skills studio chat chats converse sessions roster layout layers onboarding inbox team organization telemetry lwt lwt.unix unix toolchain switches node machines yojson))

@@ -52,6 +52,7 @@
   start.js
   home.js
   shot.js
+  chat-attach.js
   chat-recorder.mjs
   microphone.mjs
   sw.js

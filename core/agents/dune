@@ -3,6 +3,9 @@
  (public_name teaide.agents)
  (libraries
   protocol
+  acted
+  attachments
+  base64
   toolchain
   switches
   watch
