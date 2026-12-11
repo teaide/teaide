@@ -166,6 +166,122 @@ let host hub ~project ~room =
   let tool name about access properties required serve : Integration.Hub.served = { tool = { name; about; access; schema = schema properties required; answer = None }; serve } in
   let host_argument = ("host", "A connected host's id or name; this machine when left out.") in
   let needed key arguments found = Option.fold ~none:(Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])) ~some:found (text key arguments) in
+  let cloned url wanted =
+    let taken path = Sys.file_exists path && ((not (Sys.is_directory path)) || Sys.readdir path <> [||]) in
+    match List.find_opt (fun path -> not (taken path)) (wanted :: List.init 98 (fun at -> Printf.sprintf "%s-%d" wanted (at + 2))) with
+    | None -> Lwt.return_error (Control.failure "folder_not_empty" [ ("path", `String wanted) ])
+    | Some folder ->
+        let* () = Lwt.catch (fun () -> Lwt_unix.mkdir (Filename.dirname folder) 0o755) (fun _ -> Lwt.return_unit) in
+        let* cloned = run_git (Filename.dirname folder) [ "clone"; "--"; url; folder ] in
+        Result.fold
+          ~error:(fun report -> Lwt.return_error (Control.failure "clone_failed" [ ("url", `String url); ("report", `String report) ]))
+          ~ok:(fun () -> daemon (Open { folder }))
+          cloned
+  in
+  let looked tool arguments =
+    let scope = Projects.Scope.of_environment () in
+    let refused code path = Lwt.return_error (Control.failure code [ ("path", `String path) ]) in
+    match Projects.Lookup.read scope ~projects:(Projects.Filing.projects_folder ()) ~tool arguments with
+    | Error (Missing key) -> Lwt.return_error (Control.failure "missing_argument" [ ("argument", `String key) ])
+    | Error (Outside path) -> refused "outside_search_roots" path
+    | Error (Not_a_folder path) -> refused "not_a_folder" path
+    | Error (Not_a_name name) -> Lwt.return_error (Control.failure "not_a_name" [ ("name", `String name) ])
+    | Error (Not_a_lookup tool) -> Lwt.return_error (Control.failure "unknown_tool" [ ("tool", `String tool) ])
+    | Ok (Find { name; under }) ->
+        let current = match room with Project -> [ root ] | Launcher _ -> [] in
+        let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
+        let known = reached (current @ List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ())) in
+        let matched = Discovery.named ~roots:(List.map (fun path -> (path, 0)) known) name in
+        let searched = match under with Some place -> [ place ] | None -> Projects.Scope.starts scope in
+        let+ paths, within =
+          match (matched, under) with
+          | _ :: _, None -> Lwt.return (matched, [])
+          | [], _ | _ :: _, Some _ ->
+              Lwt.map
+                (fun found -> (reached found, List.map Projects.Scope.path searched))
+                (Lwt_preemptive.detach (Discovery.named ~roots:(List.map (fun place -> (Projects.Scope.path place, 4)) searched)) name)
+        in
+        Ok
+          (`Assoc
+            [
+              ("searched", `List (List.map (fun path -> `String path) within));
+              ( "projects",
+                `List
+                  (List.map
+                     (fun path ->
+                       `Assoc
+                         [
+                           ("path", `String path);
+                           ("name", `String (Filename.basename path));
+                           ("branch", Recent.branch_to_json (Recent.read path).branch);
+                           ("remote", Option.fold ~none:`Null ~some:(fun url -> `String url) (Discovery.remote path));
+                         ])
+                     paths) );
+            ])
+    | Ok (Listing place) -> (
+        let path = Projects.Scope.path place in
+        match Sys.readdir path with
+        | exception Sys_error _ -> Lwt.return_error (Registry.Folder.json_of_error (Registry.Folder.Missing path))
+        | names ->
+            Lwt.return_ok
+              (`Assoc
+                [
+                  ("path", `String path);
+                  ( "folders",
+                    `List
+                      (List.filteri
+                         (fun at _ -> at < 500)
+                         (List.filter_map
+                            (fun name ->
+                              let full = Filename.concat path name in
+                              if String.starts_with ~prefix:"." name || not (try Sys.is_directory full with Sys_error _ -> false) then None
+                              else
+                                Some
+                                  (`Assoc
+                                    [
+                                      ("name", `String name);
+                                      ("path", `String full);
+                                      ( "kind",
+                                        `String
+                                          (if Sys.file_exists (Filename.concat full ".teaide") then "project"
+                                           else if Sys.file_exists (Filename.concat full ".git") then "repository"
+                                           else "folder") );
+                                    ]))
+                            (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)))) );
+                ]))
+    | Ok (Run line) -> (
+        let answered code output = Ok (`Assoc [ ("line", `String line); ("code", `Int code); ("output", `String output) ]) in
+        match scope with
+        | Scratch _ -> (
+            let stub = Option.value ~default:"" (Sys.getenv_opt "TEAIDE_COMMAND_STUB") in
+            let file = match String.starts_with ~prefix:"file://" stub with true -> String.sub stub 7 (String.length stub - 7) | false -> stub in
+            let recorded =
+              match Yojson.Safe.from_file file with
+              | exception (Sys_error _ | Yojson.Json_error _) -> []
+              | json -> (match Yojson.Safe.Util.member "commands" json with `List rows -> rows | _ -> [])
+            in
+            match List.find_opt (fun row -> Yojson.Safe.Util.member "line" row = `String line) recorded with
+            | Some row ->
+                Lwt.return
+                  (answered
+                     (match Yojson.Safe.Util.member "code" row with `Int code -> code | _ -> 0)
+                     (match Yojson.Safe.Util.member "output" row with `String output -> output | _ -> ""))
+            | None -> Lwt.return_error (Control.failure "scratch_command" [ ("line", `String line); ("fix", `String "a scratch run answers only the commands its TEAIDE_COMMAND_STUB file names") ]))
+        | Person { home } ->
+            Lwt.catch
+              (fun () ->
+                Lwt_process.with_process_full ~timeout:20. ~cwd:home ("/bin/sh", [| "/bin/sh"; "-c"; line |]) (fun process ->
+                    let* () = Lwt_io.close process#stdin in
+                    let* out = Lwt_io.read process#stdout and* err = Lwt_io.read process#stderr in
+                    let+ status = process#status in
+                    let output = out ^ err in
+                    let output = match String.length output > 65_536 with true -> String.sub output 0 65_536 | false -> output in
+                    answered (match status with Unix.WEXITED code -> code | Unix.WSIGNALED _ | Unix.WSTOPPED _ -> 124) output))
+              (fun failure -> Lwt.return_error (Control.failure "command_failed" [ ("line", `String line); ("report", `String (Printexc.to_string failure)) ])))
+    | Ok (Open place) -> open_folder (Projects.Scope.path place)
+    | Ok (Clone { url; into }) -> cloned url (Projects.Scope.path into)
+    | Ok (Ask _) -> Lwt.return_error (Control.failure "only_agents_ask" [ ("fix", `String "an agent's call asks the person in its chat") ])
+  in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     [
       tool "here"
@@ -286,95 +402,31 @@ let host hub ~project ~room =
                            (List.assoc_opt recent.path facts))
                        (Recent.order (List.map (fun (entry : Registry.entry) -> Recent.read entry.folder.real) registry))) );
               ]));
-      tool "find_project" "Find local checkouts with this folder name, including repositories not yet opened in TeaIDE."
-        Reads [ ("name", "The project's folder name.") ] [ "name" ]
-        (fun arguments -> needed "name" arguments (fun name ->
-          let registered = List.map (fun (entry : Registry.entry) -> entry.folder.real) (registry ()) in
-          let current = match room with Project -> [ root ] | Launcher _ -> [] in
-          let known = current @ registered in
-          let wanted = Sessions.Words.lowered name in
-          let matched =
-            List.filter
-              (fun path ->
-                Sessions.Words.lowered (Filename.basename path) = wanted
-                && (try Sys.is_directory path with Sys_error _ -> false))
-              known
-            |> List.sort_uniq String.compare
-          in
-          let roots =
-            match Sys.getenv_opt "TEAIDE_PROJECT_SEARCH_ROOTS" with
-            | Some paths ->
-                List.filter_map (fun path -> if path = "" || Filename.is_relative path then None else Some (path, 4)) (String.split_on_char ':' paths)
-            | None ->
-                let neighbors = List.filter_map
-                  (fun path ->
-                    let parent = Filename.dirname path in
-                    if Filename.dirname parent = parent then None else Some (parent, 2))
-                  known in
-                let home = Option.to_list (Sys.getenv_opt "HOME") |> List.concat_map (fun path ->
-                  if Filename.is_relative path || Filename.dirname path = path then []
-                  else (path, 1) :: List.map (fun folder -> (Filename.concat path folder, 4)) [ "Home"; "Projects"; "Developer"; "Code"; "dev"; "repos"; "src"; "workspace"; "workspaces" ])
-                in
-                neighbors @ home
-          in
-          let+ paths =
-            match matched with
-            | _ :: _ -> Lwt.return matched
-            | [] -> Lwt_preemptive.detach (Discovery.named ~roots) name
-          in
-          Ok (`Assoc [ ("projects", `List (List.map (fun path -> `Assoc [ ("path", `String path); ("name", `String (Filename.basename path)) ]) paths)) ])));
-      tool "folders" "The folders inside one, to open as a project: each one's name, path and whether it is a git repository or a TeaIDE project already."
+      tool "find_project"
+        "Finds git repositories and TeaIDE projects whose folder name, or the repository name of their origin remote, matches a name or a glob in any case: among the projects TeaIDE knows, or under one folder. Answers each one's path, branch and remote, and where it looked."
+        Reads
+        [ ("name", "The project's name, or a glob such as sql*."); ("under", "A folder to look under, a few levels deep; ~ is the home folder. The projects TeaIDE knows, then the home folder, when left out.") ]
+        [ "name" ] (looked "find_project");
+      tool "folders" "The folders inside one: each one's name, path and whether it is a git repository or a TeaIDE project already."
         Reads
         [ ("path", "A folder; ~ is the home folder. The home folder when left out.") ]
-        [] (fun arguments ->
-          let path = expand (Option.value ~default:"~" (text "path" arguments)) in
-          match Sys.readdir path with
-          | exception Sys_error _ -> Lwt.return_error (Registry.Folder.json_of_error (Registry.Folder.Missing path))
-          | names ->
-              Lwt.return_ok
-                (`Assoc
-                  [
-                    ("path", `String path);
-                    ( "folders",
-                      `List
-                        (List.filteri
-                           (fun at _ -> at < 500)
-                           (List.filter_map
-                              (fun name ->
-                                let full = Filename.concat path name in
-                                if String.starts_with ~prefix:"." name || not (try Sys.is_directory full with Sys_error _ -> false) then None
-                                else
-                                  Some
-                                    (`Assoc
-                                      [
-                                        ("name", `String name);
-                                        ("path", `String full);
-                                        ( "kind",
-                                          `String
-                                            (if Sys.file_exists (Filename.concat full ".teaide") then "project"
-                                             else if Sys.file_exists (Filename.concat full ".git") then "repository"
-                                             else "folder") );
-                                      ]))
-                              (List.sort (fun left right -> compare (String.lowercase_ascii left) (String.lowercase_ascii right)) (Array.to_list names)))) );
-                  ]));
+        [] (looked "folders");
+      tool "command" "Runs one shell command line on this computer from the home folder, for at most 20 seconds, and answers its exit code and output. A line that may change anything runs only after the person allows it."
+        Changes [ ("line", "The command line.") ] [ "line" ] (looked "command");
+      tool "ask_person"
+        "Asks the person a question in this chat and answers with what they write back, for what only they know, such as where a project is. Only an agent's call asks."
+        Reads [ ("question", "The question, in the person's language.") ] [ "question" ] (looked "ask_person");
+      tool "open_project" "Opens a folder on this computer as a project in this window: its chats join the list."
+        Changes [ ("path", "The folder; ~ is the home folder.") ] [ "path" ] (looked "open_project");
+      tool "clone_project"
+        "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
+        Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");
       tool "clone"
         "Clones a git repository into a new folder with the person's own git and credentials (the folder's name with -2, -3… when it is taken), then opens it as a project."
         Changes
         [ ("url", "The repository: an https or ssh URL, or a local path."); ("folder", "The new folder; ~ is the home folder.") ]
         [ "url"; "folder" ]
-        (fun arguments ->
-          needed "url" arguments (fun url ->
-              needed "folder" arguments (fun folder ->
-                  let wanted = expand folder in
-                  let taken path = Sys.file_exists path && ((not (Sys.is_directory path)) || Sys.readdir path <> [||]) in
-                  match List.find_opt (fun path -> not (taken path)) (wanted :: List.init 98 (fun at -> Printf.sprintf "%s-%d" wanted (at + 2))) with
-                  | None -> Lwt.return_error (Control.failure "folder_not_empty" [ ("path", `String wanted) ])
-                  | Some folder ->
-                    let* cloned = run_git (Filename.dirname folder) [ "clone"; "--"; url; folder ] in
-                    Result.fold
-                      ~error:(fun report -> Lwt.return_error (Control.failure "clone_failed" [ ("url", `String url); ("report", `String report) ]))
-                      ~ok:(fun () -> daemon (Open { folder }))
-                      cloned)));
+        (fun arguments -> needed "url" arguments (fun url -> needed "folder" arguments (fun folder -> cloned url (expand folder))));
       tool "init_repository"
         "Makes this project a git repository: git init, a .gitignore for dependencies, build output and secrets when the folder \
          has none, TeaIDE's own state kept out of git, and a first commit of every file git does not ignore, so agents have a \

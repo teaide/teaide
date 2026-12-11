@@ -46,6 +46,17 @@ const editRequest = "Add a greeting helper to lib/greet.ml";
 const replay = join(source, ".teaide", "replay.json");
 const sessions = JSON.parse(readFileSync(new URL("../../demo/agents/sessions.json", import.meta.url), "utf8"));
 const filed = (words) => ({ words, turns: [{ reply: ["```json", JSON.stringify({ chat: "project", project: source }), "```"] }] });
+const program = (said, lines, imports = ["Node"]) => [
+  said, "", "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", ...imports.map((name) => "import " + name), "", "",
+  "main : Task String String", "main =", ...lines, "```",
+];
+const find = (said, name) => program(said, [`    Node.findProject { name = "${name}" } Node.findProjectOptions`, '        |> mapErr (\\_ -> "the search failed")']);
+const open = (path) => program("Opening it.", [`    Node.openProject { path = "${path}" }`, '        |> mapErr (\\_ -> "it did not open")']);
+const done = (said) => ["```json", JSON.stringify({ target: "project", no_work: said }), "```"];
+const openDirect = "открой destination поект";
+const openUnregistered = "открой проект unregistered";
+const openMissing = "открой проект puppetx";
+const missing = "I didn't find puppetx on this computer. Where is it? A folder or a link works.";
 writeFileSync(replay, JSON.stringify({
   filings: [filed(request), filed(editRequest)],
   goals: [{
@@ -62,12 +73,17 @@ writeFileSync(replay, JSON.stringify({
       '    grep { pattern = "project", glob = "README.md" } |> map (\\_ -> "Ready")',
       "```",
     ],
-  }, { wait: 3, reply: [
-      "Checking the local workspace registry.",
-      "```json",
-      '{"target":"navigation","project":"destination","destination":"project"}',
-      "```",
-    ] }],
+  }, { wait: 3, reply: find("Checking the local workspace registry.", "destination") }, { reply: open(target) }, { reply: done("destination is open.") }],
+  },
+  { goal: openDirect, planner: [{ reply: find("Looking for destination.", "destination") }, { reply: open(target) }, { reply: done("destination is open.") }] },
+  { goal: openUnregistered, planner: [{ reply: find("Looking for unregistered.", "unregistered") }, { reply: open(unregistered) }, { reply: done("unregistered is open.") }] },
+  {
+    goal: openMissing,
+    planner: [
+      { reply: find("Looking for puppetx.", "puppetx") },
+      { reply: program("Asking.", [`    Node.askPerson { question = "${missing}" }`, '        |> mapErr (\\_ -> "nobody answered")']) },
+      { reply: done("Nothing opened.") },
+    ],
   }, ...sessions.goals],
 }));
 writeFileSync(join(source, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
@@ -114,7 +130,7 @@ try {
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   const events = readFileSync(join(source, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
   assert.equal(events.filter(event => event.kind === "workspace.suggested").length, 1);
-  assert.ok(events.some(event => event.kind === "agent.step" && event.payload.description === "Looking for destination"));
+  assert.ok(events.some(event => event.kind === "agent.acted" && event.payload.action.tag === "looked" && event.payload.action.found.includes(target)));
   assert.equal(events.some(event => event.kind === "widget.made"), false);
   console.log("A registered project opens in this window's list and Back restores the source chat and draft.");
 
@@ -166,30 +182,29 @@ try {
   await page.getByRole("button", { name: "Stop request", exact: true }).click();
   await page.locator(".ch-thread").getByText("Request stopped.", { exact: true }).waitFor();
 
-  const openDirect = "открой destination поект";
   await message.fill(openDirect);
   await message.press("Enter");
   await page.locator(".ch-thread [data-opened]").waitFor({ timeout: 30000 });
   await page.locator(".ch-thread").getByText(openDirect, { exact: true }).waitFor();
-  const openUnregistered = "открой проект unregistered";
   await message.fill(openUnregistered);
   await message.press("Enter");
   await page.locator(".ch-thread").getByText(/Opened unregistered/).waitFor({ timeout: 30000 });
   await page.locator(".ch-list section h2 strong").filter({ hasText: /^unregistered$/ }).waitFor({ timeout: 20000 });
   assert.equal(new URL(page.url()).origin, sourceUrl.origin);
   await page.locator(".ch-thread").getByText(openUnregistered, { exact: true }).waitFor();
-  await message.fill("открой проект puppetx");
+  await message.fill(openMissing);
   await message.press("Enter");
-  await page.getByRole("button", { name: "Open folder", exact: true }).waitFor();
-  await page.locator(".ch-thread").getByText("Workspace not found", { exact: true }).waitFor();
+  await page.locator(".ch-thread .ch-decision").getByText(missing, { exact: true }).waitFor({ timeout: 30000 });
+  assert.equal(await page.getByRole("button", { name: "Open folder", exact: true }).count(), 0);
+  assert.equal(await page.locator(".ch-thread").getByText("Workspace not found", { exact: true }).count(), 0);
   const directEvents = readFileSync(join(source, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
-  for (const text of [openDirect, openUnregistered, "открой проект puppetx"]) {
+  for (const [text, opened] of [[openDirect, target], [openUnregistered, unregistered], [openMissing, null]]) {
     const goal = directEvents.find(event => event.kind === "goal.created" && event.payload.text === text)?.payload.goal;
     assert.ok(goal);
-    assert.ok(directEvents.some(event => event.kind === "workspace.suggested" && event.payload.goal === goal));
-    assert.ok(!directEvents.some(event => event.kind === "agent.spawned" && event.payload.goal === goal));
+    const suggested = directEvents.filter(event => event.kind === "workspace.suggested" && event.payload.goal === goal).map(event => event.payload.direct);
+    assert.deepEqual(suggested, opened ? [opened] : []);
   }
-  console.log("Explicit requests open registered and unregistered repositories in this window without starting an agent.");
+  console.log("Words that open a project start the model's search in this window: found ones open, a missing one is asked about in words.");
 } finally {
   if (browser) await browser.close();
   try { invoke(["daemon", "stop"]); } catch {}

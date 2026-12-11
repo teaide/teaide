@@ -756,6 +756,26 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Blocked | Exhausted -> ());
               performed)
           @@ Lwt.finalize (fun () ->
+          let integrated ({ access; integration; tool; arguments; run = call; _ } : Integration.Hub.bound) name =
+            let question = Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration; tool; arguments }) in
+            let allowed =
+              match (question, integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
+              | Steered _, _, _ -> None
+              | Plain _, "terminal", Some command -> Sessions.Settings.frees run.settings.autonomy ~command
+              | Plain _, _, _ -> Sessions.Settings.frees_tool run.settings.autonomy ~integration ~tool
+            in
+            let* consented =
+              match (access, allowed) with
+              | Reads, _ | Changes, Some _ -> Lwt.return Device.Agrees
+              | Changes, None -> consent question
+            in
+            let+ result =
+              match consented with
+              | Agrees -> call ()
+              | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
+            in
+            Handler.Performed (result, state)
+          in
           match tool with
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
@@ -926,25 +946,87 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       | Unreached failure -> Error (Value.V_string (Machines.Failure.explained failure))
                       | Interrupted _ -> Error (Value.V_string "stopped while the person was asked")),
                       state )
-              | Some { access; integration; tool; arguments; run = call; _ } ->
-                  let question = Consent.steering ~untrusted:(Os.untrusted (Job.os own)) sources (Integration_call { integration; tool; arguments }) in
-                  let allowed =
-                    match (question, integration, Yojson.Safe.Util.(to_string_option (member "command" arguments))) with
-                    | Steered _, _, _ -> None
-                    | Plain _, "terminal", Some command -> Sessions.Settings.frees run.settings.autonomy ~command
-                    | Plain _, _, _ -> Sessions.Settings.frees_tool run.settings.autonomy ~integration ~tool
-                  in
-                  let* consented =
-                    match (access, allowed) with
-                    | Reads, _ | Changes, Some _ -> Lwt.return Device.Agrees
-                    | Changes, None -> consent question
-                  in
-                  let+ result =
-                    match consented with
-                    | Agrees -> call ()
-                    | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
-                  in
-                  Handler.Performed (result, state))
+              | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
+                  match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Filing.projects_folder ()) ~tool arguments with
+                  | Error (Not_a_lookup _) -> integrated bound name
+                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                  | Ok lookup -> (
+                      let answer = function
+                        | Ok (Value.V_string text) -> (match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
+                        | Ok _ | Error _ -> None
+                      in
+                      let rows key json = match Yojson.Safe.Util.member key json with `List rows -> rows | _ -> [] in
+                      let texts rows = List.filter_map (function `String text -> Some text | _ -> None) rows in
+                      let acted action = append t (Agent_acted { agent; action }) in
+                      let opened folder =
+                        append t
+                          (Workspace_suggested
+                             { goal = run.goal; project = Filename.basename folder; choices = [ { path = folder; label = Filename.basename folder } ]; direct = Some folder })
+                      in
+                      let shown path =
+                        match Sys.getenv_opt "HOME" with
+                        | Some home when String.starts_with ~prefix:(home ^ "/") path -> "~" ^ String.sub path (String.length home) (String.length path - String.length home)
+                        | Some _ | None -> path
+                      in
+                      let asked question options =
+                        let decision = Protocol.Decision_id (fresh t "q") in
+                        awaited
+                          (function Decision_answered { decision = answered; choice } when answered = decision -> Some choice | _ -> None)
+                          (Decision_asked { decision; agent; question; options; elsewhere = None })
+                      in
+                      let allowed question yes =
+                        Lwt.map (fun choice -> match String.equal choice yes with true -> `Allowed | false -> `Declined) (asked question [ yes; "Not now" ])
+                      in
+                      let declined = Lwt.return (Handler.Performed (Error (Device.refused ~name "the person did not allow this"), state)) in
+                      let performed action result =
+                        Option.iter action (answer result);
+                        Handler.Performed (result, state)
+                      in
+                      let began = Unix.gettimeofday () in
+                      match lookup with
+                      | Find { name; _ } ->
+                          Lwt.map
+                            (performed (fun json ->
+                                 acted
+                                   (Action_looked
+                                      {
+                                        name;
+                                        within = texts (rows "searched" json);
+                                        found = List.concat_map (fun row -> texts [ Yojson.Safe.Util.member "path" row ]) (rows "projects" json);
+                                      })))
+                            (call ())
+                      | Listing place ->
+                          Lwt.map (performed (fun json -> acted (Action_listed { path = Projects.Scope.path place; folders = List.length (rows "folders" json) }))) (call ())
+                      | Run line -> (
+                          let* running =
+                            match Shell_reach.of_script line with Reads -> Lwt.return `Allowed | Changes _ -> allowed ("Run " ^ line ^ " on this computer?") "Run it"
+                          in
+                          match running with
+                          | `Declined -> declined
+                          | `Allowed ->
+                              Lwt.map
+                                (performed (fun json ->
+                                     acted
+                                       (Acted.ran ~command:line
+                                          ~code:(match Yojson.Safe.Util.member "code" json with `Int code -> code | _ -> 0)
+                                          ~seconds:(Unix.gettimeofday () -. began)
+                                          ~output:(match Yojson.Safe.Util.member "output" json with `String output -> output | _ -> ""))))
+                                (call ()))
+                      | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
+                      | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
+                      | Clone { url; into } -> (
+                          let folder = Projects.Scope.path into in
+                          let* cloning = allowed ("Clone " ^ url ^ " into " ^ shown folder ^ "?") ("Clone to " ^ shown folder) in
+                          match cloning with
+                          | `Declined -> declined
+                          | `Allowed ->
+                              Lwt.map
+                                (performed (fun json ->
+                                     let folder = match Yojson.Safe.Util.(member "path" (member "project" json)) with `String path -> path | _ -> folder in
+                                     acted (Action_cloned { url; folder });
+                                     opened folder))
+                                (call ()))))
+              | Some bound -> integrated bound name)
           | Receive at when at = steer_end Second ->
               Lwt.map
                 (fun performed ->
@@ -2245,7 +2327,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            @ [
                                "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
                                "Before the plan, give one brief public update about what you are doing. Keep the technical plan in its JSON block.";
-                               "An explicit request to open a repository or an existing worktree is navigation. Return the repository name or a path supplied by the person. Use worktree when they ask for a separate worktree. Opening is an IDE operation. Do not infer navigation from a question about a repository.";
+                               "An explicit request to open a project or a repository is navigation, an IDE operation, not a change: find it yourself with the Node tools, open it with Node.openProject, or clone it with Node.cloneProject when it is only on a remote. When you find several, ask the person which with Person.ask; when you find none, ask where it is with Node.askPerson, which takes their written reply, and look again with what they say. Then reply with no_work, one sentence of what you opened. A request to open an existing worktree is navigation too: return the repository name or a path supplied by the person. Do not infer navigation from a question about a repository.";
                              ]
                            @ (match settings.tuning.guidance with
                              | Guidance_from { text; _ } -> [ String.trim text ]
@@ -2275,7 +2357,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                 {\"target\": \"project\", \"no_work\": \"why there is nothing to do\"}\n\
                                 {\"target\": \"workspace\", \"surface\": \"widget\" or \"layer\", \"tasks\": [{\"title\": \
                                 \"...\", \"brief\": \"what the person wants\"}]}\n\
-                                {\"target\": \"navigation\", \"project\": \"repository name or supplied path\", \"destination\": \"project\" or \"worktree\"}\n\
+                                {\"target\": \"navigation\", \"project\": \"repository name or supplied path\", \"destination\": \"worktree\"}\n\
                                 {\"target\": \"ambiguous\", \"question\": \"one short question\", \"options\": [\"short answer\", \"another short answer\"]}";
                              ]))
                     in
@@ -2333,7 +2415,11 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                   | `Fresh _ | `Raised { Course.from = { plan = Unplanned None; _ }; _ } ->
                       let* outcome =
                         planning
-                          ~told:(match hinted with Project -> [ "It is a change to the project." ] | Workspace _ | Unclear -> [])
+                          ~told:
+                            (Option.fold
+                               ~none:(match hinted with Project -> [ "It is a change to the project." ] | Workspace _ | Unclear -> [])
+                               ~some:(fun project -> [ "The person asks to open the project " ^ project ^ ": find it and open it." ])
+                               (Self.Summoning.opening_project text))
                           (spawned ~parent:None ~role:None Plan.Task.planner)
                       in
                       settled outcome
@@ -2364,37 +2450,27 @@ let start t ~where ~context ~by text =
     (match context with [] -> () | _ :: _ -> append t (Goal_contexted { goal; items = List.map Assist.Context.to_protocol context }));
     goal
   in
-  match Self.Summoning.opening_project text with
-  | Some project ->
+  let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+  let summons = summoned t (Log.since t.log 0) ~within:None text in
+  Result.map
+    (fun model ->
       let goal = created () in
-      Lwt.async (fun () ->
-          Lwt.catch
-            (fun () ->
-              let+ () = suggest_workspace t ~goal ~text ~project ~destination:Plan.Open_project in
-              append t (Goal_ended { goal; ending = Completed { merged = 0 } }))
-            (fun problem ->
-              append t (Goal_ended { goal; ending = Plan_unreadable { report = Printexc.to_string problem } });
-              Lwt.return_unit));
-      Ok goal
-  | None ->
-      let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
-      let summons = summoned t (Log.since t.log 0) ~within:None text in
-      Result.map
-        (fun model ->
-          let goal = created () in
-          let route =
-            Option.fold ~none:(Route.hinted settings.tuning.hints text) ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement }) summons
-          in
-          (match route with
-          | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
-          | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
-          | Unclear -> ());
-          launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
-          goal)
-        (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
-        | Ok model, _ -> Ok model
-        | Error _, Some _ -> Ok Model.absent
-        | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
+      let route =
+        Option.fold
+          ~none:(Option.fold ~none:(Route.hinted settings.tuning.hints text) ~some:(fun _ -> Route.Unclear) (Self.Summoning.opening_project text))
+          ~some:(fun _ -> Route.Workspace { place = Personal; surface = Arrangement })
+          summons
+      in
+      (match route with
+      | Workspace { place; surface } -> append t (Goal_routed { goal; target = Workspace { place; surface }; by = Hints })
+      | Project -> append t (Goal_routed { goal; target = Project; by = Hints })
+      | Unclear -> ());
+      launch t ~where ~model ~settings ~context ~goal ~text ~opening:(`Fresh route) ~by;
+      goal)
+    (match (Model.read_for ~project:t.project (conversation (List.map Assist.Context.to_protocol context)), summons) with
+    | Ok model, _ -> Ok model
+    | Error _, Some _ -> Ok Model.absent
+    | Error (`Model setup), None -> Error (Protocol.Model_not_configured { setup }))
 
 let summon t ~by text = Option.map (fun _ -> start t ~where:Core_folder ~context:[] ~by text) (summoned t (Log.since t.log 0) ~within:None text)
 

@@ -242,8 +242,14 @@ let rec of_script script =
     match name with
     | "ls" | "cat" | "head" | "tail" | "wc" | "pwd" | "which" | "file" | "stat" | "du" | "df" | "grep" | "egrep" | "fgrep" | "rg" | "echo" | "printf"
     | "true" | "false" | ":" | "test" | "[" | "[[" | "exit" | "return" | "cd" | "basename" | "dirname" | "cut" | "tr" | "diff" | "cmp" | "jq" | "sleep"
-    | "read" | "shift" | "set" | "export" | "unset" ->
+    | "read" | "shift" | "set" | "export" | "unset" | "mdfind" ->
         Reads
+    | "gh" -> (
+        match List.map literal args with
+        | Some "repo" :: Some ("list" | "view") :: rest | Some "search" :: Some ("repos" | "code") :: rest
+          when List.for_all (function Some word -> word <> "--web" && word <> "-w" | None -> true) rest ->
+            Reads
+        | _ -> Changes (Runs name))
     | "mktemp" ->
         let rec flags = function
           | [] -> Reads

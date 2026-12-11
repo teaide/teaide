@@ -2794,6 +2794,9 @@ type ChatAction
     = ActionRead { path : String, lines : Maybe Int }
     | ActionSearched { pattern : String, matches : Int }
     | ActionRan { command : String, outcome : RanOutcome, output : String }
+    | ActionLooked { name : String, within : List String, found : List String }
+    | ActionListed { path : String, folders : Int }
+    | ActionCloned { url : String, folder : String }
 
 chatActionDecoder : Decode.Decoder ChatAction
 chatActionDecoder =
@@ -2819,6 +2822,25 @@ chatActionDecoder =
                             (Decode.field "command" Decode.string)
                             (Decode.field "outcome" ranOutcomeDecoder)
                             (Decode.field "output" Decode.string)
+
+                    "looked" ->
+                        Decode.map3
+                            (\name within found -> ActionLooked { name = name, within = within, found = found })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "within" (Decode.list Decode.string))
+                            (Decode.field "found" (Decode.list Decode.string))
+
+                    "listed" ->
+                        Decode.map2
+                            (\path folders -> ActionListed { path = path, folders = folders })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "folders" Decode.int)
+
+                    "cloned" ->
+                        Decode.map2
+                            (\url folder -> ActionCloned { url = url, folder = folder })
+                            (Decode.field "url" Decode.string)
+                            (Decode.field "folder" Decode.string)
 
                     _ ->
                         Decode.fail ("unknown chat_action " ++ tag)

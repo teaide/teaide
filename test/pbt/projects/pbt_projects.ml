@@ -532,4 +532,112 @@ let window =
              (not (List.exists (fun (own : Protocol.chat_row) -> own.session = row.session) own)) || left (this, row.session) || row.title = this || (match row.session with Goal_session _ -> true | Thread_session _ -> false))
            merged)
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window ]
+
+let confined =
+  Test.make ~name:"a scratch run's scope never reaches outside its roots, however a path is written" ~count:(Pbt.count 400)
+    Gen.(
+      pair
+        (list_size (int_range 0 5) (oneof_list [ "a"; "b"; ".."; "."; "outside"; "link"; "x"; "a b" ]))
+        (oneof_list [ `Rooted; `Home; `Relative; `Elsewhere ]))
+    (fun (parts, start) ->
+      scratch "teaide-scope-" (fun dir ->
+          let a = Filename.concat dir "a" and b = Filename.concat dir "b" and outside = Filename.concat dir "outside" in
+          List.iter (fun path -> Sys.mkdir path 0o755) [ a; b; outside; Filename.concat a "x" ];
+          Unix.symlink outside (Filename.concat a "link");
+          let scope = Projects.Scope.read ~home:(Some outside) ~roots:(Some (a ^ ":" ^ b ^ "::relative")) in
+          let tail = String.concat "/" parts in
+          let words =
+            match start with
+            | `Rooted -> a ^ "/" ^ tail
+            | `Home -> "~/" ^ tail
+            | `Relative -> tail
+            | `Elsewhere -> dir ^ "/" ^ tail
+          in
+          let inside place =
+            let path = Projects.Scope.path place in
+            List.exists (fun root -> path = root || String.starts_with ~prefix:(root ^ "/") path) [ a; b ]
+          in
+          let reached =
+            Option.to_list (Projects.Scope.place scope words)
+            @ List.concat_map
+                (fun (tool, key) ->
+                  match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
+                  | Ok (Find { under = Some place; _ } | Listing place | Open place) -> [ place ]
+                  | Ok (Clone { into; _ }) -> [ into ]
+                  | Ok (Find { under = None; _ } | Run _ | Ask _) | Error _ -> [])
+                [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url") ]
+          in
+          List.for_all inside reached
+          && (match start with `Relative -> Option.is_none (Projects.Scope.place scope words) | `Rooted | `Home | `Elsewhere -> true)
+          && List.for_all inside (Projects.Scope.starts scope)))
+
+let lookups =
+  let open Gen in
+  let blank = oneof_list [ None; Some ""; Some "  " ] in
+  let given =
+    oneof
+      [
+        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list" ]);
+        blank;
+      ]
+  in
+  Test.make ~name:"a lookup call is read into exactly the request its tool and arguments name, or refused for the first thing missing"
+    ~count:(Pbt.count 500)
+    ~print:(fun (tool, name, under, (path, url)) ->
+      String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
+    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "open"; "projects" ]) given given (pair given given))
+    (fun (tool, name, under, (path, url)) ->
+      scratch "teaide-lookup-" (fun home ->
+          Sys.mkdir (Filename.concat home "Work") 0o755;
+          let scope = Projects.Scope.read ~home:(Some home) ~roots:None in
+          let projects = Filename.concat home "Work" in
+          let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
+          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under) in
+          let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
+          let folder words =
+            Option.bind (Projects.Scope.place scope words) (fun place ->
+                match Sys.is_directory (Projects.Scope.path place) with true -> Some place | false | (exception Sys_error _) -> None)
+          in
+          let same left right = Option.map Projects.Scope.path left = Option.map Projects.Scope.path right in
+          match (tool, Projects.Lookup.read scope ~projects ~tool arguments) with
+          | ("open" | "projects"), Error (Not_a_lookup other) -> other = tool
+          | "find_project", Error (Missing "name") -> present name = None
+          | "find_project", Error (Not_a_name named) -> present name = Some named && String.contains named '/'
+          | "find_project", Error (Not_a_folder words) -> present under = Some words && folder words = None
+          | "find_project", Error (Outside words) -> present under = Some words && Projects.Scope.place scope words = None
+          | "find_project", Ok (Find { name = found; under = place }) -> present name = Some found && same place (Option.bind (present under) folder)
+          | "folders", Ok (Listing place) -> same (Some place) (Projects.Scope.place scope (Option.value ~default:"~" (present path)))
+          | "folders", Error (Outside words) -> Projects.Scope.place scope words = None
+          | "command", Ok (Run line) -> present name = Some line
+          | "command", Error (Missing "line") -> present name = None
+          | "ask_person", Ok (Ask question) -> present under = Some question
+          | "ask_person", Error (Missing "question") -> present under = None
+          | "open_project", Ok (Open place) -> same (Option.bind (present path) folder) (Some place)
+          | "open_project", Error (Missing "path") -> present path = None
+          | "open_project", Error (Not_a_folder _ | Outside _) -> Option.bind (present path) folder = None
+          | "clone_project", Ok (Clone { url = cloned; into }) -> present url = Some cloned && Projects.Scope.path into = Projects.Filing.clone_folder ~projects cloned
+          | "clone_project", Error (Missing "url") -> present url = None
+          | _, (Ok _ | Error _) -> false))
+
+let scratch_clone =
+  Test.make ~name:"a scratch run clones only a repository inside its roots, never one on the network" ~count:(Pbt.count 50)
+    Gen.(oneof_list [ `Inside; `Inside_url; `Network; `Elsewhere ])
+    (fun where ->
+      scratch "teaide-clone-" (fun dir ->
+          let root = Filename.concat dir "root" in
+          Sys.mkdir root 0o755;
+          let scope = Projects.Scope.read ~home:None ~roots:(Some root) in
+          let url =
+            match where with
+            | `Inside -> Filename.concat root "remotes/p.git"
+            | `Inside_url -> "file://" ^ Filename.concat root "remotes/p.git"
+            | `Network -> "https://example.com/ygrek/sqlgg.git"
+            | `Elsewhere -> Filename.concat dir "p.git"
+          in
+          match (where, Projects.Lookup.read scope ~projects:(Filename.concat root "Work") ~tool:"clone_project" (`Assoc [ ("url", `String url) ])) with
+          | (`Inside | `Inside_url), Ok (Clone { into; _ }) -> Projects.Scope.path into = Filename.concat root "Work/p"
+          | (`Network | `Elsewhere), Error (Outside _) -> true
+          | _, (Ok _ | Error _) -> false))
+
+
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window; confined; lookups; scratch_clone ]

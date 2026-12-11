@@ -557,12 +557,7 @@
 .ch-queued li { padding-block: 6px; border-block-start: 1px solid var(--wb-line, #393939); overflow-wrap: anywhere; }
 .ch-queued li > code { display: block; padding-inline: 8px; color: #c6c6c6; font-size: 12px; }
 .ch-workspace-result { display: grid; gap: 8px; inline-size: 100%; padding: 16px; }
-.ch-workspace-result p { margin: 0; color: #c6c6c6; overflow-wrap: anywhere; }
-.ch-workspace-result form { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 4px 8px; margin-block-start: 4px; }
-.ch-workspace-result label { grid-column: 1 / -1; font-size: 12px; }
-.ch-workspace-result input { box-sizing: border-box; min-inline-size: 0; min-block-size: 44px; padding-inline: 12px; border: 0; border-block-end: 1px solid #8d8d8d; background: #393939; color: #f4f4f4; font: inherit; }
 .ch-workspace-result button { min-block-size: 44px; }
-.ch-workspace-result button:disabled { cursor: default; opacity: .55; }
 .ch-edits { display: grid; gap: 8px; min-inline-size: 0; }
 @media (max-width: 767px) {
   .hs:has(.ch-with-panel) { --ch-rail: 0px; }

@@ -71,7 +71,13 @@ replay.widgets.unshift(
   { widget: forecastFollowup, turns: [{ reply: "Needs: The live forecast source is still required." }] },
 );
 const navigationExample = "Open the navigation fixture project";
-const navigationFolder = mkdtempSync(join(tmpdir(), "teaide-navigation-target-"));
+const navigationMissing = join(project, "missing-workspace");
+const navigationQuestion = "I didn't find the navigation fixture on this computer. Where is it? A folder or a link works.";
+const navigationFailed = "There is no folder at " + navigationMissing + ".";
+const navigationProgram = (call) => [
+  "```elm", "module Main exposing (main)", "", "import Agent exposing (..)", "import Node", "", "", "main : Task String String", "main =", call,
+  '        |> mapErr (\\_ -> "it did not answer")', "```",
+];
 replay.goals.unshift({
   goal: navigationExample,
   planner: [{
@@ -86,7 +92,9 @@ replay.goals.unshift({
       '    grep { pattern = "project", glob = "README.md" } |> map (\\_ -> "Ready")',
       "```",
     ],
-  }, { reply: ["```json", JSON.stringify({ target: "navigation", project: navigationFolder, destination: "worktree" }), "```"] }],
+  }, { reply: navigationProgram(`    Node.askPerson { question = "${navigationQuestion}" }`) },
+  { reply: navigationProgram(`    Node.openProject { path = "${navigationMissing}" }`) },
+  { reply: ["```json", JSON.stringify({ target: "project", no_work: navigationFailed }), "```"] }],
 });
 writeFileSync(titledReplay, JSON.stringify(replay));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: titledReplay }));
@@ -784,37 +792,33 @@ check("the blocked retry stays in the same chat and makes no substitute widget",
   journal().some(event => event.kind === "goal.followed" && event.payload.text === forecastFollowup &&
     journal().some(opened => opened.kind === "goal.created" && opened.payload.goal === event.payload.goal && opened.payload.text === forecastRequest)));
 
-// a new chat in a project with no model says so in place, with the way out, and never spins
+// a project the model cannot find: it asks where in words, the composer answers, and there is no folder field
 await page.locator("[data-chat-new]").dispatchEvent("click");
 await page.locator("textarea.ch-wide").fill(navigationExample);
 await page.locator("textarea.ch-wide").press("Enter");
-const navigationCard = page.getByRole("region", { name: "Workspace choices" });
-await navigationCard.waitFor({ timeout: 30000 });
-const openFolder = navigationCard.getByRole("button", { name: "Open folder", exact: true });
-check("a missing workspace explains the result and offers a labelled folder action", await navigationCard.getByText("Workspace not found", { exact: true }).isVisible() && await openFolder.isDisabled() && !await page.locator(".ch-thread [data-made]").count());
-await navigationCard.getByLabel("Project folder").fill(navigationFolder);
-check("a folder enables Open folder", await openFolder.isEnabled());
-await shoot("workspace-folder-1440");
+const whereAsked = page.locator(".ch-thread .ch-decision").filter({ hasText: navigationQuestion });
+await whereAsked.waitFor({ timeout: 30000 });
+check("a project the model cannot find is asked about in words, with no folder field",
+  await whereAsked.getByRole("button").count() === 0 && await page.getByRole("region", { name: "Workspace choices" }).count() === 0 &&
+  await page.getByLabel("Project folder").count() === 0 && !await page.locator(".ch-thread [data-made]").count());
+await shoot("workspace-ask-1440");
 if (shots) {
   const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
   await mobile.goto(`${url}&workspace=home`);
   await mobile.locator('[data-dock="view:threads"]:visible').click();
   await mobile.locator("[data-chat]").filter({ hasText: navigationExample }).click();
-  const form = mobile.getByRole("region", { name: "Workspace choices" });
-  await form.scrollIntoViewIfNeeded();
-  check("390: the folder field and action fit the card", await form.evaluate(element => {
-    const field = element.querySelector("input").getBoundingClientRect();
-    const action = element.querySelector("button").getBoundingClientRect();
-    const card = element.getBoundingClientRect();
-    return field.left > card.left && field.right < action.left && action.right < card.right && field.height >= 44;
-  }));
-  await shoot("workspace-folder-390", mobile);
+  const card = mobile.locator(".ch-thread .ch-decision");
+  await card.scrollIntoViewIfNeeded();
+  await mobile.waitForTimeout(800);
+  check("390: the question fits the phone", await card.evaluate(element => element.getBoundingClientRect().right <= window.innerWidth));
+  await shoot("workspace-ask-390", mobile);
   await mobile.close();
 }
-await navigationCard.getByLabel("Project folder").fill(join(project, "missing-workspace"));
-await openFolder.click();
-check("a folder that cannot open reports the failure in the chat", await settled(() => !!document.querySelector('.ch-thread [data-steps="broke"]'), null, 15000));
+await page.locator("textarea.ch-wide").fill(navigationMissing);
+await page.locator("textarea.ch-wide").press("Enter");
+check("a folder that cannot open is said in the chat", await settled((failed) => document.querySelector(".ch-thread")?.innerText.includes(failed), navigationFailed, 30000));
 
+// a new chat in a project with no model says so in place, with the way out, and never spins
 unlinkSync(join(project, ".teaide/model.json"));
 await page.bringToFront();
 await page.locator('.hs-dock [data-dock="view:threads"]').dispatchEvent("click").catch(() => {});
