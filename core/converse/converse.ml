@@ -854,14 +854,14 @@ let known t =
   Projects.Window.projects (Projects.Listing.read ~home:t.machine.data) described
 
 let window t =
-  let* this, own = own_rows t in
-  let+ known = known t in
+  let+ this, own = own_rows t in
+  let listed = Projects.Listing.read ~home:t.machine.data in
   `Assoc
     [
       ( "chats",
         `List
           (List.map Protocol.chat_row_to_json
-             (Projects.Window.merged ~this ~own (Projects.Listing.read ~home:t.machine.data) ~known (Projects.Places.read ~home:t.machine.data))) );
+             (Projects.Window.merged ~this ~own listed ~known:(this :: List.map fst listed) (Projects.Places.read ~home:t.machine.data))) );
     ]
 
 let reach t key =
