@@ -339,7 +339,7 @@ let fold events =
         }
     | Pack_installed { widget = Widget_id name; _ } -> { folded with packed = name :: folded.packed }
     | Person_invited _ | Comment_added _ | Thread_resolved _ | Schedule_created _ | Schedule_paused _
-    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Agent_message _ | Question_step _ | Question_message _
+    | Schedule_resumed _ | Schedule_deleted _ | Schedule_fired _ | Goal_contexted _ | Agent_message _ | Question_step _ | Question_touched _ | Question_message _
     | Session_set _ | Session_undone _ | Goal_arranged _ | Goal_unarranged _ | Viewer_set _ | Layout_committed _ | Arrangement_committed _ | Device_paired _ | Device_revoked _
     | Push_subscribed _ | Push_unsubscribed _ | Workspace_built _ | Workspace_failed _ | Workspace_fell_back _ | Layer_proposed _ | Layer_accepted _
     | Layer_declined _ | Member_joined _ | Access_requested _ | Access_asked _ | Access_granted _ | Access_denied _ | Work_imported _ | Pull_landed _ | Pull_ruled _ | Pull_ended _

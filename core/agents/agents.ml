@@ -2899,6 +2899,9 @@ let ask t ~thread ~recalled ~context ?action text =
       in
       let on (event : Session.event) =
         spent := Servers.Meter.charged ~fresh:(event.spent.input + event.spent.written) ~cached:event.spent.cached ~output:event.spent.output;
+        (match List.sort_uniq String.compare (List.filter (fun path -> not (List.mem path !read)) (List.map (fun (path : Tools.Path.t) -> (path :> string)) event.touched.read)) with
+        | [] -> ()
+        | fresh -> append t (Question_touched { question; read = fresh }));
         read :=
           List.fold_left
             (fun known (path : Tools.Path.t) -> match List.mem (path :> string) known with true -> known | false -> (path :> string) :: known)

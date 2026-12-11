@@ -299,6 +299,20 @@ let () =
           List.exists
             (fun asked -> match (Sessions.Words.read ~scope:Conversation asked, Sessions.Words.read asked) with Question _, Follow _ -> true | _ -> false)
             [ "Make the build faster?"; "Add a TS generator?" ]);
+      Test.make ~name:"chats: an Ask thread shows the files its question read, in the order read, as one Work activity under the person's words" ~count
+        Gen.(pair (list_size (int_range 0 5) (list_size (int_range 1 3) (oneof_list [ "README.md"; "src/main.ml"; "docs/home.md" ]))) (oneof_list [ `Answering; `Answered ]))
+        (fun (reads, answering) ->
+          let question = Protocol.Question_id "q1" in
+          let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
+          let log =
+            logged 0 (Protocol.Question_asked { question; text = "why?"; items = []; conversation = Some (thread 0); turn = Some (Chat.Ulid.to_string (ulid 2)) })
+            :: List.mapi (fun at read -> logged (at + 1) (Protocol.Question_touched { question; read })) reads
+            @ match answering with `Answered -> [ logged 99 (Question_answered { question; answer = "because"; sources = []; tokens = 1 }) ] | `Answering -> []
+          in
+          let expected = Protocol.Chat_said { text = "why?" } :: (match List.concat reads with [] -> [] | read -> [ Protocol.Chat_steps { steps = List.map (fun path -> "Read " ^ path) read } ]) in
+          Option.fold ~none:false
+            ~some:(fun (shown : Protocol.chat_thread) -> shown.entries = expected)
+            (Chats.shown (Chats.of_events log [ thread_of 0 [ Says ] ]) (Thread_session { conversation = thread 0 })));
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in

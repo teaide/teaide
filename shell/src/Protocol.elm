@@ -5247,6 +5247,7 @@ type Body
     | AgentRuled { agent : AgentId, rules : List RuleApplied }
     | QuestionAsked { question : QuestionId, text : String, items : List ContextItem, conversation : Maybe ConversationId, turn : Maybe String }
     | QuestionStep { question : QuestionId, step : Int, description : String }
+    | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String }
     | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
@@ -5791,6 +5792,11 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "step" Decode.int)
                 (Decode.field "description" Decode.string)
+        "question.touched" ->
+            Decode.map2
+                (\question read -> QuestionTouched { question = question, read = read })
+                (Decode.field "question" (Decode.map QuestionId Decode.string))
+                (Decode.field "read" (Decode.list Decode.string))
         "question.message" ->
             Decode.map2
                 (\question text -> QuestionMessage { question = question, text = text })

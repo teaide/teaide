@@ -1236,6 +1236,7 @@ let protocol =
           kind = "question.step";
           fields = [ field "question" (Id "question"); field "step" Int; field "description" String ];
         };
+        { kind = "question.touched"; fields = [ field "question" (Id "question"); field "read" (List String) ] };
         { kind = "question.message"; fields = [ field "question" (Id "question"); field "text" String ] };
         {
           kind = "question.answered";
