@@ -538,8 +538,8 @@ say delivery model =
             ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments } )
     in
     if String.isEmpty text then
-        case ( delivery, model.pane ) of
-            ( Protocol.SendNow, Showing shown ) ->
+        case model.pane of
+            Showing shown ->
                 case Maybe.map .state shown.thread of
                     Just (ChatWorking _) ->
                         let
