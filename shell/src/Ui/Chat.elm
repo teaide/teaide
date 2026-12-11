@@ -958,24 +958,6 @@ composer field =
                 _ ->
                     Nothing
 
-        runsLine =
-            case field.runs of
-                Unfiled ->
-                    Nothing
-
-                Placed workspace ->
-                    Just
-                        (case workspace.checkout of
-                            Scratch ->
-                                "Runs in General, a scratch folder outside your projects"
-
-                            MainFolder _ ->
-                                "Runs in " ++ workspace.name ++ " · Main folder (" ++ workspace.path ++ ")"
-
-                            Worktree worktree ->
-                                "Runs in " ++ workspace.name ++ " · Worktree " ++ worktree.name ++ " (" ++ workspace.path ++ ")"
-                        )
-
         menu change =
             case change of
                 MenuClosed open ->
@@ -1069,7 +1051,6 @@ composer field =
                            ]
                     )
                ]
-            ++ Maybe.withDefault [] (Maybe.map (\line -> [ Html.div [ class "ch-runs" ] (Html.span [] [ Html.text line ] :: Maybe.withDefault [] (Maybe.map menu field.change)) ]) runsLine)
             ++ heard
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ]) field.refusal)
         )

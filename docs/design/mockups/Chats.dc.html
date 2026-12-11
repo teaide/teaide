@@ -1185,7 +1185,7 @@ html[data-projects-phone] #pj .bar .k{display:none}
     el('pj-send').classList.toggle('stop', busy);
     el('pj-send').innerHTML = busy ? '<svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><rect x="8" y="8" width="16" height="16"/></svg>' : '<svg width="16" height="16" viewBox="0 0 32 32" fill="currentColor" aria-hidden="true"><path d="M27.71,4.29a1,1,0,0,0-1.05-.23l-22,8a1,1,0,0,0,0,1.87l9.6,3.84,3.84,9.6A1,1,0,0,0,19,28h0a1,1,0,0,0,.92-.66l8-22A1,1,0,0,0,27.71,4.29ZM19,24.2l-2.79-7L21,12.41,19.59,11l-4.83,4.83L7.8,13,25.33,6.67Z"/></svg>';
     el('pj-input').placeholder = chat.unfiled ? 'Ask anything, or say what to work on…' : p.id === 'General' ? 'Ask anything…' : `Message ${p.id}…`;
-    el('pj-runs').hidden = !!chat.unfiled;
+    el('pj-runs').hidden = true;
     el('pj-runs').textContent = chat.unfiled ? '' : p.id === 'General' ? 'Runs in General, a scratch folder outside your projects' : `Runs in ${p.id} · ${k.label} (${k.path})`;
     el('pj-change').hidden = true;
     el('pj-menu').className = 'menu' + (menuOpen ? ' open' : '');
