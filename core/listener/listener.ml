@@ -648,7 +648,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?mode
                             (( "caller", Protocol.steerer_to_json speaker )
                             :: List.remove_assoc "caller" fields);
                       }))
-          | (Protocol.Input_submit _ | Chat_say _ | Chat_start _), _, _ ->
+          | (Protocol.Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _), _, _ ->
               Some
                 (commands.handle ~by:speaker command ~reply:(fun reply ->
                      (match reply with

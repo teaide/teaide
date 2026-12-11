@@ -932,6 +932,18 @@ settle ts body board =
         ChatQueueFinished _ ->
             board
 
+        ChatFiled _ ->
+            board
+
+        ChatPlaced _ ->
+            board
+
+        ChatMoved _ ->
+            board
+
+        WorktreeRetired _ ->
+            board
+
         WorkspaceSuggested _ ->
             board
 

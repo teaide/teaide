@@ -294,13 +294,13 @@ let rows t =
                 None (List.filter_map goal_model (owned t c) @ answered)
               |> Option.map snd
             in
-            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model } : Protocol.chat_row)))
+            (Float.max at (seconds c.updated), ({ session = Thread_session { conversation = conversation c }; title = c.title; state; last_model; place = None; filing = None } : Protocol.chat_row)))
           t.threads
        @ List.map
            (fun (g : goal) ->
              let { state; at } = goal_part t g in
              let last_model = Option.map snd (goal_model g) in
-             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model } : Protocol.chat_row)))
+             (Float.max at g.touched, ({ session = Goal_session { goal = g.id }; title = g.text; state; last_model; place = None; filing = None } : Protocol.chat_row)))
            (own t)))
 
 let shown t session =
@@ -385,11 +385,11 @@ let shown t session =
       Option.map
         (fun c ->
           let { state; _ } = thread_standing t c in
-          ({ session; title = c.title; state; entries = gathered (thread_entries c @ List.concat_map goal_entries (owned t c)); queued } : Protocol.chat_thread))
+          ({ session; title = c.title; state; entries = gathered (thread_entries c @ List.concat_map goal_entries (owned t c)); queued; place = None; filing = None } : Protocol.chat_thread))
         (List.find_opt (fun c -> conversation c = id) t.threads)
   | Goal_session { goal = id } ->
       Option.map
         (fun (g : goal) ->
           let { state; _ } = goal_part t g in
-          ({ session; title = g.text; state; entries = gathered (goal_entries g); queued } : Protocol.chat_thread))
+          ({ session; title = g.text; state; entries = gathered (goal_entries g); queued; place = None; filing = None } : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))

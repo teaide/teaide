@@ -362,16 +362,18 @@ homeEditsDecoder =
         (Decode.field "added" (Decode.list startTileDecoder))
 
 type alias ChatRow =
-    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String }
+    { session : SessionRef, title : String, state : ChatState, lastModel : Maybe String, place : Maybe ChatPlace, filing : Maybe ChatFiling }
 
 chatRowDecoder : Decode.Decoder ChatRow
 chatRowDecoder =
-    Decode.map4
-        (\session title state lastModel ->  { session = session, title = title, state = state, lastModel = lastModel })
+    Decode.map6
+        (\session title state lastModel place filing ->  { session = session, title = title, state = state, lastModel = lastModel, place = place, filing = filing })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
         (Decode.oneOf [ Decode.field "last_model" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatPlaceDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
 
 type alias WorkspaceChoice =
     { path : String, label : String }
@@ -382,6 +384,43 @@ workspaceChoiceDecoder =
         (\path label ->  { path = path, label = label })
         (Decode.field "path" Decode.string)
         (Decode.field "label" Decode.string)
+
+type alias Checkout =
+    { path : String, head : CheckoutHead, kind : CheckoutKind, owner : CheckoutOwner }
+
+checkoutDecoder : Decode.Decoder Checkout
+checkoutDecoder =
+    Decode.map4
+        (\path head kind owner ->  { path = path, head = head, kind = kind, owner = owner })
+        (Decode.field "path" Decode.string)
+        (Decode.field "head" checkoutHeadDecoder)
+        (Decode.field "kind" checkoutKindDecoder)
+        (Decode.field "owner" checkoutOwnerDecoder)
+
+type alias ChatProject =
+    { key : String, name : String, folder : String, kind : ProjectKind, checkouts : List Checkout }
+
+chatProjectDecoder : Decode.Decoder ChatProject
+chatProjectDecoder =
+    Decode.map5
+        (\key name folder kind checkouts ->  { key = key, name = name, folder = folder, kind = kind, checkouts = checkouts })
+        (Decode.field "key" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "folder" Decode.string)
+        (Decode.field "kind" projectKindDecoder)
+        (Decode.field "checkouts" (Decode.list checkoutDecoder))
+
+type alias ChatPlace =
+    { project : String, name : String, kind : ProjectKind, checkout : Checkout }
+
+chatPlaceDecoder : Decode.Decoder ChatPlace
+chatPlaceDecoder =
+    Decode.map4
+        (\project name kind checkout ->  { project = project, name = name, kind = kind, checkout = checkout })
+        (Decode.field "project" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "kind" projectKindDecoder)
+        (Decode.field "checkout" checkoutDecoder)
 
 type alias QueuedChatMessage =
     { number : Int, text : String }
@@ -394,17 +433,19 @@ queuedChatMessageDecoder =
         (Decode.field "text" Decode.string)
 
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage) }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatPlace, filing : Maybe ChatFiling }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
-    Decode.map5
-        (\session title state entries queued ->  { session = session, title = title, state = state, entries = entries, queued = queued })
+    Decode.map7
+        (\session title state entries queued place filing ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "title" Decode.string)
         (Decode.field "state" chatStateDecoder)
         (Decode.field "entries" (Decode.list chatEntryDecoder))
         (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatPlaceDecoder), Decode.succeed Nothing ])
+        (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
 
 type alias ProjectModels =
     { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey }
@@ -2223,6 +2264,342 @@ chatDeliveryDecoder =
                         Decode.fail ("unknown chat_delivery " ++ tag)
             )
 
+type CheckoutHead
+    = HeadBranch { name : String }
+    | HeadDetached { commit : String }
+    | HeadUnversioned
+
+checkoutHeadDecoder : Decode.Decoder CheckoutHead
+checkoutHeadDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "branch" ->
+                        Decode.map
+                            (\name -> HeadBranch { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "detached" ->
+                        Decode.map
+                            (\commit -> HeadDetached { commit = commit })
+                            (Decode.field "commit" Decode.string)
+
+                    "unversioned" ->
+                        Decode.succeed HeadUnversioned
+
+                    _ ->
+                        Decode.fail ("unknown checkout_head " ++ tag)
+            )
+
+type CheckoutKind
+    = MainFolder
+    | LinkedWorktree
+
+checkoutKindDecoder : Decode.Decoder CheckoutKind
+checkoutKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "main_folder" ->
+                        Decode.succeed MainFolder
+
+                    "worktree" ->
+                        Decode.succeed LinkedWorktree
+
+                    _ ->
+                        Decode.fail ("unknown checkout_kind " ++ tag)
+            )
+
+type CheckoutOwner
+    = PersonsCheckout
+    | MadeForChat { chat : SessionRef, base : String, branch : String }
+
+checkoutOwnerDecoder : Decode.Decoder CheckoutOwner
+checkoutOwnerDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "persons" ->
+                        Decode.succeed PersonsCheckout
+
+                    "made_for" ->
+                        Decode.map3
+                            (\chat base branch -> MadeForChat { chat = chat, base = base, branch = branch })
+                            (Decode.field "chat" sessionRefDecoder)
+                            (Decode.field "base" Decode.string)
+                            (Decode.field "branch" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown checkout_owner " ++ tag)
+            )
+
+type ProjectKind
+    = RepositoryProject { common : String }
+    | FolderProject
+    | GeneralProject
+
+projectKindDecoder : Decode.Decoder ProjectKind
+projectKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "repository" ->
+                        Decode.map
+                            (\common -> RepositoryProject { common = common })
+                            (Decode.field "common" Decode.string)
+
+                    "folder" ->
+                        Decode.succeed FolderProject
+
+                    "general" ->
+                        Decode.succeed GeneralProject
+
+                    _ ->
+                        Decode.fail ("unknown project_kind " ++ tag)
+            )
+
+type ChatMover
+    = MovedByModel
+    | MovedByPerson
+
+chatMoverDecoder : Decode.Decoder ChatMover
+chatMoverDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "model" ->
+                        Decode.succeed MovedByModel
+
+                    "person" ->
+                        Decode.succeed MovedByPerson
+
+                    _ ->
+                        Decode.fail ("unknown chat_mover " ++ tag)
+            )
+
+type ChatFiling
+    = FilingUnfiled
+    | FilingKept
+    | FilingArrived { from : String, fromKind : ProjectKind, by : ChatMover }
+    | FilingLeft { into : String }
+
+chatFilingDecoder : Decode.Decoder ChatFiling
+chatFilingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "unfiled" ->
+                        Decode.succeed FilingUnfiled
+
+                    "kept" ->
+                        Decode.succeed FilingKept
+
+                    "arrived" ->
+                        Decode.map3
+                            (\from fromKind by -> FilingArrived { from = from, fromKind = fromKind, by = by })
+                            (Decode.field "from" Decode.string)
+                            (Decode.field "from_kind" projectKindDecoder)
+                            (Decode.field "by" chatMoverDecoder)
+
+                    "left" ->
+                        Decode.map
+                            (\into -> FilingLeft { into = into })
+                            (Decode.field "into" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown chat_filing " ++ tag)
+            )
+
+type NewChatPlace
+    = NewUnfiled
+    | NewInProject { folder : String }
+
+newChatPlaceDecoder : Decode.Decoder NewChatPlace
+newChatPlaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "unfiled" ->
+                        Decode.succeed NewUnfiled
+
+                    "in_project" ->
+                        Decode.map
+                            (\folder -> NewInProject { folder = folder })
+                            (Decode.field "folder" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown new_chat_place " ++ tag)
+            )
+
+type PlaceChange
+    = ChangeCheckout { path : String }
+    | ChangeNewWorktree { name : String, base : String }
+    | ChangeMove { folder : String }
+    | ChangeKeepGeneral
+
+placeChangeDecoder : Decode.Decoder PlaceChange
+placeChangeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "checkout" ->
+                        Decode.map
+                            (\path -> ChangeCheckout { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "new_worktree" ->
+                        Decode.map2
+                            (\name base -> ChangeNewWorktree { name = name, base = base })
+                            (Decode.field "name" Decode.string)
+                            (Decode.field "base" Decode.string)
+
+                    "move" ->
+                        Decode.map
+                            (\folder -> ChangeMove { folder = folder })
+                            (Decode.field "folder" Decode.string)
+
+                    "keep_general" ->
+                        Decode.succeed ChangeKeepGeneral
+
+                    _ ->
+                        Decode.fail ("unknown place_change " ++ tag)
+            )
+
+type WorktreeWork
+    = WorkMerged
+    | WorkDiscarded
+
+worktreeWorkDecoder : Decode.Decoder WorktreeWork
+worktreeWorkDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "merged" ->
+                        Decode.succeed WorkMerged
+
+                    "discarded" ->
+                        Decode.succeed WorkDiscarded
+
+                    _ ->
+                        Decode.fail ("unknown worktree_work " ++ tag)
+            )
+
+type FilingDecision
+    = FiledGeneral
+    | FiledProject { folder : String }
+    | FiledCloned { url : String, folder : String }
+    | FiledUnresolved { named : String, candidates : List String }
+    | FilingFailed { report : String }
+
+filingDecisionDecoder : Decode.Decoder FilingDecision
+filingDecisionDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "general" ->
+                        Decode.succeed FiledGeneral
+
+                    "project" ->
+                        Decode.map
+                            (\folder -> FiledProject { folder = folder })
+                            (Decode.field "folder" Decode.string)
+
+                    "cloned" ->
+                        Decode.map2
+                            (\url folder -> FiledCloned { url = url, folder = folder })
+                            (Decode.field "url" Decode.string)
+                            (Decode.field "folder" Decode.string)
+
+                    "unresolved" ->
+                        Decode.map2
+                            (\named candidates -> FiledUnresolved { named = named, candidates = candidates })
+                            (Decode.field "named" Decode.string)
+                            (Decode.field "candidates" (Decode.list Decode.string))
+
+                    "failed" ->
+                        Decode.map
+                            (\report -> FilingFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown filing_decision " ++ tag)
+            )
+
+type PlaceRefusal
+    = UnknownCheckout { path : String }
+    | GoalStays
+    | NotFiledByModel
+    | BadBranchName { name : String }
+    | PlaceGitFailed { report : String }
+    | PersonsWorktree
+    | WorkOpen
+    | HasChanges { files : Int }
+    | UnknownFolder { path : String }
+    | PlacesUnwritable { path : String, report : String }
+
+placeRefusalDecoder : Decode.Decoder PlaceRefusal
+placeRefusalDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "unknown_checkout" ->
+                        Decode.map
+                            (\path -> UnknownCheckout { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "goal_stays" ->
+                        Decode.succeed GoalStays
+
+                    "not_filed_by_model" ->
+                        Decode.succeed NotFiledByModel
+
+                    "bad_branch" ->
+                        Decode.map
+                            (\name -> BadBranchName { name = name })
+                            (Decode.field "name" Decode.string)
+
+                    "git_failed" ->
+                        Decode.map
+                            (\report -> PlaceGitFailed { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "persons_worktree" ->
+                        Decode.succeed PersonsWorktree
+
+                    "work_open" ->
+                        Decode.succeed WorkOpen
+
+                    "has_changes" ->
+                        Decode.map
+                            (\files -> HasChanges { files = files })
+                            (Decode.field "files" Decode.int)
+
+                    "unknown_folder" ->
+                        Decode.map
+                            (\path -> UnknownFolder { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "unwritable" ->
+                        Decode.map2
+                            (\path report -> PlacesUnwritable { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown place_refusal " ++ tag)
+            )
+
 type ChatState
     = ChatNeedsYou { decision : DecisionId, question : String, options : List String }
     | ChatWorking { step : Maybe String, question : Maybe QuestionId }
@@ -2674,6 +3051,7 @@ type Problem
     | ConversationGone { conversation : ConversationId }
     | TurnNotFound { conversation : ConversationId, turn : String }
     | TurnEmpty
+    | ChatPlaceRefused { refusal : PlaceRefusal, report : String }
     | TurnTooLong { length : Int }
     | CorrectionRefused { report : String }
     | QuestionNotRunning { question : QuestionId }
@@ -3157,6 +3535,12 @@ problemDecoder =
 
                     "turn_empty" ->
                         Decode.succeed TurnEmpty
+
+                    "chat_place_refused" ->
+                        Decode.map2
+                            (\refusal report -> ChatPlaceRefused { refusal = refusal, report = report })
+                            (Decode.field "refusal" placeRefusalDecoder)
+                            (Decode.field "report" Decode.string)
 
                     "turn_too_long" ->
                         Decode.map
@@ -4935,6 +5319,42 @@ encodeChatDelivery value =
             Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
 
+encodeNewChatPlace : NewChatPlace -> Encode.Value
+encodeNewChatPlace value =
+    case value of
+        NewUnfiled ->
+            Encode.object [ ( "tag", Encode.string "unfiled" ) ]
+
+        NewInProject fields ->
+            Encode.object [ ( "tag", Encode.string "in_project" ), ( "folder", Encode.string fields.folder ) ]
+
+
+encodePlaceChange : PlaceChange -> Encode.Value
+encodePlaceChange value =
+    case value of
+        ChangeCheckout fields ->
+            Encode.object [ ( "tag", Encode.string "checkout" ), ( "path", Encode.string fields.path ) ]
+
+        ChangeNewWorktree fields ->
+            Encode.object [ ( "tag", Encode.string "new_worktree" ), ( "name", Encode.string fields.name ), ( "base", Encode.string fields.base ) ]
+
+        ChangeMove fields ->
+            Encode.object [ ( "tag", Encode.string "move" ), ( "folder", Encode.string fields.folder ) ]
+
+        ChangeKeepGeneral ->
+            Encode.object [ ( "tag", Encode.string "keep_general" ) ]
+
+
+encodeWorktreeWork : WorktreeWork -> Encode.Value
+encodeWorktreeWork value =
+    case value of
+        WorkMerged ->
+            Encode.object [ ( "tag", Encode.string "merged" ) ]
+
+        WorkDiscarded ->
+            Encode.object [ ( "tag", Encode.string "discarded" ) ]
+
+
 encodeLayoutFold : LayoutFold -> Encode.Value
 encodeLayoutFold value =
     case value of
@@ -5288,6 +5708,10 @@ type Body
     | ChatQueued { chat : SessionRef, by : Steerer, text : String }
     | ChatQueueStarted { number : Int }
     | ChatQueueFinished { number : Int, failure : Maybe String }
+    | ChatFiled { conversation : ConversationId, decision : FilingDecision }
+    | ChatPlaced { session : SessionRef, place : ChatPlace }
+    | ChatMoved { session : SessionRef, into : String, by : ChatMover }
+    | WorktreeRetired { path : String, work : WorktreeWork }
     | GoalRewound { goal : GoalId, turn : Int }
     | SessionSet { goal : GoalId, setting : SessionSetting, by : String }
     | SessionUndone { goal : GoalId, by : String }
@@ -5354,6 +5778,9 @@ type Command
     | ConversationFork { conversation : ConversationId, turn : String }
     | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery }
     | ChatStart { conversation : ConversationId, text : String }
+    | ChatNew { text : String, place : NewChatPlace }
+    | ChatPlace { session : SessionRef, change : PlaceChange }
+    | WorktreeRetire { path : String, work : WorktreeWork }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
     | ChatModel { session : SessionRef, choice : Maybe ConfiguredModel }
@@ -6046,6 +6473,27 @@ bodyDecoder kind =
                 (\number failure -> ChatQueueFinished { number = number, failure = failure })
                 (Decode.field "number" Decode.int)
                 (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "chat.filed" ->
+            Decode.map2
+                (\conversation decision -> ChatFiled { conversation = conversation, decision = decision })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "decision" filingDecisionDecoder)
+        "chat.placed" ->
+            Decode.map2
+                (\session place -> ChatPlaced { session = session, place = place })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "place" chatPlaceDecoder)
+        "chat.moved" ->
+            Decode.map3
+                (\session into by -> ChatMoved { session = session, into = into, by = by })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "into" Decode.string)
+                (Decode.field "by" chatMoverDecoder)
+        "worktree.retired" ->
+            Decode.map2
+                (\path work -> WorktreeRetired { path = path, work = work })
+                (Decode.field "path" Decode.string)
+                (Decode.field "work" worktreeWorkDecoder)
         "goal.rewound" ->
             Decode.map2
                 (\goal turn -> GoalRewound { goal = goal, turn = turn })
@@ -6522,6 +6970,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.start" )
                 , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "text", Encode.string payload.text ) ] )
+                ]
+        ChatNew payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.new" )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "place", (encodeNewChatPlace payload.place) ) ] )
+                ]
+        ChatPlace payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.place" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "change", (encodePlaceChange payload.change) ) ] )
+                ]
+        WorktreeRetire payload ->
+            Encode.object
+                [ ( "kind", Encode.string "worktree.retire" )
+                , ( "payload", Encode.object [ ( "path", Encode.string payload.path ), ( "work", (encodeWorktreeWork payload.work) ) ] )
                 ]
         ModelSettings payload ->
             Encode.object

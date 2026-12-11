@@ -617,7 +617,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       | Model.Planning _ -> run.settings.tuning.steps.planner
       | Doing _ -> run.settings.tuning.steps.part
       | Widget _ -> run.settings.tuning.steps.maker
-      | Arranging _ | Resolving _ -> run.settings.tuning.steps.arranger
+      | Arranging _ | Resolving _ | Filing _ -> run.settings.tuning.steps.arranger
       | Asking _ | Critiquing _ -> None)
   in
   let model = stepped run.model tuning in
@@ -1071,6 +1071,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         | Widget _ -> "widget maker"
         | Arranging _ -> "arranger"
         | Resolving _ -> "resolver"
+        | Filing _ -> "filer"
         | Asking _ -> "question"
         | Critiquing _ -> "critic")
     in
@@ -1387,7 +1388,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                     | Model.Planning _ -> settings.tuning.steps.planner
                     | Doing _ -> settings.tuning.steps.part
                     | Widget _ -> settings.tuning.steps.maker
-                    | Arranging _ | Resolving _ -> settings.tuning.steps.arranger
+                    | Arranging _ | Resolving _ | Filing _ -> settings.tuning.steps.arranger
                     | Asking _ | Critiquing _ -> None)))
         (Model.turn_selection ~project:t.project session)
     in
@@ -1416,7 +1417,7 @@ let launch t ~model ~(settings : Sessions.Settings.t) ~context ~goal ~text ~open
                        | Doing _ -> Part_turn
                        | Widget _ -> Maker_turn
                        | Critiquing _ -> Critic_turn
-                       | Arranging _ | Resolving _ -> Arranger_turn
+                       | Arranging _ | Resolving _ | Filing _ -> Arranger_turn
                        | Asking _ -> Question_turn);
                    over = (match !spent - settings.budget with over when over > 0 && before <= settings.budget -> Some over | _ -> None);
                  }));

@@ -26,6 +26,9 @@ type elsewhere = {
   chat_say : by:Protocol.steerer -> text:string -> session:Protocol.session_ref option -> delivery:Protocol.chat_delivery option -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_new : by:Protocol.steerer -> text:string -> place:Protocol.new_chat_place -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  chat_place : session:Protocol.session_ref -> change:Protocol.place_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  worktree_retire : path:string -> work:Protocol.worktree_work -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_create :
     name:string option ->
     integration:string ->
@@ -111,6 +114,9 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Chat_say { text; session; delivery } -> elsewhere.chat_say ~by ~text ~session ~delivery ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
+  | Chat_new { text; place } -> elsewhere.chat_new ~by ~text ~place ~reply
+  | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply
+  | Worktree_retire { path; work } -> elsewhere.worktree_retire ~path ~work ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply

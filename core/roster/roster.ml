@@ -529,8 +529,10 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
                      limit = Option.value ~default:50 (number "limit" arguments);
                    })
           | None -> Lwt.return_error (failed "unknown_state" [ ("state", Yojson.Safe.Util.member "state" arguments) ]));
-      tool "chats" "Every goal and Ask thread as one chat, newest first: its session, title, and where it stands (needs you with the decision it waits on, working with its current step, done, failed or idle). A goal started from a thread is that thread's."
-        Integration.Client.Reads [] [] (fun _ -> Lwt.return_ok (Converse.chat_rows converse));
+      tool "chats" "Every goal and Ask thread as one chat, newest first: its session, title, and where it stands (needs you with the decision it waits on, working with its current step, done, failed or idle), and its place: the project and the checkout its next turns run in, and how it was filed. A goal started from a thread is that thread's."
+        Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.chat_rows converse));
+      tool "projects" "The projects of this machine a chat can be in, each with its checkouts: this one, General, and every project opened here; each checkout with its branch or commit and whether TeaIDE made it for a chat or it is the person's."
+        Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.projects converse));
       tool "chat" "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
         Integration.Client.Reads
         [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]
@@ -538,7 +540,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
         (fun arguments ->
           Option.fold
             ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
-            ~some:(fun session -> Lwt.return (Result.map_error problem (Converse.chat converse session)))
+            ~some:(fun session -> Lwt.map (Result.map_error problem) (Converse.chat converse session))
             (match (text "goal" arguments, text "thread" arguments) with
             | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
             | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })

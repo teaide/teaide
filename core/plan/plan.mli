@@ -33,6 +33,7 @@ type refusal =
   | Unexplained  (** More than one task, and no [split] that says why. *)
   | Unknown_target of string
 
+val fenced : string -> string option
 val read : string -> (t, refusal) result
 val legacy : string -> Task.t list
 val tasks : t -> Task.t list

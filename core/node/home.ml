@@ -42,8 +42,13 @@ let logs t =
 
 let bundles t = Filename.concat t.root "bundles"
 
-let launcher t =
+let general t =
   let folder = Filename.concat t.root "launcher" in
+  private_folder folder;
+  folder
+
+let launcher t =
+  let folder = general t in
   let state = Filename.concat folder ".teaide" in
   private_folder state;
   Out_channel.with_open_bin (Filename.concat state "integrations.json") (fun channel ->
