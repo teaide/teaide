@@ -57,6 +57,9 @@ val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 val destination : t -> Protocol.conversation_id -> delivery:Protocol.chat_delivery option -> Sessions.Words.t -> string -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 val projects : t -> Yojson.Safe.t Lwt.t
+val window : t -> Yojson.Safe.t Lwt.t
+val folders : t -> string list
+val reach : t -> string -> (Projects.Core.route, Protocol.problem) result Lwt.t
 val opened : t -> author:Chat.Author.t -> attachments:Protocol.chat_attachment list -> string -> (Protocol.conversation_id, Protocol.problem) result
 val settled : t -> Protocol.conversation_id -> Protocol.new_chat_place -> string -> (unit, Protocol.problem) result Lwt.t
 val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t

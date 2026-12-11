@@ -43,6 +43,7 @@ let () =
         (Lwt.bind
            (Listener.start ~root ~log
               {
+                relay = Relay.opened ~reach:(fun _ -> Lwt.return_ok Projects.Core.Here) ~connect:Relay.wire;
                 handle = (fun ~by:_ ~reply:_ _ -> Lwt.return_unit);
                 watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;
                 display;

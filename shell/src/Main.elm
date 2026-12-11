@@ -482,7 +482,6 @@ type alias Model =
     , thread : Maybe Conversation.Thread
     , threads : Threads.Panel
     , chats : Chats.Model
-    , chatDestination : Maybe String
     , chatOpening : Maybe { call : String, session : Protocol.SessionRef }
     , models : Ui.ModelSettings.Model
     , modelLink : Maybe { app : String, chat : Ui.ModelSettings.LinkedChat }
@@ -519,7 +518,7 @@ type alias Model =
     , askedLayout : String
     , trail : List Spot
     , fileVisits : Visits { path : String, line : Int }
-    , chatVisits : Visits (Maybe Protocol.SessionRef)
+    , chatVisits : Visits (Maybe Chats.Chat)
     , clock : Clock
     }
 
@@ -1078,23 +1077,7 @@ main =
                     flag key fallback =
                         Result.withDefault fallback (Decode.decodeValue (Decode.field key Decode.string) flags)
 
-                    session =
-                        let
-                            saved = flag "chatSession" ""
-                        in
-                        if String.startsWith "goal:" saved then
-                            Just (Protocol.GoalSession { goal = Protocol.GoalId (String.dropLeft 5 saved) })
-                        else if String.startsWith "thread:" saved then
-                            Just (Protocol.ThreadSession { conversation = Protocol.ConversationId (String.dropLeft 7 saved) })
-                        else
-                            Nothing
-
                     initialStart = Start.idle
-                    destination =
-                        if flag "chatDestination" "" == "1" then
-                            Just "view:threads"
-                        else
-                            Nothing
 
                     openedApp =
                         case flag "homeApp" "" of
@@ -1143,11 +1126,7 @@ main =
                   , questions = Ask.empty
                   , thread = Nothing
                   , threads = Threads.empty
-                  , chats =
-                        Maybe.withDefault
-                            (if destination == Nothing then Chats.empty else Chats.arrived Chats.empty)
-                            (Maybe.map (\saved -> Chats.wrote (flag "chatDraft" "") (Chats.picked saved Chats.empty)) session)
-                  , chatDestination = destination
+                  , chats = Chats.empty
                   , chatOpening = Nothing
                   , models = Ui.ModelSettings.empty
                   , modelLink = Nothing
@@ -1225,10 +1204,7 @@ main =
                   , ruled = { seen = Rules.unseen, at = Nothing }
                   , tiles = Tiles.idle
                   , start =
-                        if session /= Nothing || destination /= Nothing then
-                            { initialStart | showing = Start.Showing "view:threads" }
-                        else
-                            { initialStart | showing = Maybe.withDefault Start.Home (Maybe.map Start.Showing openedApp) }
+                        { initialStart | showing = Maybe.withDefault Start.Home (Maybe.map Start.Showing openedApp) }
                   , composing =
                         composing
                             { arranged = Arrange.empty
@@ -1371,7 +1347,7 @@ update msg model =
                 _ ->
                     ( next
                     , Cmd.batch
-                        [ Maybe.withDefault Cmd.none (Maybe.map send command)
+                        [ Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) command)
                         , case event of
                             Ui.ModelSettings.Open _ ->
                                 focus "ms-title"
@@ -1398,8 +1374,18 @@ update msg model =
 
         FromChats event ->
             case event of
-                Chats.Picked session ->
-                    ( { model | chats = Chats.picked session model.chats }, send (Protocol.ModelSettings { session = Just session }) )
+                Chats.Picked chat ->
+                    let
+                        chats =
+                            Chats.picked chat model.chats
+                    in
+                    ( { model | chats = chats }, send (Chats.routed chats (Protocol.ModelSettings { session = Just chat.session })) )
+
+                Chats.StartedFrom folder ->
+                    ( { model | chats = Chats.startedFrom folder model.chats }, focus "ch-say" )
+
+                Chats.Stayed ->
+                    ( { model | chats = Chats.stayed model.chats }, focus "ch-say" )
 
                 Chats.TogglePanel ->
                     ( { model | chats = Chats.togglePanel model.chats }, Cmd.none )
@@ -1456,7 +1442,7 @@ update msg model =
                     ( { model | chats = Chats.startedIn folder model.chats }, focus "ch-say" )
 
                 Chats.RunAnswered ask answer ->
-                    ( model, send (Protocol.RunAnswer { ask = ask, answer = answer }) )
+                    ( model, send (Chats.routed model.chats (Protocol.RunAnswer { ask = ask, answer = answer })) )
 
                 Chats.ChangeOpened ->
                     ( { model | chats = Chats.changeShown event model.chats }, Cmd.none )
@@ -1465,7 +1451,7 @@ update msg model =
                     ( { model | chats = Chats.changeShown event model.chats }, focus "ch-say" )
 
                 Chats.Placed change ->
-                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send command )) (Chats.placing change model.chats))
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.placing change model.chats))
 
                 Chats.Wrote text ->
                     ( { model | chats = Chats.wrote text model.chats }, Cmd.none )
@@ -1493,7 +1479,7 @@ update msg model =
                         ( Just ( chats, command ), _ ) ->
                             ( { model | chats = chats }
                             , Cmd.batch
-                                [ send command
+                                [ send (Chats.routed model.chats command)
                                 , browser
                                     (Encode.object
                                         [ ( "action", Encode.string "clear-chat-composer" )
@@ -1504,7 +1490,14 @@ update msg model =
                             )
 
                 Chats.Answered decision choice ->
-                    update (Answer (Protocol.DecisionId decision) choice) { model | chats = Chats.answered decision choice model.chats }
+                    case Chats.route model.chats of
+                        Chats.InProject _ ->
+                            ( { model | chats = Chats.answered decision choice model.chats }
+                            , send (Chats.routed model.chats (DecisionAnswer { decision = Protocol.DecisionId decision, choice = choice }))
+                            )
+
+                        Chats.InWindow ->
+                            update (Answer (Protocol.DecisionId decision) choice) { model | chats = Chats.answered decision choice model.chats }
 
                 Chats.Pinned tile ->
                     startEvent (Start.PinnedKey tile) model
@@ -1516,16 +1509,16 @@ update msg model =
                     startEvent (Start.UnpinnedKey tile) model
 
                 Chats.StopQuestion question ->
-                    ( model, send (Protocol.QuestionStop { question = question }) )
+                    ( model, send (Chats.routed model.chats (Protocol.QuestionStop { question = question })) )
 
                 Chats.StopGoal goal ->
-                    ( model, send (Protocol.GoalStop { goal = goal }) )
+                    ( model, send (Chats.routed model.chats (Protocol.GoalStop { goal = goal })) )
 
                 Chats.Trusted runs ->
-                    ( model, send (TrustGrant { runs = runs }) )
+                    ( model, send (Chats.routed model.chats (TrustGrant { runs = runs })) )
 
                 Chats.DidIt text ->
-                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send command )) (Chats.doIt text model.chats))
+                    Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.doIt text model.chats))
 
         FromSocket (Received (Replied (ArrangementLoaded arrangement))) ->
             let
@@ -1993,7 +1986,7 @@ update msg model =
                             model.chats
                     of
                         Just chats ->
-                            ( { model | chats = chats }, Maybe.withDefault Cmd.none (Maybe.map send (Chats.trustReview chats)) )
+                            ( { model | chats = chats }, Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed chats) (Chats.trustReview chats)) )
 
                         Nothing ->
                             let
@@ -2078,7 +2071,7 @@ update msg model =
                 Protocol.FolderTrusted ->
                     let
                         ( ( chats, continuing ), told ) =
-                            Maybe.withDefault ( ( model.chats, Cmd.none ), notice News (infoText reply.info) ) (Maybe.map (\resumed -> ( Tuple.mapSecond send resumed, identity )) (Chats.trusted model.chats))
+                            Maybe.withDefault ( ( model.chats, Cmd.none ), notice News (infoText reply.info) ) (Maybe.map (\resumed -> ( Tuple.mapSecond (send << Chats.routed model.chats) resumed, identity )) (Chats.trusted model.chats))
                     in
                     ( told
                         { model
@@ -2091,7 +2084,7 @@ update msg model =
                                     other ->
                                         other
                         }
-                    , Cmd.batch [ continuing, send (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) }) ]
+                    , Cmd.batch [ continuing, send (Chats.routed chats (Protocol.ModelSettings { session = Maybe.map .session (Chats.selectedChat chats) })) ]
                     )
 
                 Protocol.GithubSaved saved ->
@@ -2169,16 +2162,9 @@ update msg model =
                                 ( next, Cmd.none )
 
                             else
-                                case Decode.decodeValue (Decode.oneOf [ Decode.field "url" Decode.string, Decode.at [ "project", "url" ] Decode.string ]) answered.result of
-                                    Ok url ->
-                                        ( { next | chats = Chats.workspaceFeedback pending.session Chats.WorkspaceOpened next.chats }
-                                        , browser (Encode.object
-                                            [ ( "action", Encode.string "go-from-chat" )
-                                            , ( "url", Encode.string url )
-                                            , ( "session", Encode.string (Chats.key pending.session) )
-                                            , ( "draft", Encode.string model.chats.draft )
-                                            ])
-                                        )
+                                case Decode.decodeValue (Decode.oneOf [ Decode.at [ "project", "path" ] Decode.string, Decode.field "path" Decode.string ]) answered.result of
+                                    Ok folder ->
+                                        ( { next | chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceOpened folder) next.chats }, Cmd.none )
 
                                     Err _ ->
                                         ( { next | chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem "TeaIDE could not open this workspace.") next.chats }, Cmd.none )
@@ -4680,7 +4666,7 @@ startEvent event model =
                         opened key
 
                     Start.WentBackWorkspace ->
-                        ( model, browser (Encode.object [ ( "action", Encode.string "back-from-chat-workspace" ) ]) )
+                        ( { model | chats = Chats.returned model.chats }, focus "ch-say" )
 
                     Start.WentBackToChat ->
                         case ( session.showing, model.modelLink ) of
@@ -4691,7 +4677,7 @@ startEvent event model =
                                             opened "view:threads"
 
                                         ( selected, loading ) =
-                                            update (FromChats (Chats.Picked link.chat.session)) next
+                                            update (FromChats (Chats.Picked (Chats.chatOf link.chat.session next.chats))) next
                                     in
                                     ( selected
                                     , Cmd.batch
@@ -7024,7 +7010,7 @@ packView model name toasting =
                                                             , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
                                                             , back =
                                                                 Maybe.withDefault
-                                                                    (if model.chatDestination == Just key then Just Start.WentBackWorkspace else Nothing)
+                                                                    (Maybe.andThen (\_ -> if key == "view:threads" then Just Start.WentBackWorkspace else Nothing) (Chats.returning model.chats))
                                                                     (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
@@ -7249,7 +7235,7 @@ packView model name toasting =
                                                                     ThroughChats ->
                                                                         Maybe.map
                                                                             (\target ->
-                                                                                { label = Maybe.withDefault "Chats" (Maybe.andThen (\session -> Maybe.map .title (List.head (List.filter (\row -> row.session == session) model.chats.rows))) target)
+                                                                                { label = Maybe.withDefault "Chats" (Maybe.andThen (\chat -> Maybe.map .title (List.head (List.filter (\row -> row.session == chat.session) model.chats.rows))) target)
                                                                                 , onPress = Stepped way
                                                                                 }
                                                                             )
@@ -8796,6 +8782,9 @@ problemText problem =
             "Write something first."
 
         Protocol.ChatPlaceRefused p ->
+            p.report
+
+        Protocol.RelayRefused p ->
             p.report
 
         Protocol.TurnTooLong p ->

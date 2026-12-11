@@ -22,6 +22,7 @@ type commands = {
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
   use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
   pages : (string * string) list;
+  relay : here:(Protocol.command -> unit Lwt.t) -> reply:(Protocol.reply -> unit Lwt.t) -> Relay.t;
 }
 type push_key = { key : string; note : string option }
 
@@ -494,7 +495,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
         let send text =
           Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
-          Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output
+          Lwt.catch
+            (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (Frame.text text)) (fun () -> Lwt_io.flush output)) output)
+            (function Unix.Unix_error _ | Lwt_io.Channel_closed _ -> Lwt.return_unit | other -> Lwt.reraise other)
         in
         let inbound frame =
           let json = Protocol.inbound_to_json frame in
@@ -526,8 +529,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
               let (Protocol.Device_id id) = phone.id in
               { person = owner; device = id; form }
         in
-        let personal command =
+        let relaying = ref None in
+        let rec personal command =
           match (command, pairing, notifier) with
+          | Protocol.Chat_relay { project; command = inner }, _, _ ->
+              Some
+                (match (principal, Option.bind (Result.to_option (Protocol.command_of_json inner)) Relay.Command.of_protocol) with
+                | (Launch | Phone _), Some relayed -> Relay.send (relay ()) ~project relayed
+                | (Launch | Phone _), None -> problem (Relay_refused { project; report = "Only a chat's own commands go to the core of its project." })
+                | Member _, _ -> problem Owner_only)
           | Protocol.Device_pair { replaces }, Some pairing, _ ->
               Some
                 (match principal with
@@ -664,6 +674,17 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                      | _ -> ());
                      say reply))
           | _ -> None
+        and dispatched command =
+          match may member command with
+          | Error refused -> problem refused
+          | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~reply:say command)
+        and relay () =
+          match !relaying with
+          | Some relay -> relay
+          | None ->
+              let relay = commands.relay ~here:dispatched ~reply:say in
+              relaying := Some relay;
+              relay
         in
         let rec feed seq =
           Lwt.bind (Log.after log seq) (fun events ->
@@ -696,9 +717,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                           Lwt.return_unit
                       | Ok (Protocol.Source_watch { sources } as command) ->
                           Result.fold (may member command) ~error:problem ~ok:(fun _ ->
+                              let relayed, local =
+                                List.partition_map (fun source -> Option.fold ~none:(Either.Right source) ~some:Either.left (Relay.Source.of_string source)) sources
+                              in
                               Lwt.cancel !watching;
-                              watching := commands.watch ~sources ~reply:say;
-                              Lwt.return_unit)
+                              watching := commands.watch ~sources:local ~reply:say;
+                              match (principal, relayed, !relaying) with
+                              | (Launch | Phone _), _ :: _, _ | (Launch | Phone _), [], Some _ -> Relay.watch (relay ()) relayed
+                              | (Launch | Phone _), [], None | Member _, _, _ -> Lwt.return_unit)
                       | Ok (Protocol.Display_attach { surfaces }) -> Lwt.return (Display.held compositor surfaces)
                       | Ok (Protocol.Display_acks { acks }) -> Lwt.return (Display.acked compositor acks)
                       | Ok (Protocol.Surface_visibility { surface; visibility }) -> Lwt.return (Display.seen compositor surface visibility)
@@ -710,10 +736,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                                (Option.bind Yojson.Safe.Util.(to_string_option (member "traceparent" json)) Telemetry.Context.of_traceparent))
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
-                            (fun _ ->
-                              match may member command with
-                              | Error refused -> problem refused
-                              | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~reply:say command))
+                            (fun _ -> dispatched command)
                       | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
                 in
                 Lwt.bind handled listen)
@@ -731,6 +754,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
                     Lwt.cancel !following;
+                    Option.iter (fun relay -> Lwt.async (fun () -> Lwt.catch (fun () -> Relay.close relay) (fun _ -> Lwt.return_unit))) !relaying;
                     Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in

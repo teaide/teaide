@@ -166,4 +166,4 @@ let turn ~cwd ~model ~effort ~operation ~heard ~control =
         requests;
       Hashtbl.clear requests;
       process#terminate;
-      Lwt.map ignore process#close)
+      Lwt.catch (fun () -> Lwt.map ignore process#close) (fun _ -> Lwt.return_unit))

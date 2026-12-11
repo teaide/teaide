@@ -68,11 +68,9 @@ const channel = TeaideDisplay.create({
 });
 TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
-const chatReturn = history.state?.teaideChatReturn;
-const fromChat = params.get("from-chat") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { chatDestination: fromChat ? "1" : "", chatSession: chatReturn?.session ?? "", chatDraft: chatReturn?.draft ?? "", homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
@@ -271,16 +269,6 @@ app.ports.browser.subscribe(async (order) => {
       input.setSelectionRange?.(input.value.length, input.value.length);
     };
     apply(0);
-  } else if (order.action === "go-from-chat" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
-    const next = new URL(order.url);
-    if (next.origin !== location.origin) {
-      history.replaceState({ ...history.state, teaideChatReturn: { session: order.session, draft: order.draft } }, "");
-      next.searchParams.set("from-chat", "1");
-      next.searchParams.set("workspace", "home");
-      location.assign(next);
-    }
-  } else if (order.action === "back-from-chat-workspace" && fromChat) {
-    history.back();
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
     const next = new URL(order.url);
     if (launcher) next.searchParams.set("workspace", "home");

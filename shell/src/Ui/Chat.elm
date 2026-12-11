@@ -140,7 +140,7 @@ type alias Action =
     { verb : String, target : String, result : String, output : String }
 
 
-{-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, or the empty thread's invitation.
+{-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
     = You { text : String, attached : List Attached }
@@ -159,6 +159,7 @@ type Turn msg
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
+    | Opened { text : String, go : Choice msg, stay : Choice msg }
 
 
 view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
@@ -580,6 +581,12 @@ thread shown =
 
                 Offer offer ->
                     Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
+
+                Opened opened ->
+                    Html.div [ class "ch-agent", placed, attribute "data-opened" "" ]
+                        [ Html.p [] [ Html.text opened.text ]
+                        , Html.div [ class "ch-decision-actions" ] [ button "hs-primary" opened.go, button "hs-secondary" opened.stay ]
+                        ]
     in
     Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
         [ Html.div [ class "ch-head" ]

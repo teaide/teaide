@@ -533,6 +533,8 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
         Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.chat_rows converse));
       tool "projects" "The projects of this machine a chat can be in, each with its checkouts: this one, General, and every project opened here; each checkout with its branch or commit and whether TeaIDE made it for a chat or it is the person's."
         Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.projects converse));
+      tool "window" "Every project's chats on this machine for one window, as [chats] lists them: this project's, the other projects' as their cores last listed them, each chat once, in the project it was last filed into."
+        Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.window converse));
       tool "chat" "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
         Integration.Client.Reads
         [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]

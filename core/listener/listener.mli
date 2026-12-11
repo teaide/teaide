@@ -37,6 +37,8 @@ type commands = {
   use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
       (** Switches an integration to its demo, its live side or off; owner only. *)
   pages : (string * string) list;  (** Plain text the core serves by path besides the shell, such as [/llms.txt]. *)
+  relay : here:(Protocol.command -> unit Lwt.t) -> reply:(Protocol.reply -> unit Lwt.t) -> Relay.t;
+      (** A page's relays to the cores of other projects' chats; [here] runs a command for this core's own project. *)
 }
 
 (** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)

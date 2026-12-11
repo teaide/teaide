@@ -34,7 +34,7 @@ let send t text =
     (fun () -> Lwt_io.atomic (fun output -> Lwt.bind (Lwt_io.write output (frame text)) (fun () -> Lwt_io.flush output)) t.output)
     (fun _ -> Lwt.return_unit)
 
-let connect ~port ~token =
+let connect ~heard ~port ~token =
   let read_message input =
     let bytes length =
       let buffer = Bytes.create length in
@@ -113,8 +113,10 @@ let connect ~port ~token =
                                           | Some ("tool.answered" | "tool.refused"), Some (Barrier (_, resolver)) ->
                                               Hashtbl.remove t.waiting (Option.get call);
                                               Lwt.wakeup_later resolver ()
-                                          | Some "problem", _ -> Option.iter (fun seen -> seen := Some (member "problem" payload)) t.problem
-                                          | _ -> ()));
+                                          | Some "problem", _ ->
+                                              Option.iter (fun seen -> seen := Some (member "problem" payload)) t.problem;
+                                              heard json
+                                          | _ -> heard json));
                                       listen ())
                               in
                               Lwt.async listen;
@@ -177,6 +179,7 @@ let command t command =
                       | None, (Lwt.Sleep | Lwt.Fail _) -> Ok ())
                     settled)))
 
+let post t json = send t (Yojson.Safe.to_string json)
 let closed t = t.ended
 let close t = Lwt.catch (fun () -> Lwt_io.close t.output) (fun _ -> Lwt.return_unit)
 

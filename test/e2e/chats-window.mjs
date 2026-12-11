@@ -1,0 +1,139 @@
+// Chats across projects, step 3: one window. The page of one project's core (alpha) lists General and every opened
+// project (beta, gamma) with their chats; a general question asked from New chat is filed into General and answered by
+// General's core in the same page; a chat started in beta is answered by beta's core in the same page, and a follow-up
+// sent from this page is answered there too. The page never leaves its address. Replay only, scratch home.
+// Usage: node chats-window.mjs [build dir] [screenshots dir].
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { chromium } from "playwright-core";
+
+const build = resolve(process.argv[2] ?? "../../_build/default");
+const screenshots = process.argv[3];
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), "teaide-window-")));
+const core = join(build, "core/bin/main.exe");
+const home = join(scratch, "state");
+const env = {
+  ...process.env,
+  TEAIDE_HOME: home,
+  TEAIDE_CONFIG: join(scratch, "config"),
+  XDG_CONFIG_HOME: join(scratch, "xdg"),
+  TEAIDE_PROJECT_SEARCH_ROOTS: scratch,
+  TEAIDE_PROJECTS: scratch,
+  TEAIDE_TRUST: "yes",
+  TEAIDE_KEYCHAIN: "off",
+};
+const invoke = (args) => execFileSync(core, args, { env, encoding: "utf8", timeout: 30000 });
+
+const general = "How do Postgres and SQLite lock rows?";
+const generalAnswer = "Postgres locks rows; SQLite locks the whole file for each write.";
+const asked = "What does the beta README say?";
+const askedAnswer = "The beta README says hello from beta.";
+const followUp = "And who wrote it?";
+const followAnswer = "Beta's fixture wrote it.";
+const replay = join(scratch, "replay.json");
+writeFileSync(replay, JSON.stringify({
+  filings: [{ words: general, turns: [{ reply: ["```json", JSON.stringify({ chat: "general" }), "```"] }] }],
+  questions: [
+    { question: general, turns: [{ reply: generalAnswer }, { reply: generalAnswer }, { reply: generalAnswer }] },
+    { question: asked, turns: [{ reply: askedAnswer }, { reply: askedAnswer }, { reply: askedAnswer }] },
+    { question: followUp, turns: [{ reply: followAnswer }, { reply: followAnswer }, { reply: followAnswer }] },
+  ],
+}));
+const model = (folder) => {
+  mkdirSync(join(folder, ".teaide"), { recursive: true, mode: 0o700 });
+  writeFileSync(join(folder, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
+};
+const repository = (name) => {
+  const path = join(scratch, name);
+  mkdirSync(path);
+  const git = (...args) => execFileSync("git", ["-C", path, ...args], { stdio: "ignore" });
+  git("init", "-b", "main");
+  git("config", "user.name", "Fixture");
+  git("config", "user.email", "fixture@example.invalid");
+  writeFileSync(join(path, "README.md"), "hello from " + name + "\n");
+  git("add", "README.md");
+  git("commit", "-m", "Fixture");
+  model(path);
+  return path;
+};
+const alpha = repository("alpha");
+const beta = repository("beta");
+const gamma = repository("gamma");
+mkdirSync(home, { recursive: true, mode: 0o700 });
+model(join(home, "launcher"));
+
+let browser;
+let page;
+let failed = 0;
+const check = (name, ok, detail = "") => {
+  if (!ok) failed += 1;
+  console.log(`${ok ? "ok  " : "FAIL"}  ${name}${detail ? " — " + detail : ""}`);
+};
+try {
+  invoke(["open", beta, "--json"]);
+  invoke(["open", gamma, "--json"]);
+  const address = new URL(JSON.parse(invoke(["open", alpha, "--json"])).project.url);
+  address.searchParams.set("workspace", "home");
+  browser = await chromium.launch({ channel: "chrome", headless: true });
+  page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
+  const errors = [];
+  page.on("pageerror", (error) => errors.push(String(error)));
+  await page.goto(address.href);
+  await page.locator('.hs-dock [data-dock="view:threads"]').click();
+  const folder = (name) => page.locator(".ch-list section").filter({ has: page.locator("h2 strong", { hasText: new RegExp("^" + name + "$") }) });
+  for (const name of ["General", "alpha", "beta", "gamma"]) await folder(name).waitFor({ timeout: 20000 });
+  check("the list shows General and every opened project", true);
+
+  await page.locator("[data-chat-new]").click();
+  const say = page.locator("#ch-say");
+  await say.fill(general);
+  await say.press("Enter");
+  await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 60000 });
+  check("a general question from New chat is answered in the same window", new URL(page.url()).origin === address.origin);
+  await folder("General").locator(".ch-row[data-chat]").filter({ hasText: general }).waitFor({ timeout: 20000 });
+  check("the answered chat is listed under General", true);
+  if (screenshots) await page.screenshot({ path: join(screenshots, "window-general-1440.png") });
+
+  await page.getByRole("button", { name: "New chat in beta", exact: true }).click();
+  await say.fill(asked);
+  await say.press("Enter");
+  await page.locator(".ch-thread").getByText(askedAnswer).waitFor({ timeout: 60000 });
+  check("a chat of a second project is answered in the same window", new URL(page.url()).origin === address.origin);
+  await folder("beta").locator(".ch-row[data-chat]").filter({ hasText: asked }).waitFor({ timeout: 20000 });
+  assert.match(await page.locator(".ch-title .ch-workspace").innerText(), /beta/);
+  await say.fill(followUp);
+  await say.press("Enter");
+  await page.locator(".ch-thread").getByText(followAnswer).waitFor({ timeout: 60000 });
+  check("a follow-up sent from this window goes to beta's core and is answered here", true);
+  if (screenshots) await page.screenshot({ path: join(screenshots, "window-beta-1440.png") });
+
+  await folder("General").locator(".ch-row[data-chat]").filter({ hasText: general }).click();
+  await page.locator(".ch-thread").getByText(generalAnswer).waitFor({ timeout: 20000 });
+  check("picking the General chat again shows its thread from General's core", true);
+
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
+  await phone.goto(address.href);
+  await phone.locator('.hs-tray [data-dock="view:threads"]').click();
+  await phone.locator(".ch-row[data-chat]").filter({ hasText: asked }).click();
+  await phone.locator(".ch-thread").getByText(followAnswer).waitFor({ timeout: 20000 });
+  check("on a phone a chat of another project opens with its answers", true);
+  if (screenshots) await phone.screenshot({ path: join(screenshots, "window-beta-390.png") });
+  const journal = (folder) => readFileSync(join(folder, ".teaide/chat/journal.jsonl"), "utf8");
+  check(
+    "each answer is kept by the core of its chat's project, not by the window's",
+    journal(join(home, "launcher")).includes(generalAnswer) && journal(beta).includes(followAnswer) && !journal(alpha).includes(generalAnswer) && !journal(alpha).includes(followAnswer),
+  );
+  check("no page errors", errors.length === 0, errors.join(" | "));
+} catch (error) {
+  failed += 1;
+  console.log("FAIL  " + (error?.stack ?? error));
+  if (page) console.log("thread: " + (await page.locator(".ch-main").innerText().catch(() => "")).slice(0, 1500));
+} finally {
+  if (browser) await browser.close();
+  try { invoke(["daemon", "stop"]); } catch {}
+}
+console.log(failed === 0 ? "chats-window: all passed" : `chats-window: ${failed} failed`);
+process.exit(failed === 0 ? 0 : 1);

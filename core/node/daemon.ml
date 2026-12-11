@@ -216,7 +216,7 @@ let on_core t project act =
         match project.wire with
         | Some wire when Lwt.is_sleeping (Wire.closed wire) -> Lwt.return_ok wire
         | Some _ | None -> (
-            let* opened = Wire.connect ~port ~token in
+            let* opened = Wire.connect ~heard:ignore ~port ~token in
             match opened with
             | Ok wire ->
                 project.wire <- Some wire;
@@ -773,7 +773,7 @@ let run home ~executable =
         match living pid with
         | `Gone -> Lwt.return (launch t project)
         | `Alive -> (
-            let* connected = Wire.connect ~port ~token in
+            let* connected = Wire.connect ~heard:ignore ~port ~token in
             match connected with
             | Error (`Wire _) -> Lwt.return (launch t project)
             | Ok wire ->
