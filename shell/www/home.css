@@ -414,7 +414,7 @@
 @media (pointer: coarse) {
   .hs-edit, .hs-bar-button, .hs-appbar-live, .hs-held-actions :is(.hs-primary, .hs-secondary, .hs-ghost) { min-block-size: 44px; }
   .hs-bar-step { min-inline-size: 44px; }
-  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin { min-block-size: 44px; }
+  .hs-chip, .ch-row, .ch-decision-actions :is(.hs-primary, .hs-secondary), .ch-pin, .ch-steps > summary { min-block-size: 44px; }
   .hs-dot::after { content: ""; position: absolute; inset: -10px -2px; }
   .hs-icon:hover { transform: none; }
   .hs-widget:hover { background: #262626; }
@@ -653,7 +653,7 @@ x-chat-recorder footer button:focus-visible { outline:2px solid #f4f4f4; outline
 .ch-file { display: inline-flex; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 12px; background: #262626; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 x-chat-image button { all: unset; display: block; inline-size: 100%; block-size: 100%; cursor: zoom-in; }
 x-chat-image img { display: block; inline-size: 100%; block-size: 100%; object-fit: cover; }
-x-chat-image button:focus-visible, .ch-act summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > summary:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 .ch-lightbox { max-inline-size: 90vw; max-block-size: 85vh; padding: 0; border: 0; background: transparent; cursor: zoom-out; }
 .ch-lightbox::backdrop { background: #000d; }
 .ch-lightbox img { display: block; max-inline-size: 90vw; max-block-size: 85vh; border-radius: 8px; }
@@ -665,6 +665,12 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible { outline: 2px 
 .ch-act pre, .ch-act x-diff { display: block; max-block-size: 320px; margin: 6px 0 2px; padding: 8px 10px; overflow: auto; border-radius: 6px; background: #0b0b0b; color: #c6c6c6; font: inherit; white-space: pre; }
 .ch-act .hs-ghost { min-block-size: 32px; padding-inline: 0; color: #78a9ff; font: 400 13px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ch-edits { gap: 14px; }
+.ch-steps > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; inline-size: max-content; max-inline-size: 100%; color: #a8a8a8; font-size: 14px; line-height: 20px; }
+.ch-steps > summary::-webkit-details-marker { display: none; }
+.ch-steps > summary::before { content: ""; flex: none; border-inline-start: 5px solid #8d8d8d; border-block: 4px solid transparent; transition: transform 150ms cubic-bezier(0.2, 0, 0.38, 0.9); }
+.ch-steps > summary:hover { color: #f4f4f4; }
+.ch-steps[open] > summary::before { transform: rotate(90deg); }
+.ch-steps > div { display: flex; flex-direction: column; gap: 12px; margin-block-start: 10px; }
 .ch-live { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0; color: #a8a8a8; }
 .ch-spin { flex: none; inline-size: 10px; block-size: 10px; border: 2px solid #393939; border-block-start-color: #78a9ff; border-radius: 50%; animation: ch-spin 0.8s linear infinite; }
 @keyframes ch-spin { to { transform: rotate(360deg); } }

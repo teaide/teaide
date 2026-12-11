@@ -145,11 +145,33 @@ try {
   }
   await card.getByRole("button", { name: "Allow once", exact: true }).click();
   await thread.getByText(answers.soft).waitFor({ timeout: 60000 });
+  const folded = thread.locator(".ch-steps");
+  check(
+    "the search and the page read fold into one closed summary line",
+    (await folded.count()) === 1 && (await folded.locator(":scope > summary").innerText()) === "Searched the web 1 time, read 1 page" && !(await folded.evaluate((group) => group.open)),
+    await thread.innerText(),
+  );
+  if (screenshots) await page.screenshot({ path: join(screenshots, "web-folded-1440.png") });
+  await folded.locator(":scope > summary").click();
   let text = await thread.innerText();
   check("after Allow once the same turn searches the web, shown as one line", new RegExp(`Searched the web\\s+for "${soft}"\\s+— 5 results`).test(text), text);
   check("and reads the page, shown as one line with its words", /Read\s+example\.com\/eggs\s+— \d+ words/.test(text), text);
   check("the card is gone and no receipt line stands", (await card.count()) === 0 && !/Allowed once/.test(text));
   if (screenshots) await page.screenshot({ path: join(screenshots, "web-allowed-1440.png") });
+  {
+    const phone = await browser.newPage({ viewport: { width: 390, height: 844 }, colorScheme: "dark", reducedMotion: "reduce", isMobile: true, hasTouch: true });
+    await phone.goto(address.href);
+    await phone.locator('.hs-tray [data-dock="view:threads"]').click();
+    await phone.locator(".ch-row[data-chat]").filter({ hasText: questions.soft }).click();
+    const summary = phone.locator(".ch-steps > summary");
+    await summary.waitFor({ timeout: 20000 });
+    check("on the phone the summary line is a 44 px touch target", (await summary.boundingBox()).height >= 44, JSON.stringify(await summary.boundingBox()));
+    if (screenshots) await phone.screenshot({ path: join(screenshots, "web-folded-390.png") });
+    await summary.click();
+    check("and it opens to the search and the page read", /Searched the web[\s\S]*Read\s+example\.com\/eggs/.test(await phone.locator(".ch-thread").innerText()));
+    if (screenshots) await phone.screenshot({ path: join(screenshots, "web-allowed-390.png") });
+    await phone.close();
+  }
 
   await ask(questions.hard);
   await card.waitFor({ timeout: 60000 });

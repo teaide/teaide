@@ -159,6 +159,7 @@ try {
   const plain = async (where = "General") => {
     if (where !== "General") await thread.getByText(`This is about ${where}, so the chat is now in ${where} and runs in its main folder.`, { exact: true }).waitFor({ timeout: 30000 });
     await page.locator(".ch-title .ch-workspace").filter({ hasText: new RegExp("^" + where) }).waitFor({ timeout: 30000 });
+    for (const summary of await thread.locator("details.ch-steps:not([open]) > summary").all()) await summary.click();
     const text = await thread.innerText();
     assert.doesNotMatch(text, /could not ask the model|Finding where|Workspace not found|Enter its folder|is open in this window|New chat in|Stay in/);
     assert.equal(await page.locator(".ch-trust").count(), 0);

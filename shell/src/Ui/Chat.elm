@@ -1,6 +1,6 @@
 module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Folder, Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Turn(..), Workspace, composer, list, thread, view)
 
-{-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
+{-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
 
 import Char
@@ -10,6 +10,7 @@ import Html.Events
 import Json.Decode
 import Json.Encode
 import Protocol
+import Steps
 import Ui.Os
 import Unified
 
@@ -134,10 +135,10 @@ type alias Attached =
     { name : String, media : String, picture : Picture }
 
 
-{-| One action as a line: its verb, what it acted on, how it came out, and the output it opens to.
+{-| One action as a line: its kind, what it acted on, how it came out, and the output it opens to.
 -}
 type alias Action =
-    { verb : String, target : String, result : String, output : String }
+    { kind : Steps.Kind, target : String, result : String, output : String }
 
 
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
@@ -360,14 +361,13 @@ thread shown =
         button kind choice =
             Html.button [ class kind, attribute "type" "button", Html.Events.onClick choice.onPress ] [ Html.text choice.label ]
 
-        line verb target result =
-            [ Html.span [ class "ch-act-verb" ] [ Html.text verb ]
+        line kind target result =
+            [ Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase kind).verb ]
             , Html.text (" " ++ target)
             , Html.span [ class "ch-act-out" ] [ Html.text (" — " ++ result) ]
             ]
 
-
-        drawn at turn =
+        drawn ( at, turn ) =
             let
                 placed =
                     attribute "data-turn" (String.fromInt at)
@@ -396,11 +396,11 @@ thread shown =
 
                 Acted action ->
                     if String.isEmpty action.output then
-                        Html.p [ class "ch-act", placed ] (line action.verb action.target action.result)
+                        Html.p [ class "ch-act", placed ] (line action.kind action.target action.result)
 
                     else
                         Html.node "details" [ class "ch-act", placed ]
-                            [ Html.node "summary" [] (line action.verb action.target action.result)
+                            [ Html.node "summary" [] (line action.kind action.target action.result)
                             , Html.pre [] [ Html.text action.output ]
                             ]
 
@@ -466,7 +466,7 @@ thread shown =
                                     in
                                     Html.node "details"
                                         [ class "ch-act ch-edit", attribute "data-file" hunk.file ]
-                                        [ Html.node "summary" [] (line "Edited" hunk.file ("+" ++ String.fromInt counts.added ++ " −" ++ String.fromInt counts.removed))
+                                        [ Html.node "summary" [] (line Steps.Edited hunk.file ("+" ++ String.fromInt counts.added ++ " −" ++ String.fromInt counts.removed))
                                         , Html.node "x-diff"
                                             [ property "doc"
                                                 (Json.Encode.object
@@ -629,7 +629,37 @@ thread shown =
                     )
                 ]
             ]
-        , Html.div [ class "ch-scroll" ] [ Html.div [ class "ch-thread" ] (List.indexedMap drawn shown.turns) ]
+        , Html.div [ class "ch-scroll" ]
+            [ Html.div [ class "ch-thread" ]
+                (List.map
+                    (\piece ->
+                        case piece of
+                            Steps.Alone turn ->
+                                drawn turn
+
+                            Steps.Folded folded ->
+                                Html.node "details"
+                                    [ class "ch-steps", attribute "data-turn" ("steps-" ++ String.fromInt (Tuple.first folded.first)) ]
+                                    [ Html.node "summary" [] [ Html.text folded.summary ]
+                                    , Html.div [] (List.map drawn (folded.first :: folded.rest))
+                                    ]
+                    )
+                    (Steps.fold
+                        (\( _, turn ) ->
+                            case turn of
+                                Acted action ->
+                                    Just [ action.kind ]
+
+                                Edited edited ->
+                                    Just (List.map (\_ -> Steps.Edited) edited.files)
+
+                                _ ->
+                                    Nothing
+                        )
+                        (List.indexedMap Tuple.pair shown.turns)
+                    )
+                )
+            ]
         , shown.composer
         ]
 
