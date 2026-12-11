@@ -562,7 +562,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
               (Option.fold
                  ~none:
                    (Option.map
-                      (fun _ ->
+                      (fun work ->
                         [
                           working
                             (String.concat "\n"
@@ -576,12 +576,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ~limit ~system histor
                                  "";
                                  "main : Task String String";
                                  "main =";
-                                 "    Node.startWork |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
+                                 "    Node.startWork { work = Just \"" ^ work ^ "\" } |> mapErr (\\_ -> \"the work did not start\") |> map (\\_ -> \"started\")";
                                  "```";
                                ]);
                           working "On it.";
                         ])
-                      (recorded question))
+                      (Option.fold
+                         ~none:(Option.map (fun _ -> "same") (picked (fun (made : made) -> made.wish) question widgets))
+                         ~some:(fun _ -> Some "new") (recorded question)))
                  ~some:(fun (recorded : question) -> Some recorded.replies)
                  (picked (fun (recorded : question) -> recorded.question) question questions))
         | Arranging { words } ->

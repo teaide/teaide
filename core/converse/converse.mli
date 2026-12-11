@@ -70,8 +70,9 @@ val begun :
   (Protocol.conversation_id * Projects.Placement.t, Protocol.problem) result Lwt.t
 
 val handed : t -> Agents.moving -> (Agents.moved_chat, string) result Lwt.t
-val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, string) result Lwt.t
+val worked : t -> by:Protocol.steerer -> Agents.working -> (unit, Protocol.problem) result Lwt.t
 val readied : t -> string -> unit Lwt.t
+val stopped : t -> Protocol.question_id -> (unit, Protocol.problem) result
 
 val unstarted : t -> Protocol.session_ref -> Projects.Places.message -> string -> unit Lwt.t
 val release : t -> (Protocol.session_ref -> Projects.Places.message -> unit Lwt.t) -> unit Lwt.t

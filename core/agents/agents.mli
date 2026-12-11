@@ -59,7 +59,7 @@ type moving = {
 type moved_chat = Moved_into of string | Already_in of string
 
 (** A chat's turn that starts work on the person's words. *)
-type working = { thread : Protocol.conversation_id; asked : Projects.Places.message }
+type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 
 val wire : t -> move:(moving -> (moved_chat, string) result Lwt.t) -> work:(working -> (unit, string) result Lwt.t) -> unit
 

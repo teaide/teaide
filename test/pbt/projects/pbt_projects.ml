@@ -590,7 +590,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -603,7 +603,7 @@ let lookups =
   let given =
     oneof
       [
-        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list" ]);
+        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list"; "new"; "same" ]);
         blank;
       ]
   in
@@ -618,7 +618,7 @@ let lookups =
           let scope = Projects.Scope.read ~home:(Some home) ~roots:None in
           let projects = Filename.concat home "Work" in
           let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
-          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path) in
+          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "work" url) in
           let foldered words = String.contains words '/' || String.starts_with ~prefix:"~" words in
           let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
           let folder words =
@@ -648,7 +648,9 @@ let lookups =
           | "move_chat", Error (Missing "project") -> present path = None
           | "move_chat", Error (Not_a_folder words | Outside words) -> present path = Some words && foldered words && folder words = None
           | "clone_project", Error (Missing "url") -> present url = None
-          | "start_work", Ok Work -> true
+          | "start_work", Ok (Work New_work) -> List.mem (present url) [ None; Some "new" ]
+          | "start_work", Ok (Work Same_work) -> present url = Some "same"
+          | "start_work", Error (Not_a_work work) -> present url = Some work && not (List.mem work [ "new"; "same" ])
           | _, (Ok _ | Error _) -> false))
 
 let scratch_clone =

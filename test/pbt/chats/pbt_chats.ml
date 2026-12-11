@@ -375,7 +375,7 @@ let () =
           match Chats.shown (Chats.of_events (asked :: acted) [ said ]) (Thread_session { conversation = thread 0 }) with
           | Some { entries = Chat_said _ :: rest; _ } -> acted_entries rest = actions
           | Some _ | None -> false);
-      Test.make ~name:"chats: a thread's later words go to its work while it runs, else to one model turn, whatever they say; work starts again where the person did not stop it"
+      Test.make ~name:"chats: a thread's later words go to its work while it runs, else to one model turn, whatever they say; the same work goes on unless the person stopped it"
         ~count
         Gen.(
           pair

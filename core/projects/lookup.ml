@@ -1,4 +1,5 @@
 type destination = Named of string | Folder of Scope.place
+type work = New_work | Same_work
 
 type t =
   | Find of { name : string; under : Scope.place option }
@@ -8,9 +9,9 @@ type t =
   | Clone of { url : string; into : Scope.place }
   | Ask of string
   | Move of destination
-  | Work
+  | Work of work
 
-type error = Missing of string | Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_lookup of string
+type error = Missing of string | Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_lookup of string | Not_a_work of string
 
 let clone_folder ~projects url =
   let trimmed = List.fold_left (fun url suffix -> Option.value ~default:url (Filename.chop_suffix_opt ~suffix url)) (String.trim url) [ "/"; ".git"; "/" ] in
@@ -46,7 +47,11 @@ let read scope ~projects ~tool arguments =
           match String.contains project '/' || String.starts_with ~prefix:"~" project with
           | true -> Result.map (fun place -> Move (Folder place)) (folder project)
           | false -> Ok (Move (Named project)))
-  | "start_work" -> Ok Work
+  | "start_work" -> (
+      match text "work" with
+      | None | Some "new" -> Ok (Work New_work)
+      | Some "same" -> Ok (Work Same_work)
+      | Some other -> Error (Not_a_work other))
   | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
   | "clone_project" ->
       Result.bind (needed "url") (fun url ->

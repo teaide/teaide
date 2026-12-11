@@ -610,23 +610,36 @@ let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
         (fun context -> Result.bind context (fun context -> Agents.start t.agents ~where ~context ~by:(Some by) text))
         (resolved t (`List (`Assoc [ ("kind", `String "conversation"); ("conversation", `String key) ] :: context)))
 
-let worked t ~by ({ thread; asked } : Agents.working) =
-  let explained problem = Error (Yojson.Safe.to_string (Protocol.problem_to_json problem)) in
+let worked t ~by ({ thread; kind; asked } : Agents.working) =
   let items =
     List.map
       (fun (attachment : Protocol.chat_attachment) ->
         `Assoc [ ("kind", `String "attachment"); ("file", `String attachment.file); ("name", `String attachment.name); ("media", `String attachment.media) ])
       asked.attachments
   in
-  let fresh () = Lwt.map (Result.fold ~ok:(fun _ -> Ok ()) ~error:explained) (started t ~by ~context:items thread asked.text) in
-  match Chats.continued (chats t) thread with
-  | None -> fresh ()
-  | Some goal -> (
-      let* context = resolved t (`List items) in
-      match Result.bind context (fun context -> Agents.send t.agents ~by:by.name ~author:(Some by) ~context ~to_:(Goal goal) ~mixed:Keep_here asked.text) with
-      | Error problem -> Lwt.return (explained problem)
-      | Ok (Questioned _ | Elsewhere _) -> fresh ()
-      | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _) -> Lwt.return_ok ())
+  let fresh () = Lwt.map (Result.map ignore) (started t ~by ~context:items thread asked.text) in
+  let followed goal =
+    let* context = resolved t (`List items) in
+    match Result.bind context (fun context -> Agents.send t.agents ~by:by.name ~author:(Some by) ~context ~to_:(Goal goal) ~mixed:Keep_here asked.text) with
+    | Error problem -> Lwt.return_error problem
+    | Ok (Questioned _ | Elsewhere _) -> fresh ()
+    | Ok (Started _ | Followed _ | Interjected _ | Changed _ | Asked _) -> Lwt.return_ok ()
+  in
+  match kind with
+  | Projects.Lookup.New_work -> fresh ()
+  | Same_work -> Option.fold ~none:fresh ~some:(fun goal () -> followed goal) (Chats.continued (chats t) thread) ()
+
+let stopped t question =
+  let asked = Agents.stop_question t.agents question in
+  match
+    Option.map (destination t)
+      (List.find_map
+         (fun (event : Protocol.event) ->
+           match event.body with Question_asked { question = asked; conversation; _ } when asked = question -> conversation | _ -> None)
+         (Log.since t.log 0))
+  with
+  | Some (Steer goal) -> Agents.stop_goal t.agents goal
+  | Some Answer | None -> asked
 
 let refused (refusal : Protocol.place_refusal) =
   let report =

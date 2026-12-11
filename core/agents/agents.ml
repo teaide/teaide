@@ -84,7 +84,7 @@ type where = Core_folder | Checkout of Projects.Checkout.t
 type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destination; handed : Projects.Places.message; taken : string option }
 
 type moved_chat = Moved_into of string | Already_in of string
-type working = { thread : Protocol.conversation_id; asked : Projects.Places.message }
+type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 
 (** Whether a model's move of its chat, and work it starts, reach the chats yet. *)
 type chats = Unwired | Wired of { move : moving -> (moved_chat, string) result Lwt.t; work : working -> (unit, string) result Lwt.t }
@@ -972,7 +972,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
                   match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
                   | Error (Not_a_lookup _) -> integrated bound name
-                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_work _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Ok lookup -> (
                       let answer = function
                         | Ok (Value.V_string text) -> (match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
@@ -1037,7 +1037,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                 (call ()))
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
-                      | Work -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
+                      | Work _ -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
                       | Move into ->
                           let items = List.map Assist.Context.to_protocol run.context in
                           Option.fold
@@ -3110,11 +3110,13 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               | Call { name; argument } -> (
                   match Integration.Hub.bound t.hub ~name argument with
                   | None -> inner.perform tool sources state
-                  | Some { integration = "node"; tool = "start_work"; _ } -> (
-                      match (thread, t.chats) with
-                      | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
-                      | Some _, Unwired -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
-                      | Some thread, Wired { work; _ } ->
+                  | Some { integration = "node"; tool = "start_work"; arguments; _ } -> (
+                      match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
+                      | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
+                      | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
+                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _)) ->
+                          Lwt.return (Handler.Performed (Error (Value.V_string "give work as \"new\" or \"same\""), state))
+                      | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
                             (fun started ->
                               Handler.Performed
@@ -3124,12 +3126,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                        (fun () -> Value.V_string "The work started; it goes on in this chat in a turn of its own. Stop here: end this turn with one short sentence.")
                                        started),
                                   state ))
-                            (work { thread = thread.conversation; asked = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) } }))
+                            (work { thread = thread.conversation; kind; asked = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) } }))
                   | Some { integration = "node"; tool = "move_chat"; arguments; _ } -> (
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
-                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work) ->
+                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed

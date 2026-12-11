@@ -485,7 +485,6 @@ try {
   await newChatHere(page);
   await draft.fill("Пожалуйста, открой sqlgg в отдельном worktree.");
   await draft.press("Enter");
-  await conversation.getByText(/Waiting for the model to plan the request/).waitFor();
   await conversation.getByText("Проверяю, какой worktree открыть.", { exact: true }).waitFor();
   const clarification = conversation.getByRole("region", { name: "Decision" });
   await clarification.getByText("Открыть существующий worktree или создать новый?").waitFor();

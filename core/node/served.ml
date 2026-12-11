@@ -187,6 +187,7 @@ let host hub ~project ~room =
     | Error (Not_a_folder path) -> refused "not_a_folder" path
     | Error (Not_a_name name) -> Lwt.return_error (Control.failure "not_a_name" [ ("name", `String name) ])
     | Error (Not_a_lookup tool) -> Lwt.return_error (Control.failure "unknown_tool" [ ("tool", `String tool) ])
+    | Error (Not_a_work work) -> Lwt.return_error (Control.failure "not_a_work" [ ("work", `String work); ("fix", `String "new or same") ])
     | Ok (Find { name; under }) ->
         let current = match room with Project -> [ root ] | Launcher _ -> [] in
         let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
@@ -282,7 +283,7 @@ let host hub ~project ~room =
     | Ok (Clone { url; into }) -> cloned url (Projects.Scope.path into)
     | Ok (Ask _) -> Lwt.return_error (Control.failure "only_agents_ask" [ ("fix", `String "an agent's call asks the person in its chat") ])
     | Ok (Move _) -> Lwt.return_error (Control.failure "only_agents_move" [ ("fix", `String "an agent's call moves the chat it works for") ])
-    | Ok Work -> Lwt.return_error (Control.failure "only_agents_work" [ ("fix", `String "a chat's turn starts work on its request") ])
+    | Ok (Work _) -> Lwt.return_error (Control.failure "only_agents_work" [ ("fix", `String "a chat's turn starts work on its request") ])
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     [
@@ -427,7 +428,9 @@ let host hub ~project ~room =
         [ "project" ] (looked "move_chat");
       tool "start_work"
         "Starts work on the person's request in this chat: agents plan it, change files, run commands, and find, open or clone projects. Use it when the request needs more than reading and answering, and only then; a question, or text to write, needs no work. The work goes on in a turn of its own: after this call, end your turn with one short sentence."
-        Changes [] [] (looked "start_work");
+        Changes
+        [ ("work", "\"new\" (the default) starts new work; \"same\" goes on with this chat's last work and its files, such as changing a widget it made.") ]
+        [] (looked "start_work");
       tool "clone_project"
         "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
         Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");

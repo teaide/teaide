@@ -13,8 +13,8 @@ type destination =
   | Answer  (** Nothing going: one model turn reads them, answers, and starts work or moves the chat when it chooses. *)
 
 val destination : t -> Protocol.conversation_id -> destination
-
 val continued : t -> Protocol.conversation_id -> Protocol.goal_id option
+
 val shown : t -> Protocol.session_ref -> Protocol.chat_thread option
 
 (** One line of a thread's ended goals that a move carries into the project the chat goes to. *)
