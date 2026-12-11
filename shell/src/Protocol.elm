@@ -3168,6 +3168,7 @@ type Problem
     | TurnNotFound { conversation : ConversationId, turn : String }
     | TurnEmpty
     | ChatPlaceRefused { refusal : PlaceRefusal, report : String }
+    | RelayRefused { project : String, report : String }
     | TurnTooLong { length : Int }
     | AttachmentRefused { name : String, report : String }
     | CorrectionRefused { report : String }
@@ -3657,6 +3658,12 @@ problemDecoder =
                         Decode.map2
                             (\refusal report -> ChatPlaceRefused { refusal = refusal, report = report })
                             (Decode.field "refusal" placeRefusalDecoder)
+                            (Decode.field "report" Decode.string)
+
+                    "relay_refused" ->
+                        Decode.map2
+                            (\project report -> RelayRefused { project = project, report = report })
+                            (Decode.field "project" Decode.string)
                             (Decode.field "report" Decode.string)
 
                     "turn_too_long" ->
@@ -5929,6 +5936,7 @@ type Command
     | ChatStart { conversation : ConversationId, text : String }
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
+    | ChatRelay { project : String, command : Decode.Value }
     | WorktreeRetire { path : String, work : WorktreeWork }
     | ModelSettings { session : Maybe SessionRef }
     | ModelConfigure { choice : ConfiguredModel, key : Maybe String }
@@ -7154,6 +7162,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.place" )
                 , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "change", (encodePlaceChange payload.change) ) ] )
+                ]
+        ChatRelay payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.relay" )
+                , ( "payload", Encode.object [ ( "project", Encode.string payload.project ), ( "command", payload.command ) ] )
                 ]
         WorktreeRetire payload ->
             Encode.object

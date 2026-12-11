@@ -774,6 +774,7 @@ let protocol =
               case "turn_not_found" [ field "conversation" (Id "conversation"); field "turn" String ];
               case "turn_empty" [];
               case "chat_place_refused" [ field "refusal" (Variant "place_refusal"); field "report" String ];
+              case "relay_refused" [ field "project" String; field "report" String ];
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
               case "correction_refused" [ field "report" String ];
@@ -1623,6 +1624,7 @@ let protocol =
           fields = [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))) ];
         };
         { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
+        { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
         { kind = "worktree.retire"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "model.settings"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "model.configure"; fields = [ field "choice" (Variant "configured_model"); field "key" (Option String) ] };

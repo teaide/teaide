@@ -559,16 +559,18 @@ let chats t =
   Chats.of_events (Log.since t.log 0)
     (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
 
-let chat_rows t =
+let own_rows t =
   let+ project, place = placing t in
-  let rows =
-    List.filter_map
+  ( project,
+    List.map
       (fun (row : Protocol.chat_row) ->
-        match place row.session with
-        | _, Some (Filing_left _), _ -> None
-        | where, filing, _ -> Some { row with place = Some where; filing })
-      (Chats.rows (chats t))
-  in
+        let where, filing, _ = place row.session in
+        { row with place = Some where; filing })
+      (Chats.rows (chats t)) )
+
+let chat_rows t =
+  let+ project, own = own_rows t in
+  let rows = List.filter (fun (row : Protocol.chat_row) -> match row.filing with Some (Filing_left _) -> false | Some _ | None -> true) own in
   Result.iter_error
     (fun (`Listing (Projects.Listing.Unwritable { path; report })) -> prerr_endline ("teaide: the chat list for other windows is not written, " ^ path ^ ": " ^ report))
     (Projects.Listing.write ~home:t.machine.data project rows);
@@ -641,6 +643,11 @@ let opened t ~author ~attachments text =
             (fun () -> conversation)
             (noted t [ Held { chat = chat_of t session; message = { text; attachments } }; Filed { chat = chat_of t session; filing = Filing_unfiled } ]))
 
+let started_core t folder =
+  Lwt.map
+    (Result.map_error (fun error -> Protocol.Relay_refused { project = folder; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
+    (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ]))
+
 let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
   match session with
   | Goal_session _ -> Lwt.return_error (refused Goal_stays)
@@ -682,7 +689,9 @@ let moved t (session : Protocol.session_ref) ~into ~(by : Protocol.chat_mover) =
               | Ok (), Ok () ->
                   Lwt.return
                     (Result.map
-                       (fun () -> ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by })))
+                       (fun () ->
+                         ignore (Log.append t.log ~session:t.session (Chat_moved { session; into = Projects.Project.folder destination; by }));
+                         Lwt.async (fun () -> Lwt.map ignore (started_core t (Projects.Project.folder destination))))
                        (noted t
                           (Option.fold ~none:[] ~some:(fun message -> [ Projects.Places.Held { chat = there; message } ]) held
                           @ [ Filed { chat = there; filing = arrived }; Filed { chat = here; filing = Filing_left { into = Projects.Project.key destination } } ]))))))
@@ -829,7 +838,7 @@ let retired t path (claim : Protocol.worktree_work) =
                (fun () -> ignore (Log.append t.log ~session:t.session (Worktree_retired { path = made.path; work = claim })))
                (noted t [ Retired { path = made.path } ])))
 
-let projects t =
+let known t =
   let places = Projects.Places.read ~home:t.machine.data in
   let folders = List.sort_uniq String.compare (List.map real (t.project :: t.machine.general :: t.machine.registered ())) in
   let projects =
@@ -839,6 +848,43 @@ let projects t =
       (List.filter_map (fun folder -> Result.to_option (Projects.Project.of_folder ~general:t.machine.general folder)) folders)
   in
   let+ described = Lwt_list.map_s (fun project -> Lwt.map snd (described_project places project)) projects in
+  Projects.Window.projects (Projects.Listing.read ~home:t.machine.data) described
+
+let window t =
+  let* this, own = own_rows t in
+  let+ known = known t in
+  `Assoc
+    [
+      ( "chats",
+        `List
+          (List.map Protocol.chat_row_to_json
+             (Projects.Window.merged ~this ~own (Projects.Listing.read ~home:t.machine.data) ~known (Projects.Places.read ~home:t.machine.data))) );
+    ]
+
+let reach t key =
+  match key = Projects.Project.key t.this with
+  | true -> Lwt.return_ok Projects.Core.Here
+  | false -> (
+      let* known = known t in
+      match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
+      | None -> Lwt.return_error (Protocol.Relay_refused { project = key; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
+      | Some project ->
+          let+ opened = started_core t project.folder in
+          Result.bind opened (fun answer ->
+              Option.to_result
+                ~none:(Protocol.Relay_refused { project = key; report = "The daemon did not say where the core of " ^ project.name ^ " listens." })
+                (Option.map (fun core -> Projects.Core.There core) (Projects.Core.of_daemon answer))))
+
+let folders t =
+  t.project
+  :: List.filter
+       (fun folder -> folder <> t.project)
+       (List.sort_uniq String.compare
+          (t.machine.general :: t.machine.registered ()
+          @ List.map (fun ((project : Protocol.chat_project), _) -> project.folder) (Projects.Listing.read ~home:t.machine.data)))
+
+let projects t =
+  let+ described = known t in
   `Assoc
     [
       ("projects", `List (List.map Protocol.chat_project_to_json described));
@@ -880,4 +926,11 @@ let watch t ~owner ~arrived =
       events;
     followed (seen + List.length events)
   in
-  Lwt.join [ imported (); followed 0 ]
+  let rec listed () =
+    let seen = Log.last t.log in
+    let* _ = chat_rows t in
+    let* () = Lwt.pick [ Lwt.map ignore (Log.after t.log seen); grown t ] in
+    let* () = Lwt_unix.sleep 1. in
+    listed ()
+  in
+  Lwt.join [ imported (); followed 0; listed () ]

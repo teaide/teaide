@@ -454,4 +454,82 @@ let listing =
       List.sort compare (List.map (fun ((project : Protocol.chat_project), rows) -> (project.key, List.map (fun (row : Protocol.chat_row) -> row.session) rows)) (Projects.Listing.read ~home))
       = List.sort compare latest)
 
-let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing ]
+let window =
+  let keys = [ "/a/.git"; "/b/.git"; "/home/t/launcher" ] in
+  let described key : Protocol.chat_project =
+    {
+      key;
+      name = Filename.basename (Filename.dirname key);
+      folder = Filename.dirname key;
+      kind = General_project;
+      checkouts = [ { path = Filename.dirname key; head = Head_unversioned; kind = Main_folder; owner = Persons_checkout } ];
+    }
+  in
+  let chat_session =
+    Gen.(
+      oneof
+        [
+          map (fun n -> Protocol.Thread_session { conversation = Conversation_id (Printf.sprintf "01JD00000000000000000000%02d" n) }) (int_range 0 4);
+          map (fun n -> Protocol.Goal_session { goal = Goal_id (Printf.sprintf "g%d" n) }) (int_range 1 2);
+        ])
+  in
+  let rows key = Gen.(map (List.sort_uniq compare) (list_size (int_range 0 4) chat_session) |> map (List.map (fun session -> (key, session)))) in
+  let journal =
+    Gen.(
+      list_size (int_range 0 8)
+        (map3
+           (fun project session filing -> Projects.Places.Filed { chat = { project; session }; filing })
+           (oneof_list keys) chat_session
+           (oneof [ map (fun into -> Protocol.Filing_left { into }) (oneof_list keys); pure Protocol.Filing_kept ])))
+  in
+  let scene = Gen.(tup4 (oneof_list keys) (rows "own") (list_size (int_range 0 3) (oneof_list keys >>= fun key -> map (fun rows -> (key, rows)) (rows key))) journal) in
+  Test.make ~name:"one window lists each chat once, never in a project the journal says it left, and loses none that has a project to be in"
+    ~count:(Pbt.count 1000)
+    ~print:(fun (this, own, listed, journal) ->
+      Printf.sprintf "this %s, own %d, listed %s, journal %s" this (List.length own)
+        (String.concat "; " (List.map (fun (key, rows) -> Printf.sprintf "%s:%d" key (List.length rows)) listed))
+        (String.concat "; " (List.map (fun entry -> Yojson.Safe.to_string (Projects.Places.entry_to_json entry)) journal)))
+    scene
+    (fun (this, own, listed, journal) ->
+      let places = List.fold_left Projects.Places.add Projects.Places.empty journal in
+      let row key session : Protocol.chat_row =
+        let project = described key in
+        {
+          session;
+          title = key;
+          state = Chat_idle;
+          last_model = None;
+          place = Some { project = key; name = project.name; kind = project.kind; checkout = List.hd project.checkouts };
+          filing = None;
+        }
+      in
+      let own = List.map (fun (_, session) -> row this session) own in
+      let listed = List.map (fun (key, rows) -> (described key, List.map (fun (_, session) -> row key session) rows)) listed in
+      let merged = Projects.Window.merged ~this:(described this) ~own listed ~known:(List.map described keys) places in
+      let identity (row : Protocol.chat_row) =
+        match row.session with Thread_session _ -> (row.session, "") | Goal_session _ -> (row.session, Option.fold ~none:"" ~some:(fun (place : Protocol.chat_location) -> place.project) row.place)
+      in
+      let left (key, session) =
+        match (session, Projects.Places.filing places { project = key; session }) with Protocol.Thread_session _, Some (Filing_left _) -> true | _ -> false
+      in
+      let candidates =
+        List.map (fun (row : Protocol.chat_row) -> (this, row.session)) own
+        @ List.concat_map
+            (fun ((project : Protocol.chat_project), rows) -> if project.key = this then [] else List.map (fun (row : Protocol.chat_row) -> (project.key, row.session)) rows)
+            listed
+      in
+      let where (row : Protocol.chat_row) = Option.fold ~none:"" ~some:(fun (place : Protocol.chat_location) -> place.project) row.place in
+      List.length (List.sort_uniq compare (List.map identity merged)) = List.length merged
+      && List.for_all (fun row -> not (left (where row, row.session))) merged
+      && List.for_all
+           (fun (key, session) ->
+             left (key, session)
+             || List.exists (fun (row : Protocol.chat_row) -> row.session = session && (match session with Thread_session _ -> true | Goal_session _ -> where row = key)) merged)
+           candidates
+      && List.for_all (fun (row : Protocol.chat_row) -> List.exists (fun (key, session) -> session = row.session && (key = where row || left (key, session))) candidates) merged
+      && List.for_all
+           (fun (row : Protocol.chat_row) ->
+             (not (List.exists (fun (own : Protocol.chat_row) -> own.session = row.session) own)) || left (this, row.session) || row.title = this || (match row.session with Goal_session _ -> true | Thread_session _ -> false))
+           merged)
+
+let () = Pbt.run [ porcelain; malformed; listed; plain_folder; verdict; retired; places; filing; unfiled; protocol; runs_in; runs_in_worktree; carried; delivered; listing; window ]

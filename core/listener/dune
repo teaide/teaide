@@ -1,4 +1,4 @@
 (library
  (name listener)
  (public_name teaide.listener)
- (libraries protocol trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf))
+ (libraries protocol relay trust log display layout collab devices team telemetry yojson lwt lwt.unix digestif.c base64 eqaf))

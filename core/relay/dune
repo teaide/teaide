@@ -1,0 +1,4 @@
+(library
+ (name relay)
+ (public_name teaide.relay)
+ (libraries protocol projects node yojson lwt lwt.unix))

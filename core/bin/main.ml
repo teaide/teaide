@@ -680,14 +680,18 @@ let () =
              Lwt.bind
                (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
                   ~attachments:(fun file ->
-                    Option.bind (Attachments.found ~folder:(Attachments.folder ~project:root_dir) file) (fun (found : Attachments.found) ->
-                        match In_channel.with_open_bin found.path In_channel.input_all with
-                        | bytes -> Some (found.media, bytes)
-                        | exception Sys_error _ -> None))
+                    List.find_map
+                      (fun project ->
+                        Option.bind (Attachments.found ~folder:(Attachments.folder ~project) file) (fun (found : Attachments.found) ->
+                            match In_channel.with_open_bin found.path In_channel.input_all with
+                            | bytes -> Some (found.media, bytes)
+                            | exception Sys_error _ -> None))
+                      (Converse.folders converse))
                   ~models:(Model.settings_command ~project:root_dir)
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;
+                    relay = Relay.opened ~reach:(Converse.reach converse) ~connect:Relay.wire;
                     display;
                     layouts;
                     team;
