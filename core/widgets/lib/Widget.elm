@@ -47,6 +47,8 @@ module Widget exposing
     , drawing
     , every
     , onFrame
+    , appearing
+    , covering
     , card
     , chart
     , chartWith
@@ -621,6 +623,10 @@ type Widget msg
     | Keys { keys : List { key : String, onKey : msg }, body : Widget msg }
       -- What it holds, sent `onTick` every `every` milliseconds (at least 33) while it is on screen; nothing while hidden or closed.
     | Ticks { every : Int, onTick : msg, body : Widget msg }
+      -- The whole view, shown in the person's chats as a card in the thread ("inline") or a banner over the composer ("banner"): `Chat.appear`.
+    | Appear { place : String, body : Widget msg }
+      -- The whole view, covering the screen for at most `seconds`, with Skip sending `skipped`: `Chat.appear (Chat.Cover ...)`.
+    | Covering { seconds : Int, skipped : msg, body : Widget msg }
     | Grid (List { span : Int, body : Widget msg })
     | Tabs { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
     | Accordion { panels : List { label : String, aside : List (Widget msg), body : Widget msg }, onSelect : Maybe (String -> msg) }
@@ -847,6 +853,20 @@ an animation steps its model on each one, such as particles that move and fade.
 onFrame : msg -> Widget msg -> Widget msg
 onFrame message body =
     Ticks { every = 33, onTick = message, body = body }
+
+
+{-| The view, shown in the person's chats; write `Chat.appear Chat.Inline view` instead.
+-}
+appearing : String -> Widget msg -> Widget msg
+appearing place body =
+    Appear { place = place, body = body }
+
+
+{-| The view, covering the screen; write `Chat.appear (Chat.Cover { seconds = 20, skipped = Skipped }) view` instead.
+-}
+covering : { seconds : Int, skipped : msg } -> Widget msg -> Widget msg
+covering cover body =
+    Covering { seconds = cover.seconds, skipped = cover.skipped, body = body }
 
 
 clickableTile : msg -> List (Widget msg) -> Widget msg

@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -113,7 +113,7 @@ type Menu
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), and the chat and draft Back to chat returns to after a project opened from it.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off.
@@ -147,11 +147,32 @@ type Event
     | DidIt String
     | TrustLater
     | Dictated Ui.Chat.Dictated
+    | OpenWith String
+    | OpenedWith { widget : String, subject : Protocol.ChatSubject }
+    | AlwaysWith (Maybe String)
+    | BesideClosed
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing }
+
+
+openWithToggled : String -> Model -> Model
+openWithToggled path model =
+    { model
+        | openWith =
+            if model.openWith == Just path then
+                Nothing
+
+            else
+                Just path
+    }
+
+
+besideShown : Maybe String -> Model -> Model
+besideShown widget model =
+    { model | beside = widget, openWith = Nothing }
 
 
 key : SessionRef -> String
@@ -1372,6 +1393,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
+        , inChats : { cards : List (Ui.Chat.Turn msg), access : List (Ui.Chat.Access msg), openers : List { widget : String, title : String }, always : Maybe String, draw : String -> Maybe (Html msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -1805,17 +1827,62 @@ view event drawn =
                         diff =
                             Protocol.diffIdToString edited.diff
 
-                        touched path before after verb =
+                        touched path before after standing verb =
                             let
                                 counted =
                                     Unified.counts before after
+
+                                builtIn =
+                                    event (Surfaced (Surface.ToDiff { diff = diff, path = path }))
+
+                                subject =
+                                    Protocol.FileChangedSubject
+                                        { checkout = Maybe.withDefault "" (Maybe.map (\location -> location.checkout.path) (Maybe.andThen .place (Maybe.andThen .thread showing)))
+                                        , path = path
+                                        , before = before
+                                        , after = after
+                                        , standing = standing
+                                        }
+
+                                opener =
+                                    Maybe.andThen (\widget -> List.head (List.filter (\found -> found.widget == widget) drawn.inChats.openers)) drawn.inChats.always
                             in
                             { verb = verb
                             , path = path
                             , added = counted.added
                             , removed = counted.removed
                             , looking = lookingAt (Trail.DiffOf { diff = diff, path = path })
-                            , open = event (Surfaced (Surface.ToDiff { diff = diff, path = path }))
+                            , open = Maybe.withDefault builtIn (Maybe.map (\found -> event (OpenedWith { widget = found.widget, subject = subject })) opener)
+                            , with =
+                                case drawn.inChats.openers of
+                                    [] ->
+                                        Nothing
+
+                                    openers ->
+                                        Just
+                                            { via = Maybe.map .title opener
+                                            , openers =
+                                                if model.openWith == Just path then
+                                                    Ui.Chat.OpenersShown
+
+                                                else
+                                                    Ui.Chat.OpenersShut
+                                            , toggle = event (OpenWith path)
+                                            , choices =
+                                                { title = "Editor", mark = "built in", note = "diff beside the chat", open = builtIn }
+                                                    :: List.map (\found -> { title = found.title, mark = "yours", note = "claims file.changed", open = event (OpenedWith { widget = found.widget, subject = subject }) }) openers
+                                            , always =
+                                                List.filterMap
+                                                    (\found ->
+                                                        if Just found.widget == Maybe.map .widget opener then
+                                                            Nothing
+
+                                                        else
+                                                            Just { label = "Always open changed files with " ++ found.title, set = event (AlwaysWith (Just found.widget)) }
+                                                    )
+                                                    openers
+                                                    ++ List.map (\_ -> { label = "Always open changed files with Editor", set = event (AlwaysWith Nothing) }) (List.filterMap identity [ opener ])
+                                            }
                             }
 
                         listed =
@@ -1828,6 +1895,7 @@ view event drawn =
                                     touched hunk.file
                                         hunk.before
                                         hunk.after
+                                        Protocol.ChangeUndecided
                                         (if String.isEmpty hunk.before then
                                             "Created"
 
@@ -1843,6 +1911,7 @@ view event drawn =
                                     touched change.file
                                         change.before
                                         change.after
+                                        change.standing
                                         (case change.status of
                                             Protocol.ChangeAdded ->
                                                 "Created"
@@ -2218,13 +2287,26 @@ view event drawn =
                         )
                         (general ++ here ++ others)
                 , onNew = event Started
+                , access = drawn.inChats.access
                 }
         , surface =
-            Maybe.andThen
-                (\shown ->
-                    Maybe.map (\surface -> Html.map (\msg -> event (InSurface msg)) (Surface.view (surfaceContext drawn.device model shown) surface)) shown.surface
-                )
-                showing
+            case Maybe.andThen (\widget -> Maybe.map (Tuple.pair widget) (drawn.inChats.draw widget)) model.beside of
+                Just ( widget, body ) ->
+                    Just
+                        (Ui.Chat.beside
+                            { title = Maybe.withDefault widget (Maybe.map .title (List.head (List.filter (\found -> found.widget == widget) drawn.inChats.openers)))
+                            , about = "got file.changed from \"" ++ Maybe.withDefault "this chat" (Maybe.map .title (selectedChat model)) ++ "\""
+                            , body = body
+                            , close = event BesideClosed
+                            }
+                        )
+
+                Nothing ->
+                    Maybe.andThen
+                        (\shown ->
+                            Maybe.map (\surface -> Html.map (\msg -> event (InSurface msg)) (Surface.view (surfaceContext drawn.device model shown) surface)) shown.surface
+                        )
+                        showing
         , thread =
             Ui.Chat.thread
                 { title = title
@@ -2233,7 +2315,7 @@ view event drawn =
                 , onToggle = event TogglePanel
                 , panel = model.panel
                 , workspace = currentWorkspace
-                , turns = turns ++ navigation
+                , turns = turns ++ drawn.inChats.cards ++ navigation
                 , composer =
                     Ui.Chat.composer
                         { draft = model.draft

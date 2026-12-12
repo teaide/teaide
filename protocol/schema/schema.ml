@@ -563,6 +563,33 @@ let protocol =
           cases = [ named "repository" "repository_project" [ field "common" String ]; named "folder" "folder_project" []; named "general" "general_project" [] ];
         };
         { name = "chat_mover"; cases = [ named "model" "moved_by_model" []; named "person" "moved_by_person" [] ] };
+        {
+          name = "subject_kind";
+          cases =
+            [
+              named "file.changed" "subject_file_changed" [];
+              named "file.read" "subject_file_read" [];
+              named "changes" "subject_changes" [];
+              named "link" "subject_link" [];
+              named "command.ran" "subject_command_ran" [];
+            ];
+        };
+        {
+          name = "chat_subject";
+          cases =
+            [
+              named "file.changed" "file_changed_subject"
+                [ field "checkout" String; field "path" String; field "before" String; field "after" String; field "standing" (Variant "change_standing") ];
+              named "file.read" "file_read_subject" [ field "checkout" String; field "path" String; field "line" (Option Int) ];
+              named "changes" "changes_subject" [ field "chat" (Variant "session_ref") ];
+              named "link" "link_subject" [ field "url" String ];
+              named "command.ran" "command_ran_subject" [ field "command" String; field "outcome" (Variant "ran_outcome") ];
+            ];
+        };
+        {
+          name = "chat_place";
+          cases = [ named "inline" "appears_inline" []; named "banner" "appears_banner" []; named "cover" "appears_cover" [ field "seconds" Int ] ];
+        };
         { name = "chat_history"; cases = [ named "fresh" "fresh_chat" []; named "spoken" "spoken_chat" [] ] };
         {
           name = "chat_filing";
@@ -1549,6 +1576,16 @@ let protocol =
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
+        { kind = "chat.appeared"; fields = [ field "widget" (Id "widget"); field "place" (Variant "chat_place") ] };
+        { kind = "chat.vanished"; fields = [ field "widget" (Id "widget") ] };
+        {
+          kind = "chat.access_granted";
+          fields =
+            [ field "app" String; field "widget" (Id "widget"); field "title" String; field "rights" (List String); field "opens" (List (Variant "subject_kind")) ];
+        };
+        { kind = "chat.access_removed"; fields = [ field "app" String ] };
+        { kind = "chat.opener_set"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
+        { kind = "chat.handed"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "run.asked"; fields = [ field "ask" (Id "decision"); field "agent" (Id "agent"); field "commands" (List String); field "folder" String ] };
         { kind = "run.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
@@ -1704,6 +1741,10 @@ let protocol =
         };
         { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
         { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
+        { kind = "chat.present"; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "chat.access_remove"; fields = [ field "app" String ] };
+        { kind = "chat.opener"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
+        { kind = "chat.open"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "dictation.prepare"; fields = [] };
         { kind = "dictation.configure"; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
         { kind = "dictation.audio"; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };

@@ -1,0 +1,16 @@
+{
+  "entry": "EyeBreak",
+  "steps": [
+    { "shows": "Next break after 20 minutes in chats." },
+    { "feed": { "source": "chat", "data": { "chat": "goal:g1", "minutes": 19 } } },
+    { "hides": "Look at something 6 m away" },
+    { "feed": { "source": "chat", "data": { "chat": "goal:g1", "minutes": 20 } } },
+    { "shows": "You've been reading code for 20 minutes. Look at something 6 m away for 20 seconds." },
+    { "press": "In 5 min" },
+    { "shows": "Next break after 25 minutes in chats." },
+    { "feed": { "source": "chat", "data": { "chat": "goal:g1", "minutes": 25 } } },
+    { "press": "Start 20 s" },
+    { "shows": "Follow the dot, then look at something 6 m away" },
+    { "shows": "20" }
+  ]
+}

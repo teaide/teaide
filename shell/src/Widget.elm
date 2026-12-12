@@ -3286,6 +3286,12 @@ decoded depth wiring path =
                                 (Decode.field "body" (child [ int 1, key "body" ]))
                             )
 
+                    "Appear" ->
+                        at 1 (Decode.field "body" (child [ int 1, key "body" ]))
+
+                    "Covering" ->
+                        at 1 (Decode.field "body" (child [ int 1, key "body" ]))
+
                     "Ticks" ->
                         at 1
                             (Decode.map2 (\every body -> Ticks { every = max 33 every, onTick = pressed [ int 1, key "onTick" ], body = body })

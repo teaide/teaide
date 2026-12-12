@@ -86,6 +86,7 @@ type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destin
 type moved_chat = Moved_into of string | Already_in of string
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
+type unbranching = { thread : Protocol.conversation_id; path : string }
 
 (** Whether a model's move of its chat, work it starts, and a worktree it makes for its chat reach the chats yet. *)
 type chats =
@@ -94,6 +95,7 @@ type chats =
       move : moving -> (moved_chat, string) result Lwt.t;
       work : working -> (unit, string) result Lwt.t;
       branch : branching -> (Projects.Ownership.made, string) result Lwt.t;
+      unbranch : unbranching -> (string, string) result Lwt.t;
     }
 
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
@@ -203,7 +205,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let wire t ~move ~work ~branch = t.chats <- Wired { move; work; branch }
+let wire t ~move ~work ~branch ~unbranch = t.chats <- Wired { move; work; branch; unbranch }
 
 let branched t ~acted ~next branching =
   match t.chats with
@@ -214,6 +216,11 @@ let branched t ~acted ~next branching =
              acted (Protocol.Action_worktree_made { branch = made.branch; base = made.base; path = made.path });
              "This chat is now in the new worktree " ^ made.path ^ ", on the branch " ^ made.branch ^ " made from " ^ made.base ^ ". " ^ next))
         (branch branching)
+
+let unbranched t unbranching =
+  match t.chats with
+  | Unwired -> Lwt.return_error "this core cannot remove worktrees"
+  | Wired { unbranch; _ } -> unbranch unbranching
 
 let guarded t budget (inner : Handler.Overlay.t Handler.t) =
   {
@@ -1290,6 +1297,19 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                                    ~next:
                                      "The chat's next turns run there; this work stays in its own checkout. Stop here: finish with one sentence saying where the chat is now (a plan: no_work with that sentence)."
                                    { thread; worktree }))
+                            (List.find_map
+                               (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
+                               (List.map Assist.Context.to_protocol run.context))
+                      | Unworktree path ->
+                          Option.fold
+                            ~none:(Lwt.return (Handler.Performed (Error (Value.V_string "this request is no chat's, so TeaIDE cannot tell whose worktree to remove"), state)))
+                            ~some:(fun thread ->
+                              Lwt.map
+                                (fun result ->
+                                  let result = Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result) in
+                                  acted (Acted.called "Node.removeWorktree" result);
+                                  Handler.Performed (result, state))
+                                (unbranched t { thread; path }))
                             (List.find_map
                                (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
                                (List.map Assist.Context.to_protocol run.context))
@@ -3465,7 +3485,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
-                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _)) ->
+                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _ | Unworktree _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give work as \"new\" or \"same\""), state))
                       | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
@@ -3483,7 +3503,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
                       | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _ | Not_a_branch _)
-                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _) ->
+                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _ | Unworktree _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed
@@ -3500,7 +3520,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
                       | Some _, Error (Not_a_branch name) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
                       | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _)
-                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _) ->
+                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Unworktree _) ->
                           Lwt.return (performed (Error "give base and name as branches, or leave them out"))
                       | Some thread, Ok (Worktree worktree) ->
                           Lwt.map performed
@@ -3511,6 +3531,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
                                   saying where the chat is now."
                                { thread = thread.conversation; worktree }))
+                  | Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
+                      match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
+                      | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so TeaIDE cannot tell whose worktree to remove"), state))
+                      | Some _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _)) ->
+                          Lwt.return (Handler.Performed (Error (Value.V_string "give path: the worktree's folder, as git worktree list shows it"), state))
+                      | Some thread, Ok (Unworktree path) ->
+                          Lwt.map
+                            (fun result ->
+                              let result = Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result) in
+                              append t (Question_acted { question; action = Acted.called "Node.removeWorktree" result });
+                              Handler.Performed (result, state))
+                            (unbranched t { thread = thread.conversation; path }))
                   | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
                       Lwt.return
                         (Handler.Performed

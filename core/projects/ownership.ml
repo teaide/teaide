@@ -138,6 +138,14 @@ let remove (Removable made) =
     | Error problem -> Lwt.return_error problem
     | Ok _ -> Lwt.map (fun _ -> Ok made) (Git.run made.project [ "branch"; "-d"; made.branch ]))
 
+let asked_away project owner path =
+  Lwt.bind (Git.run (Project.folder project) [ "worktree"; "remove"; path ]) (function
+    | Error problem -> Lwt.return_error problem
+    | Ok _ -> (
+        match owner with
+        | Persons -> Lwt.return_ok ()
+        | Made_for made -> Lwt.map (fun _ -> Ok ()) (Git.run made.project [ "branch"; "-d"; made.branch ])))
+
 let owner_to_protocol : owner -> Protocol.checkout_owner = function
   | Persons -> Persons_checkout
   | Made_for { chat; base; branch; _ } -> Made_for_chat { chat; base; branch }

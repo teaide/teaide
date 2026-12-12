@@ -4,6 +4,8 @@ module Board exposing
     , Board
     , Conflict
     , Consent
+    , Appearing
+    , InChats
     , Arranged(..)
     , Asking
     , Course(..)
@@ -351,12 +353,27 @@ type alias Board =
     , pins : List GoalId
     , wheels : Dict String Wheel
     , made : Dict String GoalId
+    , appearing : Dict String Appearing
+    , inChats : Dict String InChats
+    , openers : List ( Protocol.SubjectKind, WidgetId )
     }
+
+
+{-| A widget showing in the person's chats: where, and since when.
+-}
+type alias Appearing =
+    { widget : WidgetId, place : Protocol.ChatPlace, since : Float }
+
+
+{-| An app the person let into their chats.
+-}
+type alias InChats =
+    { app : String, widget : WidgetId, title : String, rights : List String, opens : List Protocol.SubjectKind }
 
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty, appearing = Dict.empty, inChats = Dict.empty, openers = [] }
 
 
 {-| A file a diff carries without its bytes, said in words: what it is, its size and digest.
@@ -1269,6 +1286,29 @@ settle ts body board =
 
         AppRemoved _ ->
             board
+
+        ChatAppeared appeared ->
+            { board | appearing = Dict.insert (widgetIdToString appeared.widget) { widget = appeared.widget, place = appeared.place, since = ts } board.appearing }
+
+        ChatVanished vanished ->
+            { board | appearing = Dict.remove (widgetIdToString vanished.widget) board.appearing }
+
+        ChatAccessGranted granted ->
+            { board | inChats = Dict.insert granted.app { app = granted.app, widget = granted.widget, title = granted.title, rights = granted.rights, opens = granted.opens } board.inChats }
+
+        ChatAccessRemoved removed ->
+            { board
+                | inChats = Dict.remove removed.app board.inChats
+                , appearing =
+                    Maybe.withDefault board.appearing
+                        (Maybe.map (\found -> Dict.remove (widgetIdToString found.widget) board.appearing) (Dict.get removed.app board.inChats))
+            }
+
+        ChatHanded _ ->
+            board
+
+        ChatOpenerSet set ->
+            { board | openers = List.map (\widget -> ( set.subject, widget )) (Maybe.withDefault [] (Maybe.map List.singleton set.widget)) ++ List.filter (\( subject, _ ) -> subject /= set.subject) board.openers }
 
         WidgetAimed _ ->
             board

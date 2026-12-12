@@ -1,4 +1,4 @@
 (library
  (name apps)
  (public_name teaide.apps)
- (libraries yojson teagent.handler))
+ (libraries yojson teagent.handler protocol chat_api))

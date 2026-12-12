@@ -74,6 +74,189 @@ let once field show items =
 
 let host_name host = host <> "" && String.for_all (function 'a' .. 'z' | '0' .. '9' | '.' | '-' | ':' | '*' -> true | _ -> false) host
 
+module Chat = struct
+  type opener = { subject : Protocol.subject_kind; view : string option }
+  type preview = { subject : Protocol.subject_kind; matching : string option; height : Chat_api.Height.t }
+  type listening = Deaf | Listening of { events : Chat_api.Activity.listen * Chat_api.Activity.listen list; reading : Chat_api.Activity.reading }
+  type act = Say | Rule_changes
+  type t = { opens : opener list; previews : preview list; listening : listening; appears : Chat_api.Appearance.place list; acts : act list }
+
+  let none = { opens = []; previews = []; listening = Deaf; appears = []; acts = [] }
+  let act_to_string = function Say -> "chat.say" | Rule_changes -> "changes.rule"
+
+  let make ~opens ~previews ~listening ~appears ~acts =
+    let ( let* ) = Result.bind in
+    let word text = text <> "" && String.length text <= 40 && String.for_all (function 'a' .. 'z' | '0' .. '9' | '-' -> true | _ -> false) text in
+    let line text = String.trim text <> "" && String.length text <= 200 && not (String.contains text '\n') in
+    let* () = once "chat.opens" Chat_api.Subject.kind_to_string (List.map (fun (opener : opener) -> opener.subject) opens) in
+    let* () =
+      once "chat.previews" Fun.id
+        (List.map (fun (preview : preview) -> Chat_api.Subject.kind_to_string preview.subject ^ Option.fold ~none:"" ~some:(fun pattern -> " " ^ pattern) preview.matching) previews)
+    in
+    let* () =
+      Option.fold ~none:(Ok ()) ~some:(fun _ -> misshaped "chat.opens.as" "a short lowercase word such as diff")
+        (List.find_opt (fun (opener : opener) -> Option.fold ~none:false ~some:(fun view -> not (word view)) opener.view) opens)
+    in
+    let* () =
+      Option.fold ~none:(Ok ()) ~some:(fun _ -> misshaped "chat.previews.match" "one line, such as figma.com/file/*")
+        (List.find_opt (fun (preview : preview) -> Option.fold ~none:false ~some:(fun pattern -> not (line pattern)) preview.matching) previews)
+    in
+    let* () =
+      match listening with
+      | Deaf -> Ok ()
+      | Listening { events = first, rest; _ } -> once "chat.listens" Chat_api.Activity.listen_to_string (first :: rest)
+    in
+    let* () =
+      once "chat.appears"
+        (fun (place : Chat_api.Appearance.place) -> match place with Inline -> "inline" | Banner -> "banner" | Cover _ -> "cover")
+        appears
+    in
+    let* () = once "chat.acts" act_to_string acts in
+    Ok { opens; previews; listening; appears; acts }
+
+  let to_json t =
+    let strings items = `List (List.map (fun item -> `String item) items) in
+    let some field = function [] -> [] | items -> [ (field, `List items) ] in
+    `Assoc
+      (some "opens"
+         (List.map
+            (fun (opener : opener) ->
+              `Assoc
+                (("subject", `String (Chat_api.Subject.kind_to_string opener.subject)) :: Option.fold ~none:[] ~some:(fun view -> [ ("as", `String view) ]) opener.view))
+            t.opens)
+      @ some "previews"
+          (List.map
+             (fun (preview : preview) ->
+               `Assoc
+                 ((("subject", `String (Chat_api.Subject.kind_to_string preview.subject)) :: Option.fold ~none:[] ~some:(fun pattern -> [ ("match", `String pattern) ]) preview.matching)
+                 @ [ ("height", `Int (Chat_api.Height.to_int preview.height)) ]))
+             t.previews)
+      @ (match t.listening with
+        | Deaf -> []
+        | Listening { events = first, rest; reading } ->
+            ("listens", strings (List.map Chat_api.Activity.listen_to_string (first :: rest)))
+            :: (match reading with Words -> [ ("reads", `String "words") ] | Blind -> []))
+      @ some "appears"
+          (List.map
+             (fun (place : Chat_api.Appearance.place) ->
+               match place with
+               | Inline -> `String "inline"
+               | Banner -> `String "banner"
+               | Cover seconds -> `Assoc [ ("cover", `Assoc [ ("seconds", `Int (Chat_api.Seconds.to_int seconds)) ]) ])
+             t.appears)
+      @ some "acts" (List.map (fun act -> `String (act_to_string act)) t.acts))
+
+  let of_json json =
+    let ( let* ) = Result.bind in
+    let fields field known = function
+      | `Assoc members ->
+          let* () = once field Fun.id (List.map fst members) in
+          Option.fold ~none:(Ok members)
+            ~some:(fun (key, _) -> Error (`App (Unknown (field ^ "." ^ key))))
+            (List.find_opt (fun (key, _) -> not (List.mem key known)) members)
+      | _ -> misshaped field "an object"
+    in
+    let each field expected parsed = function
+      | None -> Ok []
+      | Some (`List items) ->
+          List.fold_right
+            (fun item kept -> Result.bind kept (fun kept -> Result.map (fun item -> item :: kept) (parsed item)))
+            items (Ok [])
+      | Some _ -> misshaped field ("a list of " ^ expected)
+    in
+    let subject field = function
+      | Some (`String text) ->
+          Option.fold ~none:(misshaped field (String.concat ", " (List.map Chat_api.Subject.kind_to_string Chat_api.Subject.kinds))) ~some:Result.ok
+            (Chat_api.Subject.kind_of_string text)
+      | Some _ -> misshaped field "a subject such as file.changed"
+      | None -> Error (`App (Missing field))
+    in
+    let optional field = function Some (`String text) -> Ok (Some text) | None -> Ok None | Some _ -> misshaped field "text" in
+    let* top = fields "chat" [ "opens"; "previews"; "listens"; "reads"; "appears"; "acts" ] json in
+    let member key = List.assoc_opt key top in
+    let* opens =
+      each "chat.opens" "{ \"subject\": ..., \"as\": ... }"
+        (fun item ->
+          let* opener = fields "chat.opens" [ "subject"; "as" ] item in
+          let* subject = subject "chat.opens.subject" (List.assoc_opt "subject" opener) in
+          let* view = optional "chat.opens.as" (List.assoc_opt "as" opener) in
+          Ok { subject; view })
+        (member "opens")
+    in
+    let* previews =
+      each "chat.previews" "{ \"subject\": ..., \"match\": ..., \"height\": ... }"
+        (fun item ->
+          let* preview = fields "chat.previews" [ "subject"; "match"; "height" ] item in
+          let* subject = subject "chat.previews.subject" (List.assoc_opt "subject" preview) in
+          let* matching = optional "chat.previews.match" (List.assoc_opt "match" preview) in
+          let* height =
+            match List.assoc_opt "height" preview with
+            | Some (`Int height) -> Option.fold ~none:(misshaped "chat.previews.height" "1 to 240 pixels") ~some:Result.ok (Chat_api.Height.of_int height)
+            | Some _ -> misshaped "chat.previews.height" "1 to 240 pixels"
+            | None -> Error (`App (Missing "chat.previews.height"))
+          in
+          Ok { subject; matching; height })
+        (member "previews")
+    in
+    let heard = "chat.active, turn.started or turn.finished" in
+    let* listens =
+      each "chat.listens" heard
+        (function
+          | `String text -> Option.fold ~none:(misshaped "chat.listens" heard) ~some:Result.ok (Chat_api.Activity.listen_of_string text)
+          | _ -> misshaped "chat.listens" heard)
+        (member "listens")
+    in
+    let* listening =
+      match (listens, member "reads") with
+      | [], None -> Ok Deaf
+      | [], Some _ -> misshaped "chat.reads" "left out: a widget reads the words only of the chats it listens to (chat.listens)"
+      | first :: rest, (None | Some (`String "none")) -> Ok (Listening { events = (first, rest); reading = Blind })
+      | first :: rest, Some (`String "words") -> Ok (Listening { events = (first, rest); reading = Words })
+      | _ :: _, Some _ -> misshaped "chat.reads" "none or words"
+    in
+    let placed = "inline, banner or { \"cover\": { \"seconds\": 1 to 60 } }" in
+    let* appears =
+      each "chat.appears" placed
+        (function
+          | `String "inline" -> Ok Chat_api.Appearance.Inline
+          | `String "banner" -> Ok Chat_api.Appearance.Banner
+          | `Assoc [ ("cover", `Assoc [ ("seconds", `Int seconds) ]) ] ->
+              Option.fold ~none:(misshaped "chat.appears.cover.seconds" "1 to 60 seconds") ~some:(fun seconds -> Ok (Chat_api.Appearance.Cover seconds)) (Chat_api.Seconds.of_int seconds)
+          | _ -> misshaped "chat.appears" placed)
+        (member "appears")
+    in
+    let* acts =
+      each "chat.acts" "chat.say or changes.rule"
+        (function `String "chat.say" -> Ok Say | `String "changes.rule" -> Ok Rule_changes | _ -> misshaped "chat.acts" "chat.say or changes.rule")
+        (member "acts")
+    in
+    make ~opens ~previews ~listening ~appears ~acts
+
+  let lines t =
+    let subjects (kind : Protocol.subject_kind) =
+      match kind with
+      | Subject_file_changed -> "changed files"
+      | Subject_file_read -> "files the agents read"
+      | Subject_changes -> "a chat's changes"
+      | Subject_link -> "links"
+      | Subject_command_ran -> "commands the agents ran"
+    in
+    List.map (fun (opener : opener) -> "Open " ^ subjects opener.subject ^ " from a chat when you pick it") t.opens
+    @ List.map (fun (preview : preview) -> "Preview " ^ subjects preview.subject ^ " in a chat's thread") t.previews
+    @ (match t.listening with
+      | Deaf -> []
+      | Listening { reading = Blind; _ } -> [ "Know when I'm in a chat and for how long — not what I or the agents write" ]
+      | Listening { reading = Words; _ } -> [ "Know when I'm in a chat and for how long"; "Read what I and the agents write in my chats" ])
+    @ List.map
+        (fun (place : Chat_api.Appearance.place) ->
+          match place with
+          | Inline -> "Appear in my chats as a card"
+          | Banner -> "Appear in my chats as a banner over the composer"
+          | Cover seconds -> Printf.sprintf "Cover the screen for up to %d seconds — always with Skip; the agents keep working" (Chat_api.Seconds.to_int seconds))
+        t.appears
+    @ List.map (function Say -> "Say in the chat it opened from" | Rule_changes -> "Accept or discard the changed files it opened") t.acts
+end
+
 module Server = struct
   type registry = Npm | Pypi
   type reach = Nowhere | Anywhere | Only of string * string list
@@ -213,6 +396,7 @@ type t = {
   scheme : Scheme_name.t option;
   rights : rights;
   server : Server.t option;
+  chat : Chat.t;
   entries : string * string list;
 }
 
@@ -256,7 +440,7 @@ let rights ~modules ~calls ~files ~commands ~network =
   in
   Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network }
 
-let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~entries =
+let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries =
   let ( let* ) = Result.bind in
   let* () =
     match (List.find_map (function Kind.Server | Filesystem as kind -> Some kind | View | Canvas | Agent | Layer | Game -> None) (fst kinds :: snd kinds), scheme) with
@@ -280,7 +464,7 @@ let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~entries =
     then Ok ()
     else misshaped "entries" "module names such as StarField"
   in
-  Ok { name; title; version; author; kinds; scheme; rights; server; entries }
+  Ok { name; title; version; author; kinds; scheme; rights; server; chat; entries }
 
 let to_json t =
   let access_to_string : Handler.Ceiling.access -> string = function Reads -> "reads" | Acts -> "acts" in
@@ -306,6 +490,7 @@ let to_json t =
           ] );
     ]
     @ Option.fold ~none:[] ~some:(fun server -> [ ("server", Server.to_json server) ]) t.server
+    @ (match t.chat = Chat.none with true -> [] | false -> [ ("chat", Chat.to_json t.chat) ])
     @ [ ("entries", strings (fst t.entries :: snd t.entries)) ])
 
 let of_json json =
@@ -331,7 +516,7 @@ let of_json json =
   in
   let some_of field = function [] -> misshaped field "at least one" | first :: rest -> Ok (first, rest) in
   let access field = text field "reads or acts" (function "reads" -> Some Handler.Ceiling.Reads | "acts" -> Some Acts | _ -> None) in
-  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "entries" ] json in
+  let* top = fields "" [ "name"; "title"; "version"; "author"; "kinds"; "scheme"; "rights"; "server"; "chat"; "entries" ] json in
   let required field = Option.fold ~none:(Error (`App (Missing field))) ~some:Result.ok (List.assoc_opt field top) in
   let* name = Result.bind (required "name") (text "name" "lowercase words joined by hyphens, such as star-field" Name.of_string) in
   let* title = Result.bind (required "title") (text "title" "text" Option.some) in
@@ -382,7 +567,8 @@ let of_json json =
   in
   let* rights = rights ~modules ~calls ~files ~commands ~network in
   let* server = Option.fold ~none:(Ok None) ~some:(fun server -> Result.map Option.some (Server.of_json server)) (List.assoc_opt "server" top) in
-  make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~entries
+  let* chat = Option.fold ~none:(Ok Chat.none) ~some:Chat.of_json (List.assoc_opt "chat" top) in
+  make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries
 
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`App (Not_json report))
 let print t = Yojson.Safe.pretty_to_string (to_json t) ^ "\n"
@@ -405,11 +591,10 @@ let lines t =
       | _, Acts -> "Read and change through " ^ name ^ " (each change still asks you)")
     t.rights.modules
   @ List.map (fun call -> "Call " ^ call) t.rights.calls
-  @ [
-      (match t.rights.files with No_files -> "Project files: none" | Files Reads -> "Project files: read" | Files Acts -> "Project files: read and write");
-      (match t.rights.commands with No_commands -> "Commands: none" | Commands -> "Commands: run them");
-      (match t.rights.network with No_network -> "Network: none" | Hosts (first, rest) -> "Network: " ^ String.concat ", " (first :: rest));
-    ]
+  @ (let refused line = match t.chat = Chat.none with true -> [ line ] | false -> [] in
+     (match t.rights.files with No_files -> refused "Project files: none" | Files Reads -> [ "Project files: read" ] | Files Acts -> [ "Project files: read and write" ])
+     @ (match t.rights.commands with No_commands -> refused "Commands: none" | Commands -> [ "Commands: run them" ])
+     @ match t.rights.network with No_network -> refused "Network: none" | Hosts (first, rest) -> [ "Network: " ^ String.concat ", " (first :: rest) ])
   @ Option.fold ~none:[]
       ~some:(fun (server : Server.t) ->
         [
@@ -424,6 +609,7 @@ let lines t =
         @ (match server.files with No_server_files -> [] | Own_data -> [ "Its server keeps files in the app's own data folder" ])
         @ [ "Agents may call its " ^ Name.to_string server.name ^ " tools too; their changes still ask you" ])
       t.server
+  @ Chat.lines t.chat
 
 let explained = function
   | Not_json report -> "app.json is not JSON: " ^ report

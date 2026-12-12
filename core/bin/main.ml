@@ -605,6 +605,8 @@ let () =
                 (fun ~ref ->
                   Seen.focused_ref seen ref;
                   Lwt.return_unit);
+              chat_present = (fun ~session -> Widgets.Host.entered host ~session);
+          chat_open = (fun ~widget ~subject -> Widgets.Host.handed host ~widget ~subject);
               evidence_export = (fun ~scope ~reply -> reply (exported (Evidence.Export.scope ~now:(Unix.gettimeofday ()) scope)));
               widget_drop =
                 (fun ~widget ->
@@ -737,7 +739,7 @@ let () =
                  Lwt.async (fun () ->
                      let person = Team.Door.owner door in
                      let by = { Protocol.person = Team.Handle.to_string person.profile.handle; name = person.profile.name } in
-                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~work:(fun working ->
+                     Agents.wire agents ~move:(Converse.handed converse) ~branch:(Converse.branched converse) ~unbranch:(Converse.unbranched converse) ~work:(fun working ->
                          Lwt.map (Result.map_error (fun problem -> Yojson.Safe.to_string (Protocol.problem_to_json problem))) (Converse.worked converse ~by working));
                      Converse.watch converse ~owner ~arrived:(released ~by ~reply:(fun _ -> Lwt.return_unit)));
                  Lwt.async (fun () -> Seen.watch seen hub);

@@ -60,6 +60,15 @@ let entry_of_json json =
       | Some _ | None -> None)
   | _ -> None
 
+let chats_in t ~at =
+  snd
+    (List.fold_left
+       (fun (seen, inside) entry ->
+         match entry with
+         | Checked_out { chat; path } when not (List.mem chat seen) -> (chat :: seen, match at path with true -> chat :: inside | false -> inside)
+         | Checked_out _ | Filed _ | Made _ | Retired _ | Held _ | Released _ -> (seen, inside))
+       ([], []) t)
+
 let read ~home =
   match In_channel.with_open_bin (journal home) In_channel.input_all with
   | exception Sys_error _ -> []

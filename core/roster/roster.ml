@@ -557,6 +557,57 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       tool "chat_tree" "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."
         Integration.Client.Reads [ chat_goal; thread_id ] []
         (fun arguments -> checked arguments (fun files -> Lwt.return_ok (Protocol.chat_tree_to_json (Chat_files.tree files))));
+      tool "chat_subjects"
+        "The Chat API's subjects (docs/apps.md, llms.txt § Chat API): what each chat line is about, as a widget that claims it in app.json receives it, with each field and the line that carries it."
+        Integration.Client.Reads [] []
+        (fun _ ->
+          Lwt.return_ok
+            (`List
+               (List.map
+                  (fun kind ->
+                    `Assoc
+                      [
+                        ("tag", `String (Chat_api.Subject.kind_to_string kind));
+                        ("line", `String (Chat_api.Subject.line kind));
+                        ("fields", `Assoc (List.map (fun (name, about) -> (name, `String about)) (Chat_api.Subject.fields kind)));
+                      ])
+                  Chat_api.Subject.kinds)));
+      tool "chat_sample"
+        "A real subject of one kind from the person's chats, the newest first, as a widget receives it: put it in a replay test's feed of chat.opened."
+        Integration.Client.Reads
+        [ ("subject", One_of (List.map Chat_api.Subject.kind_to_string Chat_api.Subject.kinds), "The subject's tag, such as file.changed.") ]
+        [ "subject" ]
+        (fun arguments ->
+          needed "subject" arguments (fun text ->
+              Option.fold
+                ~none:(Lwt.return_error (failed "unknown_subject" [ ("subject", `String text) ]))
+                ~some:(fun kind ->
+                  let* rows = Converse.chat_rows converse in
+                  let sessions =
+                    List.filter_map
+                      (fun row -> Result.to_option (Result.map (fun (row : Protocol.chat_row) -> row.session) (Protocol.chat_row_of_json row)))
+                      (match Yojson.Safe.Util.member "chats" rows with `List rows -> rows | _ -> [])
+                  in
+                  let rec sampled = function
+                    | [] -> Lwt.return_error (failed "no_sample" [ ("subject", `String text) ])
+                    | session :: rest -> (
+                        let* thread = Converse.chat converse session in
+                        let changes =
+                          Result.fold ~error:(fun _ -> []) ~ok:(fun (changes : Protocol.chat_changes) -> changes.files)
+                            (Result.bind (Result.map_error (fun _ -> ()) (Converse.changes converse session)) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_changes_of_json json)))
+                        in
+                        match Result.bind (Result.map_error (fun _ -> ()) thread) (fun json -> Result.map_error (fun _ -> ()) (Protocol.chat_thread_of_json json)) with
+                        | Error () -> sampled rest
+                        | Ok (thread : Protocol.chat_thread) ->
+                            let checkout = Option.fold ~none:"" ~some:(fun (place : Protocol.chat_location) -> place.checkout.path) thread.place in
+                            Option.fold ~none:(sampled rest)
+                              ~some:(fun subject -> Lwt.return_ok (Protocol.chat_subject_to_json subject))
+                              (List.find_opt
+                                 (fun subject -> Chat_api.Subject.kind subject = kind)
+                                 (List.concat_map (Chat_api.Subject.of_entry ~checkout ~changes) (List.rev thread.entries))))
+                  in
+                  sampled sessions)
+                (Chat_api.Subject.kind_of_string text)));
       tool "chat_file" "The text of one file of the checkout one chat works in, as it is on disk."
         Integration.Client.Reads
         [ chat_goal; thread_id; ("path", Text, "The file's path inside the checkout.") ]

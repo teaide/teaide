@@ -1,0 +1,23 @@
+{
+  "entry": "TinyEditor",
+  "steps": [
+    { "shows": "In a chat, press ▾ on an Edited line and pick Tiny Editor." },
+    {
+      "feed": {
+        "source": "chat.opened",
+        "data": {
+          "tag": "file.changed",
+          "checkout": "/work/alpha",
+          "path": "src/marker.ml",
+          "before": "let marker = 41\n",
+          "after": "(* Raised by the chat. *)\nlet marker = 42\n",
+          "standing": { "tag": "undecided" }
+        }
+      }
+    },
+    { "shows": "src/marker.ml" },
+    { "shows": "Got file.changed from a chat · undecided · +2 −1" },
+    { "shows": "  2 + let marker = 42" },
+    { "shows": "  − let marker = 41" }
+  ]
+}

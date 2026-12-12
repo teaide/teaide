@@ -286,6 +286,7 @@ let host hub ~project ~room =
     | Ok (Move _) -> Lwt.return_error (Control.failure "only_agents_move" [ ("fix", `String "an agent's call moves the chat it works for") ])
     | Ok (Work _) -> Lwt.return_error (Control.failure "only_agents_work" [ ("fix", `String "a chat's turn starts work on its request") ])
     | Ok (Worktree _) -> Lwt.return_error (Control.failure "only_agents_branch" [ ("fix", `String "an agent's call moves the chat it works for into a new worktree") ])
+    | Ok (Unworktree _) -> Lwt.return_error (Control.failure "only_agents_unbranch" [ ("fix", `String "an agent's call removes a worktree of the project its chat is in") ])
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     [
@@ -443,6 +444,13 @@ let host hub ~project ~room =
           ("name", "The new branch and worktree's name; named after the chat when left out.");
         ]
         [] (looked "chat_worktree");
+      tool "remove_worktree"
+        "Removes a worktree of the project the chat you work for is in, when the person asks for it: git worktree remove, with \
+         the person's own git, outside your sandbox. Your shell cannot do this: it runs in a copy, and what it changes outside \
+         the project's files is thrown away. The main folder, TeaIDE's own worktrees for running work, a worktree another chat \
+         is in, and one with uncommitted changes stay; the answer says why. When this chat is in the worktree, the chat moves \
+         to the main folder first. Its branch stays. Find the worktrees with git worktree list."
+        Changes [ ("path", "The worktree's folder, as git worktree list shows it; ~ is the home folder.") ] [ "path" ] (looked "remove_worktree");
       tool "clone_project"
         "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
         Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");
