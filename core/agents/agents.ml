@@ -1303,7 +1303,15 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       commit =
         (fun changes ->
           let open Lwt_result.Syntax in
-          let* () = Tools.commit workspace changes in
+          let* () =
+            Tools.commit workspace
+              (Option.fold ~none:changes
+                 ~some:(fun diff ->
+                   match Option.map Staging.Verdicts.outcome (Staging.Verdicts.of_events diff (Log.since t.log 0)) with
+                   | Some (Accepted { discarded }) -> List.filter (fun (change : Tools.change) -> not (List.mem (change.path :> string) discarded)) changes
+                   | Some (Pending | Rejected) | None -> changes)
+                 !staged)
+          in
           let failed = function
             | `Worktree error -> `Tools (Tools.Conflict (Worktree.report error))
             | `Stopped -> `Tools (Tools.Conflict "stopped while the merge waited for the person")

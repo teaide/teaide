@@ -601,6 +601,27 @@ let chat t (session : Protocol.session_ref) =
          Protocol.chat_thread_to_json { thread with place = Some where; filing })
        (Chats.shown (chats t) session))
 
+let changes t (session : Protocol.session_ref) =
+  let events = Log.since t.log 0 in
+  Option.to_result
+    ~none:
+      (match session with
+      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
+      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
+    (Option.map
+       (fun (thread : Protocol.chat_thread) ->
+         Protocol.chat_changes_to_json
+           {
+             session;
+             files =
+               List.concat_map
+                 (function
+                   | Protocol.Chat_edited { diff } -> Option.fold ~none:[] ~some:(Staging.Verdicts.changes diff) (Staging.Verdicts.of_events diff events)
+                   | _ -> [])
+                 thread.entries;
+           })
+       (Chats.shown (chats t) session))
+
 let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
   match found t conversation with
   | Error problem -> Lwt.return_error problem

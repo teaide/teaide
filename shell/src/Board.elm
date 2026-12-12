@@ -1156,6 +1156,9 @@ settle ts body board =
         DiffRejected rejected ->
             resolveDiff rejected.diff Rejected
 
+        DiffFileRuled _ ->
+            board
+
         DecisionAsked asked ->
             let
                 decision =

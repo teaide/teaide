@@ -8532,6 +8532,12 @@ problemText problem =
         Protocol.DiffOutdated p ->
             "The file changed after the edit, the diff was not applied: " ++ p.path
 
+        Protocol.DiffFileUnknown p ->
+            "The change has no file " ++ p.file ++ "."
+
+        Protocol.DiffFileDecided p ->
+            p.file ++ " is already accepted or discarded."
+
         Protocol.DecisionNotFound _ ->
             "There is no such question in the log."
 

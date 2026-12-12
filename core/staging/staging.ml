@@ -88,3 +88,49 @@ let trackable ~root changes =
                ("git", [| "git"; "-C"; root; "check-ignore"; "-z"; "--stdin" |])
                (String.concat "" (List.map (fun (change : Tools.change) -> (change.path :> string) ^ "\000") project)))
            (fun _ -> Lwt.return ""))
+
+module Verdicts = struct
+  type t = (Protocol.hunk * Protocol.file_ruling option) list
+  type outcome = Pending | Accepted of { discarded : string list } | Rejected
+
+  let staged hunks = List.map (fun hunk -> (hunk, None)) hunks
+
+  let rule ~file ruling t =
+    match List.find_opt (fun ((hunk : Protocol.hunk), _) -> String.equal hunk.file file) t with
+    | None -> Error `Unknown
+    | Some (_, Some _) -> Error `Decided
+    | Some (_, None) -> Ok (List.map (fun ((hunk : Protocol.hunk), was) -> (hunk, if String.equal hunk.file file then Some ruling else was)) t)
+
+  let outcome t =
+    match List.for_all (fun (_, ruled) -> Option.is_some ruled) t with
+    | false -> Pending
+    | true -> (
+        match List.exists (fun (_, ruled) -> ruled = Some Protocol.File_accept) t with
+        | false -> Rejected
+        | true -> Accepted { discarded = List.filter_map (fun ((hunk : Protocol.hunk), ruled) -> if ruled = Some Protocol.File_discard then Some hunk.file else None) t })
+
+  let of_events diff events =
+    let closed_as ruling = List.map (fun (hunk, was) -> (hunk, Some (Option.value ~default:ruling was))) in
+    List.fold_left
+      (fun found (event : Protocol.event) ->
+        match event.body with
+        | Diff_staged staged when staged.diff = diff -> Some (List.map (fun hunk -> (hunk, None)) staged.hunks)
+        | Diff_file_ruled ruled when ruled.diff = diff -> Option.map (fun t -> Result.value ~default:t (rule ~file:ruled.file ruled.ruling t)) found
+        | Diff_accepted settled when settled.diff = diff -> Option.map (closed_as Protocol.File_accept) found
+        | (Diff_rejected { diff = settled } | Diff_returned { diff = settled; _ }) when settled = diff -> Option.map (closed_as Protocol.File_discard) found
+        | _ -> found)
+      None events
+
+  let changes diff t =
+    List.map
+      (fun ((hunk : Protocol.hunk), ruled) : Protocol.chat_change ->
+        {
+          diff;
+          file = hunk.file;
+          status = (match (hunk.before, hunk.after) with "", _ -> Change_added | _, "" -> Change_deleted | _ -> Change_modified);
+          before = hunk.before;
+          after = hunk.after;
+          standing = Option.fold ~none:Protocol.Change_undecided ~some:(function Protocol.File_accept -> Protocol.Change_accepted | File_discard -> Change_discarded) ruled;
+        })
+      t
+end

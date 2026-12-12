@@ -1,0 +1,3 @@
+(test
+ (name pbt_verdicts)
+ (libraries pbt staging protocol qcheck-core))
