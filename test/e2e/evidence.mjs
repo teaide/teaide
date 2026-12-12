@@ -38,7 +38,7 @@ repo("add", "-A");
 repo("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
-writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000, edits: "ask_before_changes" }));
 
 const core = start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
   stdio: ["ignore", "pipe", "inherit"],

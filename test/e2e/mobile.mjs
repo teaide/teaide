@@ -41,7 +41,7 @@ repo("add", "-A");
 repo("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
-writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000, edits: "ask_before_changes" }));
 const events = () =>
   existsSync(join(project, ".teaide/log/events.jsonl"))
     ? readFileSync(join(project, ".teaide/log/events.jsonl"), "utf8").trim().split("\n").filter(Boolean).map((line) => JSON.parse(line))

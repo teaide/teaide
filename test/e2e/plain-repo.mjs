@@ -133,6 +133,7 @@ const script = {
 mkdirSync(join(plain, ".teaide"));
 writeFileSync(join(plain, ".teaide/turns.json"), JSON.stringify(script));
 writeFileSync(join(plain, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(plain, ".teaide/turns.json") }));
+writeFileSync(join(plain, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
 
 const core = (project, env = {}) =>
   start(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
@@ -595,6 +596,7 @@ if (existsSync(join(source, "package.json"))) {
   writeFileSync(join(taxonomy, ".git/info/exclude"), "node_modules\n", { flag: "a" });
   mkdirSync(join(taxonomy, ".teaide"));
   writeFileSync(join(taxonomy, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
+  writeFileSync(join(taxonomy, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
   const tax = core(taxonomy, { TEAIDE_DEMO_WORLD: "taxonomy" });
   const taxUrl = await address(tax);
   const tpage = await opened(taxUrl);

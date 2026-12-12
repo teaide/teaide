@@ -42,7 +42,7 @@ git("commit", "-qm", "Start");
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/sessions.json") }));
-writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000, model: "claude-opus-5-5", models: ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"] }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000, model: "claude-opus-5-5", models: ["claude-opus-5-5", "claude-sonnet-5", "claude-haiku-5"], edits: "ask_before_changes" }));
 const config = process.env.TEAIDE_CONFIG;
 const snakeFile = join(config, "widgets/Snake.elm");
 

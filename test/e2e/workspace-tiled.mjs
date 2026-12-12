@@ -52,6 +52,7 @@ const widgets =
 for (const file of widgets) writeFileSync(join(project, "widgets", file.replace(/^\d+-/, "")), widgetSource(root, file));
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
 const logPath = join(project, ".teaide/log/events.jsonl");
 const logged = (kind) => readFileSync(logPath, "utf8").split("\n").filter((line) => line.includes(`"kind":"${kind}"`));
 
