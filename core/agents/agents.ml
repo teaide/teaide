@@ -233,8 +233,9 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
           | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None
         in
         let refused words = Lwt.return (Handler.Performed (Error (Value.V_string words), state)) in
-        Option.fold ~none:(inner.perform tool sources state)
-          ~some:(fun call ->
+        match counted with
+        | None -> inner.perform tool sources state
+        | Some call -> (
             let left, verdict = Budget.asked !budget call in
             budget := left;
             match verdict with
@@ -247,8 +248,7 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
             | Repeated _ -> refused "You already called this; its result was above. Use it, or tell the person what is missing."
             | Searches_spent ->
                 refused "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
-            | Spent -> refused "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you.")
-          counted);
+            | Spent -> refused "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you."));
   }
 
 let closing budget ~asked ~otherwise ask ~system history =
