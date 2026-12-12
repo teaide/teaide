@@ -230,7 +230,16 @@ let of_events events threads =
               | Ok (Ambiguous _ | Navigate _) | Error _ -> None)
           | Some Agent | None -> (match String.trim summary with "" -> None | summary -> Some summary)
         in
-        Option.fold ~none:finished ~some:(fun (within, summary) -> said within (Summary summary) finished)
+        let reply summary (g : goal) =
+          let rec streamed = function
+            | ({ said = Message { agent; text; _ }; _ } as item : item) :: rest when agent = id ->
+                Option.bind (Plan.public_message summary) (fun head -> match head = text with true -> Some ({ item with said = Summary summary } :: rest) | false -> None)
+            | item :: rest -> Option.map (List.cons item) (streamed rest)
+            | [] -> None
+          in
+          { g with items = Option.value ~default:({ at = event.ts; turn = g.turn; said = Summary summary } :: g.items) (streamed g.items) }
+        in
+        Option.fold ~none:finished ~some:(fun (within, summary) -> goal within (reply summary) finished)
           (Option.bind (goal_of id) (fun within -> Option.map (fun summary -> (within, summary)) words))
     | Agent_failed { agent = id; reason } ->
         let failed = agent id (fun a -> { a with phase = Settled }) t in
