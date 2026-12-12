@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TeaIDE OS · H4 · Editor · v3 · 12 Dec</title>
+<title>TeaIDE OS · H4 · Editor · v4 · 12 Dec</title>
 <link rel="stylesheet" href="./fonts.css">
 <link rel="stylesheet" href="./icons.css">
 <style>
@@ -476,6 +476,9 @@ body.cmd .sym { text-decoration: underline; cursor: pointer; }
 .cf-group { padding: 12px 16px 4px; color: var(--help); font-size: 12px; line-height: 16px; }
 .rbar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12px; line-height: 16px; }
 .rbar .txt { flex: 1; min-width: 0; color: var(--text); }
+.trust { display: grid; gap: 8px; margin: 0 8px 8px; padding: 12px; background: var(--l1); border-left: 3px solid var(--info); font-size: 12px; line-height: 16px; color: var(--sec); }
+.trust b { color: var(--text); font-weight: 600; }
+.trust-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .rbar .plus, .crumb .cnt .plus, .frow .sub .plus { color: var(--ok); font-family: 'IBM Plex Mono', monospace; }
 .rbar .minus, .crumb .cnt .minus, .frow .sub .minus { color: var(--err); font-family: 'IBM Plex Mono', monospace; }
 .btn1.sm, .btn2.sm { min-height: 24px; padding: 0 12px; font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -868,7 +871,7 @@ const fresh = () => ({
   b: { tabs: [], active: -1, say: '', from: null, shown: false, full: false, rail: null, nav: [], place: null, split: false, comment: null, note: '', undo: null, find: '', jump: false },
   c: { cur: null, eds: {} },
 });
-const S = Object.assign(fresh(), { v: ['a', 'b', 'c'].includes(q.get('v')) ? q.get('v') : 'b', device: q.get('device') === 'phone' ? 'phone' : 'desktop' });
+const S = Object.assign(fresh(), { trust: ['review', 'chat', 'all'].includes(q.get('trust')) ? q.get('trust') : 'ask', v: ['a', 'b', 'c'].includes(q.get('v')) ? q.get('v') : 'b', device: q.get('device') === 'phone' ? 'phone' : 'desktop' });
 S.others = S.v !== 'b';
 const phone = () => S.device === 'phone' || document.getElementById('frame').clientWidth < 720;
 
@@ -1175,7 +1178,7 @@ const renderStrip = () => {
   const paras = [`<p class="${S.v === 'b' ? 'on' : ''}">${VARIANTS.b.text}</p>`, `<p class="${S.v === 'b' ? 'on' : ''}">${FLOW}</p>`,
     ...(S.others ? ['a', 'c'].map((v) => `<p class="other ${S.v === v ? 'on' : ''}">${VARIANTS[v].text}</p>`) : [])];
   return `<div class="strip">
-    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">Draft: B chosen; chat to changes awaiting maintainer</span><span class="tag">v3 · 12 Dec</span><span class="grow"></span>
+    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">v3 approved; v4 draft: review or trust edits</span><span class="tag">v4 · 12 Dec</span><span class="grow"></span>
       <div class="switch" role="group" aria-label="Width">
         <button data-act="device" data-arg="desktop" aria-pressed="${S.device === 'desktop'}">1440</button>
         <button data-act="device" data-arg="phone" aria-pressed="${S.device === 'phone'}">390</button></div></div>
@@ -1362,6 +1365,11 @@ const reviewBar = (pl) => {
   const done = [acc ? `${acc} accepted` : '', dis ? `${dis} discarded` : ''].filter(Boolean).join(' · ');
   const text = open.length ? `All changes · ${t.files} file${t.files === 1 ? '' : 's'} · ${counts(t.plus, t.minus)}<span class="quiet"> against ${esc(ch.base)}${done ? ` · ${done}` : ''}</span>` : `Nothing left to decide${done ? ` · ${done}` : ''}`;
   const btns = open.length ? `<button class="btn2 sm" data-act="decide-all" data-arg="discarded">Discard all</button><button class="btn1 sm" data-act="decide-all" data-arg="accepted">Accept all</button>` : '';
+  if (S.trust === 'chat' || S.trust === 'all') {
+    const kept = all.filter((f) => f.decision !== 'discarded');
+    const k = totals(kept);
+    return `<div class="rbar"><span class="txt">All changes · ${k.files} file${k.files === 1 ? '' : 's'} · ${counts(k.plus, k.minus)}<span class="quiet"> against ${esc(ch.base)} · trusted ${S.trust === 'all' ? 'in all chats' : 'for this chat'}</span></span><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button></div>`;
+  }
   return `<div class="rbar"><span class="txt">${text}</span>${btns}</div>`;
 };
 const panelHead = (id, title) => `<div class="panel-head"><h2>${title}</h2><span class="ctxl"></span>${phone() ? `<button class="sq icon" data-act="rail" data-arg="${id}" aria-label="Hide ${title}">${icon('close')}</button>` : ''}</div>`;
@@ -1400,9 +1408,12 @@ const renderPanel = (pl, t) => {
   if (!ch || !ch.base) return `${panelHead(id, 'Changes')}<div class="sbar-body"><p class="chg-empty">${esc(ctxText(pl.p, pl.c))} has no chat’s changes. The place switcher above lists the ones that do.</p></div>`;
   const all = allChanges(pl);
   const justNow = S.freshChat === ch.id ? new Set(turnChanges(ch, stageOf(ch.id)).map((y) => y.path)) : new Set();
+  const trusted = S.trust === 'chat' || S.trust === 'all';
   const row = (x) => {
     const on = t && t.view === 'diff' && t.p === pl.p && t.c === pl.c && t.path === x.path;
-    const acts = x.decision === 'accepted'
+    const acts = trusted
+      ? `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button></span>`
+      : x.decision === 'accepted'
       ? `<span class="cf-acts"><button data-act="undecide" data-path="${esc(x.path)}">Undo</button></span>`
       : `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button><button data-act="decide" data-arg="accepted" data-path="${esc(x.path)}" aria-label="Accept ${esc(baseName(x.path))}">Accept</button></span>`;
     return `<div class="cf-row ${on ? 'on' : ''} ${phone() ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}<span class="plus">+${x.plus}</span><span class="minus">−${x.minus}</span></span></button>${phone() ? '' : acts}</div>`;
@@ -1410,9 +1421,11 @@ const renderPanel = (pl, t) => {
   const open = all.filter((x) => !x.decision);
   const acc = all.filter((x) => x.decision === 'accepted');
   const undo = S.b.undo && S.b.undo.chat === ch.id ? `<p class="psub">${esc(S.b.undo.text)} <button class="lnk" data-act="undo">Undo</button></p>` : '';
-  const list = (open.length ? open.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : all.length ? 'Nothing left to decide.' : `No changes against ${esc(ch.base)} yet.`}</p>`)
-    + (acc.length ? `<div class="cf-group">Accepted · ${acc.length}</div>${acc.map(row).join('')}` : '');
-  return `${panelHead(id, 'Changes')}<p class="psub"><span class="ink">${esc(ch.title)}</span> · against ${esc(ch.base)}</p>${undo}${phone() && all.length ? reviewBar(pl) : ''}<div class="sbar-body" role="listbox" aria-label="Changed files">${list}</div>`;
+  const ask = S.trust === 'ask' && all.length ? `<div class="trust" role="group" aria-label="Review or trust"><p><b>These edits are on disk already.</b> The agent did not wait for you. Review them file by file, or trust its edits?</p><div class="trust-acts"><button class="btn2 sm" data-act="trust" data-arg="review">Review each</button><button class="btn2 sm" data-act="trust" data-arg="chat">Trust this chat</button><button class="btn1 sm" data-act="trust" data-arg="all">Trust all chats</button></div></div>` : '';
+  const kept = all.filter((x) => x.decision !== 'discarded');
+  const list = trusted ? (kept.length ? kept.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : `No changes against ${esc(ch.base)} yet.`}</p>`) : ((open.length ? open.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : all.length ? 'Nothing left to decide.' : `No changes against ${esc(ch.base)} yet.`}</p>`)
+    + (acc.length ? `<div class="cf-group">Accepted · ${acc.length}</div>${acc.map(row).join('')}` : ''));
+  return `${panelHead(id, 'Changes')}<p class="psub"><span class="ink">${esc(ch.title)}</span> · against ${esc(ch.base)}${trusted ? ` · trusted${S.trust === 'all' ? ' in all chats' : ''}` : ''}</p>${ask}${undo}${phone() && all.length ? reviewBar(pl) : ''}<div class="sbar-body" role="listbox" aria-label="Changed files">${list}</div>`;
 };
 const renderSurfEmpty = (pl) => {
   if (!pl) return renderEmpty();
@@ -1747,6 +1760,7 @@ const ACTIONS = {
   'open-hit': (arg, el) => go({ ...place(), path: el.dataset.path, view: 'file', line: Number(el.dataset.line) }),
   view: (arg) => { S.dialog = null; toggleView(arg || undefined); },
   layout: (arg) => { S.b.split = arg === 'split'; },
+  trust: (arg) => { S.trust = arg; },
   'select-line': (arg, el) => { const t = tabNow(); if (t.sel !== el.dataset.key) S.b.comment = null; t.sel = el.dataset.key; syncTop(); },
   'open-line': (arg, el) => openLine(el.dataset.key),
   'comment-line': (arg, el) => { tabNow().sel = el.dataset.key; syncTop(); S.b.comment = { text: '', focus: true }; },
