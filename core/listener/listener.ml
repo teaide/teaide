@@ -181,30 +181,41 @@ end = struct
       let buffer = Bytes.create length in
       Lwt.map (fun () -> buffer) (Lwt_io.read_into_exactly input buffer 0 length)
     in
-    Lwt.bind (bytes 2) (fun head ->
-        let opcode = Char.code (Bytes.get head 0) land 0x0f in
-        let length =
-          match Char.code (Bytes.get head 1) land 0x7f with
-          | 126 -> Lwt.map (fun b -> Bytes.get_uint16_be b 0) (bytes 2)
-          | 127 -> Lwt.map (fun b -> Int64.to_int (Bytes.get_int64_be b 0)) (bytes 8)
-          | short -> Lwt.return short
-        in
-        Lwt.bind length (fun length ->
-            if length < 0 || length > 32 * 1024 * 1024 then Lwt.fail_with "oversized frame"
-            else
-            Lwt.bind (bytes 4) (fun mask ->
-                Lwt.map
-                  (fun payload ->
-                    Bytes.iteri
-                      (fun at c ->
-                        Bytes.set payload at
-                          (Char.chr (Char.code c lxor Char.code (Bytes.get mask (at land 3)))))
-                      payload;
-                    match opcode with
-                    | 0x1 -> Text (Bytes.to_string payload)
-                    | 0x8 -> Close
-                    | _ -> Ignored)
-                  (bytes length))))
+    let frame () =
+      Lwt.bind (bytes 2) (fun head ->
+          let final = match Char.code (Bytes.get head 0) land 0x80 with 0 -> `More | _ -> `Final in
+          let opcode = Char.code (Bytes.get head 0) land 0x0f in
+          let length =
+            match Char.code (Bytes.get head 1) land 0x7f with
+            | 126 -> Lwt.map (fun b -> Bytes.get_uint16_be b 0) (bytes 2)
+            | 127 -> Lwt.map (fun b -> Int64.to_int (Bytes.get_int64_be b 0)) (bytes 8)
+            | short -> Lwt.return short
+          in
+          Lwt.bind length (fun length ->
+              if length < 0 || length > 32 * 1024 * 1024 then Lwt.fail_with "oversized frame"
+              else
+                Lwt.bind (bytes 4) (fun mask ->
+                    Lwt.map
+                      (fun payload ->
+                        Bytes.iteri (fun at c -> Bytes.set payload at (Char.chr (Char.code c lxor Char.code (Bytes.get mask (at land 3))))) payload;
+                        (final, opcode, Bytes.to_string payload))
+                      (bytes length))))
+    in
+    let rec rest parts size =
+      Lwt.bind (frame ()) (fun (final, opcode, payload) ->
+          match (opcode, final) with
+          | 0x0, _ when size + String.length payload > 32 * 1024 * 1024 -> Lwt.fail_with "oversized message"
+          | 0x0, `Final -> Lwt.return (Text (String.concat "" (List.rev (payload :: parts))))
+          | 0x0, `More -> rest (payload :: parts) (size + String.length payload)
+          | 0x8, _ -> Lwt.return Close
+          | _, _ -> rest parts size)
+    in
+    Lwt.bind (frame ()) (fun (final, opcode, payload) ->
+        match (opcode, final) with
+        | 0x1, `Final -> Lwt.return (Text payload)
+        | 0x1, `More -> rest [ payload ] (String.length payload)
+        | 0x8, _ -> Lwt.return Close
+        | _, _ -> Lwt.return Ignored)
 
   let text payload =
     let length = String.length payload in

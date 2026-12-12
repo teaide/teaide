@@ -822,6 +822,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   in
   let model = stepped run.model tuning in
   let seen = ref [] and ruled = ref [] and reach = reaching t in
+  let wrote = ref `Nothing_written and vouched = ref `Unasked in
   let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None and mending = ref `Working in
   let woken () = replay := Live in
@@ -909,6 +910,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     (match event.touched with
     | { read = []; changed = [] } -> ()
     | { read; changed } -> (
+        (match changed with [] -> () | _ :: _ -> wrote := `Written);
         let paths = List.map (fun (path : Tools.Path.t) -> (path :> string)) in
         seen := List.fold_left (fun known path -> match List.mem path known with true -> known | false -> path :: known) !seen (paths read @ paths changed);
         match !replay with
@@ -1331,7 +1333,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
             (match cue with
             | Model.Planning _ -> "```json\n{\"target\": \"project\", \"no_work\": \"I stopped: this request took more calls than one turn allows.\"}\n```"
             | Doing _ | Widget _ | Arranging _ | Resolving _ | Asking _ | Critiquing _ -> "I stopped: this task took more calls than one turn allows.")
-        (fun ~system history ->
+        (let asked ~system history =
           woken ();
           noticed t agent (Began Awaiting_model);
           let steered =
@@ -1358,7 +1360,39 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Error (`Model (problem : Protocol.model_fault)) ->
                   fault := Some problem;
                   Lwt.return_error (`Llm (Llm.Transport "model"))
-              | Error (`Killed _) -> Lwt.fail Lwt.Canceled));
+              | Error (`Killed _) -> Lwt.fail Lwt.Canceled)
+         in
+         fun ~system history ->
+           Lwt.bind (asked ~system history) (fun replied ->
+               let fenced = "```elm" in
+               match (replied, cue, !wrote, !vouched) with
+               | Ok (reply : Llm.reply), Model.Doing _, `Nothing_written, `Unasked
+                 when not
+                        (List.exists
+                           (fun at -> String.sub reply.text at (String.length fenced) = fenced)
+                           (List.init (max 0 (String.length reply.text - String.length fenced + 1)) Fun.id)) ->
+                   vouched := `Asked;
+                   let faulted = !fault in
+                   Lwt.map
+                     (function
+                       | Ok again -> Ok again
+                       | Error _ ->
+                           fault := faulted;
+                           replied)
+                   @@ asked ~system
+                     (history
+                     @ [
+                         { Llm.role = Assistant; parts = [ Text reply.text ] };
+                         {
+                           Llm.role = User;
+                           parts =
+                             [
+                               Text
+                                 "Before you finish: no file has changed in this task yet. No write, edit or command of yours changed a file, and no build or check of yours ran unless the harness showed its result. If the task asks for changes, make them now with a program. If it does not, answer again and say plainly that you changed no file. Never say a file changed, a build ran or a check passed unless a program of yours did it.";
+                             ];
+                         };
+                       ])
+               | (Ok _ | Error _), _, _, _ -> Lwt.return replied));
       approve =
         (fun changes ->
           woken ();
