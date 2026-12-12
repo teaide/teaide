@@ -7,6 +7,7 @@ import Char
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
 import Html.Events
+import Html.Keyed
 import Json.Decode
 import Json.Encode
 import Protocol
@@ -1240,13 +1241,16 @@ composer field =
                         )
                     ]
     in
-    Html.div [ class "ch-composer" ]
-        (messages
-            ++ [ Html.node "x-chat-attach"
+    Html.Keyed.node "div"
+        [ class "ch-composer" ]
+        (List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
+            ++ [ ( "box"
+                 , Html.Keyed.node "x-chat-attach"
                     [ class "ch-box", Html.Events.on "chat-attached" attaching ]
-                    (thumbs
-                        ++ List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ]
-                        ++ [ Html.div [ class "ch-tools" ]
+                    (List.indexedMap (\at thumb -> ( "thumb" ++ String.fromInt at, thumb )) thumbs
+                        ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ])
+                        ++ [ ( "tools"
+                             , Html.div [ class "ch-tools" ]
                                 ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
                                  , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
                                  , microphone
@@ -1265,9 +1269,11 @@ composer field =
                                     sending
                                  ]
                                 )
+                             )
                            ]
                     )
+                 )
                ]
-            ++ heard
-            ++ Maybe.withDefault [] (Maybe.map (\report -> [ Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ]) field.refusal)
+            ++ List.indexedMap (\at line -> ( "heard" ++ String.fromInt at, line )) heard
+            ++ Maybe.withDefault [] (Maybe.map (\report -> [ ( "refusal", Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ) ]) field.refusal)
         )
