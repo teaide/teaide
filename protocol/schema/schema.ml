@@ -690,6 +690,7 @@ let protocol =
               named "opened" "action_opened" [ field "folder" String ];
               named "worktree_made" "action_worktree_made" [ field "branch" String; field "base" String; field "path" String ];
               named "called" "action_called" [ field "call" String; field "outcome" (Variant "call_outcome"); field "output" String ];
+              named "failed" "action_failed" [ field "why" String; field "unwritten" (List String) ];
               named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
             ];

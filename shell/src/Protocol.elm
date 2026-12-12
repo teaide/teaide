@@ -3087,6 +3087,7 @@ type ChatAction
     | ActionOpened { folder : String }
     | ActionWorktreeMade { branch : String, base : String, path : String }
     | ActionCalled { call : String, outcome : CallOutcome, output : String }
+    | ActionFailed { why : String, unwritten : List String }
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
 
@@ -3152,6 +3153,12 @@ chatActionDecoder =
                             (Decode.field "call" Decode.string)
                             (Decode.field "outcome" callOutcomeDecoder)
                             (Decode.field "output" Decode.string)
+
+                    "failed" ->
+                        Decode.map2
+                            (\why unwritten -> ActionFailed { why = why, unwritten = unwritten })
+                            (Decode.field "why" Decode.string)
+                            (Decode.field "unwritten" (Decode.list Decode.string))
 
                     "web_searched" ->
                         Decode.map3

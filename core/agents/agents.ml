@@ -822,7 +822,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   in
   let model = stepped run.model tuning in
   let seen = ref [] and ruled = ref [] and reach = reaching t in
-  let wrote = ref `Nothing_written and vouched = ref `Unasked in
+  let wrote = ref `Nothing_written and vouched = ref `Unasked and unwritten = ref [] in
   let stable = lazy (mapped t ~root:(Worktree.directory tree) ~task ~budget:run.settings.tuning.caps.map ~apis) in
   let replay = ref Live and kept = ref None and mending = ref `Working in
   let woken () = replay := Live in
@@ -862,6 +862,17 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     | Logged (Ran result) when not (String.starts_with ~prefix:"main finished with:" result) -> mending := `Fixing
     | Logged (Wrote _) -> mending := `Working
     | Logged _ | Began _ | Merged _ | Proposed _ | Asking _ -> ());
+    (match (event.happened, !replay) with
+    | Logged (Wrote _), _ -> unwritten := []
+    | Logged (Performed { staged; _ }), _ ->
+        unwritten := List.fold_left (fun held (change : Tools.change) -> match List.mem (change.path :> string) held with true -> held | false -> held @ [ (change.path :> string) ]) !unwritten staged
+    | Logged (Ran result), Live when String.starts_with ~prefix:"main failed with:" result ->
+        let why =
+          String.trim (List.hd (String.split_on_char '\n' (String.trim (String.sub result 17 (String.length result - 17)))))
+        in
+        append t (Agent_acted { agent; action = Action_failed { why; unwritten = !unwritten } });
+        unwritten := []
+    | Logged _, _ | (Began _ | Merged _ | Proposed _ | Asking _), _ -> ());
     let progress =
       match (cue, event.step) with
       | Model.Planning _, Some text -> Plan.progress_line text

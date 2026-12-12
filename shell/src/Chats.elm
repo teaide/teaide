@@ -1690,6 +1690,22 @@ view event drawn =
                     , output = called.output
                     }
 
+                Protocol.ActionFailed failed ->
+                    { kind = Steps.Failed
+                    , target = failed.why
+                    , result =
+                        case failed.unwritten of
+                            [] ->
+                                "stopped"
+
+                            [ one ] ->
+                                "nothing written to " ++ one
+
+                            many ->
+                                "nothing written to " ++ String.fromInt (List.length many) ++ " files"
+                    , output = ""
+                    }
+
                 Protocol.ActionOpened opened ->
                     { kind = Steps.Opened
                     , target = projectNamed opened.folder

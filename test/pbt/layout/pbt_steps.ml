@@ -27,6 +27,7 @@ let harness =
       "                \"Opened\" -> Opened";
       "                \"MadeWorktree\" -> MadeWorktree";
       "                \"Used\" -> Used";
+      "                \"Failed\" -> Failed";
       "                \"WebSearched\" -> WebSearched";
       "                _ -> WebRead";
       "";
@@ -80,6 +81,7 @@ let expected turns =
       | "Opened" -> ("opened", "project", "projects")
       | "MadeWorktree" -> ("made", "worktree", "worktrees")
       | "Used" -> ("used", "tool", "tools")
+      | "Failed" -> ("failed", "program", "programs")
       | "WebSearched" -> ("searched the web", "time", "times")
       | _ -> ("read", "page", "pages")
     in
@@ -111,7 +113,7 @@ let expected turns =
 
 let checked name check =
   let thread =
-    let kinds = [ "ReadFile"; "Searched"; "Looked"; "Listed"; "Cloned"; "Ran"; "Edited"; "Opened"; "MadeWorktree"; "Used"; "WebSearched"; "WebRead" ] in
+    let kinds = [ "ReadFile"; "Searched"; "Looked"; "Listed"; "Cloned"; "Ran"; "Edited"; "Opened"; "MadeWorktree"; "Used"; "Failed"; "WebSearched"; "WebRead" ] in
     Gen.(
       list_size (int_range 0 14)
         (oneof_weighted

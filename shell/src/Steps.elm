@@ -18,6 +18,7 @@ type Kind
     | Moved
     | MadeWorktree
     | Used
+    | Failed
     | WebSearched
     | WebRead
 
@@ -64,6 +65,9 @@ phrase kind =
 
         Used ->
             { verb = "Used", said = "used", one = "tool", many = "tools" }
+
+        Failed ->
+            { verb = "Failed", said = "failed", one = "program", many = "programs" }
 
         WebSearched ->
             { verb = "Searched the web", said = "searched the web", one = "time", many = "times" }
