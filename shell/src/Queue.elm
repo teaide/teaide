@@ -306,6 +306,12 @@ view actions at drawn board =
 
                                             Ui.Os.Risky ->
                                                 "danger-tertiary"
+
+                                            Ui.Os.Outlined ->
+                                                "tertiary"
+
+                                            Ui.Os.Destroys ->
+                                                "danger"
                                         )
                                     , Html.Events.onClick press.onPress
                                     ]

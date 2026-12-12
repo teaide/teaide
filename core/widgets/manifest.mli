@@ -28,6 +28,9 @@ val people : t -> Apps.App.people
 (** The same for the devices section. *)
 val devices : t -> Apps.App.devices
 
+(** The same for the account section. *)
+val account : t -> Apps.App.account
+
 (** Whether a widget may follow TeaIDE's feeds (Bus); the chats' own feed is apart. *)
 type feeds = Follows_feeds | No_feeds
 

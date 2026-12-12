@@ -182,7 +182,7 @@ let () =
         Widgets.Host.create log ~hub ~core ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []) }
+          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); reach = (fun () -> (Protocol.Local, "")) }
       in
       let skills =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project

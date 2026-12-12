@@ -30,7 +30,8 @@ Start one with `teaide new app <name> --kind view|canvas|server|filesystem|game`
     "commands": "none",                 // none or run
     "network": "none",                  // none, or { "hosts": [ "api.example.com" ] }
     "people": "none",                   // none, see (who is here) or invite (also make and revoke invite links): the People module
-    "devices": "none"                   // none, see (paired phones) or pair (also pair and unpair): the Phone module
+    "devices": "none",                  // none, see (paired phones) or pair (also pair and unpair): the Phone module
+    "account": "none"                   // none, see (the account and its devices) or sign-in (also sign in, out and remove a device): the Cloud module
   },
   "chat": { "listens": [ "chat.active" ] }, // only for a widget that works with chats: see Chat API
   "entries": [ "StarField" ]           // modules whose main runs
@@ -144,6 +145,20 @@ module Widget exposing
     , FileTree
     , Fold(..)
     , Icon(..)
+    , Lead(..)
+    , Opener(..)
+    , Listed(..)
+    , Press
+    , Weight(..)
+    , lede
+    , section
+    , listing
+    , fact
+    , obstacle
+    , scan
+    , presses
+    , entryField
+    , sheet
     , Lane
     , Loading(..)
     , Mark(..)
@@ -474,6 +489,9 @@ type Icon
     | PinIcon
     | PinnedIcon
     | UndoIcon
+    | MobileIcon
+    | WifiIcon
+    | LockedIcon
 
 {-| What an empty state says is missing.
 -}
@@ -659,6 +677,56 @@ type Ruling
     | ExportEvidence String
 
 type Widget msg
+
+{-| What opens a sheet from Home's top line: a person's face and name, or words.
+-}
+type Opener
+    = OpenedByFace String
+    | OpenedByWords String
+
+{-| What leads a row of a sheet's list: a person's face by their name, or an icon.
+-}
+type Lead
+    = LeadFace String
+    | LeadIcon Icon
+
+{-| How much a sheet's button weighs: the way forward, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
+-}
+type Weight
+    = Leading
+    | Bordered
+    | Quiet
+    | Risky
+    | Destroying
+
+{-| A sheet's button: its label, its weight and what pressing it does.
+-}
+type alias Press msg =
+    { label : String, weight : Weight, onPress : msg }
+
+{-| A row of a sheet's list: what leads it, its title, its detail line and its presses; or the question a destroying press asks in the row's place.
+-}
+type Listed msg
+    = Listed { lead : Lead, title : String, detail : String, presses : List (Press msg) }
+    | Confirming { question : String, detail : String, presses : List (Press msg) }
+
+sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
+
+lede : String -> Widget msg
+
+section : String -> List (Widget msg) -> Widget msg
+
+listing : List (Listed msg) -> Widget msg
+
+fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String } -> Widget msg
+
+obstacle : { title : String, text : String, presses : List (Press msg) } -> Widget msg
+
+scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg
+
+presses : List (Press msg) -> Widget msg
+
+entryField : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
 
 {-| The size of a live tile on a start screen, in cells of its grid: small (1×1), medium (2×2), wide (4×2), large (4×4).
 -}
@@ -1665,10 +1733,10 @@ revoke : String -> Task Problem ()
 
 ### Phone
 
-Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable) and `Phone.revoke id` as tasks. Only the computer's owner pairs, and each one asks. It needs `"devices": "see"` or `"devices": "pair"` in app.json's rights.
+Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.reach GotReach` (how a phone reaches this computer now, and the origin it opens), `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable), `Phone.revoke id` and `Phone.test id` (a test notification) as tasks. Only the computer's owner pairs, and each one asks. It needs `"devices": "see"` or `"devices": "pair"` in app.json's rights.
 
 ```elm
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), pair, paired, revoke)
+module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, pair, paired, reach, revoke, test)
 
 {-| How a phone reaches this computer.
 -}
@@ -1681,6 +1749,11 @@ type Reach
 -}
 type alias Device =
     { id : String, name : String }
+
+{-| How a phone reaches this computer now, and the origin it opens there.
+-}
+type alias Reachable =
+    { reach : Reach, origin : String }
 
 {-| A pairing offer: the code, the QR as a data URI, the link, its lifetime in seconds and how a phone reaches it.
 -}
@@ -1699,9 +1772,69 @@ type Problem
 
 paired : (List Device -> msg) -> Sub msg
 
+reach : (Reachable -> msg) -> Sub msg
+
 pair : Task Problem Pairing
 
 revoke : String -> Task Problem ()
+
+test : String -> Task Problem ()
+```
+
+### Cloud
+
+This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
+
+```elm
+module Cloud exposing (Account(..), Device, Kind(..), Problem(..), account, devices, revoke, signIn, signOut)
+
+{-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
+computer's device name.
+-}
+type Account
+    = Unconfigured
+    | SignedOut
+    | SignedIn { name : String, device : String }
+
+{-| What a device is to this computer: itself, another device of the account, or a phone paired here.
+-}
+type Kind
+    = ThisDevice
+    | OnTheAccount
+    | PairedHere
+
+{-| A device: its id, its name and what it is to this computer.
+-}
+type alias Device =
+    { id : String, name : String, kind : Kind }
+
+{-| Why a sign-in, a sign-out or a revoke did not happen.
+-}
+type Problem
+    = NoServer
+    | OneAccountOnly
+    | NotSignedIn
+    | Unreachable
+    | Refused
+    | UnknownDevice
+    | NameEmpty
+    | NameTooLong
+    | NameNotText
+    | OwnerOnly
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+account : (Account -> msg) -> Sub msg
+
+devices : (List Device -> msg) -> Sub msg
+
+signIn : String -> Task Problem { name : String, device : String }
+
+signOut : Task Problem ()
+
+revoke : Device -> Task Problem ()
 ```
 
 ### Fetch

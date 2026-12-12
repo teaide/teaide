@@ -1,5 +1,5 @@
 type chat = Not_in_chats | In_chats of Apps.App.Chat.t
-type t = { grants : Handler.Ceiling.grant list; chat : chat; people : Apps.App.people; devices : Apps.App.devices }
+type t = { grants : Handler.Ceiling.grant list; chat : chat; people : Apps.App.people; devices : Apps.App.devices; account : Apps.App.account }
 type standing = Granted | Withheld
 type missing = { imported : string; right : string }
 
@@ -21,7 +21,7 @@ let needed devices sources =
     devices
 
 let declared devices sources =
-  let sectioned = Apps.App.sectioned Invite_people Pair_devices in
+  let sectioned = Apps.App.sectioned Invite_people Pair_devices Sign_in_account in
   {
     grants =
       Handler.Ceiling.Module { name = "listen"; access = Reads }
@@ -29,6 +29,7 @@ let declared devices sources =
     chat = Not_in_chats;
     people = No_people;
     devices = No_devices;
+    account = No_account;
   }
 
 let within rights standing devices sources =
@@ -69,9 +70,12 @@ let within rights standing devices sources =
   let devices : Apps.App.devices =
     match (standing, rights.devices) with Withheld, Pair_devices -> See_devices | (Granted | Withheld), devices -> devices
   in
+  let account : Apps.App.account =
+    match (standing, rights.account) with Withheld, Sign_in_account -> See_account | (Granted | Withheld), account -> account
+  in
   let sectioned module_name =
-    match (module_name, people, devices) with
-    | "People", (See_people | Invite_people), _ | "Phone", _, (See_devices | Pair_devices) -> `Granted
+    match (module_name, people, devices, account) with
+    | "People", (See_people | Invite_people), _, _ | "Phone", _, (See_devices | Pair_devices), _ | "Cloud", _, _, (See_account | Sign_in_account) -> `Granted
     | _ -> `Ungranted
   in
   Option.fold
@@ -80,11 +84,12 @@ let within rights standing devices sources =
          {
            grants =
              Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened"
-             :: List.filter (fun grant -> List.mem grant held) (Apps.App.sectioned people devices)
+             :: List.filter (fun grant -> List.mem grant held) (Apps.App.sectioned people devices account)
              @ met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held;
            chat = Not_in_chats;
            people;
            devices;
+           account;
          })
     ~some:(fun (imported, wanted) ->
       Error
@@ -95,6 +100,7 @@ let within rights standing devices sources =
               (match wanted with
               | _ when imported = "People" -> "\"people\": \"see\" (or \"invite\") in rights"
               | _ when imported = "Phone" -> "\"devices\": \"see\" (or \"pair\") in rights"
+              | _ when imported = "Cloud" -> "\"account\": \"see\" (or \"sign-in\") in rights"
               | Handler.Ceiling.Call call :: _ -> Printf.sprintf "\"%s\": \"reads\" (or \"acts\") in rights.modules" (List.hd (String.split_on_char '.' call))
               | Module { name; _ } :: _ -> Printf.sprintf "\"%s\": \"acts\" in rights.modules" name
               | Hosts _ :: _ -> "\"network\": { \"hosts\": [ ... ] } in rights"
@@ -106,6 +112,7 @@ let into_chats section t = { t with chat = In_chats section }
 let chat t = t.chat
 let people t = t.people
 let devices t = t.devices
+let account t = t.account
 
 type feeds = Follows_feeds | No_feeds
 

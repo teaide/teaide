@@ -77,15 +77,15 @@ type Fold
     | Unfolded
 
 
-{-| The compositor's session; on a home screen also the page on show (0 is the prompt's), Edit home, the phone's pill and its tray's other apps.
+{-| The compositor's session; on a home screen also the page on show (0 is the prompt's), Edit home, the phone's pill, its tray's other apps and the account's sheet.
 -}
 type alias Session =
-    { showing : Showing, recent : List String, drag : Drag, menu : Menu, switching : Switching, listing : Listing, naming : Naming, seen : List ( String, Int ), awaiting : Awaiting, page : Int, editing : Editing, island : Fold, tray : Fold }
+    { showing : Showing, recent : List String, drag : Drag, menu : Menu, switching : Switching, listing : Listing, naming : Naming, seen : List ( String, Int ), awaiting : Awaiting, page : Int, editing : Editing, island : Fold, tray : Fold, account : Fold }
 
 
 idle : Session
 idle =
-    { showing = Home, recent = [], drag = Still, menu = Unmenued, switching = Resting, listing = Unlisted, naming = Unnamed, seen = [], awaiting = NoGoal, page = 0, editing = Using, island = Folded, tray = Folded }
+    { showing = Home, recent = [], drag = Still, menu = Unmenued, switching = Resting, listing = Unlisted, naming = Unnamed, seen = [], awaiting = NoGoal, page = 0, editing = Using, island = Folded, tray = Folded, account = Folded }
 
 
 {-| Whether a start screen is drawn on a computer (groups of six cells side by side) or a phone (one column four cells wide).
@@ -136,7 +136,7 @@ type alias Section =
     { name : String, entries : List Entry }
 
 
-{-| What the person did on the start screen or the home screen: on a home screen also a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill or its tray's other apps opened or closed; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
+{-| What the person did on the start screen or the home screen: on a home screen also a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps or the account's sheet opened or closed; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
 -}
 type Event
     = Opened String
@@ -170,6 +170,7 @@ type Event
     | Edited Editing
     | Islanded Fold
     | Trayed Fold
+    | Accounted Fold
 
 
 preview : Session -> Mosaic -> List Mosaic.Group

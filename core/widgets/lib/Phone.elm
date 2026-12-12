@@ -1,4 +1,4 @@
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), pair, paired, revoke)
+module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, pair, paired, reach, revoke, test)
 
 {-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices) or
 `"devices": "pair"` (also pairing and unpairing) in its `rights`. A widget acts for the person who pressed it and never
@@ -15,8 +15,9 @@ gets more than that person's rights: only the owner at this computer pairs, and 
 `Phone.pair` makes a one-time offer: the code to type (`XXXX-XXXX`), the same code as a QR (an SVG data URI to draw
 as an image), the link a phone opens, its lifetime in seconds, and the reach: `SameWifi` when the computer listens on
 its LAN address, `Tailscale` over its HTTPS origin, `NotReachable` while it listens on this computer alone (a phone
-cannot open the link yet). `Phone.paired` gives the paired devices, and `Phone.revoke` unpairs one by its id; its
-sockets close at once.
+cannot open the link yet). `Phone.reach` tells the same before any offer, with the origin a phone opens.
+`Phone.paired` gives the paired devices, `Phone.revoke` unpairs one by its id (its sockets close at once), and
+`Phone.test` sends one a test notification.
 
 -}
 
@@ -38,6 +39,12 @@ type Reach
 -}
 type alias Device =
     { id : String, name : String }
+
+
+{-| How a phone reaches this computer now, and the origin it opens there.
+-}
+type alias Reachable =
+    { reach : Reach, origin : String }
 
 
 {-| A pairing offer: the code, the QR as a data URI, the link, its lifetime in seconds and how a phone reaches it.
@@ -66,24 +73,20 @@ paired toMsg =
     Live.listen "phone.paired" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
 
 
+reach : (Reachable -> msg) -> Sub msg
+reach toMsg =
+    let
+        reachable =
+            Decode.map2 (\how origin -> { reach = how, origin = origin })
+                (Decode.field "reach" (Decode.map reached Decode.string))
+                (Decode.field "origin" Decode.string)
+    in
+    Live.listen "phone.reach" (\value -> toMsg (Result.withDefault { reach = NotReachable, origin = "" } (Decode.decodeValue reachable value)))
+
+
 pair : Task Problem Pairing
 pair =
     let
-        reached =
-            Decode.field "tag" Decode.string
-                |> Decode.map
-                    (\tag ->
-                        case tag of
-                            "lan" ->
-                                SameWifi
-
-                            "remote" ->
-                                Tailscale
-
-                            _ ->
-                                NotReachable
-                    )
-
         minted =
             Decode.field "kind" Decode.string
                 |> Decode.andThen
@@ -95,7 +98,7 @@ pair =
                                     (Decode.field "qr" Decode.string)
                                     (Decode.field "link" Decode.string)
                                     (Decode.field "lifetime" Decode.int)
-                                    (Decode.field "reach" reached)
+                                    (Decode.field "reach" (Decode.field "tag" (Decode.map reached Decode.string)))
                                 )
 
                         else
@@ -120,6 +123,26 @@ revoke id =
     Elm.Kernel.Agent.call "phone.revoke" (Encode.object [ ( "kind", Encode.string "device.revoke" ), ( "payload", Encode.object [ ( "device", Encode.string id ) ] ) ])
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
+
+
+test : String -> Task Problem ()
+test id =
+    Elm.Kernel.Agent.call "phone.test" (Encode.object [ ( "kind", Encode.string "push.test" ), ( "payload", Encode.object [ ( "device", Encode.string id ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+reached : String -> Reach
+reached tag =
+    case tag of
+        "lan" ->
+            SameWifi
+
+        "remote" ->
+            Tailscale
+
+        _ ->
+            NotReachable
 
 
 problem : String -> Problem

@@ -16,6 +16,15 @@ type invited = { invite : string; name : string; role : Protocol.team_role; expi
 (** A phone or tablet paired with this computer, as [Phone.paired] lists it. *)
 type paired = { device : Protocol.device_id; name : string }
 
+(** Where this computer stands with the person's TeaIDE account, as [Cloud.account] tells it. *)
+type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
+
+(** Whether an account's device is this computer. *)
+type here = This_device | Elsewhere
+
+(** A device of the person's TeaIDE account, as [Cloud.devices] lists it. *)
+type enrolled = { device : string; name : string; here : here }
+
 (** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
     (the first is the default, which proposals change; another starter's program and stack are built only once some
     compositor shows it, so the default's first render never waits for them), the person's TeaIDE folder where their layers and the
@@ -30,6 +39,9 @@ type workspace = {
   members : unit -> member list;  (** The roster, the one source of everyone's role. *)
   invites : unit -> invited list;  (** The invite links that still admit. *)
   paired : unit -> paired list;  (** The devices paired now. *)
+  account : unit -> account;  (** This computer's standing with the cloud. *)
+  enrolled : unit -> enrolled list;  (** The account's devices as last read. *)
+  reach : unit -> Protocol.reach * string;  (** How a phone reaches this computer now, and at which origin. *)
 }
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
@@ -120,7 +132,7 @@ val thoughts : t -> Thoughts.t
     own, up to its decoders and encoders. *)
 val outlines : t -> string list
 
-(** The modules of TeaIDE's library that call the core, as devices: [Schemes], [People], [Phone] and [Teaide]. *)
+(** The modules of TeaIDE's library that call the core, as devices: [Schemes], [People], [Phone], [Cloud] and [Teaide]. *)
 val hosted : Device.t list
 
 val displayed : Value.t -> (Yojson.Safe.t, Protocol.widget_failure) result

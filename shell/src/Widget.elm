@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Opener(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, sheetOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -24,6 +24,7 @@ import Ui.Field
 import Ui.IconButton
 import Ui.Lists
 import Ui.Notification
+import Ui.Os
 import Ui.Products
 import Ui.Status
 import Ui.Tag
@@ -108,6 +109,13 @@ type Switch
     | Off
 
 
+{-| What opens a widget's sheet from Home's top line: a person's face and name, or words.
+-}
+type Opener
+    = OpenedByFace String
+    | OpenedByWords String
+
+
 type Icon
     = FolderIcon
     | DocumentIcon
@@ -172,6 +180,9 @@ type Icon
     | PinIcon
     | PinnedIcon
     | UndoIcon
+    | MobileIcon
+    | WifiIcon
+    | LockedIcon
 
 
 type Empty
@@ -618,6 +629,8 @@ type Widget msg
     | Turn { label : String, body : List (Widget msg) }
     | Chat { icon : Maybe Icon, title : String, detail : String, at : Float, pick : Pick, run : Maybe msg }
     | Native (Html msg)
+      -- A widget drawn as a system sheet: what opens it in Home's top line, its heading and its blocks.
+    | Sheet { opener : Opener, heading : String, body : List (Widget msg) }
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
@@ -2437,6 +2450,9 @@ view widget =
                     )
                 ]
 
+        Sheet shown ->
+            Ui.Os.blocks shown.heading (List.map view shown.body)
+
         EvidenceCard card ->
             Html.node "section"
                 [ class "w-evidence", attribute "aria-label" card.title ]
@@ -2937,6 +2953,16 @@ type Depth
     | Whole
 
 
+sheetOf : Widget msg -> Maybe { opener : Opener, heading : String, body : List (Widget msg) }
+sheetOf widget =
+    case opened (Levels 2) widget of
+        Sheet found ->
+            Just found
+
+        _ ->
+            Nothing
+
+
 peek : Widget msg -> Widget msg
 peek widget =
     case opened (Levels 1) widget of
@@ -3100,6 +3126,12 @@ decoded depth wiring path =
                             |> Maybe.map Decode.succeed
                             |> Maybe.withDefault (Decode.fail ("unknown " ++ tag))
                     )
+
+        weightOf =
+            nullary [ ( "Leading", Ui.Os.Lead ), ( "Bordered", Ui.Os.Outlined ), ( "Quiet", Ui.Os.Light ), ( "Risky", Ui.Os.Risky ), ( "Destroying", Ui.Os.Destroys ) ]
+
+        pressesAt steps =
+            indexed (\index -> Decode.map2 (\label weight -> { label = label, weight = weight, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label") (Decode.field "weight" weightOf))
 
         toneOf =
             nullary [ ( "Normal", Normal ), ( "Muted", Muted ), ( "Accent", Accent ), ( "Good", Good ), ( "Attention", Attention ), ( "Danger", Danger ) ]
@@ -3573,6 +3605,134 @@ decoded depth wiring path =
 
                     "Screen" ->
                         at 1 (Decode.map2 (\title body -> Screen { title = title, body = body }) (text "title") (Decode.field "body" (child [ int 1, key "body" ])))
+
+                    "Sheet" ->
+                        at 1
+                            (Decode.map3 (\opener heading body -> Sheet { opener = opener, heading = heading, body = body })
+                                (Decode.field "opener"
+                                    (at 0 Decode.string
+                                        |> Decode.andThen
+                                            (\tag ->
+                                                case tag of
+                                                    "OpenedByFace" ->
+                                                        Decode.map OpenedByFace (at 1 Decode.string)
+
+                                                    _ ->
+                                                        Decode.map OpenedByWords (at 1 Decode.string)
+                                            )
+                                    )
+                                )
+                                (text "heading")
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                            )
+
+                    "Lede" ->
+                        Decode.map (\words -> Native (Ui.Os.lede words)) (at 1 Decode.string)
+
+                    "Section" ->
+                        at 1 (Decode.map2 (\title body -> Native (Ui.Os.section title (List.map view body))) (text "title") (Decode.field "body" (children [ int 1, key "body" ])))
+
+                    "Listing" ->
+                        at 1
+                            (indexed
+                                (\row ->
+                                    at 0 Decode.string
+                                        |> Decode.andThen
+                                            (\tag ->
+                                                case tag of
+                                                    "Confirming" ->
+                                                        at 1
+                                                            (Decode.map3 (\question detail presses -> Ui.Os.Confirm { question = question, detail = detail, presses = presses })
+                                                                (text "question")
+                                                                (text "detail")
+                                                                (Decode.field "presses" (pressesAt [ int 1, int row, int 1, key "presses" ]))
+                                                            )
+
+                                                    _ ->
+                                                        at 1
+                                                            (Decode.map4 (\leader title detail presses -> Ui.Os.Lined { leader = leader, title = title, detail = detail, presses = presses })
+                                                                (Decode.field "lead"
+                                                                    (at 0 Decode.string
+                                                                        |> Decode.andThen
+                                                                            (\lead ->
+                                                                                case lead of
+                                                                                    "LeadFace" ->
+                                                                                        Decode.map Ui.Os.Faced (at 1 Decode.string)
+
+                                                                                    _ ->
+                                                                                        Decode.map (Ui.Os.Glyphed << iconName) (at 1 iconOf)
+                                                                            )
+                                                                    )
+                                                                )
+                                                                (text "title")
+                                                                (text "detail")
+                                                                (Decode.field "presses" (pressesAt [ int 1, int row, int 1, key "presses" ]))
+                                                            )
+                                            )
+                                )
+                                |> Decode.map (\lines -> Native (Ui.Os.listing lines))
+                            )
+
+                    "Fact" ->
+                        at 1
+                            (Decode.map5
+                                (\shape tone title detail cautions ->
+                                    Native
+                                        (Ui.Os.fact
+                                            { glyph = iconName shape
+                                            , hue =
+                                                case tone of
+                                                    Attention ->
+                                                        Ui.Os.Amber
+
+                                                    _ ->
+                                                        Ui.Os.Ink
+                                            , title = title
+                                            , detail = detail
+                                            , cautions = cautions
+                                            }
+                                        )
+                                )
+                                (Decode.field "icon" iconOf)
+                                (Decode.field "tone" toneOf)
+                                (text "title")
+                                (text "detail")
+                                (strings "cautions")
+                            )
+
+                    "Obstacle" ->
+                        at 1 (Decode.map3 (\title words presses -> Native (Ui.Os.obstacle { title = title, text = words, presses = presses })) (text "title") (text "text") (Decode.field "presses" (pressesAt [ int 1, key "presses" ])))
+
+                    "Scan" ->
+                        at 1
+                            (Decode.map5 (\image label code helper presses -> Native (Ui.Os.scan { image = image, label = label, code = code, helper = helper, presses = presses }))
+                                (text "image")
+                                (text "label")
+                                (text "code")
+                                (text "helper")
+                                (Decode.field "presses" (pressesAt [ int 1, key "presses" ]))
+                            )
+
+                    "Presses" ->
+                        Decode.map (\presses -> Native (Ui.Os.presses presses)) (at 1 (pressesAt [ int 1 ]))
+
+                    "EntryField" ->
+                        at 1
+                            (Decode.map2
+                                (\label helper ->
+                                    Native
+                                        (Ui.Os.entry
+                                            { label = label
+                                            , helper = helper
+                                            , onInput = Tuple.first (typing [ int 1, key "onInput" ])
+                                            , onSubmit = \typedText -> hooks.cleared [ Typing.key wiring.widget (path ++ [ int 1, key "onInput" ]) ] (sent [ int 1, key "onSubmit" ] typedText)
+                                            , slot = Typing.key wiring.widget (path ++ [ int 1, key "onInput" ])
+                                            }
+                                        )
+                                )
+                                (text "label")
+                                (text "helper")
+                            )
 
                     "LiveTile" ->
                         at 1 (Decode.field "body" (Decode.lazy (\_ -> decoded depth wiring (path ++ [ int 1, key "body" ]))))
@@ -4317,6 +4477,9 @@ iconOf =
             , ( "PinIcon", PinIcon )
             , ( "PinnedIcon", PinnedIcon )
             , ( "UndoIcon", UndoIcon )
+            , ( "MobileIcon", MobileIcon )
+            , ( "WifiIcon", WifiIcon )
+            , ( "LockedIcon", LockedIcon )
             ]
     in
     Decode.string
@@ -4828,6 +4991,15 @@ iconName shape =
 
         UndoIcon ->
             "undo"
+
+        MobileIcon ->
+            "mobile"
+
+        WifiIcon ->
+            "wifi"
+
+        LockedIcon ->
+            "locked"
 
 
 iconTone : Icon -> List (Html.Attribute msg)

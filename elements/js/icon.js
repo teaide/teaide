@@ -43,6 +43,9 @@ import openPanelLeft20 from "@carbon/icons/es/open-panel--left/20.js";
 import keyboard20 from "@carbon/icons/es/keyboard/20.js";
 import add20 from "@carbon/icons/es/add/20.js";
 import mobile20 from "@carbon/icons/es/mobile/20.js";
+import mobile16 from "@carbon/icons/es/mobile/16.js";
+import wifi16 from "@carbon/icons/es/wifi/16.js";
+import warningFilled16 from "@carbon/icons/es/warning--filled/16.js";
 import arrowLeft from "@carbon/icons/es/arrow--left/16.js";
 import rule16 from "@carbon/icons/es/rule/16.js";
 import chat16 from "@carbon/icons/es/chat/16.js";
@@ -179,6 +182,9 @@ const icons = {
   "keyboard/20": keyboard20,
   "add/20": add20,
   "mobile/20": mobile20,
+  "mobile": mobile16,
+  "wifi": wifi16,
+  "warning--filled": warningFilled16,
   "arrow--left": arrowLeft,
   "rule": rule16,
   "chat": chat16,

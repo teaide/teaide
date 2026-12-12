@@ -24,17 +24,16 @@ let signed_in ~config next =
       Lwt.return Verbs.Failed
   | Ok (Signed_in credentials) -> next credentials
 
+let this_computer () =
+  Option.value
+    (Cloud_wire.Name.of_string
+       (let host = Unix.gethostname () in
+        Option.fold ~none:host ~some:(fun at -> String.sub host 0 at) (String.index_opt host '.')))
+    ~default:(Option.get (Cloud_wire.Name.of_string "this computer"))
+
 let run ~config = function
   | Node.Cli.Login { name; server; device } -> (
-      let device =
-        Option.value device
-          ~default:
-            (Option.value
-               (Cloud_wire.Name.of_string
-                  (let host = Unix.gethostname () in
-                   Option.fold ~none:host ~some:(fun at -> String.sub host 0 at) (String.index_opt host '.')))
-               ~default:(Option.get (Cloud_wire.Name.of_string "this computer")))
-      in
+      let device = Option.value device ~default:(this_computer ()) in
       let+ signed = Cloud.Client.login ~config ~server ~name ~device in
       match signed with
       | Error failure -> failed failure
@@ -101,3 +100,32 @@ let serve ~config ~origin =
   | Error (`Credentials failure), _ -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))
   | Ok (Signed_in _), None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http; the cloud link stays off")
   | Ok (Signed_in credentials), Some core -> ignore (Cloud.Link.start credentials (Serving { core }) ~say:said)
+
+let served account =
+  let clouded = function
+    | `Account Cloud.Account.No_server -> Protocol.Cloud_unconfigured
+    | `Account Not_signed_in -> Cloud_signed_out
+    | `Account (Unknown_device device) -> Cloud_device_unknown { device }
+    | `Client (Cloud.Client.Refused Cloud_wire.Problem.One_account_only) -> Cloud_one_account_only
+    | `Client (Refused (Cloud_wire.Problem.Device_unknown | Device_revoked)) -> Cloud_device_unknown { device = "" }
+    | `Client (Refused refusal) -> Cloud_refused { code = Cloud_wire.Problem.code refusal }
+    | `Client (Unreachable report | Garbled report) -> Cloud_unreachable { report }
+    | `Credentials failure -> Cloud_unreachable { report = Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure) }
+  in
+  {
+    Listener.sign_in =
+      (fun name ->
+        match Cloud_wire.Name.of_string name with
+        | None when String.trim name = "" -> Lwt.return_error Protocol.Name_empty
+        | None when String.length (String.trim name) > 64 -> Lwt.return_error (Protocol.Name_too_long { name })
+        | None -> Lwt.return_error (Protocol.Name_not_text { name })
+        | Some name ->
+            let+ signed = Cloud.Account.sign_in account name in
+            Result.fold
+              ~ok:(fun (credentials : Cloud.Credentials.t) ->
+                Ok (Protocol.Cloud_signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }))
+              ~error:(fun failure -> Error (clouded failure))
+              signed);
+    sign_out = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.sign_out account));
+    revoke = (fun device -> Lwt.map (Result.map_error clouded) (Cloud.Account.revoke account device));
+  }

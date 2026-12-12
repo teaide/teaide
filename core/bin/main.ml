@@ -185,11 +185,53 @@ let () =
               (fun (device : Devices.Device.t) -> { Widgets.Host.device = device.id; name = Collab.Person.Name.to_string device.name })
               (Devices.Pairing.devices pairing)
           in
+          let poke = ref (fun () -> ()) in
+          let reached = ref (Protocol.Local, "") in
+          let account =
+            Cloud.Account.create ~config
+              ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
+              ~device:(Cloud_verbs.this_computer ())
+              ~changed:(fun () -> !poke ())
+          in
+          let signed () =
+            match Cloud.Account.standing account with
+            | Unconfigured -> Widgets.Host.No_cloud
+            | Signed_out _ -> Signed_out
+            | Signed_in credentials ->
+                Signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }
+          in
+          let enrolled () =
+            match Cloud.Account.standing account with
+            | Unconfigured | Signed_out _ -> []
+            | Signed_in credentials ->
+                let listed = Cloud.Account.devices account in
+                let here (device : Cloud_wire.Device.t) : Widgets.Host.here =
+                  match Cloud_wire.Device.Id.equal device.id credentials.device.id with true -> This_device | false -> Elsewhere
+                in
+                List.map
+                  (fun (device : Cloud_wire.Device.t) : Widgets.Host.enrolled ->
+                    { device = Cloud_wire.Device.Id.to_string device.id; name = Cloud_wire.Name.to_string device.name; here = here device })
+                  (Option.fold ~none:[ credentials.device ] ~some:(fun _ -> []) (List.find_opt (fun device -> here device = This_device) listed) @ listed)
+          in
           let host =
             Widgets.Host.create log ~hub ~core ~project:root_dir ~session
               ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ]
-              ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door; members; invites; paired }
+              ~display
+              ~workspace:
+                {
+                  starters;
+                  config;
+                  mode;
+                  viewers = Organization.viewers ~door;
+                  members;
+                  invites;
+                  paired;
+                  account = signed;
+                  enrolled;
+                  reach = (fun () -> !reached);
+                }
           in
+          poke := (fun () -> Widgets.Host.poke host);
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
           let machines =
@@ -713,7 +755,7 @@ let () =
                 }
              in
              Lwt.bind
-               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~shots:(Studio.png studio)
+               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~cloud:(Cloud_verbs.served account) ~shots:(Studio.png studio)
                   ~attachments:(fun file ->
                     List.find_map
                       (fun project ->
@@ -759,6 +801,20 @@ let () =
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  Integration.Hub.serving hub ~origin:started.origin;
                  Cloud_verbs.serve ~config:(Layers.Stack.config ()) ~origin:started.origin;
+                 reached :=
+                   (match (Collab.Relay.remote collab, lan) with
+                   | Some remote, _ -> (Protocol.Remote, Collab.Origin.to_string remote)
+                   | None, Some lan ->
+                       ( Protocol.Lan,
+                         Devices.Lan.origin lan
+                           ~port:
+                             (Option.value (Devices.Lan.port lan)
+                                ~default:
+                                  (Option.value ~default:0
+                                     (Option.bind (String.rindex_opt started.origin ':') (fun at ->
+                                          int_of_string_opt (String.sub started.origin (at + 1) (String.length started.origin - at - 1)))))) )
+                   | None, None -> (Protocol.Local, started.origin));
+                 Lwt.async (fun () -> Cloud.Account.watch account ~every:20.);
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async run_delivery;

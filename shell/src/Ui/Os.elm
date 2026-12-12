@@ -1,6 +1,7 @@
 module Ui.Os exposing
     ( Action
     , Agent
+    , Badge(..)
     , Body(..)
     , Behind
     , Card
@@ -8,7 +9,10 @@ module Ui.Os exposing
     , Cell(..)
     , Held(..)
     , Here(..)
+    , Hue(..)
     , Inside(..)
+    , Leader(..)
+    , Line(..)
     , Mode(..)
     , More(..)
     , Notice
@@ -26,10 +30,12 @@ module Ui.Os exposing
     , Tone(..)
     , Weight(..)
     , Where(..)
+    , account
     , agent
     , agents
     , app
     , appBar
+    , blocks
     , banner
     , calm
     , caution
@@ -37,24 +43,32 @@ module Ui.Os exposing
     , decision
     , dock
     , dots
+    , entry
+    , fact
     , first
     , glyph
     , indicator
     , launcher
     , lede
+    , listing
     , notice
     , noticed
+    , obstacle
     , pages
     , pill
+    , presses
     , prompt
     , root
+    , scan
     , screen
+    , section
     , sheet
     , switcher
     , system
     , top
     , tray
     , widget
+    , widgetSheet
     , widgets
     , word
     )
@@ -177,6 +191,36 @@ type Weight
     | Plain
     | Light
     | Risky
+    | Outlined
+    | Destroys
+
+
+{-| What the top line's account button shows: the person's face and name once signed in, or the words that sign in.
+-}
+type Badge
+    = Named String
+    | Worded String
+
+
+{-| What leads a row of a widget's sheet list: a person's face by their name, or a glyph.
+-}
+type Leader
+    = Faced String
+    | Glyphed String
+
+
+{-| The ink of a fact's glyph: the text's own, or amber for a caution.
+-}
+type Hue
+    = Ink
+    | Amber
+
+
+{-| A row of a widget's sheet list: its leader, title, detail line and buttons; or the question a destroying button asks in its place.
+-}
+type Line msg
+    = Lined { leader : Leader, title : String, detail : String, presses : List (Press msg) }
+    | Confirm { question : String, detail : String, presses : List (Press msg) }
 
 
 {-| A sheet's button: its weight, its label and what pressing it does.
@@ -511,21 +555,42 @@ tapped message =
     Html.Events.custom "click" (Json.Decode.succeed { message = message, stopPropagation = True, preventDefault = True })
 
 
-top : { place : String, mode : Mode, onEdit : msg } -> Html msg
+top : { place : String, mode : Mode, onEdit : msg, aside : List (Html msg) } -> Html msg
 top bar =
     Html.div [ class "hs-top" ]
         [ Html.span [ class "hs-place" ] [ Html.text bar.place ]
-        , Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
-            [ Html.text
-                (case bar.mode of
-                    Editing ->
-                        "Done"
+        , Html.span [ class "hs-top-end" ]
+            (bar.aside
+                ++ [ Html.button [ class "hs-edit", attribute "type" "button", attribute "data-edit-home" "", Html.Events.onClick bar.onEdit ]
+                        [ Html.text
+                            (case bar.mode of
+                                Editing ->
+                                    "Done"
 
-                    Using ->
-                        "Edit home"
-                )
-            ]
+                                Using ->
+                                    "Edit home"
+                            )
+                        ]
+                   ]
+            )
         ]
+
+
+face : String -> Html msg
+face name =
+    Html.span [ class "hs-face", attribute "role" "img", attribute "aria-label" name ] [ Html.text (String.left 1 (String.toUpper name)) ]
+
+
+account : { badge : Badge, onOpen : msg } -> Html msg
+account button =
+    Html.button [ class "hs-account", attribute "type" "button", attribute "data-account" "", tapped button.onOpen ]
+        (case button.badge of
+            Named name ->
+                [ face name, Html.text name ]
+
+            Worded words ->
+                [ Html.text words ]
+        )
 
 
 pill : { toggle : msg, agents : Int, needing : Int } -> Pill msg -> Html msg
@@ -1129,6 +1194,12 @@ sheet shown =
 
                         Risky ->
                             "hs-ghost hs-risky"
+
+                        Outlined ->
+                            "hs-press hs-press-bordered"
+
+                        Destroys ->
+                            "hs-press hs-press-destroying"
                     )
                 , attribute "type" "button"
                 , attribute "data-press" each.label
@@ -1161,6 +1232,209 @@ sheet shown =
             , Html.div [ class "hs-sheet-body" ] shown.body
             , Html.div [ class "hs-sheet-actions" ] (List.map press shown.presses)
             ]
+        ]
+
+
+widgetSheet : { heading : String, close : msg, body : List (Html msg) } -> Html msg
+widgetSheet shown =
+    Html.div
+        [ class "hs-sheet-layer"
+        , attribute "data-sheet" ""
+        , Html.Events.custom "keydown"
+            (Json.Decode.andThen
+                (\key ->
+                    case key of
+                        "Escape" ->
+                            Json.Decode.succeed { message = shown.close, stopPropagation = True, preventDefault = True }
+
+                        _ ->
+                            Json.Decode.fail key
+                )
+                (Json.Decode.field "key" Json.Decode.string)
+            )
+        ]
+        [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped shown.close ] []
+        , Html.section [ class "hs-sheet hs-sheet-blocks", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.heading ]
+            (Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
+                :: Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ Html.text "✕" ]
+                :: Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
+                :: shown.body
+            )
+        ]
+
+
+blocks : String -> List (Html msg) -> Html msg
+blocks heading body =
+    Html.div [ class "hs-sheet-blocks" ] (Html.h2 [ class "hs-sheet-heading" ] [ Html.text heading ] :: body)
+
+
+pressed : String -> Press msg -> Html msg
+pressed size each =
+    Html.button
+        [ class
+            ("hs-press "
+                ++ size
+                ++ (case each.weight of
+                        Lead ->
+                            " hs-press-lead"
+
+                        Plain ->
+                            " hs-press-plain"
+
+                        Light ->
+                            " hs-press-quiet"
+
+                        Risky ->
+                            " hs-press-risky"
+
+                        Outlined ->
+                            " hs-press-bordered"
+
+                        Destroys ->
+                            " hs-press-destroying"
+                   )
+            )
+        , attribute "type" "button"
+        , attribute "data-press" each.label
+        , tapped each.onPress
+        ]
+        [ Html.text each.label ]
+
+
+presses : List (Press msg) -> Html msg
+presses all =
+    Html.div [ class "hs-presses" ] (List.map (pressed "hs-press-medium") all)
+
+
+section : String -> List (Html msg) -> Html msg
+section title body =
+    Html.div [ class "hs-sec" ] (Html.h3 [ class "hs-sec-title" ] [ Html.text title ] :: body)
+
+
+listing : List (Line msg) -> Html msg
+listing lines =
+    let
+        texts title detail =
+            Html.span [ class "hs-row-text" ]
+                (Html.span [] [ Html.text title ]
+                    :: (if String.isEmpty detail then
+                            []
+
+                        else
+                            [ Html.small [] [ Html.text detail ] ]
+                       )
+                )
+
+        acts all =
+            if List.isEmpty all then
+                []
+
+            else
+                [ Html.span [ class "hs-row-acts" ] (List.map (pressed "hs-press-small") all) ]
+    in
+    Html.div [ class "hs-list" ]
+        (List.map
+            (\line ->
+                case line of
+                    Lined row ->
+                        Html.div [ class "hs-row", attribute "data-row" row.title ]
+                            ((case row.leader of
+                                Faced name ->
+                                    face name
+
+                                Glyphed name ->
+                                    glyph name
+                             )
+                                :: texts row.title row.detail
+                                :: acts row.presses
+                            )
+
+                    Confirm asked ->
+                        Html.div [ class "hs-row hs-row-confirm", attribute "data-row" asked.question ] (texts asked.question asked.detail :: acts asked.presses)
+            )
+            lines
+        )
+
+
+fact : { glyph : String, hue : Hue, title : String, detail : String, cautions : List String } -> Html msg
+fact shown =
+    Html.div [ class "hs-fact" ]
+        [ Html.node "x-icon"
+            [ property "glyph" (Json.Encode.string shown.glyph)
+            , class
+                (case shown.hue of
+                    Ink ->
+                        "hs-glyph"
+
+                    Amber ->
+                        "hs-glyph hs-amber"
+                )
+            , attribute "aria-hidden" "true"
+            ]
+            []
+        , Html.span [ class "hs-fact-text" ]
+            (Html.span [] [ Html.text shown.title ]
+                :: Html.small [] [ Html.text shown.detail ]
+                :: List.map (\said -> Html.small [] [ Html.text said ]) shown.cautions
+            )
+        ]
+
+
+obstacle : { title : String, text : String, presses : List (Press msg) } -> Html msg
+obstacle shown =
+    Html.div [ class "hs-obstacle" ]
+        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "warning--filled"), class "hs-glyph hs-amber", attribute "aria-hidden" "true" ] []
+        , Html.div [ class "hs-obstacle-text" ]
+            (Html.p [] [ Html.b [] [ Html.text shown.title ] ]
+                :: Html.p [] [ Html.text shown.text ]
+                :: (if List.isEmpty shown.presses then
+                        []
+
+                    else
+                        [ presses shown.presses ]
+                   )
+            )
+        ]
+
+
+scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Html msg
+scan shown =
+    Html.div [ class "hs-scan" ]
+        [ Html.span [ class "hs-scan-image" ] [ Html.img [ Html.Attributes.src shown.image, Html.Attributes.alt ("QR code for " ++ shown.code) ] [] ]
+        , Html.span [ class "hs-scan-text" ]
+            (Html.span [] [ Html.text shown.label ]
+                :: Html.span [ class "hs-scan-code", attribute "data-code" "" ] [ Html.text shown.code ]
+                :: Html.span [ class "hs-helper" ] [ Html.text shown.helper ]
+                :: List.map (\each -> Html.span [] [ pressed "hs-press-small" each ]) shown.presses
+            )
+        ]
+
+
+entry : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg, slot : String } -> Html msg
+entry field =
+    Html.label [ class "hs-entry" ]
+        [ Html.span [ class "hs-entry-label" ] [ Html.text field.label ]
+        , Html.input
+            [ class "hs-entry-input"
+            , id field.slot
+            , attribute "type" "text"
+            , attribute "autocomplete" "name"
+            , Html.Events.onInput field.onInput
+            , Html.Events.on "keydown"
+                (Json.Decode.field "key" Json.Decode.string
+                    |> Json.Decode.andThen
+                        (\key ->
+                            case key of
+                                "Enter" ->
+                                    Json.Decode.map field.onSubmit (Json.Decode.at [ "target", "value" ] Json.Decode.string)
+
+                                _ ->
+                                    Json.Decode.fail key
+                        )
+                )
+            ]
+            []
+        , Html.span [ class "hs-helper" ] [ Html.text field.helper ]
         ]
 
 

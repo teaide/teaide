@@ -19,4 +19,8 @@ type error =
 val path : config:string -> string
 val read : config:string -> (standing, [> `Credentials of error ]) result
 val write : config:string -> t -> (unit, [> `Credentials of error ]) result
+
+(** Removes [cloud.json]: this config folder is signed out. *)
+val forget : config:string -> (unit, [> `Credentials of error ]) result
+
 val json_of_error : error -> Yojson.Safe.t

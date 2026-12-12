@@ -2408,6 +2408,9 @@ update msg model =
         FromSocket (Received (Replied (InviteMinted _))) ->
             ( model, Cmd.none )
 
+        FromSocket (Received (Replied (CloudSignedIn _))) ->
+            ( model, Cmd.none )
+
         FromSocket (Received (Replied (TrustAsked asked))) ->
             Maybe.withDefault
                 ( if model.workspace == Packed "home" then
@@ -4948,6 +4951,9 @@ startEvent event model =
 
                     Start.Trayed fold ->
                         ( with { session | tray = fold }, Cmd.none )
+
+                    Start.Accounted fold ->
+                        ( with { session | account = fold }, Cmd.none )
             )
             (startNow model)
         )
@@ -8871,6 +8877,24 @@ problemText problem =
 
         Protocol.DeviceOnly ->
             "Only a paired phone or tablet can do this."
+
+        Protocol.CloudUnconfigured ->
+            "No TeaIDE cloud is set for this computer. Start TeaIDE with TEAIDE_CLOUD set to its address."
+
+        Protocol.CloudOneAccountOnly ->
+            "This cloud already has its one account, under another name."
+
+        Protocol.CloudSignedOut ->
+            "This computer is not signed in to TeaIDE."
+
+        Protocol.CloudUnreachable p ->
+            "The TeaIDE cloud did not answer: " ++ p.report
+
+        Protocol.CloudRefused p ->
+            "The TeaIDE cloud refused it: " ++ p.code
+
+        Protocol.CloudDeviceUnknown _ ->
+            "Your account has no such device."
 
         Protocol.PushSubscriptionRefused p ->
             "The core refused this push subscription: "

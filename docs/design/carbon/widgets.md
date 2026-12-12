@@ -78,6 +78,8 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `Rail` | UI shell side nav, rail mode | C-SHELL |
 | `Terminal` | WebTerminal pattern (React-only; composed as `ibm-products.md` says), embedded by C-IDE | C-X-WEBTERMINAL, C-IDE-5 |
 | `Composer`, `Prompt`, `Turn` | AI chat, on Carbon components until `@carbon/ai-chat` is installed | C-AI-CHAT |
+| `Sheet` | The OS layer's system sheet (`Ui.Os.widgetSheet` over Home, `Ui.Os.blocks` elsewhere); its opener is the account button in Home's top line (`Ui.Os.account`). Board L | DESIGN.md §7 Home screen |
+| `Lede`, `Section`, `Listing`, `Fact`, `Obstacle`, `Scan`, `Presses`, `EntryField` | A sheet's blocks, drawn by `Ui.Os` (`lede`, `section`, `listing`, `fact`, `obstacle`, `scan`, `presses`, `entry`) in `home.css`: running text, a titled block, rows between hairlines with an inline confirm, an icon and its fact, a warning notice, a QR beside its code, a button row, a text input with its helper. Board L | DESIGN.md §7 Home screen, C-NOTIF, C-BTN, C-INPUT |
 
 ## No Carbon component or pattern
 

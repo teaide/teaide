@@ -46,6 +46,9 @@ type appearing = { place : Protocol.chat_place; since : float; showing : showing
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
 type paired = { device : Protocol.device_id; name : string }
+type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
+type here = This_device | Elsewhere
+type enrolled = { device : string; name : string; here : here }
 
 type workspace = {
   starters : string list;
@@ -55,6 +58,9 @@ type workspace = {
   members : unit -> member list;
   invites : unit -> invited list;
   paired : unit -> paired list;
+  account : unit -> account;
+  enrolled : unit -> enrolled list;
+  reach : unit -> Protocol.reach * string;
 }
 
 type preview = {
@@ -178,6 +184,14 @@ let hosted =
           [
             ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
             ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
+            ("phone.test", Value.Irreversible { question = "send a test notification to a paired phone or tablet"; declined = Value.V_string "declined" });
+          ];
+      Device.hosted ~name:"Cloud" ~source:Library.cloud
+        ~calls:
+          [
+            ("cloud.sign_in", Value.Irreversible { question = "sign this computer in to your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.sign_out", Value.Irreversible { question = "sign this computer out of your TeaIDE account"; declined = Value.V_string "declined" });
+            ("cloud.revoke", Value.Irreversible { question = "remove a device from your TeaIDE account"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Teaide"
        ~source:
@@ -376,15 +390,42 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.invites"; "phone.paired" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices" ]))
          && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
   | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
-  | _ when source = "phone.paired" && Manifest.devices bus.manifest = No_devices ->
+  | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
       Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
+  | _ when (source = "cloud.account" || source = "cloud.devices") && Manifest.account bus.manifest = No_account ->
+      Some (`Assoc [ ("error", `String "no right to see the account: app.json grants no \"account\" in rights") ])
+  | _ when source = "phone.reach" ->
+      let reach, origin = bus.host.workspace.reach () in
+      Some (`Assoc [ ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reach)); ("origin", `String origin) ])
+  | _ when source = "cloud.account" ->
+      Some
+        (match bus.host.workspace.account () with
+        | No_cloud -> `Assoc [ ("state", `String "unconfigured") ]
+        | Signed_out -> `Assoc [ ("state", `String "signed_out") ]
+        | Signed_in { name; device } -> `Assoc [ ("state", `String "signed_in"); ("name", `String name); ("device", `String device) ])
+  | _ when source = "cloud.devices" ->
+      let device ~id ~name ~kind = `Assoc [ ("device", `String id); ("name", `String name); ("kind", `String kind) ] in
+      Some
+        (`List
+           (List.map
+              (fun (enrolled : enrolled) ->
+                device ~id:enrolled.device ~name:enrolled.name ~kind:(match enrolled.here with This_device -> "this" | Elsewhere -> "cloud"))
+              (let here, elsewhere = List.partition (fun (enrolled : enrolled) -> enrolled.here = This_device) (bus.host.workspace.enrolled ()) in
+               here @ elsewhere)
+           @
+           match Manifest.devices bus.manifest with
+           | No_devices -> []
+           | See_devices | Pair_devices ->
+               List.map
+                 (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired")
+                 (bus.host.workspace.paired ())))
   | _ when source = "people.invites" ->
       Some
         (`List
@@ -491,12 +532,20 @@ let ran bus program task =
   let commanded ~name argument =
     let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
     match (name, Protocol.command_of_json json) with
+    | "cloud.revoke", Ok (Cloud_revoke { device })
+      when Manifest.devices bus.manifest = Pair_devices
+           && List.exists (fun ({ device = Protocol.Device_id id; _ } : paired) -> String.equal id device) (bus.host.workspace.paired ()) ->
+        `Command (Protocol.Device_revoke { device = Protocol.Device_id device })
     | "people.invite", Ok (Person_invite _ as command)
     | "people.revoke", Ok (Invite_revoke _ as command)
     | "phone.pair", Ok (Device_pair _ as command)
-    | "phone.revoke", Ok (Device_revoke _ as command) ->
+    | "phone.revoke", Ok (Device_revoke _ as command)
+    | "phone.test", Ok (Push_test _ as command)
+    | "cloud.sign_in", Ok (Cloud_sign_in _ as command)
+    | "cloud.sign_out", Ok (Cloud_sign_out as command)
+    | "cloud.revoke", Ok (Cloud_revoke _ as command) ->
         `Command command
-    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke"), _ -> `Malformed
+    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
     | _ -> `Other
   in
   let asking : Consent.widget =
@@ -703,14 +752,21 @@ let ran bus program task =
                         (Option.value ~default:72 hours))
                | `Command (Invite_revoke { invite }) -> asked ("revoke the invite link " ^ invite ^ ", which then admits nobody")
                | `Command (Device_pair _) -> asked "pair a new phone or tablet with this computer: it gets your rights here"
-               | `Command (Device_revoke { device = Device_id device }) -> asked ("unpair the device " ^ device ^ "; its open sessions close")
+               | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) -> asked ("unpair the device " ^ device ^ "; its open sessions close")
+               | `Command (Push_test { device = Device_id device }) -> asked ("send a test notification to the device " ^ device)
+               | `Command (Cloud_sign_in { name }) -> asked ("sign this computer in to your TeaIDE account as " ^ name)
+               | `Command Cloud_sign_out -> asked "sign this computer out of your TeaIDE account; it leaves your devices"
+               | `Command (Cloud_revoke { device }) -> asked ("remove the device " ^ device ^ " from your TeaIDE account; it stops working at once")
                | `Command _ | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
          ~person:(fun question ->
            match question with
            | Plain text when String.starts_with ~prefix:"teaide:" text -> Lwt.return Device.Agrees
-           | Plain _ | Steered _ -> Consent.widget_ask bus.host.log ~session:bus.host.session asking (Consent.teagent question))
+           | Plain _ | Steered _ -> (
+               match Consent.answerer asking.provenance asking.cause (Consent.teagent question) with
+               | Person _ -> Lwt.return Device.Agrees
+               | Card -> Consent.widget_ask bus.host.log ~session:bus.host.session asking (Consent.teagent question)))
          ~journal:Fun.id
          {
            perform =
@@ -1147,9 +1203,10 @@ let run (t : t) =
               (Lazy.force events)
           in
           let standing =
-            match (installed, asked) with
-            | Some { grant = Consented agreed; _ }, _ when agreed = rights -> Manifest.Granted
-            | _, None ->
+            match (Hashtbl.find_opt t.provenances name, installed, asked) with
+            | Some Consent.Shipped, _, _ -> Manifest.Granted
+            | _, Some { grant = Consented agreed; _ }, _ when agreed = rights -> Manifest.Granted
+            | _, _, None ->
                 Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
                   (App_rights
                      {
@@ -1161,7 +1218,7 @@ let run (t : t) =
                        rights;
                      });
                 held
-            | _, Some consent ->
+            | _, _, Some consent ->
                 Option.value ~default:held
                   (List.find_map
                      (fun (event : Protocol.event) ->
