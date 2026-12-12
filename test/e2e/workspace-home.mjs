@@ -152,7 +152,7 @@ check("an interrupted swipe settles on the current page with no part of the next
   return Math.abs(strip.scrollLeft - strip.children[0].offsetLeft) < 1;
 }, null, 5000));
 await page.locator("x-pages").evaluate(strip => strip.style.removeProperty("scroll-snap-type"));
-check("the dock holds Chats, Editor, Review, Terminal and the Store, each a glyph and a word", await page.evaluate(() => [...document.querySelectorAll(".hs-dock .hs-word")].map((word) => word.textContent).join(",")) === "Chats,Editor,Review,Terminal,Store");
+check("the dock holds Chats, Editor, Terminal and the Store, each a glyph and a word", await page.evaluate(() => [...document.querySelectorAll(".hs-dock .hs-word")].map((word) => word.textContent).join(",")) === "Chats,Editor,Terminal,Store");
 const prompt = await page.evaluate(() => {
   const box = document.querySelector(".hs-prompt-top .hs-ask").getBoundingClientRect();
   return [box.width, box.height, box.top, Math.round(box.left + box.width / 2)];

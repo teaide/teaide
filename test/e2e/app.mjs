@@ -110,7 +110,7 @@ page.on("pageerror", (error) => errors.push(String(error)));
 const settled = (fn, arg, timeout = 15000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
 await page.goto(printed.url);
 check("the start screen draws the prompt", await settled(() => !!document.querySelector("#start-prompt") && document.activeElement?.id === "start-prompt", null, 60000));
-check("the packaged launcher draws Home and its five dock icons", await page.evaluate(() => [...document.querySelectorAll(".hs-launcher .hs-dock [data-dock]")].filter(icon => icon.checkVisibility()).map(icon => icon.getAttribute("aria-label")).join() === "Chats,Editor,Review,Terminal,Store" && !document.querySelector("#layout-menu, .wb-status, #rail")));
+check("the packaged launcher draws Home and its four dock icons", await page.evaluate(() => [...document.querySelectorAll(".hs-launcher .hs-dock [data-dock]")].filter(icon => icon.checkVisibility()).map(icon => icon.getAttribute("aria-label")).join() === "Chats,Editor,Terminal,Store" && !document.querySelector("#layout-menu, .wb-status, #rail")));
 check(`its footer says TeaIDE ${version}`, await settled((expected) => document.querySelector(".sp-foot-version")?.textContent === expected, `TeaIDE ${version}`), await page.evaluate(() => document.querySelector(".sp-foot")?.textContent ?? ""));
 await page.keyboard.type(`${work}/`);
 await settled(() => [...document.querySelectorAll(".sp-option .sp-option-title")].some((node) => node.textContent === "taxonomy"));

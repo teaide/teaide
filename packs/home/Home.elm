@@ -317,7 +317,7 @@ desktop context model =
             List.map (\goal -> widget (AgentPin goal.id) Wide) (List.filter (\goal -> String.isEmpty goal.ended) model.goals)
 
         home =
-            { dock = [ ViewPin "threads", ViewPin "explorer", ViewPin "agents", ViewPin "terminal", DocumentPin Store ]
+            { dock = [ ViewPin "threads", ViewPin "explorer", ViewPin "terminal", DocumentPin Store ]
             , pages = Desktop.paged (agents ++ widget (ViewPin "tests") Small :: widget (ViewPin "git") Small :: hosted)
             }
 
