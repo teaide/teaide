@@ -109,6 +109,7 @@ let defaults =
     models = [ "claude-opus-5-5"; "claude-sonnet"; "claude-haiku" ];
     patience = Watch.Patience.default;
     tuning = Tuning.stock;
+    edits = Autonomous;
   }
 
 let setting =

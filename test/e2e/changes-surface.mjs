@@ -1,7 +1,8 @@
 // The editor surface beside a chat (board H4, docs/design/mockups/Editor.dc.html): an agent's replayed edit to a
 // sqlgg-like repository; Edited X opens X's diff beside the live chat, Read X opens X, Changed N files opens Changes,
 // j k walk hunks, ← → walk files, ⌘D flips File | Diff, a line opens the file there, Esc walks back to the chat,
-// Back to chat stays through every hop, Files and Search work, and files are accepted or discarded one by one.
+// Back to chat stays through every hop, Files and Search work, and files are accepted or discarded one by one. Edits
+// are autonomous: they are in the checkout before any click, the turn ends without Accept, and Discard puts a file back.
 // Pass a folder as the second argument for screenshots at 1440 and 390.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -94,6 +95,17 @@ try {
   await summary.waitFor({ timeout: 60000 });
   assert.match(await summary.innerText(), /^Changed 3 files · \+\d+ −\d+/);
   console.log("The agent's edit shows one Edited line per file and the turn ends with Changed 3 files.");
+
+  const onDisk = (path) => readFileSync(join(repo, path), "utf8");
+  for (const [path, text] of Object.entries(written)) assert.equal(onDisk(path), text);
+  await page.locator(".ch-composer [data-stop]").waitFor({ state: "detached", timeout: 60000 });
+  const landed = (path) => {
+    const branch = git("for-each-ref", "--format=%(refname:short)", "refs/heads/teaide/").split("\n").find((name) => /^teaide\/g\d+$/.test(name));
+    try { return branch ? git("show", branch + ":" + path) : ""; } catch { return ""; }
+  };
+  for (let tries = 0; tries < 100 && !landed("lib/syntax.ml").includes("Schema.compound"); tries += 1) await page.waitForTimeout(100);
+  assert.ok(landed("lib/syntax.ml").includes("Schema.compound"));
+  console.log("The three edits are in the checkout before any click, and the turn finishes without Accept.");
 
   const surface = page.locator(".ed");
   const back = page.getByRole("button", { name: "Back to chat", exact: true });
@@ -204,6 +216,7 @@ try {
   await row("test/cte.sql").hover();
   await row("test/cte.sql").locator('[data-rule="discard"]').click();
   await row("test/cte.sql").waitFor({ state: "detached" });
+  assert.equal(onDisk("test/cte.sql"), board.files["test/cte.sql"] + "\n");
   await row("lib/schema.ml").hover();
   await row("lib/schema.ml").locator('[data-rule="accept"]').click();
   await page.locator(".ed-group").filter({ hasText: "Accepted · 1" }).waitFor();
@@ -220,15 +233,10 @@ try {
   }
   await page.locator('[data-rule-all="accept"]').first().click();
   await page.locator(".ed-review").filter({ hasText: "Nothing left to decide" }).first().waitFor();
-  const landed = (path) => {
-    const branch = git("for-each-ref", "--format=%(refname:short)", "refs/heads/teaide/").split("\n").find((name) => /^teaide\/g\d+$/.test(name));
-    try { return branch ? git("show", branch + ":" + path) : ""; } catch { return ""; }
-  };
-  for (let tries = 0; tries < 100 && !landed("lib/syntax.ml").includes("Schema.compound"); tries += 1) await page.waitForTimeout(100);
-  assert.ok(landed("lib/syntax.ml").includes("Schema.compound"));
-  assert.ok(landed("lib/schema.ml").includes("let compound"));
-  assert.equal(landed("test/cte.sql"), board.files["test/cte.sql"] + "\n");
-  console.log("Changes accepts one file and discards another; Accept all settles the rest, and only the accepted files land on the goal's branch.");
+  assert.equal(onDisk("lib/syntax.ml"), written["lib/syntax.ml"]);
+  assert.equal(onDisk("lib/schema.ml"), written["lib/schema.ml"]);
+  assert.equal(onDisk("test/cte.sql"), board.files["test/cte.sql"] + "\n");
+  console.log("Changes accepts one file and discards another, which goes back on disk; Accept all keeps the rest as written.");
 
 } catch (error) {
   if (page) await shot(page, "failed-1440.png");

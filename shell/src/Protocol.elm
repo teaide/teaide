@@ -456,6 +456,16 @@ chatChangesDecoder =
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "files" (Decode.list chatChangeDecoder))
 
+type alias AppliedFile =
+    { file : String, status : ChangeStatus }
+
+appliedFileDecoder : Decode.Decoder AppliedFile
+appliedFileDecoder =
+    Decode.map2
+        (\file status ->  { file = file, status = status })
+        (Decode.field "file" Decode.string)
+        (Decode.field "status" changeStatusDecoder)
+
 type alias ChatUpload =
     { name : String, media : String, data : String }
 
@@ -3336,6 +3346,8 @@ type Problem
     | DiffOutdated { diff : DiffId, path : String }
     | DiffFileUnknown { diff : DiffId, file : String }
     | DiffFileDecided { diff : DiffId, file : String }
+    | DiffOnDisk { diff : DiffId }
+    | DiscardOutdated { diff : DiffId, path : String }
     | DecisionNotFound { decision : DecisionId }
     | DecisionSettled { decision : DecisionId }
     | PathOutside { path : String }
@@ -3509,6 +3521,17 @@ problemDecoder =
                             (\diff file -> DiffFileDecided { diff = diff, file = file })
                             (Decode.field "diff" (Decode.map DiffId Decode.string))
                             (Decode.field "file" Decode.string)
+
+                    "diff_on_disk" ->
+                        Decode.map
+                            (\diff -> DiffOnDisk { diff = diff })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+
+                    "discard_outdated" ->
+                        Decode.map2
+                            (\diff path -> DiscardOutdated { diff = diff, path = path })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            (Decode.field "path" Decode.string)
 
                     "decision_not_found" ->
                         Decode.map
@@ -6162,6 +6185,7 @@ type Body
     | DiffReturned { diff : DiffId, note : String }
     | DiffRejected { diff : DiffId }
     | DiffFileRuled { diff : DiffId, file : String, ruling : FileRuling }
+    | DiffApplied { diff : DiffId, checkout : String, files : List AppliedFile }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String, path : Maybe String, config : Maybe String }
@@ -6492,6 +6516,12 @@ bodyDecoder kind =
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
                 (Decode.field "file" Decode.string)
                 (Decode.field "ruling" fileRulingDecoder)
+        "diff.applied" ->
+            Decode.map3
+                (\diff checkout files -> DiffApplied { diff = diff, checkout = checkout, files = files })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                (Decode.field "checkout" Decode.string)
+                (Decode.field "files" (Decode.list appliedFileDecoder))
         "decision.asked" ->
             Decode.map5
                 (\decision agent question options elsewhere -> DecisionAsked { decision = decision, agent = agent, question = question, options = options, elsewhere = elsewhere })

@@ -25,6 +25,7 @@ let kinds : Protocol.notice_kind list =
 
 let feed events =
   let asked = List.filter_map (fun (event : Protocol.event) -> match event.body with Question_asked { question; text; _ } -> Some (question, text) | _ -> None) events in
+  let written = List.filter_map (fun (event : Protocol.event) -> match event.body with Diff_applied { diff; _ } -> Some diff | _ -> None) events in
   let planners =
     List.filter_map (fun (event : Protocol.event) -> match event.body with Agent_spawned { agent; parent = None; _ } -> Some agent | _ -> None) events
   in
@@ -38,7 +39,7 @@ let feed events =
               (match event.body with
               | Decision_asked { decision; agent; question; _ } -> Some (Asked { decision; agent; question })
               | Consent_asked { consent; asker; call; said; _ } -> Some (Consent { consent; asker; call; said })
-              | Diff_staged { diff; author = By_agent agent; claim; _ } -> Some (Staged { diff; agent; claim })
+              | Diff_staged { diff; author = By_agent agent; claim; _ } when not (List.mem diff written) -> Some (Staged { diff; agent; claim })
               | Merge_conflicted { diff; goal; files } -> Some (Clashed { diff; goal; files })
               | Agent_finished { agent; summary } when not (List.mem agent planners) -> Some (Finished { agent; summary })
               | Agent_failed { agent; reason } -> Some (Broke { agent; fault = `Reason reason })

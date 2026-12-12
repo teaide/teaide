@@ -10,9 +10,13 @@ type model = Project_model | Named of string
     [integration.*]. *)
 type autonomy = { commands : string list; tools : string list }
 
+(** Where an agent's edits go: straight into the chat's checkout, or staged until the person accepts them. *)
+type edits = Autonomous | Ask_before_changes
+
 type t = { model : model; budget : int; autonomy : autonomy; place : Protocol.workspace_place; skipped : string list; models : string list;  (** The models the person named, most capable first. *)
   patience : Watch.Patience.t;  (** How long an agent may stay quiet before it counts as not responding. *)
   tuning : Tuning.t;  (** The knobs an evaluation turns: the planner's guidance, routing words, the maker's effort, caps, models per step. *)
+  edits : edits;  (** From ["edits"]: ["autonomous"] (the default) or ["ask_before_changes"]. *)
 }
 
 (** What a change adds to what runs without asking, if anything. *)

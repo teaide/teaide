@@ -86,6 +86,9 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
         | Protocol.Diff_rejected settled when settled.diff = diff -> `Settles
         | _ -> `Other)
   in
+  let written diff =
+    List.find_map (fun (event : Protocol.event) -> match event.body with Diff_applied { diff = applied; checkout; _ } when applied = diff -> Some checkout | _ -> None) (Log.since t.log 0)
+  in
   let diff_closed diff = function
     | Settled -> problem (Diff_settled { diff })
     | Missing -> problem (Diff_not_found { diff })
@@ -177,36 +180,55 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
       match diff_state diff with
       | Closed closed -> diff_closed diff closed
       | Open (author, hunks) -> (
-          match
-            Staging.Verdicts.rule ~file ruling
-              (Option.value ~default:(Staging.Verdicts.staged hunks) (Staging.Verdicts.of_events diff (Log.since t.log 0)))
-          with
+          let verdicts diff hunks = Option.value ~default:(Staging.Verdicts.staged hunks) (Staging.Verdicts.of_events diff (Log.since t.log 0)) in
+          let settled diff author hunks ruled =
+            let outcome = Staging.Verdicts.outcome ruled in
+            match
+              Option.bind
+                (match (author, outcome) with Protocol.By_person, Staging.Verdicts.Accepted { discarded } -> Some (kept discarded hunks) | _ -> None)
+                outdated
+            with
+            | Some path -> problem (Diff_outdated { diff; path })
+            | None ->
+                Lwt.bind
+                  (append (Diff_file_ruled { diff; file; ruling }))
+                  (fun () ->
+                    match outcome with
+                    | Pending -> Lwt.return_unit
+                    | Rejected -> append (Diff_rejected { diff })
+                    | Accepted { discarded } -> accepted diff author hunks discarded)
+          in
+          match Staging.Landed.ruled diff ~file ruling (Staging.Landed.of_events (Log.since t.log 0)) with
+          | Error `Not_applied -> (
+              match Staging.Verdicts.rule ~file ruling (verdicts diff hunks) with
+              | Error `Unknown -> problem (Diff_file_unknown { diff; file })
+              | Error `Decided -> problem (Diff_file_decided { diff; file })
+              | Ok ruled -> settled diff author hunks ruled)
           | Error `Unknown -> problem (Diff_file_unknown { diff; file })
           | Error `Decided -> problem (Diff_file_decided { diff; file })
-          | Ok ruled -> (
-              let outcome = Staging.Verdicts.outcome ruled in
-              match
-                Option.bind
-                  (match (author, outcome) with Protocol.By_person, Staging.Verdicts.Accepted { discarded } -> Some (kept discarded hunks) | _ -> None)
-                  outdated
-              with
-              | Some path -> problem (Diff_outdated { diff; path })
-              | None ->
-                  Lwt.bind
-                    (append (Diff_file_ruled { diff; file; ruling }))
-                    (fun () ->
-                      match outcome with
-                      | Pending -> Lwt.return_unit
-                      | Rejected -> append (Diff_rejected { diff })
-                      | Accepted { discarded } -> accepted diff author hunks discarded))))
+          | Error `Kept_later -> problem (Discard_outdated { diff; path = file })
+          | Ok step ->
+              Lwt.bind (Staging.Landed.carried step) (function
+                | Error `Moved -> problem (Discard_outdated { diff; path = file })
+                | Ok () ->
+                    Lwt_list.iter_s
+                      (fun diff ->
+                        match diff_state diff with
+                        | Closed _ -> Lwt.return_unit
+                        | Open (author, hunks) ->
+                            Result.fold ~ok:(settled diff author hunks) ~error:(fun (`Unknown | `Decided) -> Lwt.return_unit)
+                              (Staging.Verdicts.rule ~file ruling (verdicts diff hunks)))
+                      (match step with Kept -> [ diff ] | Restored { diffs; _ } -> diffs))))
   | Diff_return { diff; note } -> (
-      match diff_state diff with
-      | Open _ -> append (Diff_returned { diff; note })
-      | Closed closed -> diff_closed diff closed)
+      match (diff_state diff, written diff) with
+      | Open _, Some _ -> problem (Diff_on_disk { diff })
+      | Open _, None -> append (Diff_returned { diff; note })
+      | Closed closed, _ -> diff_closed diff closed)
   | Diff_reject { diff } -> (
-      match diff_state diff with
-      | Open _ -> append (Diff_rejected { diff })
-      | Closed closed -> diff_closed diff closed)
+      match (diff_state diff, written diff) with
+      | Open _, Some _ -> problem (Diff_on_disk { diff })
+      | Open _, None -> append (Diff_rejected { diff })
+      | Closed closed, _ -> diff_closed diff closed)
   | Decision_answer { decision; choice } -> (
       match
         pending

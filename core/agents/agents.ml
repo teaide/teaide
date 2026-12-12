@@ -739,7 +739,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   @@ fun _ ->
   let apis = usable t run.settings in
   let steer = { goal = run.goal; channels = Kernel.Channels.make (); unread = ref 0 } in
-  let fault = ref None and step = ref None and span = ref None and staged = ref None in
+  let fault = ref None and step = ref None and span = ref None and staged = ref None and landing = ref `Asked in
   let tuning =
       (match cue with
       | Model.Planning _ -> run.settings.tuning.steps.planner
@@ -1264,6 +1264,12 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
       approve =
         (fun changes ->
           woken ();
+          match (configured t run.goal).edits with
+          | Autonomous ->
+              landing := `Written;
+              Lwt.return Driver.Apply
+          | Ask_before_changes ->
+          landing := `Asked;
           let diff = Protocol.Diff_id (fresh t "d") in
           staged := Some diff;
           awaited
@@ -1304,13 +1310,36 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
         (fun changes ->
           let open Lwt_result.Syntax in
           let* () =
-            Tools.commit workspace
-              (Option.fold ~none:changes
-                 ~some:(fun diff ->
-                   match Option.map Staging.Verdicts.outcome (Staging.Verdicts.of_events diff (Log.since t.log 0)) with
-                   | Some (Accepted { discarded }) -> List.filter (fun (change : Tools.change) -> not (List.mem (change.path :> string) discarded)) changes
-                   | Some (Pending | Rejected) | None -> changes)
-                 !staged)
+            match !landing with
+            | `Asked ->
+                Tools.commit workspace
+                  (Option.fold ~none:changes
+                     ~some:(fun diff ->
+                       match Option.map Staging.Verdicts.outcome (Staging.Verdicts.of_events diff (Log.since t.log 0)) with
+                       | Some (Accepted { discarded }) -> List.filter (fun (change : Tools.change) -> not (List.mem (change.path :> string) discarded)) changes
+                       | Some (Pending | Rejected) | None -> changes)
+                     !staged)
+            | `Written ->
+                let diff = Protocol.Diff_id (fresh t "d") in
+                staged := Some diff;
+                Lwt.bind (Staging.Landed.written ~checkout:run.root changes) (function
+                  | Error reason -> Lwt.return_error (`Tools (Tools.Conflict (reason ^ "; nothing was written")))
+                  | Ok taken ->
+                      let staging = Staging.of_changes taken in
+                      (match taken with
+                      | [] -> ()
+                      | _ :: _ ->
+                          append t
+                            (Diff_staged
+                               {
+                                 diff;
+                                 author = By_agent agent;
+                                 claim = Option.value ~default:task !step;
+                                 hunks = staging.hunks;
+                                 unshown = (match staging.unshown with [] -> None | unshown -> Some unshown);
+                               });
+                          append t (Diff_applied { diff; checkout = run.root; files = Staging.Landed.files taken }));
+                      Tools.commit workspace changes)
           in
           let failed = function
             | `Worktree error -> `Tools (Tools.Conflict (Worktree.report error))

@@ -296,6 +296,7 @@ let fold events =
           authors = (key, agent) :: folded.authors;
           staged = folded.staged @ [ { diff = key; author = agent; claim; hunks; verdict = Pending } ];
         }
+    | Diff_applied { diff = Diff_id key; _ } -> settled key
     | Diff_accepted { diff = Diff_id key } -> { (settled key) with staged = judged key Accepted }
     | Diff_returned { diff = Diff_id key; note } -> { (settled key) with staged = judged key (Returned note) }
     | Diff_rejected { diff = Diff_id key } -> { (settled key) with staged = judged key Rejected }

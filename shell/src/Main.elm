@@ -8566,6 +8566,12 @@ problemText problem =
         Protocol.DiffFileDecided p ->
             p.file ++ " is already accepted or discarded."
 
+        Protocol.DiffOnDisk _ ->
+            "This change is already in your files: discard its files in Changes."
+
+        Protocol.DiscardOutdated p ->
+            p.path ++ " changed after the agent's edit, so it was not put back."
+
         Protocol.DecisionNotFound _ ->
             "There is no such question in the log."
 
