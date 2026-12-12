@@ -94,12 +94,11 @@ let run ~config = function
                 (Cloud_wire.Name.to_string forwarding.peer.device.name) forwarding.port;
               fst (Lwt.wait ()))
 
-let serve ~config ~origin =
-  match (Cloud.Credentials.read ~config, Cloud_wire.Origin.of_string origin) with
-  | Ok Signed_out, _ -> ()
-  | Error (`Credentials failure), _ -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))
-  | Ok (Signed_in _), None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http; the cloud link stays off")
-  | Ok (Signed_in credentials), Some core -> ignore (Cloud.Link.start credentials (Serving { core }) ~say:said)
+let serve account ~config ~origin =
+  Result.iter_error (fun (`Credentials failure) -> said ("cloud: " ^ Yojson.Safe.to_string (Cloud.Credentials.json_of_error failure))) (Cloud.Credentials.read ~config);
+  match Cloud_wire.Origin.of_string origin with
+  | Some core -> Cloud.Account.serve account ~core ~say:said
+  | None -> said ("cloud: this core's origin " ^ origin ^ " is not plain http; the cloud link stays off")
 
 let served account =
   let clouded = function

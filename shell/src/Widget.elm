@@ -631,6 +631,8 @@ type Widget msg
     | Native (Html msg)
       -- A widget drawn as a system sheet: what opens it in Home's top line, its heading and its blocks.
     | Sheet { opener : Opener, heading : String, body : List (Widget msg) }
+      -- A widget drawn as a system sheet that asks: its opener, question, blocks, answers and what closing it sends.
+    | AskingSheet { opener : Opener, heading : String, body : List (Widget msg), answers : List (Ui.Os.Press msg), dismiss : msg }
     | IconButton { icon : Icon, label : String, run : Maybe msg }
     | ActButton { label : String, run : Maybe msg }
     | PaneBar (List (Widget msg))
@@ -2453,6 +2455,9 @@ view widget =
         Sheet shown ->
             Ui.Os.blocks shown.heading (List.map view shown.body)
 
+        AskingSheet shown ->
+            Ui.Os.blocks shown.heading (List.map view shown.body ++ [ Ui.Os.presses shown.answers ])
+
         EvidenceCard card ->
             Html.node "section"
                 [ class "w-evidence", attribute "aria-label" card.title ]
@@ -2953,11 +2958,14 @@ type Depth
     | Whole
 
 
-sheetOf : Widget msg -> Maybe { opener : Opener, heading : String, body : List (Widget msg) }
+sheetOf : Widget msg -> Maybe { opener : Opener, heading : String, body : List (Widget msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } }
 sheetOf widget =
     case opened (Levels 2) widget of
         Sheet found ->
-            Just found
+            Just { opener = found.opener, heading = found.heading, body = found.body, asks = Nothing }
+
+        AskingSheet found ->
+            Just { opener = found.opener, heading = found.heading, body = found.body, asks = Just { answers = found.answers, dismiss = found.dismiss } }
 
         _ ->
             Nothing
@@ -3128,7 +3136,19 @@ decoded depth wiring path =
                     )
 
         weightOf =
-            nullary [ ( "Leading", Ui.Os.Lead ), ( "Bordered", Ui.Os.Outlined ), ( "Quiet", Ui.Os.Light ), ( "Risky", Ui.Os.Risky ), ( "Destroying", Ui.Os.Destroys ) ]
+            nullary [ ( "Leading", Ui.Os.Lead ), ( "Plain", Ui.Os.Plain ), ( "Bordered", Ui.Os.Outlined ), ( "Quiet", Ui.Os.Light ), ( "Risky", Ui.Os.Risky ), ( "Destroying", Ui.Os.Destroys ) ]
+
+        openerOf =
+            at 0 Decode.string
+                |> Decode.andThen
+                    (\tag ->
+                        case tag of
+                            "OpenedByFace" ->
+                                Decode.map OpenedByFace (at 1 Decode.string)
+
+                            _ ->
+                                Decode.map OpenedByWords (at 1 Decode.string)
+                    )
 
         pressesAt steps =
             indexed (\index -> Decode.map2 (\label weight -> { label = label, weight = weight, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label") (Decode.field "weight" weightOf))
@@ -3609,21 +3629,36 @@ decoded depth wiring path =
                     "Sheet" ->
                         at 1
                             (Decode.map3 (\opener heading body -> Sheet { opener = opener, heading = heading, body = body })
-                                (Decode.field "opener"
+                                (Decode.field "opener" openerOf)
+                                (text "heading")
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                            )
+
+                    "Asking" ->
+                        at 1
+                            (Decode.map4 (\opener heading body answers -> AskingSheet { opener = opener, heading = heading, body = body, answers = answers, dismiss = pressed [ int 1, key "dismiss" ] })
+                                (Decode.field "opener" openerOf)
+                                (text "heading")
+                                (Decode.field "body" (children [ int 1, key "body" ]))
+                                (Decode.field "answers" (pressesAt [ int 1, key "answers" ]))
+                            )
+
+                    "Paragraph" ->
+                        Decode.map (\phrases -> Native (Ui.Os.paragraph phrases))
+                            (at 1
+                                (Decode.list
                                     (at 0 Decode.string
                                         |> Decode.andThen
                                             (\tag ->
                                                 case tag of
-                                                    "OpenedByFace" ->
-                                                        Decode.map OpenedByFace (at 1 Decode.string)
+                                                    "Mono" ->
+                                                        Decode.map Ui.Os.Mono (at 1 Decode.string)
 
                                                     _ ->
-                                                        Decode.map OpenedByWords (at 1 Decode.string)
+                                                        Decode.map Ui.Os.Prose (at 1 Decode.string)
                                             )
                                     )
                                 )
-                                (text "heading")
-                                (Decode.field "body" (children [ int 1, key "body" ]))
                             )
 
                     "Lede" ->
@@ -3652,16 +3687,19 @@ decoded depth wiring path =
                                                         at 1
                                                             (Decode.map4 (\leader title detail presses -> Ui.Os.Lined { leader = leader, title = title, detail = detail, presses = presses })
                                                                 (Decode.field "lead"
-                                                                    (at 0 Decode.string
-                                                                        |> Decode.andThen
-                                                                            (\lead ->
-                                                                                case lead of
-                                                                                    "LeadFace" ->
-                                                                                        Decode.map Ui.Os.Faced (at 1 Decode.string)
+                                                                    (Decode.oneOf
+                                                                        [ nullary [ ( "LeadNone", Ui.Os.Unled ) ]
+                                                                        , at 0 Decode.string
+                                                                            |> Decode.andThen
+                                                                                (\lead ->
+                                                                                    case lead of
+                                                                                        "LeadFace" ->
+                                                                                            Decode.map Ui.Os.Faced (at 1 Decode.string)
 
-                                                                                    _ ->
-                                                                                        Decode.map (Ui.Os.Glyphed << iconName) (at 1 iconOf)
-                                                                            )
+                                                                                        _ ->
+                                                                                            Decode.map (Ui.Os.Glyphed << iconName) (at 1 iconOf)
+                                                                                )
+                                                                        ]
                                                                     )
                                                                 )
                                                                 (text "title")
@@ -3675,8 +3713,8 @@ decoded depth wiring path =
 
                     "Fact" ->
                         at 1
-                            (Decode.map5
-                                (\shape tone title detail cautions ->
+                            (Decode.map6
+                                (\shape tone title detail cautions presses ->
                                     Native
                                         (Ui.Os.fact
                                             { glyph = iconName shape
@@ -3690,6 +3728,7 @@ decoded depth wiring path =
                                             , title = title
                                             , detail = detail
                                             , cautions = cautions
+                                            , presses = presses
                                             }
                                         )
                                 )
@@ -3698,6 +3737,7 @@ decoded depth wiring path =
                                 (text "title")
                                 (text "detail")
                                 (strings "cautions")
+                                (Decode.field "presses" (pressesAt [ int 1, key "presses" ]))
                             )
 
                     "Obstacle" ->

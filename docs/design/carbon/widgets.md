@@ -80,6 +80,7 @@ IBM Products pieces are named with their tag when `@carbon/web-components` 2.66 
 | `Composer`, `Prompt`, `Turn` | AI chat, on Carbon components until `@carbon/ai-chat` is installed | C-AI-CHAT |
 | `Sheet` | The OS layer's system sheet (`Ui.Os.widgetSheet` over Home, `Ui.Os.blocks` elsewhere); its opener is the account button in Home's top line (`Ui.Os.account`). Board L | DESIGN.md §7 Home screen |
 | `Lede`, `Section`, `Listing`, `Fact`, `Obstacle`, `Scan`, `Presses`, `EntryField` | A sheet's blocks, drawn by `Ui.Os` (`lede`, `section`, `listing`, `fact`, `obstacle`, `scan`, `presses`, `entry`) in `home.css`: running text, a titled block, rows between hairlines with an inline confirm, an icon and its fact, a warning notice, a QR beside its code, a button row, a text input with its helper. Board L | DESIGN.md §7 Home screen, C-NOTIF, C-BTN, C-INPUT |
+| `Paragraph` (`Prose`, `Mono`), `Asking`, `Fact`'s presses, `LeadNone` | Running text with mono addresses in it (`Ui.Os.paragraph`); a system sheet that asks before the widget acts (`Ui.Os.sheet` with the label "Needs you · system", its answers as whole-width presses), above the widget's own sheet; a fact's own presses on its right (Change, Done); a row with no leading icon. Board L, Wi-Fi states | DESIGN.md §7 Home screen, C-BTN, C-NOTIF |
 
 ## No Carbon component or pattern
 

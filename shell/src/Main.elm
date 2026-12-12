@@ -448,6 +448,13 @@ type alias Toast =
     { number : Int, severity : Severity, text : String }
 
 
+{-| Whether a paired phone was asked on Home to turn notifications on: not yet, or it answered.
+-}
+type PushAsked
+    = PushUnasked
+    | PushPutOff
+
+
 type alias Model =
     { board : Board
     , draft : String
@@ -465,6 +472,7 @@ type alias Model =
     , toasts : List Toast
     , told : Int
     , hushed : List String
+    , pushAsked : PushAsked
     , asides : List Aside
     , revealed : List WidgetId
     , pins : Pin.Pins
@@ -651,6 +659,7 @@ type Msg
     | Revoke Protocol.DeviceId
     | TestPush Protocol.DeviceId
     | PushOn
+    | PushLater
     | PushOff
     | TestHere
     | Unpair
@@ -1122,6 +1131,7 @@ main =
                   , told = 0
                   , revealed = []
                   , hushed = []
+                  , pushAsked = PushUnasked
                   , asides = []
                   , pins = Pin.empty
                   , code =
@@ -2016,6 +2026,9 @@ update msg model =
                             (case reply.problem of
                                 Protocol.ModelNotConfigured unconfigured ->
                                     Chats.Unconfigured unconfigured.setup
+
+                                Protocol.ProjectUnopened unopened ->
+                                    Chats.Unopened unopened
 
                                 other ->
                                     Chats.Said (problemText other)
@@ -2984,7 +2997,7 @@ update msg model =
         Heard (Phone.PairRefused problem) ->
             case model.session of
                 Phone.Unpaired form ->
-                    ( { model | session = Phone.Unpaired { form | step = Phone.Refused problem } }, Cmd.none )
+                    ( { model | session = Phone.Unpaired (Phone.refused problem form) }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -3096,8 +3109,11 @@ update msg model =
         TestPush device ->
             ( model, send (PushTest { device = device }) )
 
+        PushLater ->
+            ( { model | pushAsked = PushPutOff }, Cmd.none )
+
         PushOn ->
-            ( model, browser (Encode.object [ ( "action", Encode.string "push-on" ) ]) )
+            ( { model | pushAsked = PushPutOff }, browser (Encode.object [ ( "action", Encode.string "push-on" ) ]) )
 
         PushOff ->
             ( model, browser (Encode.object [ ( "action", Encode.string "push-off" ) ]) )
@@ -7369,6 +7385,32 @@ packView model name toasting =
                                                             (walkOf model)
                                                 in
                                                 { back = stepTo Earlier, forward = stepTo Later }
+                                            , nudge =
+                                                let
+                                                    asked said =
+                                                        Just
+                                                            { about = "Notifications"
+                                                            , glyph = "notification"
+                                                            , question = "Tell you when an agent needs you?"
+                                                            , said = said
+                                                            , primary = { label = "Turn on", onPress = PushOn }
+                                                            , secondary = { label = "Not now", onPress = PushLater }
+                                                            }
+                                                in
+                                                case ( model.pushAsked, model.session ) of
+                                                    ( PushUnasked, Phone.Paired { pushing } ) ->
+                                                        case pushing of
+                                                            Phone.Off ->
+                                                                asked "TeaIDE tells this phone when an agent asks, wants consent or finishes, even when it is closed."
+
+                                                            Phone.Unsupported reason ->
+                                                                asked reason
+
+                                                            _ ->
+                                                                Nothing
+
+                                                    _ ->
+                                                        Nothing
                                             }
                                         )
                                         (homeShown model)
@@ -8944,6 +8986,15 @@ problemText problem =
 
         Protocol.RelayRefused p ->
             p.report
+
+        Protocol.ProjectUnopened p ->
+            Ui.Chat.unopened p.project p.cause
+
+        Protocol.WifiUnavailable p ->
+            "Phones can’t reach this computer over Wi-Fi: " ++ p.report
+
+        Protocol.WifiUnsaved p ->
+            "The Wi-Fi switch was not saved to " ++ p.path ++ ": " ++ p.report
 
         Protocol.TurnTooLong p ->
             "That is too long for one turn (" ++ String.fromInt p.length ++ " bytes)."
@@ -10626,16 +10677,10 @@ workbench model =
             Html.div [ class "app widget-alone" ] [ Html.node "x-surface" [ attribute "surface" (widgetIdToString widget) ] [ Html.Lazy.lazy4 screenBody model.catalog model.local model.board.hosted widget ] ]
 
         ( WholeShell, Phone.Unpaired form, _ ) ->
-            Html.div [ class "app" ]
-                [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
-                , Html.div [ class "place pairing-place" ] [ Phone.view FromPhone form ]
-                ]
+            Phone.view FromPhone form
 
         ( WholeShell, Phone.Checking, _ ) ->
-            Html.div [ class "app" ]
-                [ Html.node "cds-header" [ attribute "aria-label" "TeaIDE" ] [ Html.node "cds-header-name" [ attribute "prefix" "", attribute "href" "#" ] [ Html.text "TeaIDE" ] ]
-                , Html.div [ class "place pairing-place" ] [ Html.div [ class "pairing-page" ] [ Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Connecting to TeaIDE" ] ] ]
-                ]
+            Ui.Os.connecting "Connecting to TeaIDE…"
 
         ( WholeShell, _, ( InLauncher, _ ) ) ->
             let

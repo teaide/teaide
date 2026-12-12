@@ -21,7 +21,7 @@ let needed devices sources =
     devices
 
 let declared devices sources =
-  let sectioned = Apps.App.sectioned Invite_people Pair_devices Sign_in_account in
+  let sectioned = Apps.App.sectioned Invite_people Reach_devices Sign_in_account in
   {
     grants =
       Handler.Ceiling.Module { name = "listen"; access = Reads }
@@ -68,14 +68,14 @@ let within rights standing devices sources =
     match (standing, rights.people) with Withheld, Invite_people -> See_people | (Granted | Withheld), people -> people
   in
   let devices : Apps.App.devices =
-    match (standing, rights.devices) with Withheld, Pair_devices -> See_devices | (Granted | Withheld), devices -> devices
+    match (standing, rights.devices) with Withheld, (Pair_devices | Reach_devices) -> See_devices | (Granted | Withheld), devices -> devices
   in
   let account : Apps.App.account =
     match (standing, rights.account) with Withheld, Sign_in_account -> See_account | (Granted | Withheld), account -> account
   in
   let sectioned module_name =
     match (module_name, people, devices, account) with
-    | "People", (See_people | Invite_people), _, _ | "Phone", _, (See_devices | Pair_devices), _ | "Cloud", _, _, (See_account | Sign_in_account) -> `Granted
+    | "People", (See_people | Invite_people), _, _ | "Phone", _, (See_devices | Pair_devices | Reach_devices), _ | "Cloud", _, _, (See_account | Sign_in_account) -> `Granted
     | _ -> `Ungranted
   in
   Option.fold

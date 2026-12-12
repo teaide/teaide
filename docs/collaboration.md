@@ -219,15 +219,22 @@ The owner pairs a phone (or a tablet) so it can approve, answer and steer while 
 
 ### How a phone connects
 
-1. On the computer, **Phones and tablets** (the phone in the header) → **Pair a phone**. The core mints an offer and the modal shows its QR code, the code (`XXXX-XXXX`, Crockford base32) and the link `<origin>/#pair=XXXX-XXXX`. The origin is `TEAIDE_ORIGIN` when set (Tailscale Serve, HTTPS), else `TEAIDE_LAN`'s address, else this computer's loopback address, and the modal says which.
-2. The phone scans the code (or opens TeaIDE and types it). The page reads the code from the fragment, removes it from the address bar, and asks for a name ("iPhone"). **Pair** posts `{code, name}` to `/pair` with the page's `Origin`.
+1. On the computer, **Your devices** (the name at the top of Home) → **Add a device**. The core mints an offer and the sheet shows its QR code, the code (`XXXX-XXXX`, Crockford base32) and the link `<origin>/#pair=XXXX-XXXX`. The origin is `TEAIDE_ORIGIN` when set (Tailscale Serve, HTTPS), else the Wi-Fi address when the person turned **Same Wi-Fi** on, and the sheet says which. With neither, the sheet says the phone can't reach this computer and offers **Allow phones on this Wi-Fi…**.
+2. The phone scans the code with its camera (or opens TeaIDE and types it on **This phone isn't paired with TeaIDE**). The page reads the code from the fragment, removes it from the address bar, and asks for a name ("iPhone") on **Pair this phone with TeaIDE**. **Pair** posts `{code, name}` to `/pair` with the page's `Origin`, and the phone lands on Home with the notifications card. A revoked phone says **This phone was disconnected** with its old name and offers **Type a code**.
 3. The core answers with the device's credential as a cookie `teaide_device` (`HttpOnly; SameSite=Strict; Max-Age=31536000`, plus `Secure` over HTTPS) and logs `device.paired {device, name, pairing}`. The computer's modal shows **Paired: iPhone**.
 4. From then on the phone opens `/` with no token: `GET /device` tells it which device it is (and the VAPID key for push), and `/ws`, `/collab/*` and terminals admit it by the cookie.
 
 ```
 Tailscale Serve (HTTPS) ──► 127.0.0.1:<port>   phone ── cookie ──► /device, /ws, /collab/feed, /pair, /unpair
-TEAIDE_LAN=192.168.1.20:7777 ──► second listener: pairing and paired devices only, plain HTTP
+Same Wi-Fi on (192.168.1.20:7777) ──► second listener: pairing and paired devices only, plain HTTP
 ```
+
+### The Wi-Fi switch
+
+**Same Wi-Fi** is the person's switch, not a start flag. It is off until they turn it on in Your devices, after a system sheet in board L's words ("Let phones on this Wi-Fi reach TeaIDE?"), and it stays on until they turn it off (**Change** → **Turn off**). The core opens and closes the LAN listener live (`wifi.set {switch}`, owner only, and a widget needs `"devices": "reach"`; the core says on stderr when it opens or closes). The switch lives in a file, not the log: a widget reads it through `Phone.reach`.
+
+- **One switch per machine.** It is kept in the TeaIDE home (`wifi.json`), so every core of this computer reads the same one. Only one core holds the port: the others wait and try again every 2 s, so when the holder stops, another opens the door. The pairing registry is the machine's too (`devices.json` in the TeaIDE home, written under `devices.lock`), so a phone paired through any core gets into every core, and a revocation cuts the phone's sockets in every core within a second.
+- **`TEAIDE_LAN`** only pins the address and port the switch opens (`<private IPv4>[:port]`); without it, the switch opens this machine's private IPv4 address on port 7777. It refuses addresses outside 10/8, 172.16/12, 192.168/16 and 100.64/10, and the core does not start with one.
 
 | Endpoint | What |
 | --- | --- |
@@ -257,7 +264,8 @@ A paired phone installs TeaIDE from Safari: Share (in iOS 26 under ⋯), **Add t
 | Another site drives the phone's session (CSRF, cross-site WebSocket) | `SameSite=Strict`, and the `Origin` check on `/pair`, `/unpair` and every socket |
 | A stolen `.teaide/devices.json` | It holds SHA-256 fingerprints only (mode 0600); the log holds no secret |
 | A lost phone | **Revoke** on the computer: the credential stops working at once and its open sockets close; its push subscription is dropped |
-| Sniffing on the LAN | Only when the owner opts into `TEAIDE_LAN`: plain HTTP lets anyone on that network read the cookie and the code. The listener admits only pairing and paired devices, never the launch token or invitations, refuses non-private addresses, and the modal warns. Prefer `TEAIDE_ORIGIN` |
+| Sniffing on the LAN | Only while the owner has Same Wi-Fi on: plain HTTP lets anyone on that network read the cookie and the code. The consent sheet says so before it opens, the sheet keeps saying "not encrypted" while it is on, and Turn off closes the port at once. The listener admits only pairing and paired devices, never the launch token or invitations, and refuses non-private addresses. Prefer `TEAIDE_ORIGIN` |
+| A guest or member sees the owner's account | Your devices (any widget with an `"account"` right) is the owner's own sheet: its frames never go to a guest's or member's socket (`Display.attach ~reaches`), so they get no opener, no sheet and neither the account's name nor its devices. The `cloud.*`, `device.*` and `wifi.set` commands are owner only |
 | A phone told to make the core post anywhere (SSRF through push) | Push subscriptions are accepted only for the known push services, and delivery follows no redirect |
 
 A paired device has the owner's rights, as a guest does today (it can allow a consent card). It cannot pair other devices or revoke anyone but itself. Credentials persist across core restarts, unlike invitations, so an installed phone keeps working; revoke a device you no longer trust.

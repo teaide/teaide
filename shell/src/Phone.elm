@@ -1,16 +1,14 @@
-module Phone exposing (Heard(..), Msg(..), Pairing, Pushing(..), Session(..), Step(..), heard, problemText, update, view, viewer)
+module Phone exposing (Heard(..), Msg(..), Pairing, Pushing(..), Session(..), heard, problemText, refused, update, view, viewer)
 
 {-| What this browser is to the core: a screen opened by the owner's or a guest's link, or a paired device with a credential of its own, or a device that still has to pair. Also the pairing screen a device sees until it is paired, and the state of its push notifications.
 -}
 
 import Html exposing (Html)
-import Html.Attributes exposing (attribute, class, id, property)
-import Html.Events
 import Json.Decode as Decode
 import Json.Encode as Encode
 import Protocol exposing (Problem(..))
 import Springboard
-import Ui.Notification
+import Ui.Os
 
 
 {-| Whether this device gets push notifications, or why it cannot.
@@ -31,8 +29,25 @@ type Step
     | Refused Problem
 
 
-type alias Pairing =
-    { code : String, name : String, step : Step }
+{-| Which screen a phone that still has to pair shows: Not paired, where it types the code, or Name it, with the code in hand.
+-}
+type Stage
+    = Coding
+    | Naming
+
+
+{-| How this page reached the computer: plain HTTP on this Wi-Fi, or encrypted (Tailscale).
+-}
+type Over
+    = OverWifi
+    | OverTailscale
+
+
+{-| A phone that still has to pair: on Not paired or Name it with what it typed, or disconnected by its computer under the name it had.
+-}
+type Pairing
+    = Asked { stage : Stage, code : String, name : String, step : Step, over : Over }
+    | Disconnected { was : String, name : String, over : Over }
 
 
 type Session
@@ -59,6 +74,7 @@ type Msg
     = Coded String
     | Named String
     | Submitted
+    | Retyped
 
 
 heard : Decode.Decoder Heard
@@ -109,18 +125,34 @@ heard =
                                             Decode.succeed (Standing Checking)
 
                                         _ ->
-                                            Decode.map3
-                                                (\code name refused ->
+                                            Decode.map5
+                                                (\code name was secure said ->
+                                                    let
+                                                        over =
+                                                            if secure then
+                                                                OverTailscale
+
+                                                            else
+                                                                OverWifi
+                                                    in
                                                     Standing
                                                         (Unpaired
-                                                            { code = code
-                                                            , name = name
-                                                            , step = Maybe.withDefault Typing (Maybe.map Refused refused)
-                                                            }
+                                                            (case ( said, code ) of
+                                                                ( Just (CredentialRevoked _), _ ) ->
+                                                                    Disconnected { was = was, name = name, over = over }
+
+                                                                ( _, "" ) ->
+                                                                    Asked { stage = Coding, code = "", name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
+
+                                                                _ ->
+                                                                    Asked { stage = Naming, code = code, name = name, step = Maybe.withDefault Typing (Maybe.map Refused said), over = over }
+                                                            )
                                                         )
                                                 )
                                                 (Decode.oneOf [ Decode.field "code" Decode.string, Decode.succeed "" ])
                                                 (Decode.oneOf [ Decode.field "name" Decode.string, Decode.succeed "" ])
+                                                (Decode.oneOf [ Decode.field "was" Decode.string, Decode.succeed "" ])
+                                                (Decode.oneOf [ Decode.field "secure" Decode.bool, Decode.succeed False ])
                                                 problem
                                 )
 
@@ -181,23 +213,45 @@ viewer session fallback =
 
 
 update : Msg -> Pairing -> ( Pairing, Maybe Encode.Value )
-update msg form =
-    case msg of
-        Coded code ->
-            ( { form | code = code, step = Typing }, Nothing )
+update msg pairing =
+    case ( msg, pairing ) of
+        ( Coded code, Asked asked ) ->
+            ( Asked { asked | code = code, step = Typing }, Nothing )
 
-        Named name ->
-            ( { form | name = name }, Nothing )
+        ( Named name, Asked asked ) ->
+            ( Asked { asked | name = name }, Nothing )
 
-        Submitted ->
-            case form.step of
-                Sending ->
-                    ( form, Nothing )
+        ( Submitted, Asked asked ) ->
+            case ( asked.step, asked.stage, String.trim asked.code ) of
+                ( Sending, _, _ ) ->
+                    ( pairing, Nothing )
 
-                _ ->
-                    ( { form | step = Sending }
-                    , Just (Encode.object [ ( "action", Encode.string "pair" ), ( "code", Encode.string form.code ), ( "name", Encode.string form.name ) ])
+                ( _, Coding, "" ) ->
+                    ( pairing, Nothing )
+
+                ( _, Coding, _ ) ->
+                    ( Asked { asked | stage = Naming, step = Typing }, Nothing )
+
+                ( _, Naming, _ ) ->
+                    ( Asked { asked | step = Sending }
+                    , Just (Encode.object [ ( "action", Encode.string "pair" ), ( "code", Encode.string asked.code ), ( "name", Encode.string asked.name ) ])
                     )
+
+        ( Retyped, Disconnected gone ) ->
+            ( Asked { stage = Coding, code = "", name = gone.name, step = Typing, over = gone.over }, Nothing )
+
+        _ ->
+            ( pairing, Nothing )
+
+
+refused : Problem -> Pairing -> Pairing
+refused problem pairing =
+    case pairing of
+        Asked asked ->
+            Asked { asked | step = Refused problem }
+
+        Disconnected _ ->
+            pairing
 
 
 problemText : Problem -> String
@@ -238,74 +292,70 @@ problemText problem =
 
 
 view : (Msg -> msg) -> Pairing -> Html msg
-view wrap form =
+view wrap pairing =
     let
-        refusal =
-            case form.step of
+        refusal step =
+            case step of
                 Refused problem ->
-                    [ Html.node "cds-inline-notification"
-                        [ id "pairing-refusal"
-                        , attribute "kind" "error"
-                        , attribute "low-contrast" ""
-                        , attribute "hide-close-button" ""
-                        , attribute "subtitle" (problemText problem)
-                        ]
-                        [ Ui.Notification.title "Not paired" ]
-                    ]
-
-                _ ->
-                    [ Html.text "" ]
-
-        sending =
-            case form.step of
-                Sending ->
-                    [ attribute "disabled" "" ]
+                    [ Ui.Os.obstacle { title = "Not paired.", text = problemText problem, presses = [] } ]
 
                 _ ->
                     []
-    in
-    Html.div [ class "pairing-page", id "pairing" ]
-        [ Html.div [ class "cds--tile pairing-tile" ]
-            [ Html.div [ class "cds--layer-two cds--stack-vertical cds--stack-scale-6" ]
-                ([ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
-                    [ Html.h1 [ class "cds--type-heading-03" ] [ Html.text "Pair this device with TeaIDE" ]
-                    , Html.p [ class "cds--type-body-01 tone-muted" ]
-                        [ Html.text "On your computer, open Phones and tablets (the phone in the header) and choose Pair a phone. Scan the QR code, or type the code here." ]
-                    ]
-                 ]
-                    ++ refusal
-                    ++ [ Html.node "cds-text-input"
-                            [ id "pairing-code-input"
-                            , attribute "label" "Pairing code"
-                            , attribute "placeholder" "XXXX-XXXX"
-                            , attribute "size" "lg"
-                            , attribute "autocomplete" "one-time-code"
-                            , attribute "helper-text" "8 letters and digits; it works once."
-                            , property "value" (Encode.string form.code)
-                            , Html.Events.on "input" (Decode.map (wrap << Coded) (Decode.at [ "target", "value" ] Decode.string))
-                            ]
-                            []
-                       , Html.node "cds-text-input"
-                            [ id "pairing-name-input"
-                            , attribute "label" "Name of this device"
-                            , attribute "size" "lg"
-                            , attribute "helper-text" "Shown on your computer, where you can revoke it."
-                            , property "value" (Encode.string form.name)
-                            , Html.Events.on "input" (Decode.map (wrap << Named) (Decode.at [ "target", "value" ] Decode.string))
-                            ]
-                            []
-                       , Html.node "cds-button"
-                            ([ id "pairing-submit", attribute "kind" "primary", attribute "size" "lg", class "pairing-submit", Html.Events.onClick (wrap Submitted) ] ++ sending)
-                            [ Html.text "Pair" ]
-                       , case form.step of
-                            Sending ->
-                                Html.node "cds-inline-loading" [ attribute "status" "active" ] [ Html.text "Pairing this device" ]
 
-                            _ ->
-                                Html.text ""
-                       , Html.p [ class "cds--type-helper-text-01 tone-muted" ]
-                            [ Html.text "The device gets a credential of its own, kept by the browser and never shown. Your computer can revoke it at any time." ]
-                       ]
-                )
-            ]
-        ]
+        readiness step =
+            case step of
+                Sending ->
+                    Ui.Os.Answering
+
+                _ ->
+                    Ui.Os.Ready
+
+        codeField code =
+            Ui.Os.field { slot = "pairing-code-input", label = "Pairing code", kind = Ui.Os.CodeField, value = code, placeholder = "XXXX-XXXX", helper = "", onInput = wrap << Coded }
+    in
+    case pairing of
+        Asked asked ->
+            case asked.stage of
+                Naming ->
+                    Ui.Os.phoneCard
+                        { label =
+                            case asked.over of
+                                OverWifi ->
+                                    "Pairing with your TeaIDE · over this Wi-Fi"
+
+                                OverTailscale ->
+                                    "Pairing with your TeaIDE · over Tailscale"
+                        , heading = "Pair this phone with TeaIDE"
+                        , body =
+                            [ codeField asked.code
+                            , Ui.Os.field { slot = "pairing-name-input", label = "Name of this phone", kind = Ui.Os.NameField, value = asked.name, placeholder = "", helper = "Shown on your computer, where you can revoke it.", onInput = wrap << Named }
+                            ]
+                                ++ refusal asked.step
+                                ++ [ Ui.Os.helper "This phone gets a sign-in of its own, kept by the browser and never shown." ]
+                        , submit = { slot = "pairing-submit", label = "Pair", weight = Ui.Os.Lead, readiness = readiness asked.step, onPress = wrap Submitted }
+                        }
+
+                Coding ->
+                    Ui.Os.phoneScreen
+                        { heading = "This phone isn’t paired with TeaIDE"
+                        , said = [ "On your computer, open Your devices (your name at the top of Home) and press Add a device. Scan the QR code, or type the code here." ]
+                        , body = codeField asked.code :: refusal asked.step
+                        , submit = { slot = "pairing-submit", label = "Pair this phone", weight = Ui.Os.Lead, readiness = readiness asked.step, onPress = wrap Submitted }
+                        }
+
+        Disconnected gone ->
+            Ui.Os.phoneScreen
+                { heading = "This phone was disconnected"
+                , said =
+                    [ (if String.isEmpty gone.was then
+                        "Your computer revoked this phone."
+
+                       else
+                        "Your computer revoked “" ++ gone.was ++ "”."
+                      )
+                        ++ " Nothing on this phone reaches your TeaIDE now."
+                    , "To use it again: on your computer, open Your devices and press Add a device, then scan the new code."
+                    ]
+                , body = []
+                , submit = { slot = "pairing-retype", label = "Type a code", weight = Ui.Os.Outlined, readiness = Ui.Os.Ready, onPress = wrap Retyped }
+                }

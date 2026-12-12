@@ -161,7 +161,24 @@ let () =
                      | Active _ | Departed _ -> None)
                    (Team.Roster.entries (Team.Door.roster door)))
           in
-          let pairing = Devices.Pairing.create ~log ~session ~dir:root_dir in
+          let pairing = Devices.Pairing.create ~log ~session ~dir:(Node.Home.resolve ()).root ~project:root_dir in
+          let wifi =
+            Devices.Wifi.create ~home:(Node.Home.resolve ()).root
+              ~pinned:
+                (Option.map
+                   (fun text ->
+                     match Devices.Lan.parse text with
+                     | Ok lan -> lan
+                     | Error (`Lan refusal) ->
+                         prerr_endline
+                           ("teaide: TEAIDE_LAN must be a private IPv4 address of this machine, optionally with a port, not " ^ text
+                           ^ (match refusal with
+                             | Devices.Lan.Not_ipv4 -> " (not an IPv4 address)"
+                             | Devices.Lan.Not_private -> " (not a private address)"
+                             | Devices.Lan.Bad_port -> " (the port is not 1 to 65535)"));
+                         exit 1)
+                   (Sys.getenv_opt "TEAIDE_LAN"))
+          in
           let invites () =
             let now = Unix.gettimeofday () in
             List.filter_map
@@ -186,7 +203,7 @@ let () =
               (Devices.Pairing.devices pairing)
           in
           let poke = ref (fun () -> ()) in
-          let reached = ref (Protocol.Local, "") in
+          let reached = ref (fun () -> (Protocol.Local, "")) in
           let account =
             Cloud.Account.create ~config
               ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
@@ -228,7 +245,13 @@ let () =
                   paired;
                   account = signed;
                   enrolled;
-                  reach = (fun () -> !reached);
+                  reach = (fun () -> !reached ());
+                  wifi =
+                    (fun () ->
+                      match Devices.Wifi.standing wifi with
+                      | Opened { lan; port } -> Widgets.Host.Wifi_on (Devices.Wifi.origin ~lan ~port)
+                      | Closed { lan; port } -> Wifi_off (Devices.Wifi.origin ~lan ~port)
+                      | Unavailable report -> Wifi_unavailable report);
                 }
           in
           poke := (fun () -> Widgets.Host.poke host);
@@ -301,21 +324,6 @@ let () =
                           exit 1)
                     (Sys.getenv_opt "TEAIDE_ORIGIN");
               }
-          in
-          let lan =
-            Option.map
-              (fun text ->
-                match Devices.Lan.parse text with
-                | Ok lan -> lan
-                | Error (`Lan refusal) ->
-                    prerr_endline
-                      ("teaide: TEAIDE_LAN must be a private IPv4 address of this machine, optionally with a port, not " ^ text
-                      ^ (match refusal with
-                        | Devices.Lan.Not_ipv4 -> " (not an IPv4 address)"
-                        | Devices.Lan.Not_private -> " (not a private address)"
-                        | Devices.Lan.Bad_port -> " (the port is not 1 to 65535)"));
-                    exit 1)
-              (Sys.getenv_opt "TEAIDE_LAN")
           in
           let owner = author (Collab.Relay.owner collab) in
           let layouts = Layout.Store.open_ log ~session ~owner:(Collab.Relay.owner collab).id ~dir:root_dir in
@@ -755,7 +763,7 @@ let () =
                 }
              in
              Lwt.bind
-               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ?lan ~notifier ~cloud:(Cloud_verbs.served account) ~shots:(Studio.png studio)
+               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ~wifi:{ switch = wifi; moved = (fun () -> Widgets.Host.poke host) } ~notifier ~cloud:(Cloud_verbs.served account) ~shots:(Studio.png studio)
                   ~attachments:(fun file ->
                     List.find_map
                       (fun project ->
@@ -768,6 +776,7 @@ let () =
                   {
                     handle = Commands.handle kernel elsewhere;
                     watch = Widgets.Host.watch host;
+                    reaches = Widgets.Host.reaches host;
                     relay = Relay.opened ~reach:(Converse.reach converse) ~ready:(Converse.readied converse) ~connect:Relay.wire;
                     display;
                     layouts;
@@ -800,20 +809,9 @@ let () =
                  Node.Lock.serving lock address;
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  Integration.Hub.serving hub ~origin:started.origin;
-                 Cloud_verbs.serve ~config:(Layers.Stack.config ()) ~origin:started.origin;
-                 reached :=
-                   (match (Collab.Relay.remote collab, lan) with
-                   | Some remote, _ -> (Protocol.Remote, Collab.Origin.to_string remote)
-                   | None, Some lan ->
-                       ( Protocol.Lan,
-                         Devices.Lan.origin lan
-                           ~port:
-                             (Option.value (Devices.Lan.port lan)
-                                ~default:
-                                  (Option.value ~default:0
-                                     (Option.bind (String.rindex_opt started.origin ':') (fun at ->
-                                          int_of_string_opt (String.sub started.origin (at + 1) (String.length started.origin - at - 1)))))) )
-                   | None, None -> (Protocol.Local, started.origin));
+                 Cloud_verbs.serve account ~config:(Layers.Stack.config ()) ~origin:started.origin;
+                 reached := started.reach;
+                 Lwt.async (fun () -> Devices.Pairing.watch pairing);
                  Lwt.async (fun () -> Cloud.Account.watch account ~every:20.);
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);

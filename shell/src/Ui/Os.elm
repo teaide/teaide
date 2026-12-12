@@ -12,6 +12,10 @@ module Ui.Os exposing
     , Hue(..)
     , Inside(..)
     , Leader(..)
+    , Phrase(..)
+    , FieldKind(..)
+    , Readiness(..)
+    , Submit
     , Line(..)
     , Mode(..)
     , More(..)
@@ -54,6 +58,13 @@ module Ui.Os exposing
     , notice
     , noticed
     , obstacle
+    , paragraph
+    , field
+    , phoneCard
+    , phoneScreen
+    , helper
+    , connecting
+    , nudge
     , pages
     , pill
     , presses
@@ -202,11 +213,39 @@ type Badge
     | Worded String
 
 
-{-| What leads a row of a widget's sheet list: a person's face by their name, or a glyph.
+{-| What leads a row of a widget's sheet list: a person's face by their name, a glyph, or nothing.
 -}
 type Leader
     = Faced String
     | Glyphed String
+    | Unled
+
+
+{-| What a phone's own screen asks for in a field: a name, or a one-time code in mono.
+-}
+type FieldKind
+    = NameField
+    | CodeField
+
+
+{-| Whether a screen's button takes a press now, or waits for the answer to the last one.
+-}
+type Readiness
+    = Ready
+    | Answering
+
+
+{-| The one button of a phone's own screen: its id, label, weight, readiness and what pressing it does.
+-}
+type alias Submit msg =
+    { slot : String, label : String, weight : Weight, readiness : Readiness, onPress : msg }
+
+
+{-| A phrase of a sheet's paragraph: plain words, or code in mono.
+-}
+type Phrase
+    = Prose String
+    | Mono String
 
 
 {-| The ink of a fact's glyph: the text's own, or amber for a caution.
@@ -1340,12 +1379,15 @@ listing lines =
                         Html.div [ class "hs-row", attribute "data-row" row.title ]
                             ((case row.leader of
                                 Faced name ->
-                                    face name
+                                    [ face name ]
 
                                 Glyphed name ->
-                                    glyph name
+                                    [ glyph name ]
+
+                                Unled ->
+                                    []
                              )
-                                :: texts row.title row.detail
+                                ++ texts row.title row.detail
                                 :: acts row.presses
                             )
 
@@ -1356,10 +1398,10 @@ listing lines =
         )
 
 
-fact : { glyph : String, hue : Hue, title : String, detail : String, cautions : List String } -> Html msg
+fact : { glyph : String, hue : Hue, title : String, detail : String, cautions : List String, presses : List (Press msg) } -> Html msg
 fact shown =
     Html.div [ class "hs-fact" ]
-        [ Html.node "x-icon"
+        ([ Html.node "x-icon"
             [ property "glyph" (Json.Encode.string shown.glyph)
             , class
                 (case shown.hue of
@@ -1375,9 +1417,11 @@ fact shown =
         , Html.span [ class "hs-fact-text" ]
             (Html.span [] [ Html.text shown.title ]
                 :: Html.small [] [ Html.text shown.detail ]
-                :: List.map (\said -> Html.small [] [ Html.text said ]) shown.cautions
+                :: List.map (\said -> Html.small [ class "hs-amber" ] [ Html.text said ]) shown.cautions
             )
         ]
+            ++ List.map (pressed "hs-press-small") shown.presses
+        )
 
 
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Html msg
@@ -1476,3 +1520,130 @@ command text =
 lede : String -> Html msg
 lede text =
     Html.p [ class "hs-sheet-lede" ] [ Html.text text ]
+
+
+paragraph : List Phrase -> Html msg
+paragraph phrases =
+    Html.p [ class "hs-sheet-said" ]
+        (List.map
+            (\phrase ->
+                case phrase of
+                    Prose words ->
+                        Html.text words
+
+                    Mono code ->
+                        Html.code [ class "hs-mono" ] [ Html.text code ]
+            )
+            phrases
+        )
+
+
+field : { slot : String, label : String, kind : FieldKind, value : String, placeholder : String, helper : String, onInput : String -> msg } -> Html msg
+field shown =
+    Html.label [ class "hs-field" ]
+        (Html.span [ class "hs-field-label" ] [ Html.text shown.label ]
+            :: Html.input
+                ([ id shown.slot
+                 , class
+                    (case shown.kind of
+                        NameField ->
+                            "hs-field-input"
+
+                        CodeField ->
+                            "hs-field-input hs-field-code"
+                    )
+                 , attribute "type" "text"
+                 , attribute "placeholder" shown.placeholder
+                 , property "value" (Json.Encode.string shown.value)
+                 , Html.Events.onInput shown.onInput
+                 ]
+                    ++ (case shown.kind of
+                            NameField ->
+                                [ attribute "autocomplete" "off" ]
+
+                            CodeField ->
+                                [ attribute "autocomplete" "one-time-code", attribute "autocapitalize" "characters", attribute "spellcheck" "false" ]
+                       )
+                )
+                []
+            :: (if String.isEmpty shown.helper then
+                    []
+
+                else
+                    [ Html.span [ class "hs-helper" ] [ Html.text shown.helper ] ]
+               )
+        )
+
+
+submitted : Submit msg -> Html msg
+submitted button =
+    Html.button
+        ([ id button.slot
+         , class
+            (case button.weight of
+                Lead ->
+                    "hs-press hs-press-whole hs-press-lead"
+
+                Outlined ->
+                    "hs-press hs-press-whole hs-press-bordered"
+
+                _ ->
+                    "hs-press hs-press-whole hs-press-plain"
+            )
+         , attribute "type" "button"
+         ]
+            ++ (case button.readiness of
+                    Ready ->
+                        [ tapped button.onPress ]
+
+                    Answering ->
+                        [ attribute "disabled" "", attribute "aria-busy" "true" ]
+               )
+        )
+        [ Html.text button.label ]
+
+
+phoneCard : { label : String, heading : String, body : List (Html msg), submit : Submit msg } -> Html msg
+phoneCard shown =
+    Html.div [ class "hs-phone-page" ]
+        [ Html.section [ class "hs-phone-card", attribute "aria-label" shown.heading ]
+            (Html.div [] [ Html.p [ class "hs-phone-label" ] [ Html.text shown.label ], Html.h2 [] [ Html.text shown.heading ] ]
+                :: shown.body
+                ++ [ submitted shown.submit ]
+            )
+        ]
+
+
+phoneScreen : { heading : String, said : List String, body : List (Html msg), submit : Submit msg } -> Html msg
+phoneScreen shown =
+    Html.section [ class "hs-phone-screen", attribute "aria-label" shown.heading ]
+        (Html.h2 [] [ Html.text shown.heading ]
+            :: List.map (\words -> Html.p [] [ Html.text words ]) shown.said
+            ++ shown.body
+            ++ [ submitted shown.submit ]
+        )
+
+
+helper : String -> Html msg
+helper text =
+    Html.p [ class "hs-helper" ] [ Html.text text ]
+
+
+connecting : String -> Html msg
+connecting text =
+    Html.div [ class "hs-phone-page", attribute "aria-busy" "true" ] [ Html.p [ class "hs-helper" ] [ Html.text text ] ]
+
+
+nudge : { about : String, glyph : String, question : String, said : String, primary : Action msg, secondary : Action msg } -> Html msg
+nudge card =
+    Html.section [ class "hs-decision hs-rising hs-nudge", attribute "aria-label" card.about, attribute "data-nudge" card.about ]
+        [ Html.div []
+            [ Html.p [ class "hs-decision-about" ] [ glyph card.glyph, Html.text card.about ]
+            , Html.h2 [ class "hs-decision-question" ] [ Html.text card.question ]
+            , Html.p [ class "hs-nudge-said" ] [ Html.text card.said ]
+            ]
+        , Html.div [ class "hs-decision-actions" ]
+            [ Html.button [ class "hs-primary", attribute "type" "button", tapped card.primary.onPress ] [ Html.text card.primary.label ]
+            , Html.button [ class "hs-secondary", attribute "type" "button", tapped card.secondary.onPress ] [ Html.text card.secondary.label ]
+            ]
+        ]

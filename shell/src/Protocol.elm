@@ -1010,6 +1010,26 @@ reachDecoder =
                         Decode.fail ("unknown reach " ++ tag)
             )
 
+type WifiSwitch
+    = WifiOn
+    | WifiOff
+
+wifiSwitchDecoder : Decode.Decoder WifiSwitch
+wifiSwitchDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "on" ->
+                        Decode.succeed WifiOn
+
+                    "off" ->
+                        Decode.succeed WifiOff
+
+                    _ ->
+                        Decode.fail ("unknown wifi_switch " ++ tag)
+            )
+
 type InviteScope
     = ScopeProject
     | ScopeChat { chat : String }
@@ -1899,6 +1919,42 @@ stopCauseDecoder =
 
                     _ ->
                         Decode.fail ("unknown stop_cause " ++ tag)
+            )
+
+type UnopenedCause
+    = CoreStopped
+    | CoreLate
+    | DaemonSilent
+    | ProjectUnknown
+    | AddressUnsaid
+    | OpenFailed
+
+unopenedCauseDecoder : Decode.Decoder UnopenedCause
+unopenedCauseDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "core_stopped" ->
+                        Decode.succeed CoreStopped
+
+                    "core_late" ->
+                        Decode.succeed CoreLate
+
+                    "daemon_silent" ->
+                        Decode.succeed DaemonSilent
+
+                    "project_unknown" ->
+                        Decode.succeed ProjectUnknown
+
+                    "address_unsaid" ->
+                        Decode.succeed AddressUnsaid
+
+                    "open_failed" ->
+                        Decode.succeed OpenFailed
+
+                    _ ->
+                        Decode.fail ("unknown unopened_cause " ++ tag)
             )
 
 type AgentNote
@@ -3626,6 +3682,8 @@ type Problem
     | CredentialRevoked { device : DeviceId }
     | DeviceUnknown { device : DeviceId }
     | DeviceOnly
+    | WifiUnavailable { report : String }
+    | WifiUnsaved { path : String, report : String }
     | CloudUnconfigured
     | CloudOneAccountOnly
     | CloudSignedOut
@@ -3666,6 +3724,7 @@ type Problem
     | DictationUnavailable { missing : DictationMissing }
     | DictationFailed { report : String }
     | RelayRefused { project : String, report : String }
+    | ProjectUnopened { project : String, cause : UnopenedCause, report : String }
     | TurnTooLong { length : Int }
     | AttachmentRefused { name : String, report : String }
     | CorrectionRefused { report : String }
@@ -4026,6 +4085,17 @@ problemDecoder =
                     "device_only" ->
                         Decode.succeed DeviceOnly
 
+                    "wifi_unavailable" ->
+                        Decode.map
+                            (\report -> WifiUnavailable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "wifi_unsaved" ->
+                        Decode.map2
+                            (\path report -> WifiUnsaved { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
                     "cloud_unconfigured" ->
                         Decode.succeed CloudUnconfigured
 
@@ -4226,6 +4296,13 @@ problemDecoder =
                         Decode.map2
                             (\project report -> RelayRefused { project = project, report = report })
                             (Decode.field "project" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "project_unopened" ->
+                        Decode.map3
+                            (\project cause report -> ProjectUnopened { project = project, cause = cause, report = report })
+                            (Decode.field "project" Decode.string)
+                            (Decode.field "cause" unopenedCauseDecoder)
                             (Decode.field "report" Decode.string)
 
                     "turn_too_long" ->
@@ -4739,6 +4816,7 @@ type QuestionFault
     | AskStopped { cause : StopCause }
     | AskCrashed { reason : String }
     | AskNotStarted { report : String }
+    | AskNotOpened { project : String, cause : UnopenedCause, report : String }
 
 questionFaultDecoder : Decode.Decoder QuestionFault
 questionFaultDecoder =
@@ -4780,6 +4858,13 @@ questionFaultDecoder =
                     "not_started" ->
                         Decode.map
                             (\report -> AskNotStarted { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "not_opened" ->
+                        Decode.map3
+                            (\project cause report -> AskNotOpened { project = project, cause = cause, report = report })
+                            (Decode.field "project" Decode.string)
+                            (Decode.field "cause" unopenedCauseDecoder)
                             (Decode.field "report" Decode.string)
 
                     _ ->
@@ -6107,6 +6192,16 @@ encodeAccessAnswer value =
             Encode.object [ ( "tag", Encode.string "deny" ) ]
 
 
+encodeWifiSwitch : WifiSwitch -> Encode.Value
+encodeWifiSwitch value =
+    case value of
+        WifiOn ->
+            Encode.object [ ( "tag", Encode.string "on" ) ]
+
+        WifiOff ->
+            Encode.object [ ( "tag", Encode.string "off" ) ]
+
+
 encodeInviteScope : InviteScope -> Encode.Value
 encodeInviteScope value =
     case value of
@@ -6776,6 +6871,7 @@ type Command
     | WidgetRestore { widget : WidgetId }
     | DevicePair { replaces : Maybe String }
     | DeviceRevoke { device : DeviceId }
+    | WifiSet { switch : WifiSwitch }
     | PushSubscribe { subscription : Decode.Value }
     | PushUnsubscribe { endpoint : String }
     | PushTest { device : DeviceId }
@@ -8006,6 +8102,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "device.revoke" )
                 , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
+                ]
+        WifiSet payload ->
+            Encode.object
+                [ ( "kind", Encode.string "wifi.set" )
+                , ( "payload", Encode.object [ ( "switch", (encodeWifiSwitch payload.switch) ) ] )
                 ]
         PushSubscribe payload ->
             Encode.object

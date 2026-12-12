@@ -49,7 +49,8 @@ view :
         , stop : String -> msg
         , more : msg
         , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
-        , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg) } }
+        , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
+        , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -237,11 +238,14 @@ view config drawn =
         first =
             Ui.Os.first
                 [ prompt Ui.Os.OnTop
-                , case drawn.decisions of
-                    decision :: _ ->
+                , case ( drawn.decisions, drawn.nudge ) of
+                    ( decision :: _, _ ) ->
                         decisionCard Ui.Os.Rising decision
 
-                    [] ->
+                    ( [], Just card ) ->
+                        Ui.Os.nudge card
+
+                    ( [], Nothing ) ->
                         Ui.Os.calm
                             ("All quiet. "
                                 ++ (case List.length (List.filter (\( _, activity ) -> activity.state == Ui.Os.Working) agentsHere) of
@@ -376,7 +380,9 @@ view config drawn =
         accountSheet =
             case ( drawn.app, session.account, drawn.account.sheet ) of
                 ( Nothing, Start.Unfolded, Just found ) ->
-                    [ Ui.Os.widgetSheet { heading = found.heading, close = event (Start.Accounted Start.Folded), body = found.body } ]
+                    [ Maybe.withDefault (Ui.Os.widgetSheet { heading = found.heading, close = event (Start.Accounted Start.Folded), body = found.body })
+                        (Maybe.map (\asks -> Ui.Os.sheet { label = "▲ Needs you · system", heading = found.heading, close = asks.dismiss, body = found.body, presses = asks.answers }) found.asks)
+                    ]
 
                 _ ->
                     []

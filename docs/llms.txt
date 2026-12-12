@@ -147,6 +147,7 @@ module Widget exposing
     , Icon(..)
     , Lead(..)
     , Opener(..)
+    , Phrase(..)
     , Listed(..)
     , Press
     , Weight(..)
@@ -158,7 +159,9 @@ module Widget exposing
     , scan
     , presses
     , entryField
+    , paragraph
     , sheet
+    , asking
     , Lane
     , Loading(..)
     , Mark(..)
@@ -684,16 +687,24 @@ type Opener
     = OpenedByFace String
     | OpenedByWords String
 
-{-| What leads a row of a sheet's list: a person's face by their name, or an icon.
+{-| A phrase of a sheet's paragraph: plain words, or code drawn in mono.
+-}
+type Phrase
+    = Prose String
+    | Mono String
+
+{-| What leads a row of a sheet's list: a person's face by their name, an icon, or nothing.
 -}
 type Lead
     = LeadFace String
     | LeadIcon Icon
+    | LeadNone
 
-{-| How much a sheet's button weighs: the way forward, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
+{-| How much a sheet's button weighs: the way forward, the plain choice beside it, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
 -}
 type Weight
     = Leading
+    | Plain
     | Bordered
     | Quiet
     | Risky
@@ -712,13 +723,17 @@ type Listed msg
 
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
 
+asking : { opener : Opener, heading : String, body : List (Widget msg), answers : List (Press msg), dismiss : msg } -> Widget msg
+
+paragraph : List Phrase -> Widget msg
+
 lede : String -> Widget msg
 
 section : String -> List (Widget msg) -> Widget msg
 
 listing : List (Listed msg) -> Widget msg
 
-fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String } -> Widget msg
+fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String, presses : List (Press msg) } -> Widget msg
 
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Widget msg
 
@@ -1736,7 +1751,7 @@ revoke : String -> Task Problem ()
 Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.reach GotReach` (how a phone reaches this computer now, and the origin it opens), `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable), `Phone.revoke id` and `Phone.test id` (a test notification) as tasks. Only the computer's owner pairs, and each one asks. It needs `"devices": "see"` or `"devices": "pair"` in app.json's rights.
 
 ```elm
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, pair, paired, reach, revoke, test)
+module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), pair, paired, reach, revoke, test, wifi)
 
 {-| How a phone reaches this computer.
 -}
@@ -1750,10 +1765,23 @@ type Reach
 type alias Device =
     { id : String, name : String }
 
-{-| How a phone reaches this computer now, and the origin it opens there.
+{-| The person's Wi-Fi switch: on at an origin, off with the origin it would open, or unavailable and why.
+-}
+type Wifi
+    = WifiOn String
+    | WifiOff String
+    | WifiUnavailable String
+
+{-| Which way to turn the Wi-Fi switch.
+-}
+type Switch
+    = TurnOn
+    | TurnOff
+
+{-| How a phone reaches this computer now, the origin it opens there, and the Wi-Fi switch.
 -}
 type alias Reachable =
-    { reach : Reach, origin : String }
+    { reach : Reach, origin : String, wifi : Wifi }
 
 {-| A pairing offer: the code, the QR as a data URI, the link, its lifetime in seconds and how a phone reaches it.
 -}
@@ -1779,6 +1807,8 @@ pair : Task Problem Pairing
 revoke : String -> Task Problem ()
 
 test : String -> Task Problem ()
+
+wifi : Switch -> Task Problem ()
 ```
 
 ### Cloud

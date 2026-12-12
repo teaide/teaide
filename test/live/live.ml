@@ -36,7 +36,7 @@ let () =
             Widgets.Host.create log ~hub
               ~core:(Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]))
               ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); reach = (fun () -> (Protocol.Local, "")) })
+              ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run
@@ -47,6 +47,7 @@ let () =
                 handle = (fun ~by:_ ~runs:_ ~reply:_ _ -> Lwt.return_unit);
                 watch = Option.fold ~none:(fun ~sources:_ ~reply:_ -> Lwt.return_unit) ~some:Widgets.Host.watch host;
                 display;
+                reaches = (fun _ -> Display.Sent);
                 layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project;
                 team =
                   {

@@ -6,6 +6,9 @@ type error = Offline
 (** A relayed stream's frames as they arrive. *)
 type inbox = { push : string option -> unit; frames : string Lwt_stream.t }
 
+(** Whether the link keeps itself up, or was stopped for good. *)
+type running = Running | Stopped
+
 type t = {
   credentials : Credentials.t;
   mutable socket : Socket.t option;
@@ -18,6 +21,8 @@ type t = {
   queued : unit Lwt_condition.t;
   room : unit Lwt_condition.t;
   inboxes : (string, inbox) Hashtbl.t;
+  mutable running : running;
+  mutable listeners : Lwt_unix.file_descr list;  (** The direct candidates' sockets, closed when it stops. *)
 }
 
 let peers t = t.peers
@@ -89,6 +94,8 @@ let start credentials role ~say =
       queued = Lwt_condition.create ();
       room = Lwt_condition.create ();
       inboxes = Hashtbl.create 8;
+      running = Running;
+      listeners = [];
     }
   in
   let rec write socket connection =
@@ -127,6 +134,7 @@ let start credentials role ~say =
       (fun () ->
         let* () = Lwt_unix.bind listener (Unix.ADDR_INET (host, 0)) in
         Lwt_unix.listen listener 64;
+        t.listeners <- listener :: t.listeners;
         let rec accept () =
           let* client, _ = Lwt_unix.accept listener in
           Lwt.async (fun () -> Lwt.catch (fun () -> serve core ~path:"direct" ~known:(known t) (Tunnel.direct client)) (fun _ -> Lwt.return_unit));
@@ -175,6 +183,9 @@ let start credentials role ~say =
       let* () = Lwt_unix.sleep (Float.min 30. (2. ** float_of_int attempt)) in
       run core candidates (attempt + 1)
     in
+    match t.running with
+    | Stopped -> Lwt.return_unit
+    | Running -> (
     let* session = Client.session credentials in
     match session with
     | Error (`Client (Client.Refused (Device_revoked | Device_unknown))) ->
@@ -192,6 +203,7 @@ let start credentials role ~say =
         | Error (`Socket (Socket.Refused { status; body })) ->
             say (Printf.sprintf "cloud: the link was refused (%d): %s" status body);
             retry ()
+        | Ok socket when t.running = Stopped -> Socket.close socket
         | Ok socket ->
             t.socket <- Some socket;
             t.connection <- t.connection + 1;
@@ -217,9 +229,12 @@ let start credentials role ~say =
             Lwt_condition.broadcast t.room ();
             Hashtbl.iter (fun _ inbox -> inbox.push None) t.inboxes;
             Hashtbl.reset t.inboxes;
-            say "cloud: the link dropped; reconnecting";
-            let* () = Lwt_unix.sleep 1. in
-            run core candidates 0)
+            match t.running with
+            | Stopped -> Lwt.return_unit
+            | Running ->
+                say "cloud: the link dropped; reconnecting";
+                let* () = Lwt_unix.sleep 1. in
+                run core candidates 0))
   in
   Lwt.async (fun () ->
       match role with
@@ -233,3 +248,10 @@ let start credentials role ~say =
           in
           run (Some core) (loopback @ lan) 0);
   t
+
+let stop t =
+  t.running <- Stopped;
+  let listeners = t.listeners in
+  t.listeners <- [];
+  let* () = Lwt_list.iter_p (fun listener -> Lwt.catch (fun () -> Lwt_unix.close listener) (fun _ -> Lwt.return_unit)) listeners in
+  Option.fold ~none:Lwt.return_unit ~some:Socket.close t.socket

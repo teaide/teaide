@@ -1,7 +1,7 @@
-module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, pair, paired, reach, revoke, test)
+module Phone exposing (Device, Pairing, Problem(..), Reach(..), Reachable, Switch(..), Wifi(..), pair, paired, reach, revoke, test, wifi)
 
-{-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices) or
-`"devices": "pair"` (also pairing and unpairing) in its `rights`. A widget acts for the person who pressed it and never
+{-| The owner's phones and tablets, for a widget whose app.json holds `"devices": "see"` (the paired devices),
+`"devices": "pair"` (also pairing and unpairing) or `"devices": "reach"` (also the Wi-Fi switch) in its `rights`. A widget acts for the person who pressed it and never
 gets more than that person's rights: only the owner at this computer pairs, and a device unpairs only itself.
 
     subscriptions _ =
@@ -18,6 +18,12 @@ its LAN address, `Tailscale` over its HTTPS origin, `NotReachable` while it list
 cannot open the link yet). `Phone.reach` tells the same before any offer, with the origin a phone opens.
 `Phone.paired` gives the paired devices, `Phone.revoke` unpairs one by its id (its sockets close at once), and
 `Phone.test` sends one a test notification.
+
+`Phone.reach` also tells the person's Wi-Fi switch: `WifiOn` at the origin phones open, `WifiOff` with the origin
+turning it on would open, `WifiUnavailable` when this computer has no private address to open it on. `Phone.wifi
+TurnOn` lets phones on this Wi-Fi reach the person's TeaIDE until `Phone.wifi TurnOff`; it is the person's own
+consent, so ask them first in the person's words (board L draws the sheet), and only the owner at this computer can
+press it. The switch is the person's, for every project: one core holds the address, the others wait for it.
 
 -}
 
@@ -41,10 +47,25 @@ type alias Device =
     { id : String, name : String }
 
 
-{-| How a phone reaches this computer now, and the origin it opens there.
+{-| The person's Wi-Fi switch: on at an origin, off with the origin it would open, or unavailable and why.
+-}
+type Wifi
+    = WifiOn String
+    | WifiOff String
+    | WifiUnavailable String
+
+
+{-| Which way to turn the Wi-Fi switch.
+-}
+type Switch
+    = TurnOn
+    | TurnOff
+
+
+{-| How a phone reaches this computer now, the origin it opens there, and the Wi-Fi switch.
 -}
 type alias Reachable =
-    { reach : Reach, origin : String }
+    { reach : Reach, origin : String, wifi : Wifi }
 
 
 {-| A pairing offer: the code, the QR as a data URI, the link, its lifetime in seconds and how a phone reaches it.
@@ -76,12 +97,28 @@ paired toMsg =
 reach : (Reachable -> msg) -> Sub msg
 reach toMsg =
     let
+        switched =
+            Decode.field "state" Decode.string
+                |> Decode.andThen
+                    (\state ->
+                        case state of
+                            "on" ->
+                                Decode.map WifiOn (Decode.field "origin" Decode.string)
+
+                            "off" ->
+                                Decode.map WifiOff (Decode.field "origin" Decode.string)
+
+                            _ ->
+                                Decode.map WifiUnavailable (Decode.field "report" Decode.string)
+                    )
+
         reachable =
-            Decode.map2 (\how origin -> { reach = how, origin = origin })
+            Decode.map3 (\how origin switch -> { reach = how, origin = origin, wifi = switch })
                 (Decode.field "reach" (Decode.map reached Decode.string))
                 (Decode.field "origin" Decode.string)
+                (Decode.field "wifi" switched)
     in
-    Live.listen "phone.reach" (\value -> toMsg (Result.withDefault { reach = NotReachable, origin = "" } (Decode.decodeValue reachable value)))
+    Live.listen "phone.reach" (\value -> toMsg (Result.withDefault { reach = NotReachable, origin = "", wifi = WifiUnavailable "" } (Decode.decodeValue reachable value)))
 
 
 pair : Task Problem Pairing
@@ -128,6 +165,35 @@ revoke id =
 test : String -> Task Problem ()
 test id =
     Elm.Kernel.Agent.call "phone.test" (Encode.object [ ( "kind", Encode.string "push.test" ), ( "payload", Encode.object [ ( "device", Encode.string id ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+wifi : Switch -> Task Problem ()
+wifi switch =
+    Elm.Kernel.Agent.call "phone.wifi"
+        (Encode.object
+            [ ( "kind", Encode.string "wifi.set" )
+            , ( "payload"
+              , Encode.object
+                    [ ( "switch"
+                      , Encode.object
+                            [ ( "tag"
+                              , Encode.string
+                                    (case switch of
+                                        TurnOn ->
+                                            "on"
+
+                                        TurnOff ->
+                                            "off"
+                                    )
+                              )
+                            ]
+                      )
+                    ]
+              )
+            ]
+        )
         |> Agent.mapErr problem
         |> Agent.map (\_ -> ())
 

@@ -220,6 +220,28 @@ let () =
     [
       Test.make ~name:"no surface ever has two frames unacknowledged, whatever acks arrive and in whatever order" ~count ~print plans (fun plan ->
           untroubled (played plan));
+      Test.make ~name:"a surface withheld from a compositor (the owner's sheet from a guest) never reaches it, whatever is published, shown or held"
+        ~count ~print plans (fun (plan, seed) ->
+          let random = Random.State.make [| seed |] in
+          let display = Display.create () in
+          let wire = Queue.create () in
+          let guest =
+            Display.attach display
+              ~reaches:(fun surface -> match index surface with 0 -> Display.Withheld | _ -> Display.Sent)
+              ~send:(fun reply -> Queue.push reply wire; Lwt.return_unit)
+              ()
+          in
+          List.iter
+            (function
+              | `Publish s -> Display.publish display (name s) (Gen.generate1 ~rand:random start)
+              | `Show s -> Display.seen guest (name s) Shown
+              | `Hide s -> Display.seen guest (name s) Hidden
+              | `Paint s | `Stale (s, _) -> Display.held guest [ { surface = name s; have = 0 } ]
+              | `Behind s -> Display.behind display (name s)
+              | `Deliver | `Reconnect -> ())
+            plan;
+          let leaked = Queue.fold (fun found reply -> match reply with Protocol.Display_frame { surface; _ } when index surface = 0 -> found + 1 | _ -> found) 0 wire in
+          leaked = 0 || Test.fail_reportf "%d frames of the withheld surface reached the guest" leaked);
       Test.make ~name:"once acks come back, every shown surface drawn from its model holds its latest tree" ~count ~print plans (fun plan ->
           let world = played plan in
           drained world;

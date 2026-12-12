@@ -10,7 +10,9 @@ import { start } from "./harness.mjs";
 // TeaIDE installed on a phone (a PWA), on Chrome with the iPhone 15 descriptor: the manifest parses and starts on the
 // new Home, a paired phone registers the service worker on the loopback address (a secure context), a start without the
 // core shows the offline screen and comes back by itself, and with an iPhone 17's safe areas (62 px top, 34 px bottom)
-// nothing on Home or in Chats sits under the status bar or the home indicator. Chrome cannot take display-mode:
+// nothing on Home or in Chats sits under the status bar or the home indicator; in light mode Home, a chat, the page
+// and the status bar stay dark, a chat's header sits right under the status bar (390 and an iPhone 17's 402x874) and
+// inline code is light on a dark chip. Chrome cannot take display-mode:
 // standalone, so the installed iOS layout is proven in the iOS Simulator (docs/collaboration.md, Installing TeaIDE).
 // Usage: node pwa.mjs [build]
 const here = dirname(fileURLToPath(import.meta.url));
@@ -74,7 +76,7 @@ const minted = await desk.evaluate(
   token,
 );
 
-const phoneContext = await browser.newContext({ ...devices["iPhone 15"], viewport: { width: 390, height: 844 } });
+const phoneContext = await browser.newContext({ ...devices["iPhone 15"], viewport: { width: 390, height: 844 }, colorScheme: "light" });
 const phone = await phoneContext.newPage();
 const errors = [];
 phone.on("pageerror", (error) => errors.push(String(error)));
@@ -142,6 +144,45 @@ await until(() => phone.locator(".ch-list, .ch-main").first().isVisible());
 await phone.waitForTimeout(500);
 const chats = await exposed(".hs-indicator, .hs-sr");
 check("in Chats nothing sits under the status bar or the home indicator", chats.length === 0, chats.join("; "));
+
+const dark = (rgb) => {
+  const [r, g, b] = (rgb.match(/\d+(\.\d+)?/g) ?? []).map(Number);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const painted = () =>
+  phone.evaluate(() => ({
+    theme: document.documentElement.dataset.theme,
+    bar: document.querySelector('meta[name="theme-color"]')?.content,
+    html: getComputedStyle(document.documentElement).backgroundColor,
+    body: getComputedStyle(document.body).backgroundColor,
+  }));
+const light = await painted();
+check(
+  "a phone in light mode keeps Home's apps, the page and the status bar dark (g100, #161616)",
+  light.theme === "g100" && light.bar === "#161616" && dark(light.html) < 40 && dark(light.body) < 40,
+  JSON.stringify(light),
+);
+await phone.locator(".ch-new").first().tap();
+await until(() => phone.locator(".ch-main .ch-thread-back").first().isVisible());
+for (const [width, height] of [
+  [390, 844],
+  [402, 874],
+]) {
+  await phone.setViewportSize({ width, height });
+  await phone.waitForTimeout(400);
+  const thread = await phone.evaluate(() => {
+    const back = document.querySelector(".ch-main .ch-thread-back").getBoundingClientRect();
+    const host = document.querySelector(".ch-thread") ?? document.querySelector(".ch-main");
+    const said = document.querySelector("#pwa-code") ?? Object.assign(document.createElement("div"), { id: "pwa-code", className: "ch-agent", innerHTML: 'Open <code class="w-md-code">Home/puppetx</code> now.' });
+    host.appendChild(said);
+    const code = getComputedStyle(said.querySelector("code"));
+    return { back: Math.round(back.top), code: { background: code.backgroundColor, color: code.color } };
+  });
+  check(`at ${width}x${height} a chat's "All chats" sits right under the status bar, with no band for a pill that is not there`, thread.back >= inset.top && thread.back <= inset.top + 8, JSON.stringify(thread));
+  check(`at ${width}x${height} inline code in a chat is light text on a dark chip`, dark(thread.code.background) < 60 && dark(thread.code.color) > 200, JSON.stringify(thread.code));
+}
+const inThread = await painted();
+check("in a chat the page and the status bar stay dark", inThread.theme === "g100" && inThread.bar === "#161616" && dark(inThread.html) < 40, JSON.stringify(inThread));
 check("no page errors", errors.length === 0, errors.join("; "));
 
 await browser.close();

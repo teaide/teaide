@@ -268,6 +268,7 @@ let protocol =
         };
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
+        { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
         { name = "push_ending"; cases = [ case "turned_off" []; case "expired" []; case "revoked" [] ] };
@@ -459,6 +460,18 @@ let protocol =
         { name = "elsewhere"; cases = [ case "machine_form" [ field "choice" String ] ] };
         { name = "side"; cases = [ case "theirs" []; case "ours" [] ] };
         { name = "stop_cause"; cases = [ case "person_stopped" []; case "budget_spent" []; case "core_restarted" [] ] };
+        {
+          name = "unopened_cause";
+          cases =
+            [
+              named "core_stopped" "core_stopped" [];
+              named "core_late" "core_late" [];
+              named "daemon_silent" "daemon_silent" [];
+              named "project_unknown" "project_unknown" [];
+              named "address_unsaid" "address_unsaid" [];
+              named "open_failed" "open_failed" [];
+            ];
+        };
         {
           name = "agent_note";
           cases =
@@ -836,6 +849,8 @@ let protocol =
               case "credential_revoked" [ field "device" (Id "device") ];
               case "device_unknown" [ field "device" (Id "device") ];
               case "device_only" [];
+              case "wifi_unavailable" [ field "report" String ];
+              case "wifi_unsaved" [ field "path" String; field "report" String ];
               case "cloud_unconfigured" [];
               case "cloud_one_account_only" [];
               case "cloud_signed_out" [];
@@ -876,6 +891,7 @@ let protocol =
               case "dictation_unavailable" [ field "missing" (Variant "dictation_missing") ];
               case "dictation_failed" [ field "report" String ];
               case "relay_refused" [ field "project" String; field "report" String ];
+              case "project_unopened" [ field "project" String; field "cause" (Variant "unopened_cause"); field "report" String ];
               case "turn_too_long" [ field "length" Int ];
               case "attachment_refused" [ field "name" String; field "report" String ];
               case "correction_refused" [ field "report" String ];
@@ -992,6 +1008,7 @@ let protocol =
               named "stopped" "ask_stopped" [ field "cause" (Variant "stop_cause") ];
               named "crashed" "ask_crashed" [ field "reason" String ];
               named "not_started" "ask_not_started" [ field "report" String ];
+              named "not_opened" "ask_not_opened" [ field "project" String; field "cause" (Variant "unopened_cause"); field "report" String ];
             ];
         };
         {
@@ -1743,6 +1760,7 @@ let protocol =
         { kind = "widget.restore"; fields = [ field "widget" (Id "widget") ] };
         { kind = "device.pair"; fields = [ field "replaces" (Option String) ] };
         { kind = "device.revoke"; fields = [ field "device" (Id "device") ] };
+        { kind = "wifi.set"; fields = [ field "switch" (Variant "wifi_switch") ] };
         { kind = "push.subscribe"; fields = [ field "subscription" Json ] };
         { kind = "push.unsubscribe"; fields = [ field "endpoint" String ] };
         { kind = "push.test"; fields = [ field "device" (Id "device") ] };

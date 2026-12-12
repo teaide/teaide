@@ -1,4 +1,4 @@
 (library
  (name devices)
  (public_name teaide.devices)
- (libraries protocol log collab yojson lwt unix digestif.c base64 eqaf qrc))
+ (libraries protocol log collab yojson lwt lwt.unix unix digestif.c base64 eqaf qrc))

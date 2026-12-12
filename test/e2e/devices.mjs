@@ -1,15 +1,20 @@
 // Your devices (board L, People.dc.html) on the Home workspace, against a local cloud server: Home's top line says
-// Sign in; the sheet signs in by name (another name is refused in plain words, the server keeps one account); then
-// the name opens Your devices with this computer and the iPhone enrolled before; Add a device shows a one-time code
-// with its countdown; Revoke asks in the row and the iPhone leaves the list; Sign out brings Sign in back. Screenshots
-// of the sheet at 1440 and 390 when a folder is given. No page errors.
+// Sign in; the sheet signs in by name (another name is refused in plain words, the server keeps one account) and the
+// core links to the cloud at once, without a restart; the name opens Your devices with this computer and the iPhone
+// enrolled before. A guest invited as a builder (Asya) gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
+// phone can't reach this computer and its LAN address refuses; Allow phones on this Wi-Fi asks in a system sheet in the
+// board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
+// link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
+// without a code sees Not paired; revoking the phone shows it This phone was disconnected; Change lists the ways and
+// Turn off closes the address again. Revoke asks in the row and the iPhone leaves the list; Sign out unlinks and
+// brings Sign in back. Screenshots at 1440 and 390 when a folder is given. No page errors.
 // Usage: node devices.mjs [build dir] [screenshots dir].
 import { chromium } from "playwright-core";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
 import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { hostname, tmpdir } from "node:os";
+import { hostname, networkInterfaces, tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -49,11 +54,30 @@ execFileSync("git", ["init", "-q", project]);
 writeFileSync(join(project, "README.md"), "# devices\n");
 const config = join(scratch, "config");
 mkdirSync(config);
+const lanAddress = Object.values(networkInterfaces())
+  .flat()
+  .find((face) => face && face.family === "IPv4" && !face.internal && /^(10\.|192\.168\.|172\.(1[6-9]|2[0-9]|3[01])\.)/.test(face.address))?.address;
+check("this machine has a private IPv4 address for the Wi-Fi checks", lanAddress !== undefined);
+let lanPort = 30000 + Math.floor(Math.random() * 20000);
+if (lanPort === 7781) lanPort += 1;
+const lan = `http://${lanAddress}:${lanPort}`;
+const home = join(scratch, "home");
+mkdirSync(home);
+const coreErr = { text: "" };
 const child = start(teaide, [project, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
-  stdio: ["ignore", "pipe", "inherit"],
-  env: { ...process.env, TEAIDE_CONFIG: config, TEAIDE_CLOUD: cloud, TEAIDE_ORIGIN: "https://devices-test.example.ts.net" },
+  stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, TEAIDE_CONFIG: config, TEAIDE_HOME: home, TEAIDE_CLOUD: cloud, TEAIDE_LAN: `${lanAddress}:${lanPort}` },
+});
+child.stderr.on("data", (chunk) => {
+  coreErr.text += chunk;
+  process.stderr.write(chunk);
 });
 process.on("exit", () => child.kill());
+const answers = (address) =>
+  fetch(`${address}/device`, { signal: AbortSignal.timeout(3000) }).then(
+    (answer) => answer.status,
+    () => 0,
+  );
 const url = await new Promise((r) => createInterface({ input: child.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
 const browser = await chromium.launch({ channel: "chrome", headless: true });
 const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
@@ -82,6 +106,7 @@ check(
   "another name is refused in plain words: the cloud keeps one account",
   await settled(() => /already has its one account/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")),
 );
+check("before signing in the core holds no cloud link", !/cloud: linked to/.test(coreErr.text), coreErr.text);
 await page.locator(".hs-entry-input").fill("Gleb");
 await page.locator(".hs-entry-input").press("Enter");
 check("signed in, the top line shows the face and the name", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "GGleb" && !!document.querySelector("[data-account] .hs-face")));
@@ -96,9 +121,64 @@ check(
     computer,
   ),
 );
-check("the reach says Over Tailscale", await settled(() => /Over Tailscale/.test(document.querySelector(".hs-sheet-blocks .hs-fact")?.textContent ?? "")));
-await shoot("devices-1440");
-await press("Add another device");
+for (let tries = 0; tries < 50 && !/cloud: linked to/.test(coreErr.text); tries++) await sleep(200);
+check("signing in in the sheet links the core to the cloud at once, without a restart", /cloud: linked to/.test(coreErr.text), coreErr.text.slice(-400));
+check(
+  "with the Wi-Fi switch off the sheet says the phone can't reach this computer, and offers to allow it",
+  await settled(() => /Your phone can’t reach this computer yet/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "") && !!document.querySelector('.hs-sheet-blocks [data-press="Allow phones on this Wi-Fi…"]')),
+);
+check("no Add a device while nothing reaches this computer", (await page.locator('[data-press="Add another device"], [data-press="Add a device"]').count()) === 0);
+check("the LAN address refuses while the switch is off", (await answers(lan)) === 0);
+await shoot("devices-none-1440");
+const link = await page.evaluate(async (token) => {
+  const ws = new WebSocket(`${location.origin.replace("http", "ws")}/collab/feed?token=${token}`);
+  const minted = new Promise((resolve) => {
+    ws.onmessage = (message) => {
+      const reply = JSON.parse(message.data).reply;
+      if (reply?.kind === "invite.minted") resolve(reply.payload.link);
+    };
+    setTimeout(() => resolve(null), 10000);
+  });
+  await new Promise((resolve) => (ws.onopen = resolve));
+  ws.send(JSON.stringify({ kind: "person.invite", payload: { name: "Asya", role: { tag: "builder" }, hours: 1 } }));
+  const found = await minted;
+  ws.close();
+  return found;
+}, new URL(url).searchParams.get("token"));
+check("the owner mints an invite link for Asya, a builder", typeof link === "string" && link.includes("token="), String(link));
+const guest = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
+const heard = [];
+guest.on("websocket", (socket) => socket.on("framereceived", (frame) => heard.push(String(frame.payload))));
+await guest.goto(`${link}&workspace=home`);
+await guest.waitForSelector(".wb-home", { timeout: 60000 });
+await sleep(3000);
+check("a guest's Home shows no account button and no Your devices", (await guest.locator("[data-account]").count()) === 0 && !(await guest.evaluate(() => /Your devices/.test(document.body.textContent))));
+if (shots) await guest.screenshot({ path: join(shots, "guest-home-1440.png") });
+await press("Allow phones on this Wi-Fi…");
+const consent = () => page.locator(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
+check(
+  "Allow asks first in a system sheet, in the board's words",
+  await settled(
+    (origin) => {
+      const asked = document.querySelector(".hs-sheet[role=dialog]:not(.hs-sheet-blocks)");
+      const text = asked?.textContent ?? "";
+      return (
+        asked?.querySelector(".hs-sheet-label")?.textContent === "▲ Needs you · system" &&
+        asked.querySelector(".hs-sheet-heading")?.textContent === "Let phones on this Wi-Fi reach TeaIDE?" &&
+        text.includes(`Phones on this Wi-Fi will open TeaIDE at ${origin} over plain HTTP. Anyone on this network can read that traffic, the pairing code and the phone’s sign-in included.`) &&
+        text.includes("Only pairing and paired phones get in. Invite links and this computer’s own link never work this way. It stays on until you turn it off. Tailscale is the encrypted way.") &&
+        [...asked.querySelectorAll(".hs-sheet-actions button")].map((button) => button.textContent).join("|") === "Not now|Allow on this Wi-Fi"
+      );
+    },
+    lan.replace("http://", ""),
+  ),
+);
+await sleep(800);
+await shoot("wifi-consent-1440");
+check("asking opens nothing yet", (await answers(lan)) === 0);
+await consent().locator('[data-press="Allow on this Wi-Fi"]').click();
+check("allowed, the sheet says On this Wi-Fi only at the LAN address", await settled((origin) => (document.querySelector(".hs-sheet-blocks .hs-fact")?.textContent ?? "").includes(`On this Wi-Fi only${origin} · not encrypted`), lan.replace("http://", "")));
+check("the LAN address answers at once", (await answers(lan)) === 401);
 check(
   "Add a device shows a one-time code with its countdown",
   await settled(() => /^[0-9A-Z]{4}-[0-9A-Z]{4}$/.test(document.querySelector(".hs-scan-code")?.textContent ?? "") && /Works once, for [0-9]:[0-9]{2}\./.test(document.querySelector(".hs-scan .hs-helper")?.textContent ?? "")),
@@ -106,7 +186,8 @@ check(
 const before = await page.locator(".hs-scan .hs-helper").textContent();
 await sleep(2500);
 check("the countdown runs", (await page.locator(".hs-scan .hs-helper").textContent()) !== before, before);
-await shoot("code-1440");
+await shoot("wifi-code-1440");
+const code = await page.locator(".hs-scan-code").textContent();
 const measured = await page.evaluate(() => {
   const sheet = document.querySelector(".hs-sheet-blocks[role=dialog]");
   const size = (node) => {
@@ -139,13 +220,70 @@ const fits = await page.evaluate(() => {
 });
 check("at 390 the sheet is a bottom sheet inside the window", fits);
 await page.setViewportSize({ width: 1440, height: 900 });
+
+const phoneShot = async (target, name) => {
+  if (shots) await target.screenshot({ path: join(shots, `${name}.png`) });
+};
+const handset = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1" });
+const mobile = await handset.newPage();
+mobile.on("pageerror", (e) => errors.push(`phone: ${e}`));
+const onPhone = (fn, arg, timeout = 20000) => mobile.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
+await mobile.goto(`${lan}/#pair=${code}`);
+check(
+  "the code's link opens Name it on the LAN address, the code filled in",
+  await onPhone(
+    (code) => document.querySelector(".hs-phone-card h2")?.textContent === "Pair this phone with TeaIDE" && document.querySelector("#pairing-code-input")?.value === code && /over this Wi-Fi/.test(document.querySelector(".hs-phone-label")?.textContent ?? ""),
+    code,
+  ),
+);
+await phoneShot(mobile, "phone-name-390");
+await mobile.locator("#pairing-name-input").fill("Test iPhone");
+await mobile.locator("#pairing-submit").tap();
+check("paired, the phone lands on Home with the notifications card", await onPhone(() => !!document.querySelector(".wb-home") && /Tell you when an agent needs you\?/.test(document.querySelector('[data-nudge="Notifications"]')?.textContent ?? "")));
+await mobile.waitForTimeout(800);
+await phoneShot(mobile, "phone-home-390");
+const stranger = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true })).newPage();
+await stranger.goto(`${lan}/`);
+check("a phone with no code sees Not paired", await stranger.waitForFunction(() => document.querySelector(".hs-phone-screen h2")?.textContent === "This phone isn’t paired with TeaIDE", null, { timeout: 20000 }).then(() => true, () => false));
+await phoneShot(stranger, "phone-unpaired-390");
+check("the paired phone shows in Your devices", await settled(() => !!document.querySelector('.hs-row[data-row="Test iPhone"]')));
+await page.locator('.hs-row[data-row="Test iPhone"] [data-press="Revoke"]').click();
+await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
+check(
+  "revoked, the phone says it was disconnected, by its name",
+  await onPhone(() => document.querySelector(".hs-phone-screen h2")?.textContent === "This phone was disconnected" && /revoked “Test iPhone”/.test(document.querySelector(".hs-phone-screen")?.textContent ?? ""), null, 30000),
+);
+await phoneShot(mobile, "phone-revoked-390");
+await mobile.locator("#pairing-retype").tap();
+check("Type a code goes to Not paired", await onPhone(() => document.querySelector(".hs-phone-screen h2")?.textContent === "This phone isn’t paired with TeaIDE"));
+
+await press("Change");
+check(
+  "Change lists the ways: Tailscale not set up, Same Wi-Fi on with Turn off",
+  await settled(() => {
+    const rows = [...document.querySelectorAll(".hs-sheet-blocks .hs-row")].map((row) => row.textContent);
+    return rows.includes("TailscaleNot set up · start TeaIDE with TEAIDE_ORIGIN") && rows.includes("Same Wi-FiOn · not encryptedTurn off");
+  }),
+);
+await shoot("wifi-ways-1440");
+await press("Turn off");
+check("Turn off says the phone can't reach this computer again", await settled(() => /Your phone can’t reach this computer yet/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")));
+check("and the LAN address refuses again", (await answers(lan)) === 0);
 await page.locator('.hs-row[data-row="iPhone"] [data-press="Revoke"]').click();
 check("Revoke asks in the row first", await settled(() => !!document.querySelector('.hs-row-confirm[data-row="Revoke iPhone?"]')));
 await shoot("revoke-1440");
 await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
 check("the revoked iPhone leaves the list", await settled(() => ![...document.querySelectorAll(".hs-sheet-blocks .hs-row")].some((row) => row.textContent.startsWith("iPhone"))));
+check(
+  "a guest's socket never received the account, its devices, a pairing or the Wi-Fi switch, all along",
+  heard.length > 0 && !heard.some((text) => /Your devices|Signed in on|Signed in as|local sign-in|"surface":"Devices"|"kind":"(device|wifi|cloud)\./.test(text)),
+  heard.find((text) => /Your devices|Signed in on|Signed in as|local sign-in|"surface":"Devices"|"kind":"(device|wifi|cloud)\./.test(text))?.slice(0, 300) ?? "",
+);
+await guest.context().close();
 await press("Sign out");
 check("Sign out brings Sign in back", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in"));
+for (let tries = 0; tries < 25 && !/cloud: unlinked/.test(coreErr.text); tries++) await sleep(200);
+check("signing out unlinks the core from the cloud", /cloud: unlinked/.test(coreErr.text) && !/reconnecting/.test(coreErr.text.split("cloud: unlinked").pop()));
 check("no page errors", errors.length === 0, errors.join("\n"));
 await browser.close();
 const failed = results.filter((result) => !result.ok);

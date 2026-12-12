@@ -2,8 +2,9 @@ module Devices exposing (main)
 
 {-| Your devices (board L, People.dc.html): the sheet the name in Home's top line opens. Signed out it signs this
 computer in by name; signed in it lists this computer, the account's other devices and the phones paired here, says
-how a phone reaches this computer, and offers a one-time code to add one. A factory widget: it uses only the public
-`Cloud` and `Phone` modules and the rights in its app.json.
+how a phone reaches this computer, lets the person allow phones on this Wi-Fi (after a sheet that asks) or turn
+that off, and offers a one-time code to add one. A factory widget: it uses only the public `Cloud` and `Phone`
+modules and the rights in its app.json.
 -}
 
 import Cloud
@@ -34,6 +35,12 @@ type Note
     | Told String
 
 
+type Pane
+    = Plain
+    | Ways
+    | Consent
+
+
 type alias Model =
     { standing : Standing
     , devices : List Cloud.Device
@@ -42,6 +49,7 @@ type alias Model =
     , code : Code
     , asking : Asking
     , note : Note
+    , pane : Pane
     }
 
 
@@ -63,12 +71,17 @@ type Msg
     | Pair
     | Paired (Result Phone.Problem Phone.Pairing)
     | Tick
+    | Show Pane
+    | Allow
+    | Allowed (Result Phone.Problem ())
+    | TurnOff
+    | TurnedOff (Result Phone.Problem ())
 
 
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "" }, name = "", code = NoCode, asking = NotAsking, note = Quiet }, Cmd.none )
+        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, name = "", code = NoCode, asking = NotAsking, note = Quiet, pane = Plain }, Cmd.none )
         , update = update
         , view = view
         , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Phone.reach GotReach ]
@@ -206,6 +219,27 @@ update msg model =
         Paired (Err problem) ->
             ( { model | code = Unoffered problem }, Cmd.none )
 
+        Show pane ->
+            ( { model | pane = pane, note = Quiet }, Cmd.none )
+
+        Allow ->
+            ( { model | note = Quiet }, Live.attempt Allowed (Phone.wifi Phone.TurnOn) )
+
+        Allowed (Ok ()) ->
+            ( { model | pane = Plain, code = Making }, Live.attempt Paired Phone.pair )
+
+        Allowed (Err problem) ->
+            ( { model | pane = Plain, note = Told (phoneSaid problem) }, Cmd.none )
+
+        TurnOff ->
+            ( { model | note = Quiet }, Live.attempt TurnedOff (Phone.wifi Phone.TurnOff) )
+
+        TurnedOff (Ok ()) ->
+            ( { model | pane = Plain, code = NoCode }, Cmd.none )
+
+        TurnedOff (Err problem) ->
+            ( { model | note = Told (phoneSaid problem) }, Cmd.none )
+
         Tick ->
             case model.code of
                 Offered offer ->
@@ -308,26 +342,100 @@ view model =
                 others =
                     List.filter (\device -> device.kind /= Cloud.ThisDevice) model.devices
 
+                bare origin =
+                    List.foldl
+                        (\scheme kept ->
+                            if String.startsWith scheme kept then
+                                String.dropLeft (String.length scheme) kept
+
+                            else
+                                kept
+                        )
+                        origin
+                        [ "http://", "https://" ]
+
+                change =
+                    case model.pane of
+                        Ways ->
+                            [ { label = "Done", weight = Widget.Quiet, onPress = Show Plain } ]
+
+                        _ ->
+                            [ { label = "Change", weight = Widget.Quiet, onPress = Show Ways } ]
+
+                ways =
+                    case model.pane of
+                        Ways ->
+                            [ Widget.listing
+                                [ Widget.Listed
+                                    { lead = Widget.LeadNone
+                                    , title = "Tailscale"
+                                    , detail =
+                                        case model.reach.reach of
+                                            Phone.Tailscale ->
+                                                "In use"
+
+                                            _ ->
+                                                "Not set up · start TeaIDE with TEAIDE_ORIGIN"
+                                    , presses = []
+                                    }
+                                , case model.reach.wifi of
+                                    Phone.WifiOn _ ->
+                                        Widget.Listed { lead = Widget.LeadNone, title = "Same Wi-Fi", detail = "On · not encrypted", presses = [ { label = "Turn off", weight = Widget.Quiet, onPress = TurnOff } ] }
+
+                                    Phone.WifiOff _ ->
+                                        Widget.Listed { lead = Widget.LeadNone, title = "Same Wi-Fi", detail = "Off", presses = [ { label = "Turn on…", weight = Widget.Quiet, onPress = Show Consent } ] }
+
+                                    Phone.WifiUnavailable why ->
+                                        Widget.Listed { lead = Widget.LeadNone, title = "Same Wi-Fi", detail = "Not available · " ++ why, presses = [] }
+                                ]
+                            ]
+
+                        _ ->
+                            []
+
                 reach =
-                    case model.reach.reach of
-                        Phone.SameWifi ->
+                    case ( model.reach.reach, model.reach.wifi ) of
+                        ( Phone.SameWifi, _ ) ->
                             Widget.fact
                                 { icon = Widget.WifiIcon
                                 , tone = Widget.Attention
                                 , title = "On this Wi-Fi only"
-                                , detail = model.reach.origin ++ " · not encrypted"
-                                , cautions = [ "Anyone on this Wi-Fi can read this traffic. Use it only on networks you trust." ]
+                                , detail = bare model.reach.origin ++ " · not encrypted"
+                                , cautions = [ "Anyone on this Wi-Fi can read this traffic. Turn it off on networks you don’t trust." ]
+                                , presses = change
                                 }
+                                :: ways
 
-                        Phone.Tailscale ->
-                            Widget.fact { icon = Widget.LockedIcon, tone = Widget.Normal, title = "Over Tailscale", detail = model.reach.origin ++ " · encrypted", cautions = [] }
+                        ( Phone.Tailscale, _ ) ->
+                            Widget.fact { icon = Widget.LockedIcon, tone = Widget.Normal, title = "Over Tailscale", detail = bare model.reach.origin ++ " · encrypted", cautions = [], presses = change }
+                                :: ways
 
-                        Phone.NotReachable ->
-                            Widget.obstacle
+                        ( Phone.NotReachable, Phone.WifiUnavailable why ) ->
+                            [ Widget.obstacle
                                 { title = "Your phone can’t reach this computer yet."
-                                , text = "TeaIDE listens on this computer only. For phones on the same Wi-Fi, start it with TEAIDE_LAN; for an encrypted way, with TEAIDE_ORIGIN on Tailscale."
+                                , text = "TeaIDE listens on this computer only, and it found no Wi-Fi address to open (" ++ why ++ "). For an encrypted way, start TeaIDE with TEAIDE_ORIGIN on Tailscale."
                                 , presses = []
                                 }
+                            ]
+
+                        ( Phone.NotReachable, _ ) ->
+                            [ Widget.obstacle
+                                { title = "Your phone can’t reach this computer yet."
+                                , text = "TeaIDE listens on this computer only. Phones on the same Wi-Fi can, once you allow it. For an encrypted way, start TeaIDE with TEAIDE_ORIGIN on Tailscale."
+                                , presses = [ { label = "Allow phones on this Wi-Fi…", weight = Widget.Leading, onPress = Show Consent } ]
+                                }
+                            ]
+
+                opening =
+                    case model.reach.wifi of
+                        Phone.WifiOff origin ->
+                            bare origin
+
+                        Phone.WifiOn origin ->
+                            bare origin
+
+                        Phone.WifiUnavailable _ ->
+                            "this computer’s Wi-Fi address"
 
                 adding =
                     case ( model.reach.reach, model.code ) of
@@ -384,14 +492,33 @@ view model =
                                 ]
                             ]
             in
-            Widget.sheet
-                { opener = Widget.OpenedByFace account.name
-                , heading = "Your devices"
-                , body =
-                    Widget.listing [ Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ account.device ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] } ]
-                        :: Widget.lede "Your phone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time."
-                        :: Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
-                        :: Widget.section "How your devices reach each other" [ reach ]
-                        :: adding
-                        ++ noted
-                }
+            case model.pane of
+                Consent ->
+                    Widget.asking
+                        { opener = Widget.OpenedByFace account.name
+                        , heading = "Let phones on this Wi-Fi reach TeaIDE?"
+                        , body =
+                            [ Widget.paragraph
+                                [ Widget.Prose "Phones on this Wi-Fi will open TeaIDE at "
+                                , Widget.Mono opening
+                                , Widget.Prose " over plain HTTP. Anyone on this network can read that traffic, the pairing code and the phone’s sign-in included."
+                                ]
+                            , Widget.lede "Only pairing and paired phones get in. Invite links and this computer’s own link never work this way. It stays on until you turn it off. Tailscale is the encrypted way."
+                            ]
+                                ++ noted
+                        , answers = [ { label = "Not now", weight = Widget.Plain, onPress = Show Plain }, { label = "Allow on this Wi-Fi", weight = Widget.Leading, onPress = Allow } ]
+                        , dismiss = Show Plain
+                        }
+
+                _ ->
+                    Widget.sheet
+                        { opener = Widget.OpenedByFace account.name
+                        , heading = "Your devices"
+                        , body =
+                            Widget.listing [ Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ account.device ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] } ]
+                                :: Widget.lede "Your phone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time."
+                                :: Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
+                                :: Widget.section "How your devices reach each other" reach
+                                :: adding
+                                ++ noted
+                        }

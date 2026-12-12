@@ -17,6 +17,10 @@ type error =
 val create : config:string -> server:Cloud_wire.Origin.t option -> device:Cloud_wire.Name.t -> changed:(unit -> unit) -> t
 val standing : t -> standing
 
+(** Carries this core over the cloud from now on: its link is up while this computer is signed in, starts at a
+    sign-in and stops at a sign-out. *)
+val serve : t -> core:Cloud_wire.Origin.t -> say:(string -> unit) -> unit
+
 (** The account's live devices as last read: after a sign-in, a revoke, and every [watch] round. *)
 val devices : t -> Cloud_wire.Device.t list
 

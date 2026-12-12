@@ -42,10 +42,13 @@ const form = () => {
   if (asked === "desktop" || asked === "tablet" || asked === "phone") return asked;
   return coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop";
 };
+// Home and every app on it is the OS layer, dark in Carbon g100 only (home.css): a light system theme must not turn
+// the apps on it, the page behind it and the status bar light; g10 stays for the Mobile arrangement's own screens.
+const homeShown = () => document.querySelector(".wb-home, .hs-offline, .hs-phone-page, .hs-phone-screen") !== null;
 const theme = () => {
   const asked = params.get("theme");
   if (asked === "g10" || asked === "g100") return asked;
-  return arrangement() === "mobile" && light.matches ? "g10" : "g100";
+  return arrangement() === "mobile" && light.matches && !homeShown() ? "g10" : "g100";
 };
 const dress = () => {
   document.documentElement.dataset.arrangement = arrangement();
@@ -53,6 +56,15 @@ const dress = () => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme() === "g10" ? "#f4f4f4" : "#161616");
 };
 dress();
+let dressing = false;
+new MutationObserver(() => {
+  if (dressing) return;
+  dressing = true;
+  requestAnimationFrame(() => {
+    dressing = false;
+    if (document.documentElement.dataset.theme !== theme()) dress();
+  });
+}).observe(document.body ?? document.documentElement, { childList: true, subtree: true });
 
 const offered = () => {
   const code = location.hash.startsWith("#pair=") ? decodeURIComponent(location.hash.slice("#pair=".length)) : "";
@@ -87,9 +99,12 @@ pocketed.addEventListener("change", () => tell({ tag: "pages", value: pocketed.m
 light.addEventListener("change", dress);
 window.addEventListener("popstate", () => tell({ tag: "screen", path: location.hash }));
 window.addEventListener("hashchange", () => {
-  if (session === "device" && !paired && location.hash.startsWith("#pair=")) tell({ tag: "device", state: "unpaired", code: offered(), name: deviceName() });
+  if (session === "device" && !paired && location.hash.startsWith("#pair=")) unpaired({ code: offered() });
 });
 
+// What a phone that still has to pair is told: the name it suggests, whether it came over HTTPS, and the name it had
+// when it was last paired (its Revoked screen names it).
+const unpaired = (extra) => tell({ tag: "device", state: "unpaired", name: deviceName(), secure: location.protocol === "https:", was: localStorage.getItem("teaide-paired-name") ?? "", ...extra });
 const deviceName = () => {
   const agent = navigator.userAgent;
   if (/iPhone/.test(agent)) return "iPhone";
@@ -107,7 +122,7 @@ const pushBlocker = () => {
   if (!window.isSecureContext || !("serviceWorker" in navigator)) return "Notifications need TeaIDE's HTTPS address (TEAIDE_ORIGIN, an HTTPS tunnel); a plain http:// address cannot have them.";
   if (!("PushManager" in window))
     return /iPhone|iPad/.test(navigator.userAgent)
-      ? "On iPhone and iPad, add TeaIDE to the Home Screen first (Share, then Add to Home Screen; iOS 16.4 or later) and open it from there."
+      ? "On iPhone, add TeaIDE to the Home Screen first: tap Share, then Add to Home Screen."
       : "This browser has no push notifications.";
   if (pushSource === null) return "Push notifications are off in the core on your computer.";
   return null;
@@ -143,12 +158,13 @@ const check = async () => {
   if (found.state === "paired") {
     pushSource = found.push ?? null;
     if (window.isSecureContext && "serviceWorker" in navigator) await navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => null);
+    localStorage.setItem("teaide-paired-name", found.name);
     tell({ tag: "device", state: "paired", device: found.device, name: found.name, ...(await pushState()) });
     window.dispatchEvent(new CustomEvent("teaide-device-paired", { detail: { device: found.device } }));
     open();
   } else if (found.state === "unpaired") {
     const refused = found.problem && found.problem.tag !== "device_unpaired" ? { problem: found.problem } : {};
-    tell({ tag: "device", state: "unpaired", code: pairing, name: deviceName(), ...refused });
+    unpaired({ code: pairing, ...refused });
   } else setTimeout(check, 2000);
 };
 
@@ -307,7 +323,7 @@ app.ports.browser.subscribe(async (order) => {
     await fetch("/unpair", { method: "POST", credentials: "same-origin" }).catch(() => null);
     paired = false;
     socket?.close();
-    tell({ tag: "device", state: "unpaired", code: "", name: deviceName() });
+    unpaired({ code: "" });
   } else if (order.action === "feed") {
     window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
   } else if (order.action === "download") {

@@ -33,11 +33,12 @@ type Saying
     | Refused Message Refusal
 
 
-{-| Why the core did not start a chat: no model it can use, a folder it has not trusted with what it would run and where, or its own words.
+{-| Why the core did not start a chat: no model it can use, a folder it has not trusted with what it would run and where, a project whose core did not open, or its own words.
 -}
 type Refusal
     = Unconfigured ModelSetup
     | Untrusted { runs : List String, folder : String }
+    | Unopened { project : String, cause : Protocol.UnopenedCause, report : String }
     | Said String
 
 
@@ -1592,6 +1593,9 @@ view event drawn =
                 AskNotStarted notStarted ->
                     notStarted.report
 
+                AskNotOpened notOpened ->
+                    Ui.Chat.unopened notOpened.project notOpened.cause
+
         kept attachments =
             List.map (\attachment -> { name = attachment.name, media = attachment.media, picture = Ui.Chat.Kept attachment.file }) (Maybe.withDefault [] attachments)
 
@@ -1803,6 +1807,9 @@ view event drawn =
 
                                   _ ->
                                       Ui.Chat.Broke ("Not answered: " ++ faultText unanswered.fault)
+
+                          AskNotOpened notOpened ->
+                              Ui.Chat.Failure { said = Ui.Chat.unopened notOpened.project notOpened.cause, report = notOpened.report }
 
                           other ->
                               Ui.Chat.Broke ("Not answered: " ++ faultText other)
@@ -2035,6 +2042,9 @@ view event drawn =
                         , allow = event (Trusted asked.runs)
                         , later = event TrustLater
                         }
+
+                Unopened unopened ->
+                    Ui.Chat.Failure { said = Ui.Chat.unopened unopened.project unopened.cause, report = unopened.report }
 
                 Said words ->
                     Ui.Chat.Blocked { title = "Not started", body = words, snippets = [], way = Nothing }

@@ -10,7 +10,7 @@
     "files": "none",
     "commands": "none",
     "network": "none",
-    "devices": "pair",
+    "devices": "reach",
     "account": "sign-in"
   },
   "entries": [ "Devices" ]

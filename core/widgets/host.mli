@@ -22,6 +22,9 @@ type account = No_cloud | Signed_out | Signed_in of { name : string; device : st
 (** Whether an account's device is this computer. *)
 type here = This_device | Elsewhere
 
+(** The person's Wi-Fi switch for phones: on at an origin, off with the origin it would open, or off with no way on and why. *)
+type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
+
 (** A device of the person's TeaIDE account, as [Cloud.devices] lists it. *)
 type enrolled = { device : string; name : string; here : here }
 
@@ -42,6 +45,7 @@ type workspace = {
   account : unit -> account;  (** This computer's standing with the cloud. *)
   enrolled : unit -> enrolled list;  (** The account's devices as last read. *)
   reach : unit -> Protocol.reach * string;  (** How a phone reaches this computer now, and at which origin. *)
+  wifi : unit -> wifi;  (** The person's Wi-Fi switch for phones. *)
 }
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
@@ -116,6 +120,10 @@ val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `
 
 val present : t -> Yojson.Safe.t -> unit
 val poke : t -> unit
+
+(** Whether a widget's frames may reach someone other than the owner: a widget with an account right is the owner's own
+    sheet (Your devices), withheld from guests and members; any other is sent. *)
+val reaches : t -> Protocol.widget_id -> Display.reach
 
 val drop : t -> widget:Protocol.widget_id -> unit
 
