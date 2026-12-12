@@ -70,11 +70,15 @@ type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work;
 (** A model's ask to move its chat into a new worktree of the chat's project. *)
 type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
 
+(** A model's ask to remove a worktree of its chat's project, by its folder. *)
+type unbranching = { thread : Protocol.conversation_id; path : string }
+
 val wire :
   t ->
   move:(moving -> (moved_chat, string) result Lwt.t) ->
   work:(working -> (unit, string) result Lwt.t) ->
   branch:(branching -> (Projects.Ownership.made, string) result Lwt.t) ->
+  unbranch:(unbranching -> (string, string) result Lwt.t) ->
   unit
 
 val start :

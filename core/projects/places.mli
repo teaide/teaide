@@ -28,6 +28,7 @@ val filing : t -> chat -> Protocol.chat_filing option
 val owner : t -> string -> Ownership.owner
 val held : t -> chat -> message option
 val returnable : t -> chat -> string option
+val chats_in : t -> at:(string -> bool) -> chat list
 
 val moved : chat -> into:string -> Protocol.chat_filing -> message option -> entry list
 val waiting : t -> project:string -> (chat * message) list

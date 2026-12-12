@@ -26,6 +26,7 @@ type t =
   | Move of destination  (** The chat of the call goes into this project, and its turn goes on there. *)
   | Work of work  (** The chat of the call starts work on its request, in a turn of its own. *)
   | Worktree of worktree  (** The chat of the call moves into a new worktree of its project. *)
+  | Unworktree of string  (** A worktree of the chat's project to remove, by its folder. *)
 
 (** Why a call is no lookup. *)
 type error =

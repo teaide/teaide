@@ -14,6 +14,7 @@ type t =
   | Move of destination
   | Work of work
   | Worktree of worktree
+  | Unworktree of string
 
 type error =
   | Missing of string
@@ -72,6 +73,14 @@ let read scope ~projects ~tool arguments =
       Result.bind
         (parsed "base" ~none:Default_branch ~some:(fun branch -> From branch))
         (fun base -> Result.map (fun name -> Worktree { base; name }) (parsed "name" ~none:After_chat ~some:(fun branch -> Called branch)))
+  | "remove_worktree" ->
+      Result.map
+        (fun path ->
+          Unworktree
+            (match String.starts_with ~prefix:"~" path with
+            | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub path 1 (String.length path - 1)
+            | false -> path))
+        (needed "path")
   | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
   | "open" ->
       Option.fold (text "host")

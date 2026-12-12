@@ -250,6 +250,7 @@ let places =
              in
              Projects.Places.checkout t chat = last (function Projects.Places.Checked_out found when found.chat = chat -> Some found.path | _ -> None)
              && Projects.Places.filing t chat = filing
+             && List.mem chat (Projects.Places.chats_in t ~at:(fun path -> path = "/w/a")) = (Projects.Places.checkout t chat = Some "/w/a")
              && Projects.Places.held t chat = held
              && Projects.Places.returnable t chat
                 = (match filing with Some (Filing_arrived { from; from_kind = General_project; by = Moved_by_model }) -> Some from | _ -> None)
@@ -590,7 +591,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _ | Unworktree _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -611,7 +612,7 @@ let lookups =
     ~count:(Pbt.count 500)
     ~print:(fun (tool, name, under, (path, url)) ->
       String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
-    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "start_work"; "chat_worktree"; "open"; "projects" ]) given given (pair given given))
+    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "start_work"; "chat_worktree"; "remove_worktree"; "open"; "projects" ]) given given (pair given given))
     (fun (tool, name, under, (path, url)) ->
       scratch "teaide-lookup-" (fun home ->
           Sys.mkdir (Filename.concat home "Work") 0o755;
@@ -657,6 +658,15 @@ let lookups =
           | "chat_worktree", Ok (Worktree { base; name = named }) ->
               present under = (match base with Default_branch -> None | From branch -> Some (Projects.Ownership.Branch.to_string branch))
               && present name = (match named with After_chat -> None | Called branch -> Some (Projects.Ownership.Branch.to_string branch))
+          | "remove_worktree", Ok (Unworktree folder) ->
+              Option.fold ~none:false
+                ~some:(fun given ->
+                  folder
+                  = match String.starts_with ~prefix:"~" given with
+                    | true -> Option.value ~default:"/" (Sys.getenv_opt "HOME") ^ String.sub given 1 (String.length given - 1)
+                    | false -> given)
+                (present path)
+          | "remove_worktree", Error (Missing "path") -> present path = None
           | "chat_worktree", Error (Not_a_branch words) ->
               List.mem (Some words) [ present under; present name ] && Result.is_error (Projects.Ownership.Branch.of_string words)
           | _, (Ok _ | Error _) -> false))

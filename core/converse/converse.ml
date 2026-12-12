@@ -938,6 +938,54 @@ let retired t path (claim : Protocol.worktree_work) =
                (fun () -> ignore (Log.append t.log ~session:t.session (Worktree_retired { path = made.path; work = claim })))
                (noted t [ Retired { path = made.path } ])))
 
+let unbranched t ({ thread; path } : Agents.unbranching) =
+  let session = Protocol.Thread_session { conversation = thread } in
+  let path = real path in
+  let* listed = Projects.Project.checkouts t.this in
+  match listed with
+  | Error (`Checkout _ | `Git _) -> Lwt.return_error ("TeaIDE could not list the worktrees of " ^ Projects.Project.name t.this ^ ".")
+  | Ok checkouts -> (
+      let named = String.concat ", " (List.map (fun (checkout : Projects.Checkout.t) -> checkout.path) checkouts) in
+      let main = List.find_opt (fun (checkout : Projects.Checkout.t) -> checkout.kind = Main_folder) checkouts in
+      match List.find_opt (fun (checkout : Projects.Checkout.t) -> real checkout.path = path) checkouts with
+      | None -> Lwt.return_error (path ^ " is no worktree of " ^ Projects.Project.name t.this ^ ". Its checkouts: " ^ named ^ ".")
+      | Some { kind = Main_folder; _ } -> Lwt.return_error (path ^ " is the project's main folder; it stays.")
+      | Some { kind = Worktree; _ } when String.starts_with ~prefix:(real (Filename.concat t.project ".teaide") ^ "/") path ->
+          Lwt.return_error (path ^ " is a worktree TeaIDE runs work in; it goes by itself when that work ends.")
+      | Some { kind = Worktree; _ } -> (
+          let places = Projects.Places.read ~home:t.machine.data in
+          let sitting = Projects.Places.chats_in places ~at:(fun stored -> real stored = path) in
+          let asking = chat_of t session in
+          match (List.filter (fun chat -> chat <> asking) sitting, main) with
+          | _ :: _ as others, _ ->
+              Lwt.return_error
+                (Printf.sprintf "%d other chat%s work%s in %s; it stays until %s elsewhere." (List.length others)
+                   (match others with [ _ ] -> "" | _ -> "s") (match others with [ _ ] -> "s" | _ -> "") path
+                   (match others with [ _ ] -> "that chat moves" | _ -> "they move"))
+          | [], None -> Lwt.return_error ("TeaIDE found no main folder of " ^ Projects.Project.name t.this ^ ".")
+          | [], Some main -> (
+              let* changes = Projects.Ownership.changes path in
+              match changes with
+              | Error (`Git report) -> Lwt.return_error report
+              | Ok (Uncommitted files) ->
+                  Lwt.return_error
+                    (Printf.sprintf "%s has %d uncommitted change%s; it stays. Ask the person whether to commit or drop them." path files (match files with 1 -> "" | _ -> "s"))
+              | Ok Clean -> (
+                  let moved = List.mem asking sitting in
+                  let left = match moved with true -> noted t [ Checked_out { chat = asking; path = real main.path } ] | false -> Ok () in
+                  match left with
+                  | Error _ -> Lwt.return_error ("TeaIDE could not move this chat out of " ^ path ^ ".")
+                  | Ok () -> (
+                      let* () = match moved with true -> checked_out t session | false -> Lwt.return_unit in
+                      let* removed = Projects.Ownership.asked_away t.this (Projects.Places.owner places path) path in
+                      match removed with
+                      | Error (`Git report) -> Lwt.return_error report
+                      | Ok () ->
+                          ignore (noted t [ Retired { path } ]);
+                          Lwt.return_ok
+                            ("Removed the worktree " ^ path ^ "; its branch stays in git."
+                            ^ (match moved with true -> " This chat was in it, so it is now in the main folder " ^ main.path ^ "." | false -> "")))))))
+
 let known t =
   let places = Projects.Places.read ~home:t.machine.data in
   let folders = List.sort_uniq String.compare (List.map real (t.project :: t.machine.general :: t.machine.registered ())) in
