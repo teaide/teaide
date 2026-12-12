@@ -82,3 +82,10 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
    - TLS in front of the server;
    - SQLite foreign keys (sqlgg cannot read `PRAGMA`, so the pragma has to be set outside the generated code);
    - hosting, after the maintainer says yes.
+
+## Known bugs (found by the maintainer, 2026-12-13)
+
+- **Signing in again on the same computer with new keys is refused.** A fresh TeaIDE home (new device keys) under the same host name gets 409 from `POST /devices`: the old device with that name is still enrolled. The sheet says only "The TeaIDE cloud refused it." It should say which device holds the name, and the sign-in should enrol this computer beside it (the old one stays listed with Revoke), never revoke it silently.
+- **`teaide cloud revoke` takes a name, not an id:** given `d_…` it answers "the account has no device named d_…". It should accept both.
+- **Revoking this very device from the CLI hangs** after the server has revoked it; it should forget `cloud.json` and exit.
+- **`pbt_chats` "a reply shows once" fails on seed 961590953** (`PBT_SEED=961590953 dune exec test/pbt/chats/pbt_chats.exe`); unrelated to the cloud, recorded here until it has a home.
