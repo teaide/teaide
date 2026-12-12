@@ -1,0 +1,214 @@
+module Cloud exposing (Account(..), Device, Kind(..), Problem(..), account, devices, revoke, signIn, signOut)
+
+{-| This computer's TeaIDE account and its devices, for a widget whose app.json holds `"account": "see"` (the account
+and its devices) or `"account": "sign-in"` (also signing in and out, and removing a device) in its `rights`. A widget
+acts for the person who pressed it and never gets more than that person's rights: only the owner at this computer
+signs in.
+
+    subscriptions _ =
+        Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices ]
+
+    update msg model =
+        case msg of
+            SignIn ->
+                ( model, Live.attempt SignedIn (Cloud.signIn model.name) )
+
+`Cloud.account` tells whether a cloud server is set (`TEAIDE_CLOUD`) and whether this computer is signed in, as whom
+and under which device name. `Cloud.devices` lists this computer first, then the account's other devices, then the
+phones and tablets paired with this computer over the same Wi-Fi or Tailscale when app.json also grants `"devices"`.
+`Cloud.signIn` signs in by name (a local sign-in for testing: one account per server, by name alone, so another name
+is refused with `OneAccountOnly`); `Cloud.signOut` removes this computer from the account. `Cloud.revoke` removes any
+listed device; a paired phone is unpaired, which needs `"devices": "pair"` too.
+
+-}
+
+import Agent exposing (Task)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+
+
+{-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
+computer's device name.
+-}
+type Account
+    = Unconfigured
+    | SignedOut
+    | SignedIn { name : String, device : String }
+
+
+{-| What a device is to this computer: itself, another device of the account, or a phone paired here.
+-}
+type Kind
+    = ThisDevice
+    | OnTheAccount
+    | PairedHere
+
+
+{-| A device: its id, its name and what it is to this computer.
+-}
+type alias Device =
+    { id : String, name : String, kind : Kind }
+
+
+{-| Why a sign-in, a sign-out or a revoke did not happen.
+-}
+type Problem
+    = NoServer
+    | OneAccountOnly
+    | NotSignedIn
+    | Unreachable
+    | Refused
+    | UnknownDevice
+    | NameEmpty
+    | NameTooLong
+    | NameNotText
+    | OwnerOnly
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+
+account : (Account -> msg) -> Sub msg
+account toMsg =
+    let
+        standing =
+            Decode.field "state" Decode.string
+                |> Decode.andThen
+                    (\state ->
+                        case state of
+                            "signed_in" ->
+                                Decode.map2 (\name device -> SignedIn { name = name, device = device })
+                                    (Decode.field "name" Decode.string)
+                                    (Decode.field "device" Decode.string)
+
+                            "signed_out" ->
+                                Decode.succeed SignedOut
+
+                            _ ->
+                                Decode.succeed Unconfigured
+                    )
+    in
+    Live.listen "cloud.account" (\value -> toMsg (Result.withDefault Unconfigured (Decode.decodeValue standing value)))
+
+
+devices : (List Device -> msg) -> Sub msg
+devices toMsg =
+    let
+        kind word =
+            case word of
+                "this" ->
+                    ThisDevice
+
+                "paired" ->
+                    PairedHere
+
+                _ ->
+                    OnTheAccount
+
+        device =
+            Decode.map3 (\id name made -> { id = id, name = name, kind = made })
+                (Decode.field "device" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "kind" (Decode.map kind Decode.string))
+    in
+    Live.listen "cloud.devices" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
+
+
+signIn : String -> Task Problem { name : String, device : String }
+signIn name =
+    let
+        signed =
+            Decode.field "kind" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "cloud.signed_in" then
+                            Decode.field "payload"
+                                (Decode.map2 (\named device -> { name = named, device = device })
+                                    (Decode.field "name" Decode.string)
+                                    (Decode.field "device" Decode.string)
+                                )
+
+                        else
+                            Decode.fail kind
+                    )
+    in
+    Elm.Kernel.Agent.call "cloud.sign_in" (Encode.object [ ( "kind", Encode.string "cloud.sign_in" ), ( "payload", Encode.object [ ( "name", Encode.string name ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.andThen
+            (\answer ->
+                case Decode.decodeValue (Decode.index 0 signed) answer of
+                    Ok done ->
+                        Agent.succeed done
+
+                    Err _ ->
+                        Agent.fail (Failed "no sign-in came back")
+            )
+
+
+signOut : Task Problem ()
+signOut =
+    Elm.Kernel.Agent.call "cloud.sign_out" (Encode.object [ ( "kind", Encode.string "cloud.sign_out" ), ( "payload", Encode.object [] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+revoke : Device -> Task Problem ()
+revoke device =
+    Elm.Kernel.Agent.call "cloud.revoke" (Encode.object [ ( "kind", Encode.string "cloud.revoke" ), ( "payload", Encode.object [ ( "device", Encode.string device.id ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+problem : String -> Problem
+problem said =
+    case said of
+        "cloud_unconfigured" ->
+            NoServer
+
+        "cloud_one_account_only" ->
+            OneAccountOnly
+
+        "cloud_signed_out" ->
+            NotSignedIn
+
+        "cloud_unreachable" ->
+            Unreachable
+
+        "cloud_refused" ->
+            Refused
+
+        "cloud_device_unknown" ->
+            UnknownDevice
+
+        "device_unknown" ->
+            UnknownDevice
+
+        "name_empty" ->
+            NameEmpty
+
+        "name_too_long" ->
+            NameTooLong
+
+        "name_not_text" ->
+            NameNotText
+
+        "owner_only" ->
+            OwnerOnly
+
+        "not_permitted" ->
+            OwnerOnly
+
+        "unattended" ->
+            NobodyPressed
+
+        "declined" ->
+            Declined
+
+        _ ->
+            if String.startsWith "the manifest does not grant" said then
+                NotGranted
+
+            else
+                Failed said

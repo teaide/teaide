@@ -70,6 +70,9 @@ end = struct
       "keyboard/20";
       "add/20";
       "mobile/20";
+      "mobile";
+      "wifi";
+      "warning--filled";
       "arrow--left";
       "rule";
       "chat";

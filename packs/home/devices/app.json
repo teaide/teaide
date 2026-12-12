@@ -1,0 +1,17 @@
+{
+  "name": "devices",
+  "title": "Your devices",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none",
+    "devices": "pair",
+    "account": "sign-in"
+  },
+  "entries": [ "Devices" ]
+}

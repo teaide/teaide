@@ -13,6 +13,20 @@ module Widget exposing
     , FileTree
     , Fold(..)
     , Icon(..)
+    , Lead(..)
+    , Opener(..)
+    , Listed(..)
+    , Press
+    , Weight(..)
+    , lede
+    , section
+    , listing
+    , fact
+    , obstacle
+    , scan
+    , presses
+    , entryField
+    , sheet
     , Lane
     , Loading(..)
     , Mark(..)
@@ -366,6 +380,9 @@ type Icon
     | PinIcon
     | PinnedIcon
     | UndoIcon
+    | MobileIcon
+    | WifiIcon
+    | LockedIcon
 
 
 {-| What an empty state says is missing.
@@ -772,8 +789,108 @@ type Widget msg
     | EvidenceCard { title : String, standing : { color : Color, label : String }, rows : List { label : String, value : List (Widget msg) }, actions : List (Widget msg) }
       -- The shared wheel of a running goal: a title and what it steers, who has it, what can be done with it, then the words waiting for its holder, in order, each with who said them and how long ago.
     | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
+      -- A widget drawn as a system sheet: what opens it in Home's top line, its heading and its blocks.
+    | Sheet { opener : Opener, heading : String, body : List (Widget msg) }
+      -- A sheet's running text under its heading, in the secondary colour.
+    | Lede String
+      -- A titled block of a sheet.
+    | Section { title : String, body : List (Widget msg) }
+      -- A sheet's list: rows between hairlines, each led by a face or an icon, and a row that asks before it destroys.
+    | Listing (List (Listed msg))
+      -- A fact with its icon, the icon toned, its detail and the cautions under it.
+    | Fact { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String }
+      -- What stands in the way, with a warning mark, why, and the ways past it.
+    | Obstacle { title : String, text : String, presses : List (Press msg) }
+      -- A code to scan beside the same code to type: the image, the words before the code, the code, a helper line, the presses.
+    | Scan { image : String, label : String, code : String, helper : String, presses : List (Press msg) }
+      -- A sheet's row of buttons.
+    | Presses (List (Press msg))
+      -- A sheet's labelled text field with its helper line; Enter submits what is typed.
+    | EntryField { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg }
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
+
+
+{-| What opens a sheet from Home's top line: a person's face and name, or words.
+-}
+type Opener
+    = OpenedByFace String
+    | OpenedByWords String
+
+
+{-| What leads a row of a sheet's list: a person's face by their name, or an icon.
+-}
+type Lead
+    = LeadFace String
+    | LeadIcon Icon
+
+
+{-| How much a sheet's button weighs: the way forward, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
+-}
+type Weight
+    = Leading
+    | Bordered
+    | Quiet
+    | Risky
+    | Destroying
+
+
+{-| A sheet's button: its label, its weight and what pressing it does.
+-}
+type alias Press msg =
+    { label : String, weight : Weight, onPress : msg }
+
+
+{-| A row of a sheet's list: what leads it, its title, its detail line and its presses; or the question a destroying press asks in the row's place.
+-}
+type Listed msg
+    = Listed { lead : Lead, title : String, detail : String, presses : List (Press msg) }
+    | Confirming { question : String, detail : String, presses : List (Press msg) }
+
+
+sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
+sheet spec =
+    Sheet spec
+
+
+lede : String -> Widget msg
+lede words =
+    Lede words
+
+
+section : String -> List (Widget msg) -> Widget msg
+section title body =
+    Section { title = title, body = body }
+
+
+listing : List (Listed msg) -> Widget msg
+listing rows =
+    Listing rows
+
+
+fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String } -> Widget msg
+fact spec =
+    Fact spec
+
+
+obstacle : { title : String, text : String, presses : List (Press msg) } -> Widget msg
+obstacle spec =
+    Obstacle spec
+
+
+scan : { image : String, label : String, code : String, helper : String, presses : List (Press msg) } -> Widget msg
+scan spec =
+    Scan spec
+
+
+presses : List (Press msg) -> Widget msg
+presses all =
+    Presses all
+
+
+entryField : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
+entryField spec =
+    EntryField spec
 
 
 {-| Whether a data table's rows are picked: not at all, or one at a time under a host key, the fallback until the person picks.

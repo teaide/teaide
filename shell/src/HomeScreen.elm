@@ -49,6 +49,7 @@ view :
         , stop : String -> msg
         , more : msg
         , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
+        , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg) } }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -372,9 +373,18 @@ view config drawn =
         banner =
             Maybe.map (\( notice, behind ) -> Ui.Os.banner notice behind) front
 
+        accountSheet =
+            case ( drawn.app, session.account, drawn.account.sheet ) of
+                ( Nothing, Start.Unfolded, Just found ) ->
+                    [ Ui.Os.widgetSheet { heading = found.heading, close = event (Start.Accounted Start.Folded), body = found.body } ]
+
+                _ ->
+                    []
+
         system =
             Ui.Os.system shown
-                (island
+                (accountSheet
+                    ++ island
                     ++ (case ( drawn.app, session.island, steered ) of
                             ( Just _, Start.Unfolded, lead :: rest ) ->
                                 [ Ui.Os.agents ( lead, rest ) ]
@@ -402,6 +412,7 @@ view config drawn =
                                     Start.Editing
                             )
                         )
+                , aside = drawn.account.marker :: Maybe.withDefault [] (Maybe.map (\found -> [ Ui.Os.account { badge = found.badge, onOpen = event (Start.Accounted Start.Unfolded) } ]) drawn.account.sheet)
                 }
                 :: [ Ui.Os.pages { page = current, onTurn = \index -> event (Start.Paged index) } (first :: List.indexedMap widgetPage screens)
                    , Ui.Os.dots { current = current, count = count, onPick = \index -> event (Start.Paged index) }

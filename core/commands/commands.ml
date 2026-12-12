@@ -170,7 +170,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ | Person_invite _ | Conversation_ask _
   | Conversation_reply _ | Conversation_fork _ | Conversation_set _
-  | Device_pair _ | Device_revoke _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Invite_revoke _ ->
+  | Device_pair _ | Device_revoke _ | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Invite_revoke _ ->
       problem
         (Wrong_channel
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })

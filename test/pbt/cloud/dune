@@ -9,6 +9,11 @@
  (libraries pbt cloud_wire cloud_seal cloud_server unix qcheck-core))
 
 (test
+ (name pbt_cloud_account)
+ (modules pbt_cloud_account)
+ (libraries pbt cloud cloud_wire cloud_server dream lwt lwt.unix unix qcheck-core))
+
+(test
  (name pbt_cloud_relay)
  (modules pbt_cloud_relay)
  (libraries pbt cloud_wire cloud_seal cloud_server qcheck-core))

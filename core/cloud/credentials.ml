@@ -56,6 +56,13 @@ let write ~config t =
   | () -> Ok ()
   | exception (Sys_error report | Unix.Unix_error (_, report, _)) -> Error (`Credentials (Unwritable { path; report }))
 
+let forget ~config =
+  let path = path ~config in
+  match Sys.remove path with
+  | () -> Ok ()
+  | exception Sys_error _ when not (Sys.file_exists path) -> Ok ()
+  | exception Sys_error report -> Error (`Credentials (Unwritable { path; report }))
+
 let json_of_error = function
   | Unreadable { path; report } -> `Assoc [ ("code", `String "cloud_credentials_unreadable"); ("path", `String path); ("report", `String report) ]
   | Unwritable { path; report } -> `Assoc [ ("code", `String "cloud_credentials_unwritable"); ("path", `String path); ("report", `String report) ]

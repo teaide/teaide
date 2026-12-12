@@ -27,7 +27,7 @@ let () =
             Result.get_ok
               (Apps.App.rights
                  ~modules:(match listen with `Listens -> [ ("listen", Handler.Ceiling.Reads) ] | `Deaf -> [])
-                 ~calls:[] ~files:No_files ~commands:No_commands ~network:No_network ~people ~devices) ))
+                 ~calls:[] ~files:No_files ~commands:No_commands ~network:No_network ~people ~devices ~account:No_account) ))
         (pair
            (pair (oneof_list [ Apps.App.No_people; See_people; Invite_people ]) (oneof_list [ Apps.App.No_devices; See_devices; Pair_devices ]))
            (pair (oneof_list [ `Listens; `Deaf ]) (oneof_list [ Widgets.Manifest.Granted; Withheld ]))))
@@ -37,7 +37,7 @@ let () =
       Test.make ~name:"TeaIDE hosts People and Phone as devices of its library" ~count:1 Gen.unit (fun () ->
           List.for_all
             (fun name -> List.exists (function Device.Hosted hosted -> hosted.name = name | _ -> false) devices)
-            [ "Schemes"; "People"; "Phone"; "Teaide" ]);
+            [ "Schemes"; "People"; "Phone"; "Cloud"; "Teaide" ]);
       Test.make
         ~name:"a widget invites or pairs only when app.json's own section grants it and the person allowed the app; seeing never needs more"
         ~count:(Pbt.count 300) made (fun (people, devices_right, standing, rights) ->
@@ -60,16 +60,41 @@ let () =
                 calls
               && Widgets.Manifest.people manifest = (match (standing, people) with Withheld, Invite_people -> See_people | _, people -> people)
               && Widgets.Manifest.devices manifest = (match (standing, devices_right) with Withheld, Pair_devices -> See_devices | _, devices -> devices));
+      Test.make
+        ~name:"a widget signs in, signs out, revokes or lists the account's devices only when app.json's account section grants it and the person allowed the app"
+        ~count:(Pbt.count 100)
+        Gen.(pair (oneof_list [ Apps.App.No_account; See_account; Sign_in_account ]) (oneof_list [ Widgets.Manifest.Granted; Withheld ]))
+        (fun (account, standing) ->
+          let rights =
+            Result.get_ok
+              (Apps.App.rights ~modules:[] ~calls:[] ~files:No_files ~commands:No_commands ~network:No_network ~people:No_people ~devices:No_devices ~account)
+          in
+          match Widgets.Manifest.within rights standing devices [ "module Uses exposing (main)\n\nimport Cloud\n" ] with
+          | Error _ -> account = No_account
+          | Ok manifest ->
+              List.for_all
+                (fun call ->
+                  passes manifest call
+                  =
+                  match call with
+                  | "listen.cloud.account" | "listen.cloud.devices" -> account <> No_account
+                  | _ -> account = Sign_in_account && standing = Widgets.Manifest.Granted)
+                [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke"; "listen.cloud.account"; "listen.cloud.devices" ]
+              && Widgets.Manifest.account manifest = (match (standing, account) with Withheld, Sign_in_account -> See_account | _, account -> account));
+      Test.make ~name:"a widget without an app.json never signs in, out or revokes, and sees no account" ~count:1 Gen.unit (fun () ->
+          let manifest = Widgets.Manifest.declared devices [ "module Uses exposing (main)\n\nimport Cloud\n" ] in
+          List.for_all (fun call -> not (passes manifest call)) [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ]
+          && Widgets.Manifest.account manifest = No_account);
       Test.make ~name:"a widget without an app.json never invites or pairs, and sees nobody" ~count:1 Gen.unit (fun () ->
           let manifest = Widgets.Manifest.declared devices sources in
           List.for_all (fun call -> not (passes manifest call)) [ "people.invite"; "people.revoke"; "phone.pair"; "phone.revoke" ]
           && Widgets.Manifest.people manifest = No_people
           && Widgets.Manifest.devices manifest = No_devices);
       Test.make ~name:"app.json grants people and devices only through their own sections" ~count:(Pbt.count 50)
-        Gen.(oneof_list [ `Module "people"; `Module "phone"; `Module "people.x"; `Call "people.invite"; `Call "phone.pair" ])
+        Gen.(oneof_list [ `Module "people"; `Module "phone"; `Module "cloud"; `Module "people.x"; `Call "people.invite"; `Call "phone.pair"; `Call "cloud.sign_in" ])
         (fun named ->
           Result.is_error
             (match named with
-            | `Module name -> Apps.App.rights ~modules:[ (name, Acts) ] ~calls:[] ~files:No_files ~commands:No_commands ~network:No_network ~people:No_people ~devices:No_devices
-            | `Call call -> Apps.App.rights ~modules:[] ~calls:[ call ] ~files:No_files ~commands:No_commands ~network:No_network ~people:No_people ~devices:No_devices));
+            | `Module name -> Apps.App.rights ~modules:[ (name, Acts) ] ~calls:[] ~files:No_files ~commands:No_commands ~network:No_network ~people:No_people ~devices:No_devices ~account:No_account
+            | `Call call -> Apps.App.rights ~modules:[] ~calls:[ call ] ~files:No_files ~commands:No_commands ~network:No_network ~people:No_people ~devices:No_devices ~account:No_account));
     ]

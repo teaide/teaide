@@ -31,6 +31,12 @@ type commands = {
 }
 type push_key = { key : string; note : string option }
 
+type cloud = {
+  sign_in : string -> (Protocol.reply, Protocol.problem) result Lwt.t;
+  sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
+  revoke : string -> (unit, Protocol.problem) result Lwt.t;
+}
+
 type notifier = {
   key : unit -> (push_key, string) result Lwt.t;
   subscribe : device:Protocol.device_id -> Yojson.Safe.t -> (unit, Protocol.problem) result;
@@ -241,7 +247,7 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?attachments ?models commands =
+let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shots ?attachments ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -570,6 +576,19 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
           let unrouted () =
             Error (Protocol.Wrong_channel { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
           in
+          match (command, principal, cloud) with
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
+          | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
+          | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name)
+          | Protocol.Cloud_sign_out, Launch, Some cloud -> Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ())
+          | Protocol.Cloud_revoke { device }, Launch, Some cloud -> Lwt.map (Result.map (fun () -> [])) (cloud.revoke device)
+          | Protocol.Push_test { device }, _, _ -> (
+              match (principal, notifier) with
+              | _, None -> Lwt.return_error (Protocol.Push_failed { device; report = "Push notifications are off in the core on your computer." })
+              | Launch, Some notifier -> Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device)
+              | Phone own, Some notifier when own.id = device -> Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device)
+              | (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only)
+          | _ ->
           Lwt.return
             (Result.bind (may member command) (fun _ ->
                  match (command, principal, pairing) with

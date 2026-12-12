@@ -3225,6 +3225,24 @@ view handlers parts arrangement current desktop =
                         , stop = found.stop
                         , more = found.more
                         , history = found.history
+                        , account =
+                            { marker = Widget.surface "Devices"
+                            , sheet =
+                            Maybe.map
+                                (\sheet ->
+                                    { badge =
+                                        case sheet.opener of
+                                            Widget.OpenedByFace name ->
+                                                Ui.Os.Named name
+
+                                            Widget.OpenedByWords words ->
+                                                Ui.Os.Worded words
+                                    , heading = sheet.heading
+                                    , body = List.map Widget.view sheet.body
+                                    }
+                                )
+                                (Maybe.andThen Widget.sheetOf (parts.widget "Devices"))
+                            }
                         }
             in
             Ui.Os.root

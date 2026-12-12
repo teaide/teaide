@@ -11,6 +11,10 @@ teaide cloud revoke DEVICE                                    # remove a device;
 teaide cloud connect DEVICE [--relay]                         # open that device's core here
 ```
 
+## In the shell
+
+A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top line says **Sign in**; the sheet signs this computer in by name, under its host name as the device. Signed in, the top line shows the face and the name, which open **Your devices** (board L): the account with Sign out, this computer and the account's other devices with Revoke, the phones paired here, how a phone reaches this computer, and Add a device. Sign out removes this computer from the account and forgets `cloud.json`. The core reads the account's devices again every 20 seconds. The sheet is the factory widget `packs/home/devices`, on the public `Cloud` and `Phone` modules; the owner's socket drives it through `cloud.sign_in`, `cloud.sign_out` and `cloud.revoke` (`core/cloud/account.ml`). With no server set, the sheet says so and names `TEAIDE_CLOUD`.
+
 ## What it does
 
 - **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and enrols, or reuses, this machine as a device. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
@@ -71,7 +75,7 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
 ## What is next
 
 1. **OAuth** (GitHub and Apple) as new `Identity` constructors. The pseudo sign-in goes away on any server that is not local.
-2. **"Add a device", once its board is approved.** A device already signed in approves the new device's keys, for example by QR code or short code. This removes the server from key trust. Cores pin the keys they have seen.
+2. **Keys approved by a device.** Board L's Your devices now signs in, lists and removes devices, and shows a phone's one-time pairing code (`packs/home/devices`, `docs/apps.md`). Next, a device already signed in approves the new device's keys, for example by QR code or short code. This removes the server from key trust. Cores pin the keys they have seen.
 3. **The phone's browser through the cloud.** The page itself does the end-to-end handshake with WebCrypto (X25519, HKDF and ChaCha20-Poly1305, or AES-GCM where Safari lacks ChaCha). The phone then needs no `teaide` install, and the cloud sees only sealed frames. For this, the codecs move to Elm or to `cloud/wire` built with Melange.
 4. **iroh** for hole punching and QUIC, with our relay as its fallback.
 5. **Ops:**

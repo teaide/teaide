@@ -836,6 +836,12 @@ let protocol =
               case "credential_revoked" [ field "device" (Id "device") ];
               case "device_unknown" [ field "device" (Id "device") ];
               case "device_only" [];
+              case "cloud_unconfigured" [];
+              case "cloud_one_account_only" [];
+              case "cloud_signed_out" [];
+              case "cloud_unreachable" [ field "report" String ];
+              case "cloud_refused" [ field "code" String ];
+              case "cloud_device_unknown" [ field "device" String ];
               case "push_subscription_refused" [ field "refusal" (Variant "subscription_refusal") ];
               case "push_unavailable" [ field "report" String ];
               case "push_failed" [ field "device" (Id "device"); field "report" String ];
@@ -1740,6 +1746,9 @@ let protocol =
         { kind = "push.subscribe"; fields = [ field "subscription" Json ] };
         { kind = "push.unsubscribe"; fields = [ field "endpoint" String ] };
         { kind = "push.test"; fields = [ field "device" (Id "device") ] };
+        { kind = "cloud.sign_in"; fields = [ field "name" String ] };
+        { kind = "cloud.sign_out"; fields = [] };
+        { kind = "cloud.revoke"; fields = [ field "device" String ] };
         { kind = "source.watch"; fields = [ field "sources" (List String) ] };
         { kind = "auto.view"; fields = [ field "call" String; field "value" Json ] };
         { kind = "goal.stop"; fields = [ field "goal" (Id "goal") ] };
@@ -1871,6 +1880,7 @@ let protocol =
               field "reach" (Variant "reach");
             ];
         };
+        { kind = "cloud.signed_in"; fields = [ field "name" String; field "device" String ] };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
         {

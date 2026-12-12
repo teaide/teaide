@@ -3626,6 +3626,12 @@ type Problem
     | CredentialRevoked { device : DeviceId }
     | DeviceUnknown { device : DeviceId }
     | DeviceOnly
+    | CloudUnconfigured
+    | CloudOneAccountOnly
+    | CloudSignedOut
+    | CloudUnreachable { report : String }
+    | CloudRefused { code : String }
+    | CloudDeviceUnknown { device : String }
     | PushSubscriptionRefused { refusal : SubscriptionRefusal }
     | PushUnavailable { report : String }
     | PushFailed { device : DeviceId, report : String }
@@ -4019,6 +4025,30 @@ problemDecoder =
 
                     "device_only" ->
                         Decode.succeed DeviceOnly
+
+                    "cloud_unconfigured" ->
+                        Decode.succeed CloudUnconfigured
+
+                    "cloud_one_account_only" ->
+                        Decode.succeed CloudOneAccountOnly
+
+                    "cloud_signed_out" ->
+                        Decode.succeed CloudSignedOut
+
+                    "cloud_unreachable" ->
+                        Decode.map
+                            (\report -> CloudUnreachable { report = report })
+                            (Decode.field "report" Decode.string)
+
+                    "cloud_refused" ->
+                        Decode.map
+                            (\code -> CloudRefused { code = code })
+                            (Decode.field "code" Decode.string)
+
+                    "cloud_device_unknown" ->
+                        Decode.map
+                            (\device -> CloudDeviceUnknown { device = device })
+                            (Decode.field "device" Decode.string)
 
                     "push_subscription_refused" ->
                         Decode.map
@@ -6749,6 +6779,9 @@ type Command
     | PushSubscribe { subscription : Decode.Value }
     | PushUnsubscribe { endpoint : String }
     | PushTest { device : DeviceId }
+    | CloudSignIn { name : String }
+    | CloudSignOut {}
+    | CloudRevoke { device : String }
     | SourceWatch { sources : List String }
     | AutoView { call : String, value : Decode.Value }
     | GoalStop { goal : GoalId }
@@ -6813,6 +6846,7 @@ type Reply
     | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope }
     | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
+    | CloudSignedIn { name : String, device : String }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
@@ -7749,6 +7783,11 @@ replyDecoder kind =
                 (Decode.field "qr" Decode.string)
                 (Decode.field "lifetime" Decode.int)
                 (Decode.field "reach" reachDecoder)
+        "cloud.signed_in" ->
+            Decode.map2
+                (\name device -> CloudSignedIn { name = name, device = device })
+                (Decode.field "name" Decode.string)
+                (Decode.field "device" Decode.string)
         "source.changed" ->
             Decode.map2
                 (\source value -> SourceChanged { source = source, value = value })
@@ -7982,6 +8021,21 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "push.test" )
                 , ( "payload", Encode.object [ ( "device", Encode.string (deviceIdToString payload.device) ) ] )
+                ]
+        CloudSignIn payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.sign_in" )
+                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ) ] )
+                ]
+        CloudSignOut payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.sign_out" )
+                , ( "payload", Encode.object [  ] )
+                ]
+        CloudRevoke payload ->
+            Encode.object
+                [ ( "kind", Encode.string "cloud.revoke" )
+                , ( "payload", Encode.object [ ( "device", Encode.string payload.device ) ] )
                 ]
         SourceWatch payload ->
             Encode.object

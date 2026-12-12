@@ -125,6 +125,10 @@ type people = No_people | See_people | Invite_people
 (** Whether an app may see the owner's paired devices ([Phone.paired]), and also pair and unpair them as the person. *)
 type devices = No_devices | See_devices | Pair_devices
 
+(** Whether an app may see this computer's TeaIDE account and its devices ([Cloud.account], [Cloud.devices]), and also
+    sign it in and out and remove a device as the person. *)
+type account = No_account | See_account | Sign_in_account
+
 (** The rights an app asks for: each module once, each call once. *)
 type rights = private {
   modules : (string * Handler.Ceiling.access) list;  (** [jira] reads, [api.Github] acts; [listen] for feeds. *)
@@ -134,6 +138,7 @@ type rights = private {
   network : network;
   people : people;
   devices : devices;
+  account : account;
 }
 
 type t = private {
@@ -157,6 +162,7 @@ val rights :
   network:network ->
   people:people ->
   devices:devices ->
+  account:account ->
   (rights, [> `App of error ]) result
 
 val make :
@@ -179,9 +185,9 @@ val print : t -> string
 
 val grants : rights -> Handler.Ceiling.grant list
 
-(** The calls the people and devices sections grant: what only those sections grant, never [rights.modules] or
-    [rights.calls]. *)
-val sectioned : people -> devices -> Handler.Ceiling.grant list
+(** The calls the people, devices and account sections grant: what only those sections grant, never [rights.modules]
+    or [rights.calls]. *)
+val sectioned : people -> devices -> account -> Handler.Ceiling.grant list
 
 (** Every right as the consent card lists it, the server's and the chats' too. *)
 val lines : t -> string list

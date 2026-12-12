@@ -50,6 +50,13 @@ type commands = {
 (** The VAPID public key a browser subscribes with, and a sentence for the person when it is kept somewhere unusual. *)
 type push_key = { key : string; note : string option }
 
+(** This computer's TeaIDE account, as the owner's socket and the widgets they press drive it (docs/cloud.md). *)
+type cloud = {
+  sign_in : string -> (Protocol.reply, Protocol.problem) result Lwt.t;  (** By name; answers [cloud.signed_in]. *)
+  sign_out : unit -> (unit, Protocol.problem) result Lwt.t;
+  revoke : string -> (unit, Protocol.problem) result Lwt.t;  (** A device of the account by its id. *)
+}
+
 (** What the core does for a paired device's push notifications. *)
 type notifier = {
   key : unit -> (push_key, string) result Lwt.t;  (** Read or made on the first ask, never at startup; or why push is off. *)
@@ -76,6 +83,7 @@ val start :
   ?pairing:Devices.Pairing.t ->
   ?lan:Devices.Lan.t ->
   ?notifier:notifier ->
+  ?cloud:cloud ->
   ?shots:(string -> string option) ->
   ?attachments:(string -> (string * string) option) ->
   ?models:(Protocol.command -> Protocol.reply option) ->
