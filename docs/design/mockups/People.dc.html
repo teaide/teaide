@@ -687,13 +687,16 @@ const IPHONE = (how, when) => ({ name: 'iPhone', how, when });
 const STEPS = {
   home: () => ({ screen: 'home' }),
   chat: () => ({ screen: 'chat', phase: 'solo' }),
-  none: () => ({ sheet: 'share', tab: 'phone', reach: 'none' }),
-  lan: () => ({ sheet: 'lan', tab: 'phone', reach: 'none' }),
-  'pair-lan': () => ({ sheet: 'share', tab: 'phone', reach: 'lan', code: 'live' }),
-  'pair-ts': () => ({ sheet: 'share', tab: 'phone', reach: 'tailscale', code: 'live' }),
-  paired: () => ({ sheet: 'share', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired just now · notifications on')] }),
-  revoke: () => ({ sheet: 'share', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired 12 Dec, 14:20 · notifications on')], revoking: 'iPhone' }),
-  'pair-relay': () => ({ sheet: 'share', tab: 'phone', reach: 'relay', code: 'live', devices: [IPHONE('the relay', 'Paired 12 Dec, 14:20 · notifications on')] }),
+  'account-out': () => ({ screen: 'home', sheet: 'account', signedOut: true }),
+  account: () => ({ screen: 'home', sheet: 'account', reach: 'lan', code: 'none' }),
+  'account-two': () => ({ screen: 'home', sheet: 'account', reach: 'lan', code: 'none', devices: [IPHONE('Home Wi-Fi', 'Added just now · notifications need HTTPS')] }),
+  none: () => ({ screen: 'home', sheet: 'account', reach: 'none' }),
+  lan: () => ({ screen: 'home', sheet: 'lan', tab: 'phone', reach: 'none' }),
+  'pair-lan': () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'lan', code: 'live' }),
+  'pair-ts': () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'live' }),
+  paired: () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired just now · notifications on')] }),
+  revoke: () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'tailscale', code: 'none', devices: [IPHONE('Tailscale', 'Paired 12 Dec, 14:20 · notifications on')], revoking: 'iPhone' }),
+  'pair-relay': () => ({ screen: 'home', sheet: 'account', tab: 'phone', reach: 'relay', code: 'live', devices: [IPHONE('the relay', 'Paired 12 Dec, 14:20 · notifications on')] }),
   'p-scan': () => ({ screen: 'p', p: 'scan' }),
   'p-name': () => ({ screen: 'p', p: 'name' }),
   'p-home': () => ({ screen: 'p', p: 'home' }),
@@ -816,7 +819,7 @@ const stop = () => { clearInterval(timer); S.playing = false; render(); };
 
 /* ---------- the strip ---------- */
 const ENTRY = {
-  share: { name: 'Share beside the people here', text: '<b>Share beside the people here (chosen).</b> The app bar\'s right side shows who is in the room, people and agents, and one <b>Share</b> button; Home has them in its top line. Share opens one system sheet: <b>People</b> and <b>Your phone</b>. From a chat it opens on People, from Home on Your phone. Alone, you see only Share: nothing about multiplayer shows until you invite someone. On a phone, Share sits in the thread header; Home keeps board D as approved.' },
+  share: { name: 'Share beside the people here', text: '<b>Share beside the people here (chosen).</b> The app bar\'s right side shows who is in the room, people and agents, and one <b>Share</b> button; Home has them in its top line. In a chat, Share opens one system sheet: <b>People</b>, <b>Pool</b> and <b>Tools</b>. Home has no Share: its top line shows <b>Sign in</b>, then your name, which opens <b>Your devices</b> (this Mac, your iPhone, Add a device). One person for now, no fake accounts. Alone, you see only Share: nothing about multiplayer shows until you invite someone. On a phone, Share sits in the thread header; Home keeps board D as approved.' },
   two: { name: 'A phone button and Invite', text: '<b>Two buttons.</b> A phone icon for pairing and Invite for people, as the Classic IDE had them. Clear, but two entries for one idea (who and what reaches this TeaIDE), and the bar fills up.' },
   words: { name: 'Settings and words only', text: '<b>Settings and words only.</b> "Pair my phone", "invite Anna to this chat", or ⌘K. Nothing in the bar. Calm, but nobody finds sharing, and the avatars of who is here have nowhere to live.' },
 };
@@ -839,8 +842,8 @@ const RELAY_NOTE = '<b>Relay.</b> Tokens are spent so that one agent works until
 const TOOLS_NOTE = '<b>Shared tools and screen.</b> An MCP server shared into the room keeps running on the sharer\'s machine, so its secrets stay there; every member\'s agent gets it under the sharer\'s name, with See (read) or Use (call), and a call that changes something asks the sharer. Show my screen goes to the people only. Agents get a <span class="mono">screen</span> MCP server (<span class="mono">screen.frame</span>, <span class="mono">screen.describe</span>, <span class="mono">screen.pointer</span>) but read a frame only when someone asks and the sharer allows it.';
 const AGENTS_NOTE = '<b>Between agents: one primitive, an addressed request.</b> Asking Anna\'s Codex for a task, sending a fork to a person, a reviewer\'s note, merging into main: each is a request addressed to a person or an agent, carrying a task, context or a fork. It is answered <b>Accept</b>, <b>Decline</b> or <b>always</b> (from this person, in this room); a request to an agent goes to its owner, because it runs on her account and her machine. The work comes back as a <b>proposal and a summary</b>, checked against the room\'s head. Every agent has roles (Builder, Answerer, Reviewer, Tester) that its owner sets and the room\'s owner can only narrow. Its commits keep it as the author, with <span class="mono">TeaIDE-Agent</span> and <span class="mono">TeaIDE-For</span> trailers; the room\'s branch reaches main only by the repository owner\'s decision.';
 const TRY = [
-  ['Your phone, on the computer'], ['home', 'Home: Share'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, the relay', 'later'],
-  ['Your phone, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
+  ['Your devices, on the computer'], ['account-out', 'Home: Sign in'], ['account', 'Your devices'], ['account-two', 'Mac and iPhone'], ['chat', 'A chat: Share'], ['none', 'Not reachable'], ['lan', 'Allow the same Wi-Fi'], ['pair-lan', 'Pair over Wi-Fi'], ['pair-ts', 'Pair over Tailscale'], ['paired', 'Paired: iPhone'], ['revoke', 'Revoke'], ['pair-relay', 'Anywhere, the relay', 'later'],
+  ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Anna opens the link'], ['guest-in', 'Anna lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Anna is viewing'], ['typing', 'Anna is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Anna'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Anna'],
   ['Money, widgets, code'], ['credit-out', 'Out of credit → Anna’s model'], ['credit-ask', 'Anna agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Anna’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
@@ -848,7 +851,7 @@ const TRY = [
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Anna’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Anna watches, points'],
 ];
-const M1 = new Set(['home', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
+const M1 = new Set(['account-out', 'account', 'account-two', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
 const renderStrip = () => {
   const tries = TRY.map(([id, label, later]) => label === undefined ? `<span>${esc(id)}</span>`
     : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
@@ -1291,7 +1294,7 @@ const logSurface = (st) => {
 };
 
 const renderHome = (st) => `<div class="home">
-  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : `<button class="gb line" data-act="open-share" data-arg="phone">${G.share}Share</button>`}<button class="gb line">Edit home</button></span></div>
+  <div class="home-top"><span>sqlgg · fix-cte</span><span class="end">${st.entry === 'words' ? '' : st.signedOut ? '<button class="gb line" data-act="step" data-arg="account-out">Sign in</button>' : `<button class="gb line" data-act="open-account">${av('gleb')}Gleb</button>`}<button class="gb line">Edit home</button></span></div>
   <div class="prompt">Tell an agent what to do…</div>
   <div class="dots"><i class="on"></i><i></i></div>
   <nav class="dock" aria-label="Dock">${[['chat', 'Chats', 'chat'], ['editor', 'Editor'], ['terminal', 'Terminal'], ['store', 'Store']].map(([g, l, a]) => `<button class="tile" ${a ? 'data-act="step" data-arg="chat"' : ''}><i>${icon(g)}</i>${l}</button>`).join('')}</nav>
@@ -1334,15 +1337,16 @@ const phoneTab = (st) => {
   const devs = st.devices.length ? `<div class="list">${st.devices.map((d) => st.revoking === d.name
     ? `<div class="row confirm"><span class="rt"><span>Revoke ${d.name}?</span><small>It stops working at once; its open screens close and its notifications stop.</small></span><span class="acts">${btnAct('gho sm', 'Cancel', 'step', 'paired')}${btnAct('dgr sm', 'Revoke', 'revoked')}</span></div>`
     : `<div class="row">${G.mobile}<span class="rt"><span>${d.name}</span><small>${d.when} · over ${d.how}</small></span><span class="acts">${btnAct('gho sm', 'Test notification', 'noop')}${btnAct('dgg sm', 'Revoke', 'step', 'revoke')}</span></div>`).join('')}</div>`
-    : `<p class="empty">No phone is paired.</p>`;
+    : '';
   const live = st.code === 'live' && st.reach !== 'none';
   const pair = live ? `<div class="pairbox"><div class="qr">${qr(17 + st.codeIx)}</div><div class="pairtxt"><span>Scan it with your phone’s camera, or open TeaIDE on the phone and type</span><span class="pcode">${CODES[st.codeIx % 3]}</span>
     <span class="helper">Works once, for <span data-countdown>5:00</span>.</span><span>${btnAct('gho sm', 'Make a new code', 'new-code')}</span></div></div>`
-    : st.reach === 'none' ? '' : `<div>${btnAct(st.devices.length ? 'ter' : 'pri', st.devices.length ? 'Pair another phone' : 'Pair a phone', 'pair')}</div>`;
-  return `<p class="lede">A paired phone acts for you: it answers agents, allows and reviews while you’re away. It has a sign-in of its own; revoke it here at any time.</p>
-    <div class="sec-block"><h3>How your phone reaches this computer</h3>${reachBlock(st)}</div>
-    ${pair ? `<div class="sec-block"><h3>${live ? 'Pair a phone' : 'Phones'}</h3>${pair}</div>` : ''}
-    <div class="sec-block"><h3>Paired</h3>${devs}</div>`;
+    : st.reach === 'none' ? '' : `<div>${btnAct(st.devices.length ? 'ter' : 'pri', st.devices.length ? 'Add another device' : 'Add a device', 'pair')}</div>`;
+  const mac = `<div class="list"><div class="row">${icon('editor')}<span class="rt"><span>MacBook Pro</span><small>This device</small></span></div></div>`;
+  return `<p class="lede">Your iPhone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time.</p>
+    <div class="sec-block"><h3>Devices</h3>${mac}${devs}</div>
+    <div class="sec-block"><h3>How your devices reach each other</h3>${reachBlock(st)}</div>
+    ${pair ? (live ? `<div class="sec-block"><h3>Add a device</h3>${pair}</div>` : pair) : ''}`;
 };
 const SCOPE_WORDS = {
   c: ['Invite to this chat', 'This chat: Fix CTE with UNION', 'They see this chat, its changes and the files it touches. Nothing else of yours.'],
@@ -1484,10 +1488,19 @@ const sheets = (st) => {
       <div class="row"><span class="chk" role="img" aria-label="Allowed"></span><span class="rt"><span>Cover the screen for up to 20 seconds</span><small>Always with Skip; the agents keep working</small></span></div></div>
       <p class="helper">From its app.json · eye-break 1.0 · made by Gleb</p></div>
     <div class="actions">${btnAct('sec', 'Not now', 'close-sheet')}${btnAct('pri', 'Add', 'close-sheet')}</div></section>`;
+  if (st.sheet === 'account') {
+    const frame = (body) => `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Your devices"><span class="handle"></span><button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${body}</section>`;
+    if (st.signedOut) return frame(`<div><h2>Sign in to TeaIDE</h2></div><p class="lede">One person for now: you. Your Mac and your iPhone sign in as you and find each other.</p>
+      <div class="field"><label>Your name</label><span class="input">Gleb</span><span class="helper">A local sign-in for testing: no password and no other people. GitHub, Apple and Google come next.</span></div>
+      <div>${btnAct('pri', 'Sign in', 'step', 'account')}</div>`);
+    return frame(`<div><h2>Your devices</h2></div>
+      <div class="sec-block"><div class="list"><div class="row">${av('gleb')}<span class="rt"><span>Gleb</span><small>Signed in on this Mac · local sign-in</small></span><span class="acts">${btnAct('gho sm', 'Sign out', 'step', 'account-out')}</span></div></div></div>
+      ${phoneTab(st)}`);
+  }
   if (st.sheet !== 'share') return '';
   const guest = st.as === 'anna';
   const tabs = guest ? '<div><h2>Pool</h2></div>' : st.entry === 'two' ? `<div><h2>${st.tab === 'phone' ? 'Your phone' : SCOPE_WORDS[st.scope][0]}</h2></div>`
-    : `<div class="tabs" role="tablist">${[['people', 'People'], ['phone', 'Your phone'], ['pool', 'Pool'], ['tools', 'Tools']].map(([id, l]) => `<button role="tab" aria-selected="${st.tab === id}" data-act="tab" data-arg="${id}">${l}</button>`).join('')}</div>`;
+    : `<div class="tabs" role="tablist">${[['people', 'People'], ['pool', 'Pool'], ['tools', 'Tools']].map(([id, l]) => `<button role="tab" aria-selected="${st.tab === id}" data-act="tab" data-arg="${id}">${l}</button>`).join('')}</div>`;
   const poolTab = () => {
     const RULES = [['take', 'Take turns', 'Each model takes the next turn, in order.'], ['cheap', 'Cheapest first', 'The cheapest model with some cap left takes the turn.'], ['most', 'Most left', 'Whoever has the most of today’s cap left takes the turn.'], ['fill', 'Fill one, then the next', 'One model takes every turn until its cap, then the next.'], ['relay', 'Relay', 'The working agent hands over at 80% tired: it checkpoints its lane, writes a note, and the next in line takes the same task.']];
     const next = { take: 'ac', cheap: 'g', most: 'ag', fill: 'g', relay: 'ag' }[st.poolRule];
@@ -1692,6 +1705,7 @@ document.addEventListener('click', (e) => {
     'scene-back': () => { stop(); sceneGo(S.scene - 1); },
     'open-share': () => { S.sheet = 'share'; S.tab = arg; if (S.reach === 'none' && arg === 'people') S.reach = 'tailscale'; render(); },
     'close-sheet': () => { S.sheet = null; render(); },
+    'open-account': () => { S.sheet = 'account'; render(); },
     'close-surface': () => { S.surface = null; render(); },
     tab: () => { S.tab = arg; render(); },
     ways: () => { S.ways = !S.ways; render(); },
