@@ -37,6 +37,9 @@ type arrival = Born | Brought of { by : Protocol.chat_mover; handed : handed opt
 (** Words a move hands to the project, and the thread's turn they take back when a question asked them. *)
 and handed = { message : Projects.Places.message; taken : Chat.Ulid.t option }
 
+(** Why a project's core did not open: the project's name, the cause and the report behind it. *)
+type unopened = { named : string; cause : Protocol.unopened_cause; report : string }
+
 let now () = int_of_float (Unix.gettimeofday () *. 1000.)
 
 let create log ~session ~project ~machine ~agents ~hub =
@@ -718,25 +721,34 @@ let readied t key =
        (fun general -> if Projects.Project.key general = key then adopting t t.machine.general)
        (Projects.Project.of_folder ~general:t.machine.general t.machine.general))
 
-let started_core t folder =
+let started_core t ~name folder =
   adopting t folder;
+  let unopened cause report = { named = name; cause; report } in
+  let classified error =
+    let detail = match error with `Client (Integration.Client.Tool_failed { error; _ }) -> Some error | _ -> None in
+    let field key = Option.bind detail (fun json -> Yojson.Safe.Util.(to_string_option (member key json))) in
+    let report = Option.value (field "report") ~default:(Yojson.Safe.pretty_to_string (Integration.Hub.json_of_error error)) in
+    match (field "code", field "report") with
+    | Some "core_failed", Some "it did not start" -> unopened Protocol.Core_late report
+    | Some "core_failed", _ -> unopened Protocol.Core_stopped report
+    | Some ("daemon_unreachable" | "no_daemon"), _ -> unopened Protocol.Daemon_silent report
+    | Some "unknown_project", _ -> unopened Protocol.Project_unknown report
+    | Some _, _ | None, _ -> unopened Protocol.Open_failed report
+  in
   Lwt.catch
-    (fun () ->
-      Lwt.map
-        (Result.map_error (fun error -> Protocol.Relay_refused { project = folder; report = Yojson.Safe.to_string (Integration.Hub.json_of_error error) }))
-        (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ])))
-    (fun exn -> Lwt.return_error (Protocol.Relay_refused { project = folder; report = Printexc.to_string exn }))
+    (fun () -> Lwt.map (Result.map_error classified) (Integration.Hub.call t.hub ~integration:"node" ~tool:"open" (`Assoc [ ("folder", `String folder) ])))
+    (fun exn -> Lwt.return_error (unopened Protocol.Open_failed (Printexc.to_string exn)))
 
-let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) report =
+let unanswered t ~(starter : Chat.Author.t) id (message : Projects.Places.message) fault =
   let said = event t ~author:starter id (Turn { turn = Said { text = message.text; context = [] }; quoted = None }) in
-  [ said; event t ~author:(Chat.Author.assistant ~model:"TeaIDE") id (Turn { turn = Unanswered { reply_to = said.id; fault = Ask_not_started { report } }; quoted = None }) ]
+  [ said; event t ~author:(Chat.Author.assistant ~model:"TeaIDE") id (Turn { turn = Unanswered { reply_to = said.id; fault }; quoted = None }) ]
 
 let unstarted t (session : Protocol.session_ref) message report =
   match session with
   | Goal_session _ -> Lwt.return_unit
   | Thread_session { conversation } ->
       Result.fold ~error:(fun _ -> Lwt.return_unit)
-        ~ok:(fun (c : Chat.Conversation.t) -> Lwt.map ignore (kept t c.id (unanswered t ~starter:c.starter c.id message report)))
+        ~ok:(fun (c : Chat.Conversation.t) -> Lwt.map ignore (kept t c.id (unanswered t ~starter:c.starter c.id message (Ask_not_started { report }))))
         (found t conversation)
 
 let moved t (session : Protocol.session_ref) ~into ~arrival =
@@ -824,24 +836,20 @@ let moved t (session : Protocol.session_ref) ~into ~arrival =
                         ledger
                      @ told)))
           in
-          let abandoned (message : Projects.Places.message) report =
+          let abandoned (message : Projects.Places.message) fault =
             Result.iter_error
               (fun _ -> prerr_endline ("teaide: " ^ Projects.Project.name destination ^ " is not told that this chat's message did not start"))
               (Result.bind (noted t [ Released { chat = there } ]) (fun () ->
-                   Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id message report))))
+                   Result.map_error unwritable (Chat.Store.deliver ~home (unanswered t ~starter:c.starter c.id message fault))))
           in
           let waited () =
-            let* started = started_core t (Projects.Project.folder destination) in
+            let* started = started_core t ~name:(Projects.Project.name destination) (Projects.Project.folder destination) in
             let rec released left =
               match (Projects.Places.held (Projects.Places.read ~home:t.machine.data) there, started) with
               | None, _ -> Lwt.return_unit
-              | Some message, Error problem ->
-                  Lwt.return
-                    (abandoned message
-                       ("TeaIDE could not start " ^ Projects.Project.name destination ^ ": "
-                       ^ match problem with Relay_refused { report; _ } -> report | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)))
+              | Some message, Error { named; cause; report } -> Lwt.return (abandoned message (Ask_not_opened { project = named; cause; report }))
               | Some message, Ok _ when left <= 0 ->
-                  Lwt.return (abandoned message (Projects.Project.name destination ^ " did not start this message within a minute. Send it again."))
+                  Lwt.return (abandoned message (Ask_not_started { report = Projects.Project.name destination ^ " did not start this message within a minute. Send it again." }))
               | Some _, Ok _ -> Lwt.bind (Lwt_unix.sleep 1.) (fun () -> released (left - 1))
             in
             released 60
@@ -1084,12 +1092,12 @@ let reach t key =
   | false -> (
       let* known = known t in
       match List.find_opt (fun (project : Protocol.chat_project) -> project.key = key) known with
-      | None -> Lwt.return_error (Protocol.Relay_refused { project = key; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
+      | None -> Lwt.return_error (Protocol.Project_unopened { project = key; cause = Project_unknown; report = "TeaIDE knows no project " ^ key ^ " on this machine." })
       | Some project ->
-          let+ opened = started_core t project.folder in
-          Result.bind opened (fun answer ->
+          let+ opened = started_core t ~name:project.name project.folder in
+          Result.bind (Result.map_error (fun { named; cause; report } -> Protocol.Project_unopened { project = named; cause; report }) opened) (fun answer ->
               Option.to_result
-                ~none:(Protocol.Relay_refused { project = key; report = "The daemon did not say where the core of " ^ project.name ^ " listens." })
+                ~none:(Protocol.Project_unopened { project = project.name; cause = Address_unsaid; report = Yojson.Safe.pretty_to_string answer })
                 (Option.map (fun core -> Projects.Core.There core) (Projects.Core.of_daemon answer))))
 
 let folders t =

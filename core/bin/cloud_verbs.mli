@@ -5,7 +5,7 @@
 val this_computer : unit -> Cloud_wire.Name.t
 
 val run : config:string -> Node.Cli.cloud -> Verbs.ending Lwt.t
-val serve : config:string -> origin:string -> unit
+val serve : Cloud.Account.t -> config:string -> origin:string -> unit
 
 (** The account as the owner's socket drives it: its refusals as the protocol's problems. *)
 val served : Cloud.Account.t -> Listener.cloud

@@ -33,6 +33,8 @@ type commands = {
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)
+  reaches : Protocol.widget_id -> Display.reach;
+      (** Whether a surface's frames may reach a member's socket: the owner's own sheets (a widget with an account right) never do. *)
   layouts : Layout.Store.t;  (** Arrangements, keyed by the socket's person and the device it names. *)
   team : team;
   standing : unit -> Trust.standing;  (** Whether the owner trusts this folder ([Trust]); asked on the owner's sockets until they do. *)
@@ -65,14 +67,20 @@ type notifier = {
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
 }
 
-(** [origin] is where the core listens, such as [http://127.0.0.1:52817]. *)
-type started = { url : string; origin : string; stopped : unit Lwt.t }
+(** [origin] is where the core listens, such as [http://127.0.0.1:52817]; [reach] how a phone reaches it now, and the
+    origin it opens. *)
+type started = { url : string; origin : string; reach : unit -> Protocol.reach * string; stopped : unit Lwt.t }
+
+(** The person's Wi-Fi switch, and who to tell when this core's door opens or shuts. *)
+type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 
 (** With [collab], [/collab/*] goes to the relay, and invited people and its remote origin may open [/ws]. With [pty], a
     WebSocket whose path it routes gets the same origin and token checks as [/ws], then goes to it. With [pairing],
     [/pair], [/device] and [/unpair] pair phones, a paired device's cookie opens every socket a token opens, and its
-    sockets close when it is revoked. With [lan], a second listener on that address admits only paired devices and
-    pairing. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits;
+    sockets close when it is revoked. With [wifi], the core keeps the person's Wi-Fi door: while the switch is on it
+    holds a second listener on that address, which admits only paired devices and pairing, or waits for it while another
+    core holds it (it takes the door over within two seconds when that core stops); [wifi.set] from the owner turns
+    the switch on or off for every core, and turning it off closes the listener and every connection through it. With [shots], [/shots/<id>.png] answers a screenshot's PNG to whoever a token or a paired cookie admits;
     with [attachments], [/attachments/<file>] answers a file attached to a chat (its media type and bytes) the same way. *)
 val start :
   ?callback:((string * string) list -> string Lwt.t) ->
@@ -81,7 +89,7 @@ val start :
   ?collab:Collab.Relay.t ->
   ?pty:(path:string -> query:(string * string) list -> (Collab.Socket.t -> unit Lwt.t) option) ->
   ?pairing:Devices.Pairing.t ->
-  ?lan:Devices.Lan.t ->
+  ?wifi:wifi ->
   ?notifier:notifier ->
   ?cloud:cloud ->
   ?shots:(string -> string option) ->

@@ -20,6 +20,9 @@ end
 (** Every surface's latest frames and the compositors attached. *)
 type t
 
+(** Whether a surface's frames reach a compositor: sent, or withheld from it (the owner's own sheets from a guest). *)
+type reach = Sent | Withheld
+
 (** One attached compositor, one per socket. *)
 type session
 
@@ -30,8 +33,9 @@ val shown : t -> Protocol.widget_id -> Protocol.visibility
 val sighted : t -> unit Lwt.t
 
 (** [alias] names the surface a compositor's request stands for (another person's own desktop for the starter's
-    workspace program); frames go back under the name the compositor asked for. *)
-val attach : t -> ?alias:(string -> string) -> send:(Protocol.reply -> unit Lwt.t) -> unit -> session
+    workspace program); frames go back under the name the compositor asked for. [reaches] withholds a surface's frames
+    from this compositor whatever it asks for (by default every surface is sent). *)
+val attach : t -> ?alias:(string -> string) -> ?reaches:(Protocol.widget_id -> reach) -> send:(Protocol.reply -> unit Lwt.t) -> unit -> session
 
 val held : session -> Protocol.held list -> unit
 val acked : session -> Protocol.painted list -> unit

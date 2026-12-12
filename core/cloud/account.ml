@@ -3,15 +3,19 @@ open Lwt.Syntax
 type standing = Unconfigured | Signed_out of Cloud_wire.Origin.t | Signed_in of Credentials.t
 type error = No_server | Not_signed_in | Unknown_device of string
 
+(** Whether this core is served over the cloud: not yet known, known with no link up, or linked. *)
+type serving = Unserved | Served of { core : Cloud_wire.Origin.t; say : string -> unit; link : Link.t option }
+
 type t = {
   config : string;
   server : Cloud_wire.Origin.t option;
   device : Cloud_wire.Name.t;
   changed : unit -> unit;
   mutable listed : Cloud_wire.Device.t list;
+  mutable serving : serving;
 }
 
-let create ~config ~server ~device ~changed = { config; server; device; changed; listed = [] }
+let create ~config ~server ~device ~changed = { config; server; device; changed; listed = []; serving = Unserved }
 
 let standing t =
   match Credentials.read ~config:t.config with
@@ -27,6 +31,22 @@ let kept t listed =
   t.listed <- listed;
   match same with true -> () | false -> t.changed ()
 
+let linked t =
+  match (t.serving, standing t) with
+  | Served { core; say; link = None }, Signed_in credentials -> t.serving <- Served { core; say; link = Some (Link.start credentials (Serving { core }) ~say) }
+  | Served { link = Some _; _ }, _ | Served _, (Unconfigured | Signed_out _) | Unserved, _ -> ()
+
+let unlinked t =
+  match t.serving with
+  | Served { core; say; link = Some link } ->
+      t.serving <- Served { core; say; link = None };
+      Lwt.map (fun () -> say "cloud: unlinked") (Link.stop link)
+  | Served { link = None; _ } | Unserved -> Lwt.return_unit
+
+let serve t ~core ~say =
+  t.serving <- Served { core; say; link = None };
+  linked t
+
 let read t (credentials : Credentials.t) =
   let+ listed = Client.devices credentials.server credentials.session in
   Result.iter (kept t) listed
@@ -37,6 +57,8 @@ let sign_in t name =
   | Signed_out server | Signed_in { server; _ } ->
       let* signed = Client.login ~config:t.config ~server ~name ~device:t.device in
       let* () = Result.fold ~ok:(read t) ~error:(fun _ -> Lwt.return_unit) signed in
+      let* () = unlinked t in
+      linked t;
       t.changed ();
       Lwt.return signed
 
@@ -44,6 +66,7 @@ let sign_out t =
   match standing t with
   | Unconfigured | Signed_out _ -> Lwt.return_error (`Account Not_signed_in)
   | Signed_in credentials ->
+      let* () = unlinked t in
       let* _ = Client.revoke credentials.server credentials.session credentials.device.id in
       let forgotten = Credentials.forget ~config:t.config in
       t.listed <- [];

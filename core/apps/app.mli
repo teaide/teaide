@@ -123,7 +123,7 @@ type commands = No_commands | Commands
 type people = No_people | See_people | Invite_people
 
 (** Whether an app may see the owner's paired devices ([Phone.paired]), and also pair and unpair them as the person. *)
-type devices = No_devices | See_devices | Pair_devices
+type devices = No_devices | See_devices | Pair_devices | Reach_devices
 
 (** Whether an app may see this computer's TeaIDE account and its devices ([Cloud.account], [Cloud.devices]), and also
     sign it in and out and remove a device as the person. *)

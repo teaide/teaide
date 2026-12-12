@@ -37,6 +37,9 @@ type kept = { version : int; tree : Yojson.Safe.t; length : int Lazy.t }
 (** Whether a session's socket is still open. *)
 type standing = Attached | Detached
 
+(** Whether a surface's frames reach a compositor: sent, or withheld from it. *)
+type reach = Sent | Withheld
+
 type t = {
   surfaces : (string, kept list) Hashtbl.t;  (** Each surface's latest frames, newest first, at most four. *)
   behind : (string, unit) Hashtbl.t;
@@ -52,6 +55,7 @@ and session = {
   display : t;
   send : Protocol.reply -> unit Lwt.t;
   alias : string -> string;
+  reaches : Protocol.widget_id -> reach;  (** Whether a surface's frames may go to this compositor at all. *)
   names : (string, string) Hashtbl.t;
   lanes : (string, kept Lane.t) Hashtbl.t;
   mutable standing : standing;
@@ -70,6 +74,9 @@ let create () =
 let lane session key = Option.value ~default:Lane.empty (Hashtbl.find_opt session.lanes key)
 
 let advanced session key =
+  match session.reaches (Protocol.Widget_id key) with
+  | Withheld -> ()
+  | Sent ->
   let lane, frame =
     Lane.next
       ~latest:
@@ -116,9 +123,9 @@ let shown t (Protocol.Widget_id key) =
 
 let sighted t = Lwt_condition.wait t.sighting
 
-let attach t ?(alias = Fun.id) ~send () =
+let attach t ?(alias = Fun.id) ?(reaches = fun _ -> Sent) ~send () =
   incr t.counter;
-  let session = { id = !(t.counter); display = t; send; alias; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Attached } in
+  let session = { id = !(t.counter); display = t; send; alias; reaches; names = Hashtbl.create 4; lanes = Hashtbl.create 32; standing = Attached } in
   Hashtbl.replace t.sessions session.id session;
   session
 

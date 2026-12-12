@@ -15,6 +15,7 @@ module Widget exposing
     , Icon(..)
     , Lead(..)
     , Opener(..)
+    , Phrase(..)
     , Listed(..)
     , Press
     , Weight(..)
@@ -26,7 +27,9 @@ module Widget exposing
     , scan
     , presses
     , entryField
+    , paragraph
     , sheet
+    , asking
     , Lane
     , Loading(..)
     , Mark(..)
@@ -791,14 +794,18 @@ type Widget msg
     | SharedWheel { title : String, about : String, holder : Maybe Face, steers : String, actions : List (Widget msg), queue : List { face : Face, who : String, at : Float, text : String, actions : List (Widget msg) } }
       -- A widget drawn as a system sheet: what opens it in Home's top line, its heading and its blocks.
     | Sheet { opener : Opener, heading : String, body : List (Widget msg) }
+      -- A widget drawn as a system sheet that asks the person: what opens it, its question, its blocks, the answers, and what closing it means.
+    | Asking { opener : Opener, heading : String, body : List (Widget msg), answers : List (Press msg), dismiss : msg }
       -- A sheet's running text under its heading, in the secondary colour.
     | Lede String
+      -- A sheet's paragraph in the text colour, its phrases plain words or code.
+    | Paragraph (List Phrase)
       -- A titled block of a sheet.
     | Section { title : String, body : List (Widget msg) }
       -- A sheet's list: rows between hairlines, each led by a face or an icon, and a row that asks before it destroys.
     | Listing (List (Listed msg))
       -- A fact with its icon, the icon toned, its detail and the cautions under it.
-    | Fact { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String }
+    | Fact { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String, presses : List (Press msg) }
       -- What stands in the way, with a warning mark, why, and the ways past it.
     | Obstacle { title : String, text : String, presses : List (Press msg) }
       -- A code to scan beside the same code to type: the image, the words before the code, the code, a helper line, the presses.
@@ -818,17 +825,26 @@ type Opener
     | OpenedByWords String
 
 
-{-| What leads a row of a sheet's list: a person's face by their name, or an icon.
+{-| A phrase of a sheet's paragraph: plain words, or code drawn in mono.
+-}
+type Phrase
+    = Prose String
+    | Mono String
+
+
+{-| What leads a row of a sheet's list: a person's face by their name, an icon, or nothing.
 -}
 type Lead
     = LeadFace String
     | LeadIcon Icon
+    | LeadNone
 
 
-{-| How much a sheet's button weighs: the way forward, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
+{-| How much a sheet's button weighs: the way forward, the plain choice beside it, a bordered choice, a quiet link, one that destroys after asking, or the one that destroys now.
 -}
 type Weight
     = Leading
+    | Plain
     | Bordered
     | Quiet
     | Risky
@@ -853,6 +869,16 @@ sheet spec =
     Sheet spec
 
 
+asking : { opener : Opener, heading : String, body : List (Widget msg), answers : List (Press msg), dismiss : msg } -> Widget msg
+asking spec =
+    Asking spec
+
+
+paragraph : List Phrase -> Widget msg
+paragraph phrases =
+    Paragraph phrases
+
+
 lede : String -> Widget msg
 lede words =
     Lede words
@@ -868,7 +894,7 @@ listing rows =
     Listing rows
 
 
-fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String } -> Widget msg
+fact : { icon : Icon, tone : Tone, title : String, detail : String, cautions : List String, presses : List (Press msg) } -> Widget msg
 fact spec =
     Fact spec
 

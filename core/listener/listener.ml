@@ -19,6 +19,7 @@ type commands = {
     unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
+  reaches : Protocol.widget_id -> Display.reach;
   layouts : Layout.Store.t;
   team : team;
   standing : unit -> Trust.standing;
@@ -44,7 +45,7 @@ type notifier = {
   test : device:Protocol.device_id -> (unit, Protocol.problem) result Lwt.t;
 }
 
-type started = { url : string; origin : string; stopped : unit Lwt.t }
+type started = { url : string; origin : string; reach : unit -> Protocol.reach * string; stopped : unit Lwt.t }
 
 (** The launch secret; a socket that does not present it is refused. *)
 module Token : sig
@@ -247,20 +248,28 @@ end
 (** Which socket a request came in on: the loopback one, or the owner's opted-in LAN address that admits only devices. *)
 type side = Loopback | Network
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shots ?attachments ?models commands =
+type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
+
+(** This core's Wi-Fi door: shut, held at an origin with the promise that cuts its connections, or wanted at an origin another process holds. *)
+type door = Shut | Held of { origin : string; socket : Lwt_unix.file_descr; cut : unit Lwt.t * unit Lwt.u } | Waiting of string
+
+let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
     let socket = Lwt_unix.socket Unix.PF_INET Unix.SOCK_STREAM 0 in
     Lwt_unix.setsockopt socket Unix.SO_REUSEADDR true;
-    Lwt.map
+    Lwt.catch
       (fun () ->
-        Lwt_unix.listen socket 16;
-        ( socket,
-          match Lwt_unix.getsockname socket with
-          | Unix.ADDR_INET (_, port) -> port
-          | Unix.ADDR_UNIX _ -> 0 ))
-      (Lwt_unix.bind socket (Unix.ADDR_INET (address, port)))
+        Lwt.map
+          (fun () ->
+            Lwt_unix.listen socket 16;
+            ( socket,
+              match Lwt_unix.getsockname socket with
+              | Unix.ADDR_INET (_, port) -> port
+              | Unix.ADDR_UNIX _ -> 0 ))
+          (Lwt_unix.bind socket (Unix.ADDR_INET (address, port))))
+      (fun failure -> Lwt.bind (Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)) (fun () -> Lwt.reraise failure))
   in
   Lwt.bind (listen Unix.inet_addr_loopback 0) (fun (socket, port) ->
       let origin = Printf.sprintf "http://127.0.0.1:%d" port in
@@ -322,11 +331,12 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
         in
         Option.fold tokened ~some:Option.some ~none:(Option.map (fun device -> Phone device) (phone request))
       in
-      let lan_port = Option.fold lan ~none:port ~some:(fun lan -> Option.value (Devices.Lan.port lan) ~default:port) in
-      let lan_origin = Option.map (fun lan -> Devices.Lan.origin lan ~port:lan_port) lan in
+      let gate = ref Shut in
+      let settle = ref (fun () -> Lwt.return_unit) in
+      let lan_origin () = match !gate with Held { origin; _ } | Waiting origin -> Some origin | Shut -> None in
       let origins side sent =
         match side with
-        | Network -> Option.bind lan_origin (fun lan_origin -> if sent = lan_origin then Some sent else None)
+        | Network -> Option.bind (lan_origin ()) (fun lan_origin -> if sent = lan_origin then Some sent else None)
         | Loopback ->
             Option.fold collab
               ~none:(if sent = origin then Some sent else None)
@@ -340,7 +350,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
           !sockets
       in
       let reach () =
-        match (Option.bind collab Collab.Relay.remote, lan_origin) with
+        match (Option.bind collab Collab.Relay.remote, lan_origin ()) with
         | Some remote, _ -> (Protocol.Remote, Collab.Origin.to_string remote)
         | None, Some lan_origin -> (Protocol.Lan, lan_origin)
         | None, None -> (Protocol.Local, origin)
@@ -561,12 +571,21 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
           match principal with
           | Launch ->
               let reached, base = reach () in
-              let minted = Devices.Pairing.offer pairing ~base ~replaces in
-              Ok (Protocol.Pairing_minted { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
+              Result.map_error
+                (fun (`Pairing (Devices.Pairing.Unwritable report)) -> Protocol.Pairing_unsaved { report })
+                (Result.map
+                   (fun (minted : Devices.Pairing.minted) ->
+                     Protocol.Pairing_minted { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
+                   (Devices.Pairing.offer pairing ~base ~replaces))
           | Member _ | Phone _ -> Error Protocol.Owner_only
         in
         let unpaired pairing device =
-          let revoked by = Result.map ignore (Result.map_error (fun (`Registry _) -> Protocol.Device_unknown { device }) (Devices.Pairing.revoke pairing ~by device)) in
+          let revoked by =
+            Result.map ignore
+              (Result.map_error
+                 (function `Registry _ -> Protocol.Device_unknown { device } | `Pairing (Devices.Pairing.Unwritable report) -> Protocol.Pairing_unsaved { report })
+                 (Devices.Pairing.revoke pairing ~by device))
+          in
           match principal with
           | Launch -> revoked By_owner
           | Phone own when own.id = device -> revoked By_device
@@ -577,6 +596,20 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
             Error (Protocol.Wrong_channel { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
           in
           match (command, principal, cloud) with
+          | Protocol.Wifi_set _, (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
+          | Protocol.Wifi_set { switch }, Launch, _ ->
+              Option.fold wifi
+                ~none:(Lwt.return_error (Protocol.Wifi_unavailable { report = "This core has no Wi-Fi switch." }))
+                ~some:(fun wifi ->
+                  match Devices.Wifi.set wifi.switch switch with
+                  | Error (`Wifi (Devices.Wifi.Unsaved { path; report })) -> Lwt.return_error (Protocol.Wifi_unsaved { path; report })
+                  | Error (`Wifi (Devices.Wifi.No_address report)) -> Lwt.return_error (Protocol.Wifi_unavailable { report })
+                  | Ok standing ->
+                      prerr_endline
+                        (match standing with
+                        | Opened { lan; port } -> "teaide: phones on this Wi-Fi may open " ^ Devices.Wifi.origin ~lan ~port ^ " (plain HTTP), until the owner turns it off"
+                        | Closed _ | Unavailable _ -> "teaide: phones on this Wi-Fi no longer reach this computer");
+                      Lwt.map (fun () -> Ok []) (!settle ()))
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
           | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name)
@@ -760,11 +793,20 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
         in
         let rec feed seq =
           Lwt.bind (Log.after log seq) (fun events ->
-              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) events) (fun () ->
+              let owners_own (event : Protocol.event) =
+                match (principal, event.body) with
+                | Member _, (Device_paired _ | Device_revoked _) -> None
+                | (Launch | Phone _ | Member _), _ -> Some event
+              in
+              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.filter_map owners_own events)) (fun () ->
                   feed (seq + List.length events)))
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
-        let compositor = Display.attach commands.display ~alias:(commands.team.surface member) ~send:say () in
+        let compositor =
+          Display.attach commands.display ~alias:(commands.team.surface member)
+            ~reaches:(match principal with Member _ -> commands.reaches | Launch | Phone _ -> fun _ -> Display.Sent)
+            ~send:say ()
+        in
         let greeting () =
           Lwt.bind (say (admission member)) (fun () ->
               match (principal, commands.standing ()) with
@@ -830,24 +872,24 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
                     Display.detach compositor;
                     Lwt.catch (fun () -> Lwt_io.write output Frame.close) (fun _ -> Lwt.return_unit))))
       in
-      let hosts =
+      let hosts () =
         let named address =
           match String.split_on_char '/' address with
           | _ :: "" :: authority :: _ -> List.hd (String.split_on_char ':' authority)
           | _ -> address
         in
         [ "127.0.0.1"; "localhost"; "[::1]" ]
-        @ Option.to_list (Option.map named lan_origin)
+        @ Option.to_list (Option.map named (lan_origin ()))
         @ Option.to_list (Option.map (fun relay -> named (Collab.Origin.to_string relay)) (Option.bind collab Collab.Relay.remote))
       in
       let addressed (request : Request.t) =
         Option.bind (List.assoc_opt "host" request.headers) (fun host ->
             let name = if String.starts_with ~prefix:"[" host then List.hd (String.split_on_char ']' host) ^ "]" else List.hd (String.split_on_char ':' host) in
-            List.find_opt (fun known -> String.lowercase_ascii name = known) hosts)
+            List.find_opt (fun known -> String.lowercase_ascii name = known) (hosts ()))
       in
       let connection side fd =
         let input = Lwt_io.of_fd ~mode:Lwt_io.input fd and output = Lwt_io.of_fd ~mode:Lwt_io.output fd in
-        let local = match side with Loopback -> origin | Network -> Option.value lan_origin ~default:origin in
+        let local = match side with Loopback -> origin | Network -> Option.value (lan_origin ()) ~default:origin in
         Lwt.finalize
           (fun () ->
             Lwt.catch
@@ -940,24 +982,64 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))
       in
-      let rec accept side socket =
+      let rec accept side socket ended =
         Lwt.bind (Lwt_unix.accept socket) (fun (fd, _) ->
             (try Lwt_unix.setsockopt fd Unix.TCP_NODELAY true with Unix.Unix_error _ -> ());
-            Lwt.async (fun () -> connection side fd);
-            accept side socket)
+            Lwt.async (fun () -> Lwt.pick [ connection side fd; Lwt.protected ended ]);
+            accept side socket ended)
       in
-      Lwt.map
-        (fun networked ->
-          {
-            url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
-            origin;
-            stopped = Lwt.join (accept Loopback socket :: Option.to_list (Option.map (accept Network) networked));
-          })
-        (Option.fold lan ~none:Lwt.return_none ~some:(fun lan ->
-             Lwt.catch
-               (fun () -> Lwt.map (fun (networked, _) -> Some networked) (listen (Devices.Lan.address lan) lan_port))
-               (function
-                 | Unix.Unix_error (error, _, _) ->
-                     prerr_endline (Printf.sprintf "the Wi-Fi listener on port %d is not open: %s" lan_port (Unix.error_message error));
-                     Lwt.return_none
-                 | other -> Lwt.reraise other))))
+      let shut () =
+        match !gate with
+        | Held held ->
+            gate := Shut;
+            (try Lwt.wakeup_later (snd held.cut) () with Invalid_argument _ -> ());
+            Lwt.catch (fun () -> Lwt_unix.close held.socket) (fun _ -> Lwt.return_unit)
+        | Waiting _ | Shut ->
+            gate := Shut;
+            Lwt.return_unit
+      in
+      let opened lan port =
+        let wanted = Devices.Wifi.origin ~lan ~port and was = !gate in
+        Lwt.bind (shut ()) (fun () ->
+            Lwt.catch
+              (fun () ->
+                Lwt.map
+                  (fun (socket, _) ->
+                    let cut = Lwt.wait () in
+                    gate := Held { origin = wanted; socket; cut };
+                    Lwt.async (fun () -> Lwt.catch (fun () -> accept Network socket (fst cut)) (fun _ -> Lwt.return_unit)))
+                  (listen (Devices.Lan.address lan) port))
+              (function
+                | Unix.Unix_error (error, _, _) ->
+                    (match was with
+                    | Waiting known when String.equal known wanted -> ()
+                    | Held _ | Waiting _ | Shut ->
+                        prerr_endline (Printf.sprintf "the Wi-Fi door at %s waits: %s (another core or program holds it)" wanted (Unix.error_message error)));
+                    gate := Waiting wanted;
+                    Lwt.return_unit
+                | other -> Lwt.reraise other))
+      in
+      let turning = Lwt_mutex.create () in
+      let step (wifi : wifi) =
+        Lwt_mutex.with_lock turning (fun () ->
+            let before = lan_origin () in
+            Lwt.map
+              (fun () -> if not (Option.equal String.equal before (lan_origin ())) then wifi.moved ())
+              (match (Devices.Wifi.standing wifi.switch, !gate) with
+              | (Closed _ | Unavailable _), _ -> shut ()
+              | Opened { lan; port }, Held { origin = held; _ } when String.equal held (Devices.Wifi.origin ~lan ~port) -> Lwt.return_unit
+              | Opened { lan; port }, (Held _ | Waiting _ | Shut) -> opened lan port))
+      in
+      let rec keep wifi = Lwt.bind (step wifi) (fun () -> Lwt.bind (Lwt_unix.sleep 2.) (fun () -> keep wifi)) in
+      Option.iter
+        (fun wifi ->
+          settle := (fun () -> step wifi);
+          Lwt.async (fun () -> keep wifi))
+        wifi;
+      Lwt.return
+        {
+          url = Printf.sprintf "%s/?token=%s" origin (Token.to_string token);
+          origin;
+          reach;
+          stopped = accept Loopback socket (fst (Lwt.wait ()));
+        })

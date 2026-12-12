@@ -379,7 +379,7 @@ type network = No_network | Hosts of string * string list
 type files = No_files | Files of Handler.Ceiling.access
 type commands = No_commands | Commands
 type people = No_people | See_people | Invite_people
-type devices = No_devices | See_devices | Pair_devices
+type devices = No_devices | See_devices | Pair_devices | Reach_devices
 type account = No_account | See_account | Sign_in_account
 
 type rights = {
@@ -506,7 +506,7 @@ let to_json t =
             ("network", match t.rights.network with No_network -> `String "none" | Hosts (first, rest) -> `Assoc [ ("hosts", strings (first :: rest)) ]);
           ]
           @ (match t.rights.people with No_people -> [] | See_people -> [ ("people", `String "see") ] | Invite_people -> [ ("people", `String "invite") ])
-          @ (match t.rights.devices with No_devices -> [] | See_devices -> [ ("devices", `String "see") ] | Pair_devices -> [ ("devices", `String "pair") ])
+          @ (match t.rights.devices with No_devices -> [] | See_devices -> [ ("devices", `String "see") ] | Pair_devices -> [ ("devices", `String "pair") ] | Reach_devices -> [ ("devices", `String "reach") ])
           @ match t.rights.account with No_account -> [] | See_account -> [ ("account", `String "see") ] | Sign_in_account -> [ ("account", `String "sign-in") ]) );
     ]
     @ Option.fold ~none:[] ~some:(fun server -> [ ("server", Server.to_json server) ]) t.server
@@ -592,7 +592,7 @@ let of_json json =
   in
   let* devices =
     Option.fold ~none:(Ok No_devices)
-      ~some:(text "rights.devices" "none, see or pair" (function "none" -> Some No_devices | "see" -> Some See_devices | "pair" -> Some Pair_devices | _ -> None))
+      ~some:(text "rights.devices" "none, see, pair or reach" (function "none" -> Some No_devices | "see" -> Some See_devices | "pair" -> Some Pair_devices | "reach" -> Some Reach_devices | _ -> None))
       (member "devices")
   in
   let* account =
@@ -618,7 +618,8 @@ let sectioned people devices account =
     @ (match devices with
       | No_devices -> []
       | See_devices -> [ "listen.phone.paired"; "listen.phone.reach" ]
-      | Pair_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.test" ])
+      | Pair_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.test" ]
+      | Reach_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.test"; "phone.wifi" ])
     @ match account with
       | No_account -> []
       | See_account -> [ "listen.cloud.account"; "listen.cloud.devices" ]
@@ -655,7 +656,13 @@ let lines t =
   @ (match t.rights.devices with
     | No_devices -> []
     | See_devices -> [ "See the phones and tablets paired with this computer" ]
-    | Pair_devices -> [ "See the phones and tablets paired with this computer"; "Pair a phone or tablet with this computer and unpair one, when you are its owner" ])
+    | Pair_devices -> [ "See the phones and tablets paired with this computer"; "Pair a phone or tablet with this computer and unpair one, when you are its owner" ]
+    | Reach_devices ->
+        [
+          "See the phones and tablets paired with this computer";
+          "Pair a phone or tablet with this computer and unpair one, when you are its owner";
+          "Let phones on this Wi-Fi reach this computer and stop them, when you are its owner";
+        ])
   @ (match t.rights.account with
     | No_account -> []
     | See_account -> [ "See the TeaIDE account this computer is signed in to, and its devices" ]

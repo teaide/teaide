@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -206,7 +206,7 @@ type alias Access msg =
     { title : String, rights : List String, remove : msg }
 
 
-{-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
+{-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a failure in plain words with its report under Details, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
     = You { text : String, attached : List Attached }
@@ -225,6 +225,7 @@ type Turn msg
     | Capability { capability : Protocol.TurnCapability, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
     | Filed { text : String, keep : Maybe (Choice msg) }
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
+    | Failure { said : String, report : String }
     | Invitation String
     | Offer (Choice msg)
     | Appeared { widget : String, title : String, body : Html msg }
@@ -754,6 +755,16 @@ thread shown =
                             ++ Maybe.withDefault [] (Maybe.map (\way -> [ Html.div [ class "ch-decision-actions" ] [ button "hs-primary" way ] ]) blocked.way)
                         )
 
+                Failure failed ->
+                    Html.section [ class "ch-blocked", placed, attribute "role" "alert", attribute "aria-label" failed.said, attribute "data-failed" "" ]
+                        [ Html.p [ class "ch-blocked-title" ] [ Html.text failed.said ]
+                        , Html.node "details"
+                            [ class "ch-steps" ]
+                            [ Html.node "summary" [] [ Html.text "Details" ]
+                            , Html.code [ class "ch-blocked-code" ] [ Html.text failed.report ]
+                            ]
+                        ]
+
                 Filed filed ->
                     Html.div [ class "ch-agent", placed, attribute "data-filed" "" ]
                         (Html.p [] [ Html.text filed.text ]
@@ -1277,3 +1288,28 @@ composer field =
             ++ List.indexedMap (\at line -> ( "heard" ++ String.fromInt at, line )) heard
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ ( "refusal", Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ) ]) field.refusal)
         )
+
+
+unopened : String -> Protocol.UnopenedCause -> String
+unopened project cause =
+    project
+        ++ " didn’t open: "
+        ++ (case cause of
+                Protocol.CoreStopped ->
+                    "its core stopped while starting."
+
+                Protocol.CoreLate ->
+                    "its core didn’t start."
+
+                Protocol.DaemonSilent ->
+                    "TeaIDE’s daemon didn’t answer."
+
+                Protocol.ProjectUnknown ->
+                    "TeaIDE doesn’t know it on this computer."
+
+                Protocol.AddressUnsaid ->
+                    "its core started but didn’t say where it listens."
+
+                Protocol.OpenFailed ->
+                    "something went wrong while opening it."
+           )

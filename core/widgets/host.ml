@@ -48,6 +48,8 @@ type invited = { invite : string; name : string; role : Protocol.team_role; expi
 type paired = { device : Protocol.device_id; name : string }
 type account = No_cloud | Signed_out | Signed_in of { name : string; device : string }
 type here = This_device | Elsewhere
+type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
+
 type enrolled = { device : string; name : string; here : here }
 
 type workspace = {
@@ -61,6 +63,7 @@ type workspace = {
   account : unit -> account;
   enrolled : unit -> enrolled list;
   reach : unit -> Protocol.reach * string;
+  wifi : unit -> wifi;
 }
 
 type preview = {
@@ -185,6 +188,7 @@ let hosted =
             ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
             ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
             ("phone.test", Value.Irreversible { question = "send a test notification to a paired phone or tablet"; declined = Value.V_string "declined" });
+            ("phone.wifi", Value.Irreversible { question = "let phones on this Wi-Fi reach this computer, or stop them"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Cloud" ~source:Library.cloud
         ~calls:
@@ -403,7 +407,17 @@ let data bus source =
       Some (`Assoc [ ("error", `String "no right to see the account: app.json grants no \"account\" in rights") ])
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
-      Some (`Assoc [ ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reach)); ("origin", `String origin) ])
+      Some
+        (`Assoc
+          [
+            ("reach", Yojson.Safe.Util.member "tag" (Protocol.reach_to_json reach));
+            ("origin", `String origin);
+            ( "wifi",
+              match bus.host.workspace.wifi () with
+              | Wifi_on origin -> `Assoc [ ("state", `String "on"); ("origin", `String origin) ]
+              | Wifi_off origin -> `Assoc [ ("state", `String "off"); ("origin", `String origin) ]
+              | Wifi_unavailable report -> `Assoc [ ("state", `String "unavailable"); ("report", `String report) ] );
+          ])
   | _ when source = "cloud.account" ->
       Some
         (match bus.host.workspace.account () with
@@ -422,7 +436,7 @@ let data bus source =
            @
            match Manifest.devices bus.manifest with
            | No_devices -> []
-           | See_devices | Pair_devices ->
+           | See_devices | Pair_devices | Reach_devices ->
                List.map
                  (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired")
                  (bus.host.workspace.paired ())))
@@ -533,7 +547,7 @@ let ran bus program task =
     let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
     match (name, Protocol.command_of_json json) with
     | "cloud.revoke", Ok (Cloud_revoke { device })
-      when Manifest.devices bus.manifest = Pair_devices
+      when List.mem (Manifest.devices bus.manifest) [ Pair_devices; Reach_devices ]
            && List.exists (fun ({ device = Protocol.Device_id id; _ } : paired) -> String.equal id device) (bus.host.workspace.paired ()) ->
         `Command (Protocol.Device_revoke { device = Protocol.Device_id device })
     | "people.invite", Ok (Person_invite _ as command)
@@ -541,11 +555,12 @@ let ran bus program task =
     | "phone.pair", Ok (Device_pair _ as command)
     | "phone.revoke", Ok (Device_revoke _ as command)
     | "phone.test", Ok (Push_test _ as command)
+    | "phone.wifi", Ok (Wifi_set _ as command)
     | "cloud.sign_in", Ok (Cloud_sign_in _ as command)
     | "cloud.sign_out", Ok (Cloud_sign_out as command)
     | "cloud.revoke", Ok (Cloud_revoke _ as command) ->
         `Command command
-    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
+    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
     | _ -> `Other
   in
   let asking : Consent.widget =
@@ -1963,3 +1978,8 @@ let sighted t (Protocol.Widget_id name) ~patience =
     | None -> Lwt.bind (Lwt_unix.sleep 0.25) look
   in
   look ()
+
+let reaches t (Protocol.Widget_id name) =
+  match Option.map (fun entry -> entry.built) (Hashtbl.find_opt t.entries name) with
+  | Some (Running running) -> ( match Manifest.account running.manifest with No_account -> Display.Sent | See_account | Sign_in_account -> Display.Withheld)
+  | Some (Waiting _ | Broken) | None -> Display.Sent

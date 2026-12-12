@@ -11,6 +11,9 @@ type role =
 type error = Offline  (** The link is not up. *)
 
 val start : Credentials.t -> role -> say:(string -> unit) -> t
+
+(** Closes the link and its direct listeners for good; it does not reconnect. *)
+val stop : t -> unit Lwt.t
 val peers : t -> Cloud_wire.Peer.t list
 val presence : t -> Cloud_wire.Peer.t list Lwt.t
 val stream : t -> Cloud_wire.Device.Id.t -> (Tunnel.carrier, [> `Link of error ]) result

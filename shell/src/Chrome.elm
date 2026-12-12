@@ -291,6 +291,7 @@ type alias HomeParts msg =
     , stop : String -> msg
     , more : msg
     , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
+    , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
     }
 
 
@@ -3225,6 +3226,7 @@ view handlers parts arrangement current desktop =
                         , stop = found.stop
                         , more = found.more
                         , history = found.history
+                        , nudge = found.nudge
                         , account =
                             { marker = Widget.surface "Devices"
                             , sheet =
@@ -3239,6 +3241,7 @@ view handlers parts arrangement current desktop =
                                                 Ui.Os.Worded words
                                     , heading = sheet.heading
                                     , body = List.map Widget.view sheet.body
+                                    , asks = sheet.asks
                                     }
                                 )
                                 (Maybe.andThen Widget.sheetOf (parts.widget "Devices"))

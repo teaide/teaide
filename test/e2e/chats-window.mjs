@@ -1,7 +1,8 @@
 // Chats across projects, step 3: one window. The page of one project's core (alpha) lists General and every opened
 // project (beta, gamma) with their chats; a general question asked from New chat starts in General and is answered by
 // General's core in the same page; a chat started in beta is answered by beta's core in the same page, and a follow-up
-// sent from this page is answered there too. The page never leaves its address. Replay only, scratch home.
+// sent from this page is answered there too. The page never leaves its address. A listed project whose folder is now a file
+// says in words that it didn't open, with the report behind Details. Replay only, scratch home.
 // Usage: node chats-window.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -75,6 +76,17 @@ try {
   invoke(["open", beta, "--json"]);
   invoke(["open", gamma, "--json"]);
   const address = new URL(JSON.parse(invoke(["open", alpha, "--json"])).project.url);
+  const gone = join(scratch, "ghost");
+  writeFileSync(gone, "a file where the project's folder was");
+  const checkout = { path: gone, head: { tag: "unversioned" }, kind: { tag: "main_folder" }, owner: { tag: "persons" } };
+  mkdirSync(join(home, "chats/projects"), { recursive: true });
+  writeFileSync(
+    join(home, "chats/projects/ghost.json"),
+    JSON.stringify({
+      project: { key: gone, name: "ghost", folder: gone, kind: { tag: "folder" }, checkouts: [checkout] },
+      chats: [{ session: { tag: "thread", conversation: "01M9P0305GD9RP34Y3C4KZGHST" }, title: "Old ghost chat", state: { tag: "done" }, last_model: "replay", place: { project: gone, name: "ghost", kind: { tag: "folder" }, checkout }, filing: { tag: "kept" } }],
+    }),
+  );
   address.searchParams.set("workspace", "home");
   browser = await chromium.launch({ channel: "chrome", headless: true });
   page = await browser.newPage({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
@@ -125,6 +137,17 @@ try {
     "each answer is kept by the core of its chat's project, not by the window's",
     journal(join(home, "launcher")).includes(generalAnswer) && journal(beta).includes(followAnswer) && !journal(alpha).includes(generalAnswer) && !journal(alpha).includes(followAnswer),
   );
+  await page.getByRole("button", { name: "New chat in ghost", exact: true }).click();
+  await say.fill("Hello there");
+  await say.press("Enter");
+  const failure = page.locator(".ch-thread [data-failed]");
+  await failure.waitFor({ timeout: 60000 });
+  check(
+    "a project that cannot open says so in words, with the report behind Details",
+    /^ghost didn’t open: /.test(await failure.locator(".ch-blocked-title").innerText()) && (await failure.locator("summary").innerText()) === "Details",
+    await failure.innerText(),
+  );
+  if (screenshots) await page.screenshot({ path: join(screenshots, "window-unopened-1440.png") });
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;

@@ -13,6 +13,7 @@ import Markdown
 import Modal
 import Skeleton
 import Protocol exposing (Citation, ContextItem, QuestionFault(..))
+import Ui.Chat
 import Ui.Notification
 
 
@@ -226,6 +227,9 @@ view actions talk shown =
 
                 AskNotStarted notStarted ->
                     notStarted.report
+
+                AskNotOpened notOpened ->
+                    Ui.Chat.unopened notOpened.project notOpened.cause
 
         footerButton kind label msg extra =
             Html.node "cds-modal-footer-button" (attribute "kind" kind :: Html.Events.onClick msg :: extra) [ Html.text label ]

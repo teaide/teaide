@@ -142,4 +142,27 @@ let () =
                  let stored = Devices.Credential.fingerprint_to_string fingerprint in
                  List.for_all (fun (made : Devices.Registry.paired) -> not (contains stored (Devices.Credential.to_string made.credential))) all)
                (Devices.Registry.ledger registry));
+      Test.make ~name:"the Wi-Fi switch is the machine's: every core of the home reads the last one set, at the pinned address" ~count:(Pbt.count 100)
+        ~print:(fun (port, steps) -> Printf.sprintf "port %d: %s" port (String.concat " " (List.map (fun (core, on) -> Printf.sprintf "%d:%s" core (match on with `On -> "on" | `Off -> "off")) steps)))
+        Gen.(pair (int_range 1024 65535) (list_size (int_range 0 12) (pair (int_bound 1) (oneof_list [ `On; `Off ]))))
+        (fun (port, steps) ->
+          let home = Filename.temp_dir "teaide-wifi-" "" in
+          let lan = Result.get_ok (Devices.Lan.parse (Printf.sprintf "192.168.7.20:%d" port)) in
+          let cores = Array.init 2 (fun _ -> Devices.Wifi.create ~home ~pinned:(Some lan)) in
+          let read (standing : Devices.Wifi.standing) =
+            match standing with
+            | Opened { port = opened; _ } when opened = port -> `On
+            | Closed { port = closed; _ } when closed = port -> `Off
+            | Opened _ | Closed _ | Unavailable _ -> Test.fail_reportf "the switch left the pinned port %d" port
+          in
+          let last =
+            List.fold_left
+              (fun _ (core, on) ->
+                match Devices.Wifi.set cores.(core) (match on with `On -> Protocol.Wifi_on | `Off -> Protocol.Wifi_off) with
+                | Ok standing -> read standing
+                | Error (`Wifi _) -> Test.fail_report "the switch was not kept")
+              `Off steps
+          in
+          Array.for_all (fun core -> read (Devices.Wifi.standing core) = last) cores
+          && read (Devices.Wifi.standing (Devices.Wifi.create ~home ~pinned:(Some lan))) = last);
     ]

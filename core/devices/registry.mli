@@ -13,10 +13,24 @@ type refusal =
 (** A code the owner's screen shows, valid once until [expires]. *)
 module Offer : sig
   type t = private { pairing : string; code : Pairing_code.t; expires : float }
+
+  val make : pairing:string -> code:Pairing_code.t -> expires:float -> t
 end
 
 (** What a credential belongs to. *)
 type standing = Paired of Device.t | Revoked of Protocol.device_id
+
+(** Where an offer is in its single use. *)
+type fate = Waiting | Redeemed | Withdrawn
+
+(** Everything the registry holds, as it is kept between the cores of one machine. *)
+type state = {
+  offers : (Offer.t * fate) list;
+  missed : int;  (** Wrong codes in a row. *)
+  minted : int;  (** Offers made so far, which names the next. *)
+  issued : int;  (** Devices paired so far, which names the next. *)
+  ledger : (standing * Credential.fingerprint) list;
+}
 
 (** A redeemed offer: the new device and the credential only that device will ever see. *)
 type paired = private { device : Device.t; credential : Credential.t; pairing : string }
@@ -24,6 +38,8 @@ type paired = private { device : Device.t; credential : Credential.t; pairing : 
 val lifetime : float
 val misses : int
 val create : random:(int -> string) -> issued:int -> ledger:(standing * Credential.fingerprint) list -> t
+val state : t -> state
+val restore : random:(int -> string) -> state -> t
 val offer : t -> now:float -> replaces:string option -> Offer.t
 val redeem : t -> now:float -> master:string -> code:string -> name:Collab.Person.Name.t -> (paired, [> `Registry of refusal ]) result
 val holder : t -> string -> standing option

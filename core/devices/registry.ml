@@ -2,13 +2,22 @@ type refusal = Code_unknown | Code_used | Code_expired | Locked | Device_unknown
 
 module Offer = struct
   type t = { pairing : string; code : Pairing_code.t; expires : float }
+
+  let make ~pairing ~code ~expires = { pairing; code; expires }
 end
 
 type standing = Paired of Device.t | Revoked of Protocol.device_id
 type paired = { device : Device.t; credential : Credential.t; pairing : string }
 
-(** Where an offer is in its single use. *)
 type fate = Waiting | Redeemed | Withdrawn
+
+type state = {
+  offers : (Offer.t * fate) list;
+  missed : int;
+  minted : int;
+  issued : int;
+  ledger : (standing * Credential.fingerprint) list;
+}
 
 type t = {
   random : int -> string;
@@ -22,6 +31,8 @@ type t = {
 let lifetime = 300.
 let misses = 5
 let create ~random ~issued ~ledger = { random; offers = []; missed = 0; minted = 0; issued; ledger }
+let state (t : t) : state = { offers = t.offers; missed = t.missed; minted = t.minted; issued = t.issued; ledger = t.ledger }
+let restore ~random (state : state) : t = { random; offers = state.offers; missed = state.missed; minted = state.minted; issued = state.issued; ledger = state.ledger }
 
 let offer t ~now ~replaces =
   t.minted <- t.minted + 1;
