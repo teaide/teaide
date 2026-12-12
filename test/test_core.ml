@@ -185,6 +185,7 @@ let () =
           chat_action = (fun ~action:_ -> unrouted);
           chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ -> unrouted);
           chat_place = (fun ~session:_ ~change:_ -> unrouted);
+          chat_edits = (fun ~session:_ ~choice:_ -> unrouted);
           worktree_retire = (fun ~path:_ ~work:_ -> unrouted);
           widget_create = (fun ~name:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           widget_create_from_bus = (fun ~name:_ ~source:_ -> unrouted);

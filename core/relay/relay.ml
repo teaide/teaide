@@ -27,7 +27,7 @@ module Command = struct
     match command with
     | Chat_say _ | Chat_new _ | Chat_start _ | Chat_place _ | Chat_model _ | Model_settings _ | Model_configure _ | Run_answer _ | Capability_answer _ | Goal_stop _ | Goal_continue _
     | Question_stop _ | Agent_stop _ | Agent_retry _ | Decision_answer _ | Consent_answer _ | Trust_review _ | Trust_grant _ | Diff_accept _ | Diff_reject _
-    | Diff_file_rule _
+    | Diff_file_rule _ | Chat_edits_choose _
     | Tool_call { integration = "agents"; tool = "chat_tree" | "chat_file" | "chat_search"; _ } ->
         Some command
     | _ -> None

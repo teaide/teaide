@@ -551,7 +551,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       tool "chat" "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
         Integration.Client.Reads [ chat_goal; thread_id ] []
         (fun arguments -> chatted arguments (fun session -> Lwt.map (Result.map_error problem) (Converse.chat converse session)));
-      tool "changes" "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet."
+      tool "changes" "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet; and whether the chat's edits on disk are reviewed file by file or trusted (asked, file_by_file, trusted_chat, trusted_all)."
         Integration.Client.Reads [ chat_goal; thread_id ] []
         (fun arguments -> chatted arguments (fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session))));
       tool "chat_tree" "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."

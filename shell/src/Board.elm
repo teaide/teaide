@@ -1178,6 +1178,9 @@ settle ts body board =
         DiffFileRuled _ ->
             board
 
+        ChatEditsChosen _ ->
+            board
+
         DiffApplied applied ->
             resolveDiff applied.diff Applied
 

@@ -447,14 +447,15 @@ chatChangeDecoder =
         (Decode.field "standing" changeStandingDecoder)
 
 type alias ChatChanges =
-    { session : SessionRef, files : List ChatChange }
+    { session : SessionRef, files : List ChatChange, review : EditsReview }
 
 chatChangesDecoder : Decode.Decoder ChatChanges
 chatChangesDecoder =
-    Decode.map2
-        (\session files ->  { session = session, files = files })
+    Decode.map3
+        (\session files review ->  { session = session, files = files, review = review })
         (Decode.field "session" sessionRefDecoder)
         (Decode.field "files" (Decode.list chatChangeDecoder))
+        (Decode.field "review" editsReviewDecoder)
 
 type alias AppliedFile =
     { file : String, status : ChangeStatus }
@@ -3647,6 +3648,7 @@ type Problem
     | ContextRefused { error : Decode.Value }
     | SecretLeft { conversation : ConversationId, shape : String }
     | ThreadsUnwritable { path : String, report : String }
+    | SettingsUnwritable { path : String, report : String }
     | LayoutUnreadable { report : String }
     | LayoutUnsaved { path : String, report : String }
     | ProposalNotFound { proposal : ProposalId }
@@ -4220,6 +4222,12 @@ problemDecoder =
                     "threads_unwritable" ->
                         Decode.map2
                             (\path report -> ThreadsUnwritable { path = path, report = report })
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "report" Decode.string)
+
+                    "settings_unwritable" ->
+                        Decode.map2
+                            (\path report -> SettingsUnwritable { path = path, report = report })
                             (Decode.field "path" Decode.string)
                             (Decode.field "report" Decode.string)
 
@@ -5128,6 +5136,58 @@ fileRulingDecoder =
 
                     _ ->
                         Decode.fail ("unknown file_ruling " ++ tag)
+            )
+
+type EditsChoice
+    = EditsReviewEach
+    | EditsTrustChat
+    | EditsTrustAll
+
+editsChoiceDecoder : Decode.Decoder EditsChoice
+editsChoiceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "review_each" ->
+                        Decode.succeed EditsReviewEach
+
+                    "trust_chat" ->
+                        Decode.succeed EditsTrustChat
+
+                    "trust_all" ->
+                        Decode.succeed EditsTrustAll
+
+                    _ ->
+                        Decode.fail ("unknown edits_choice " ++ tag)
+            )
+
+type EditsReview
+    = EditsAsked
+    | EditsFileByFile
+    | EditsTrustedChat
+    | EditsTrustedAll
+
+editsReviewDecoder : Decode.Decoder EditsReview
+editsReviewDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "asked" ->
+                        Decode.succeed EditsAsked
+
+                    "file_by_file" ->
+                        Decode.succeed EditsFileByFile
+
+                    "trusted_chat" ->
+                        Decode.succeed EditsTrustedChat
+
+                    "trusted_all" ->
+                        Decode.succeed EditsTrustedAll
+
+                    _ ->
+                        Decode.fail ("unknown edits_review " ++ tag)
             )
 
 type TreeEntryKind
@@ -6314,6 +6374,19 @@ encodeFileRuling value =
             Encode.object [ ( "tag", Encode.string "discard" ) ]
 
 
+encodeEditsChoice : EditsChoice -> Encode.Value
+encodeEditsChoice value =
+    case value of
+        EditsReviewEach ->
+            Encode.object [ ( "tag", Encode.string "review_each" ) ]
+
+        EditsTrustChat ->
+            Encode.object [ ( "tag", Encode.string "trust_chat" ) ]
+
+        EditsTrustAll ->
+            Encode.object [ ( "tag", Encode.string "trust_all" ) ]
+
+
 encodeChangeStanding : ChangeStanding -> Encode.Value
 encodeChangeStanding value =
     case value of
@@ -6568,6 +6641,7 @@ type Body
     | ChatQueueStarted { number : Int }
     | ChatQueueFinished { number : Int, failure : Maybe String }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
+    | ChatEditsChosen { session : SessionRef, choice : EditsChoice }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | ChatAppeared { widget : WidgetId, place : ChatPlace }
     | ChatVanished { widget : WidgetId }
@@ -6649,6 +6723,7 @@ type Command
     | ChatStart { conversation : ConversationId, text : String }
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
+    | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
     | ChatAccessRemove { app : String }
@@ -7382,6 +7457,11 @@ bodyDecoder kind =
                 (\session place -> ChatPlaced { session = session, place = place })
                 (Decode.field "session" sessionRefDecoder)
                 (Decode.field "place" chatLocationDecoder)
+        "chat.edits_chosen" ->
+            Decode.map2
+                (\session choice -> ChatEditsChosen { session = session, choice = choice })
+                (Decode.field "session" sessionRefDecoder)
+                (Decode.field "choice" editsChoiceDecoder)
         "chat.moved" ->
             Decode.map3
                 (\session into by -> ChatMoved { session = session, into = into, by = by })
@@ -7950,6 +8030,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.place" )
                 , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "change", (encodePlaceChange payload.change) ) ] )
+                ]
+        ChatEditsChoose payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.edits_choose" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "choice", (encodeEditsChoice payload.choice) ) ] )
                 ]
         ChatRelay payload ->
             Encode.object

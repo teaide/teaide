@@ -189,7 +189,7 @@ let () =
                     (Node.Registry.of_json json)
             in
             match
-              Converse.create log ~session ~project:root_dir ~machine:{ data = machine.root; general = Node.Home.general machine; registered } ~agents ~hub
+              Converse.create log ~session ~project:root_dir ~machine:{ data = machine.root; config; general = Node.Home.general machine; registered } ~agents ~hub
             with
             | Ok converse -> converse
             | Error (`Store (Chat.Store.Unreadable { path; report } | Unwritable { path; report }) | `Home (Chat.Home.Unreadable { path; report } | Unwritable { path; report })) ->
@@ -567,6 +567,9 @@ let () =
                         | Error problem -> reply (Protocol.Problem { problem })
                         | Ok (conversation, There _) -> reply (Protocol.Chat_opened { session = Thread_session { conversation } })
                         | Ok (_, Here) -> Converse.release converse (released ~by ~reply)));
+              chat_edits =
+                (fun ~session ~choice ~reply ->
+                  Result.fold ~ok:Lwt.return ~error:(fun problem -> reply (Protocol.Problem { problem })) (Converse.edits_chosen converse session choice));
               chat_place =
                 (fun ~session ~change ~reply ->
                   Lwt.bind (Converse.placed converse session change) (function

@@ -9,7 +9,7 @@ type posted = {
   answer : (Agents.answered, Protocol.question_fault) result Lwt.t;
 }
 
-type machine = { data : string; general : string; registered : unit -> string list }
+type machine = { data : string; config : string; general : string; registered : unit -> string list }
 
 type t = {
   log : Log.t;
@@ -613,7 +613,30 @@ let chat t (session : Protocol.session_ref) =
     (thread_of t session)
 
 let changes t (session : Protocol.session_ref) =
-  Result.map (fun thread -> Protocol.chat_changes_to_json { session; files = changed t thread }) (thread_of t session)
+  Result.map
+    (fun thread ->
+      Protocol.chat_changes_to_json
+        {
+          session;
+          files = changed t thread;
+          review =
+            Sessions.Oversight.review
+              (Sessions.Settings.defaults ~project:t.project ~person:t.machine.config).edits
+              (Sessions.Oversight.of_events session (Log.since t.log 0))
+              (Sessions.Oversight.person ~config:t.machine.config);
+        })
+    (thread_of t session)
+
+let edits_chosen t (session : Protocol.session_ref) (choice : Protocol.edits_choice) =
+  Result.bind (thread_of t session) (fun _ ->
+      Result.map
+        (fun () -> ignore (Log.append t.log ~session:t.session (Chat_edits_chosen { session; choice })))
+        (match choice with
+        | Edits_review_each | Edits_trust_chat -> Ok ()
+        | Edits_trust_all ->
+            Result.map_error
+              (fun (`Oversight (Sessions.Oversight.Unwritable { path; report })) -> Protocol.Settings_unwritable { path; report })
+              (Sessions.Oversight.trust_all ~config:t.machine.config)))
 
 let checkout t (session : Protocol.session_ref) =
   let+ _, place = placing t in

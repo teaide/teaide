@@ -49,12 +49,12 @@ type Target
     | Into String
 
 
-{-| What the thread column shows: no chat, a new one with where it goes, or a chat the core holds with its thread and its changes once read, and the editor surface beside it when open.
+{-| What the thread column shows: no chat, a new one with where it goes, or a chat the core holds with its thread and its changes once read (with whether they are reviewed or trusted), and the editor surface beside it when open.
 -}
 type Pane
     = Unpicked
     | Fresh { target : Target, saying : Saying }
-    | Showing { session : SessionRef, project : String, thread : Maybe ChatThread, saying : Saying, changes : Maybe (List Protocol.ChatChange), surface : Maybe Surface.Model }
+    | Showing { session : SessionRef, project : String, thread : Maybe ChatThread, saying : Saying, changes : Maybe Protocol.ChatChanges, surface : Maybe Surface.Model }
 
 
 {-| A chat as the window names it: the key of the project it is in and its session there.
@@ -298,6 +298,9 @@ routed model command =
                 Protocol.ChatPlace placed ->
                     about placed.session
 
+                Protocol.ChatEditsChoose chosen ->
+                    about chosen.session
+
                 Protocol.ChatModel chosen ->
                     about chosen.session
 
@@ -425,7 +428,7 @@ changed source model =
             Showing shown ->
                 if source.source == chatSource "changes" model shown then
                     Maybe.map (\changes -> { model | pane = Showing { shown | changes = Just changes } })
-                        (Result.toMaybe (Decode.decodeValue (Decode.field "files" (Decode.list Protocol.chatChangeDecoder)) source.value))
+                        (Result.toMaybe (Decode.decodeValue Protocol.chatChangesDecoder source.value))
 
                 else if source.source == chatSource "chat" model shown then
                     Maybe.map
@@ -1170,7 +1173,7 @@ back model =
     { model | pane = Unpicked, menu = MenuShut }
 
 
-surfaceContext : Surface.Device -> Model -> { a | session : SessionRef, project : String, thread : Maybe ChatThread, changes : Maybe (List Protocol.ChatChange) } -> Surface.Context
+surfaceContext : Surface.Device -> Model -> { a | session : SessionRef, project : String, thread : Maybe ChatThread, changes : Maybe Protocol.ChatChanges } -> Surface.Context
 surfaceContext device model shown =
     let
         location =
@@ -1212,7 +1215,8 @@ surfaceContext device model shown =
                     Surface.Served
     in
     { session = shown.session
-    , changes = Maybe.withDefault [] shown.changes
+    , changes = Maybe.withDefault [] (Maybe.map .files shown.changes)
+    , review = Maybe.withDefault Protocol.EditsFileByFile (Maybe.map .review shown.changes)
     , place = Maybe.withDefault { project = "General", branch = "no project", tone = "neutral" } (Maybe.map label location)
     , title = Maybe.withDefault "Chat" (Maybe.map .title shown.thread)
     , base = Maybe.withDefault "the checkout" (Maybe.map (\found -> branchOf found.checkout) location)
@@ -1436,7 +1440,7 @@ view event drawn =
                 )
 
         shownChanges =
-            Maybe.andThen .changes showing
+            Maybe.map .files (Maybe.andThen .changes showing)
 
         projects =
             Maybe.withDefault { listed = [], this = "", home = "" } model.projects

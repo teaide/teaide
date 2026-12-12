@@ -34,6 +34,6 @@ let needed : Protocol.command -> t = function
   | Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _ | Chat_relay _ | Chat_action _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _ -> Start_goal
   | Decision_answer _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ | Chat_opener _ -> Steer
   | Chat_open _ -> View
-  | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
+  | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Chat_edits_choose _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
   | Consent_answer _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

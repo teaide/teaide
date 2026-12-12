@@ -8,13 +8,10 @@ const reach = 2000;
 
 const look = EditorView.theme({
   ".cm-teaide-sticky": {
-    position: "absolute",
-    insetInlineStart: "0",
-    maxInlineSize: "100%",
-    zIndex: "3",
-    backgroundColor: "var(--cds-layer-01)",
+    flex: "none",
+    overflow: "hidden",
+    backgroundColor: "var(--x-editor-ground, var(--cds-layer-01))",
     borderBlockEnd: "1px solid var(--cds-border-subtle-01)",
-    boxShadow: "0 2px 4px color-mix(in srgb, var(--cds-background) 60%, transparent)",
     fontFamily: "\"IBM Plex Mono\", monospace",
     cursor: "pointer",
   },
@@ -90,7 +87,7 @@ export const sticky = () => [
           view.dispatch({ selection: { anchor: position }, effects: EditorView.scrollIntoView(position, { y: "start" }) });
           view.focus();
         });
-        view.dom.append(this.dom);
+        view.dom.insertBefore(this.dom, view.scrollDOM);
         this.scrolled = () => this.schedule();
         view.scrollDOM.addEventListener("scroll", this.scrolled, { passive: true });
         this.schedule();
@@ -100,24 +97,14 @@ export const sticky = () => [
           key: this,
           read: (view) => {
             const scroller = view.scrollDOM;
-            if (scroller.scrollHeight <= scroller.clientHeight || view.state.doc.length === 0 || view.dom.querySelector(".cm-teaide-peek") !== null) return null;
-            const height = view.defaultLineHeight;
-            const top = scroller.scrollTop;
+            if (scroller.scrollTop <= 0 || view.state.doc.length === 0 || view.dom.querySelector(".cm-teaide-peek") !== null) return null;
             const doc = view.state.doc;
-            const lineAt = (offset) => doc.lineAt(view.lineBlockAtHeight(offset).from).number;
-            let found = headers(doc, lineAt(top));
-            for (let round = 0; round < 2; round += 1) found = headers(doc, lineAt(top + found.length * height));
+            const top = doc.lineAt(view.lineBlockAtHeight(scroller.getBoundingClientRect().top - view.documentTop).from).number;
             const gutter = view.dom.querySelector(".cm-gutters");
-            return {
-              lines: found.filter((number) => view.lineBlockAt(doc.line(number).from).top < top + found.indexOf(number) * height + 1),
-              height,
-              offset: scroller.offsetTop,
-              gutter: gutter ? gutter.getBoundingClientRect().width : 0,
-              width: scroller.clientWidth,
-            };
+            return { lines: headers(doc, top), height: view.defaultLineHeight, gutter: gutter ? gutter.getBoundingClientRect().width : 0 };
           },
           write: (measured, view) => {
-            const key = measured === null ? "" : `${measured.lines.join(",")}|${measured.gutter}|${measured.width}|${measured.offset}`;
+            const key = measured === null ? "" : `${measured.lines.join(",")}|${measured.gutter}|${measured.height}`;
             if (key === this.shown && (measured === null || this.doc === view.state.doc)) return;
             this.shown = key;
             this.doc = view.state.doc;
@@ -127,8 +114,6 @@ export const sticky = () => [
               return;
             }
             this.dom.hidden = false;
-            this.dom.style.insetBlockStart = `${measured.offset}px`;
-            this.dom.style.inlineSize = `${measured.width}px`;
             this.dom.replaceChildren(
               ...measured.lines.map((number) => {
                 const row = document.createElement("div");

@@ -123,7 +123,10 @@ let protocol =
             [ field "diff" (Id "diff"); field "file" String; field "status" (Variant "change_status"); field "before" String; field "after" String;
               field "standing" (Variant "change_standing") ];
         };
-        { name = "chat_changes"; fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")) ] };
+        {
+          name = "chat_changes";
+          fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")); field "review" (Variant "edits_review") ];
+        };
         { name = "applied_file"; fields = [ field "file" String; field "status" (Variant "change_status") ] };
         { name = "chat_tree_entry"; fields = [ field "path" String; field "name" String; field "depth" Int; field "kind" (Variant "tree_entry_kind") ] };
         { name = "chat_tree"; fields = [ field "entries" (List (Record "chat_tree_entry")); field "more" Int ] };
@@ -876,6 +879,7 @@ let protocol =
               case "context_refused" [ field "error" Json ];
               case "secret_left" [ field "conversation" (Id "conversation"); field "shape" String ];
               case "threads_unwritable" [ field "path" String; field "report" String ];
+              case "settings_unwritable" [ field "path" String; field "report" String ];
               case "layout_unreadable" [ field "report" String ];
               case "layout_unsaved" [ field "path" String; field "report" String ];
               case "proposal_not_found" [ field "proposal" (Id "proposal") ];
@@ -1032,6 +1036,20 @@ let protocol =
           cases = [ named "small" "tile_small" []; named "medium" "tile_medium" []; named "wide" "tile_wide" []; named "large" "tile_large" [] ];
         };
         { name = "file_ruling"; cases = [ named "accept" "file_accept" []; named "discard" "file_discard" [] ] };
+        {
+          name = "edits_choice";
+          cases = [ named "review_each" "edits_review_each" []; named "trust_chat" "edits_trust_chat" []; named "trust_all" "edits_trust_all" [] ];
+        };
+        {
+          name = "edits_review";
+          cases =
+            [
+              named "asked" "edits_asked" [];
+              named "file_by_file" "edits_file_by_file" [];
+              named "trusted_chat" "edits_trusted_chat" [];
+              named "trusted_all" "edits_trusted_all" [];
+            ];
+        };
         { name = "tree_entry_kind"; cases = [ named "file" "tree_file" []; named "folder" "tree_folder" [] ] };
         { name = "change_status"; cases = [ named "added" "change_added" []; named "modified" "change_modified" []; named "deleted" "change_deleted" [] ] };
         {
@@ -1575,6 +1593,7 @@ let protocol =
         { kind = "chat.queue_started"; fields = [ field "number" Int ] };
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
+        { kind = "chat.edits_chosen"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.moved"; fields = [ field "session" (Variant "session_ref"); field "into" String; field "by" (Variant "chat_mover") ] };
         { kind = "chat.appeared"; fields = [ field "widget" (Id "widget"); field "place" (Variant "chat_place") ] };
         { kind = "chat.vanished"; fields = [ field "widget" (Id "widget") ] };
@@ -1740,6 +1759,7 @@ let protocol =
           fields = [ field "text" String; field "place" (Variant "new_chat_place"); field "attachments" (Option (List (Record "chat_upload"))) ];
         };
         { kind = "chat.place"; fields = [ field "session" (Variant "session_ref"); field "change" (Variant "place_change") ] };
+        { kind = "chat.edits_choose"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "chat.access_remove"; fields = [ field "app" String ] };

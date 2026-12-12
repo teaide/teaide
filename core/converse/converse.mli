@@ -24,8 +24,8 @@ type posted = {
   answer : (Agents.answered, Protocol.question_fault) result Lwt.t;
 }
 
-(** TeaIDE's data folder, General's folder, and the folders of the projects opened on this machine. *)
-type machine = { data : string; general : string; registered : unit -> string list }
+(** TeaIDE's data folder, the person's config folder, General's folder, and the folders of the projects opened on this machine. *)
+type machine = { data : string; config : string; general : string; registered : unit -> string list }
 
 val create :
   Log.t ->
@@ -57,8 +57,11 @@ val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 val destination : t -> Protocol.conversation_id -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
 
-(** What a chat's agents changed, file by file, each with how the person ruled it ([Protocol.chat_changes]). *)
+(** What a chat's agents changed, file by file, each with how the person ruled it, and whether its edits on disk are
+    looked at file by file or trusted ([Protocol.chat_changes], [Sessions.Oversight]). *)
 val changes : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
+
+val edits_chosen : t -> Protocol.session_ref -> Protocol.edits_choice -> (unit, Protocol.problem) result
 
 (** The checkout a chat works in, as the editor beside it reads it. *)
 val checkout : t -> Protocol.session_ref -> (Chat_files.t, Protocol.problem) result Lwt.t
