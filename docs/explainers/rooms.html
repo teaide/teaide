@@ -1,0 +1,1822 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rooms, lanes and claims · how board L is built · TeaIDE explainer</title>
+<link rel="stylesheet" href="../design/mockups/fonts.css">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #161616; --l1: #262626; --l2: #393939; --line: #393939; --line1: #525252; --strong: #6f6f6f;
+  --text: #f4f4f4; --sec: #c6c6c6; --help: #a8a8a8; --accent: #4589ff; --link: #78a9ff;
+  --ok: #42be65; --warn: #f1c21b; --err: #ff8389; --needs: #ff7eb6;
+  --purple: #be95ff; --teal: #3ddbd9; --cyan: #82cfff; --green: #6fdc8c; --amber: #f1c21b; --gray: #c6c6c6; --pink: #ff7eb6;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/24px 'IBM Plex Sans', system-ui, sans-serif; }
+a { color: var(--link); }
+h1, h2, h3, h4, p { margin: 0; }
+code, pre, .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+p code, li code, td code, dd code, figcaption code, .cap code { font-size: 13px; background: var(--l1); padding: 1px 4px; overflow-wrap: anywhere; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 0 24px; }
+header.top { border-bottom: 1px solid var(--line); padding: 32px 0 24px; }
+header.top .eyebrow { color: var(--help); font-size: 13px; letter-spacing: .02em; }
+header.top h1 { font-size: 36px; line-height: 44px; font-weight: 300; margin-top: 8px; }
+header.top .lede { color: var(--sec); max-width: 900px; margin-top: 12px; font-size: 17px; line-height: 28px; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+nav.toc a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line1); color: var(--text); text-decoration: none; font-size: 14px; }
+nav.toc a:hover { background: rgba(141,141,141,.16); }
+section { padding: 48px 0 16px; border-bottom: 1px solid var(--line); }
+section > .wrap > h2 { font-size: 28px; line-height: 36px; font-weight: 400; }
+section > .wrap > h2 .n { color: var(--help); margin-right: 12px; }
+section .intro { color: var(--sec); max-width: 920px; margin-top: 12px; }
+h3.st { font-size: 20px; line-height: 28px; font-weight: 600; }
+h4 { font-size: 15px; font-weight: 600; margin-top: 16px; }
+.station { display: grid; grid-template-columns: minmax(260px, 400px) minmax(0, 1fr); gap: 16px 32px; padding: 28px 0; border-top: 1px solid var(--line); margin-top: 28px; }
+.station:first-of-type { margin-top: 24px; }
+.station .text p + p, .station .text ul, .station .text p + ul { margin-top: 10px; }
+.station .text ul, .plain { padding-left: 20px; margin: 8px 0 0; }
+.station .text li, .plain li { margin: 4px 0; color: var(--sec); }
+.station .text p { color: var(--sec); }
+.station .text p b, .station .text li b { color: var(--text); font-weight: 600; }
+.station .codes { display: grid; gap: 12px; min-width: 0; }
+figure.code { margin: 0; min-width: 0; background: var(--l1); border-left: 3px solid var(--line1); }
+figure.code.real { border-left-color: var(--green); }
+figure.code.new, figure.code.sketch { border-left-color: var(--accent); }
+figure.code.journal { border-left-color: var(--teal); }
+figure.code.wire, figure.code.git { border-left-color: var(--cyan); }
+figure.code.mem { border-left-color: var(--amber); }
+figure.code figcaption { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px 0; color: var(--help); font-size: 13px; }
+figure.code figcaption code { background: none; padding: 0; color: var(--sec); }
+figure.code pre { margin: 0; padding: 10px 14px 14px; overflow-x: auto; font-size: 13px; line-height: 20px; color: #e0e0e0; tab-size: 2; }
+pre .c { color: #8d8d8d; } pre .s { color: var(--teal); } pre .k { color: var(--purple); } pre .p { color: var(--cyan); } pre .n { color: var(--amber); }
+pre .gap { color: var(--strong); }
+.tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; font-size: 11px; line-height: 16px; letter-spacing: .04em; text-transform: uppercase; border: 1px solid currentColor; font-family: 'IBM Plex Sans', sans-serif; }
+.tag.real { color: var(--green); } .tag.new { color: var(--accent); } .tag.jr { color: var(--teal); } .tag.wire { color: var(--cyan); } .tag.mem { color: var(--amber); } .tag.later { color: var(--help); } .tag.change { color: var(--needs); }
+.figure-scroll { overflow-x: auto; margin-top: 24px; border: 1px solid var(--line); background: #121212; }
+.figure-scroll svg { display: block; width: 100%; min-width: 1100px; height: auto; }
+.hint { display: none; color: var(--help); font-size: 13px; margin-top: 16px; }
+.legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px 24px; margin-top: 16px; padding: 0; list-style: none; }
+.legend li { display: flex; gap: 10px; align-items: baseline; color: var(--sec); font-size: 14px; }
+.legend i { flex: none; display: inline-block; width: 28px; height: 3px; transform: translateY(-4px); }
+.note { margin-top: 20px; padding: 14px 16px; background: var(--l1); border-left: 3px solid var(--accent); color: var(--sec); max-width: 1000px; }
+.note b { color: var(--text); }
+.note.warn { border-left-color: var(--warn); }
+.note.ok { border-left-color: var(--ok); }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 32px; }
+.gaps { width: 100%; border-collapse: collapse; margin-top: 16px; font-size: 14px; }
+.tablewrap { overflow-x: auto; margin-top: 16px; }
+.gaps th, .gaps td { text-align: left; vertical-align: top; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.gaps th { color: var(--help); font-weight: 400; font-size: 13px; }
+.gaps td { color: var(--sec); }
+.gaps td:first-child { color: var(--text); }
+.step { display: grid; grid-template-columns: minmax(0, 1.8fr) minmax(260px, 1fr); gap: 12px 28px; padding: 24px 0; border-top: 1px solid var(--line); }
+.step .codes { display: grid; gap: 12px; min-width: 0; align-content: start; }
+figure.code.journal pre, figure.code.git pre, figure.code.mem pre, figure.code.wire pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.step .head { grid-column: 1 / -1; display: flex; gap: 12px; align-items: baseline; flex-wrap: wrap; }
+.step .head .num { color: var(--help); font-size: 13px; white-space: nowrap; }
+.step .head h3 { font-size: 18px; line-height: 26px; font-weight: 600; }
+.step .head .mods { display: flex; flex-wrap: wrap; gap: 6px; }
+.step .head .mods code { font-size: 12px; border: 1px solid var(--line1); padding: 0 6px; background: none; color: var(--cyan); }
+.screens { display: grid; gap: 8px; align-content: start; }
+.screen { background: var(--l1); padding: 10px 12px; border-left: 3px solid var(--line1); font-size: 14px; line-height: 21px; color: var(--sec); }
+.screen b.who { display: block; color: var(--text); font-weight: 600; font-size: 13px; margin-bottom: 2px; }
+.screen.gleb { border-left-color: var(--purple); }
+.screen.anna { border-left-color: var(--teal); }
+.screen.phone { border-left-color: var(--cyan); }
+.rules { display: grid; gap: 0; margin-top: 16px; }
+.rule { display: grid; grid-template-columns: minmax(240px, 360px) minmax(0, 1fr); gap: 12px 32px; padding: 20px 0; border-top: 1px solid var(--line); }
+.rule h3 { font-size: 17px; line-height: 26px; font-weight: 600; }
+.rule p { color: var(--sec); }
+.rule p + p { margin-top: 8px; }
+.ms { display: grid; gap: 0; margin-top: 16px; }
+.mcard { display: grid; grid-template-columns: minmax(200px, 280px) minmax(0, 1fr); gap: 12px 32px; padding: 22px 0; border-top: 1px solid var(--line); }
+.mcard h3 { font-size: 18px; line-height: 26px; font-weight: 600; }
+.mcard h3 .n { color: var(--accent); margin-right: 8px; }
+.mcard .why { color: var(--sec); margin-top: 6px; font-size: 14px; }
+.mcard dl { margin: 0; display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px 16px; }
+.mcard dt { color: var(--help); font-size: 13px; }
+.mcard dd { margin: 0; color: var(--sec); font-size: 14px; line-height: 22px; min-width: 0; overflow-wrap: anywhere; }
+.mcard dd ul { margin: 0; padding-left: 18px; }
+footer { padding: 32px 0 64px; color: var(--help); font-size: 13px; }
+@media (max-width: 1000px) {
+  .station, .step, .rule, .mcard, .grid2 { grid-template-columns: minmax(0, 1fr); }
+  header.top h1 { font-size: 28px; line-height: 36px; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 16px; }
+  html, body { font-size: 15px; }
+  .mcard dl { grid-template-columns: minmax(0, 1fr); }
+  .mcard dt { margin-top: 6px; }
+  nav.toc a { min-height: 44px; }
+  .hint { display: block; }
+}
+</style>
+</head>
+<body>
+
+<header class="top"><div class="wrap">
+  <p class="eyebrow">TeaIDE · architecture explainer · 12 Dec 2026 · board L, <a href="../design/mockups/People.dc.html?s=scene">People and phones</a></p>
+  <h1>Rooms: people, their agents and one codebase, all at full strength</h1>
+  <p class="lede">Gleb and Anna share a chat. Each brings their own agent, on their own machine, paid by their own account, and the agents work in parallel as a team: one shared plan, one lane each, claims on definitions so they never contradict each other, and a room head that every lane rebases onto the moment it moves. Under it all, nothing new: the journal, folded into views, the way <code>wheel.ml</code> already does it.</p>
+  <nav class="toc" aria-label="Sections">
+    <a href="#picture">1 · The picture</a><a href="#exists">2 · What exists</a><a href="#modules">3 · New modules</a><a href="#scene">4 · The scene</a><a href="#beauty">5 · Beauty rules</a><a href="#build">6 · Build order</a>
+  </nav>
+</div></header>
+
+<!-- ============================================================ 1 -->
+<section id="picture"><div class="wrap">
+  <h2><span class="n">1</span>The picture</h2>
+  <p class="intro">Two laptop cores and a phone. Every core has the same parts; the cores talk only through their <b>Link</b>, on separate streams. The browser never talks to another core: it stays on the WebSocket to its own core. The person's own git and GitHub see only branches, checkpoint commits, notes and PRs; everything finer lives in the room store underneath.</p>
+
+  <p class="hint">The drawing is wide: scroll it sideways. The list below it says the same in words.</p>
+  <div class="figure-scroll" role="img" aria-label="Gleb's laptop core and Anna's laptop core, each with Room, Plan, Payer, agents in lanes, Journal, Room store, Yjs relay, Claims, Integrator and Decisions, joined by a Link carrying journal events, git objects, Yjs updates, presence, model calls, decisions and shared tools. GitHub above, model providers top right, Anna's phone bottom right, the cloud node and relay dashed at the bottom.">
+  <svg viewBox="0 0 1400 960" xmlns="http://www.w3.org/2000/svg" font-family="IBM Plex Sans, sans-serif">
+    <defs>
+      <marker id="mTeal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#3ddbd9"/></marker>
+      <marker id="mPurple" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#be95ff"/></marker>
+      <marker id="mCyan" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#82cfff"/></marker>
+      <marker id="mGray" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#c6c6c6"/></marker>
+      <marker id="mAmber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#f1c21b"/></marker>
+      <marker id="mPink" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#ff7eb6"/></marker>
+      <marker id="mGreen" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#6fdc8c"/></marker>
+      <style>
+        .core { fill: #1c1c1c; stroke: #525252; stroke-width: 1.5; }
+        .old { fill: #262626; stroke: #6fdc8c; stroke-width: 1.5; }
+        .neu { fill: #262626; stroke: #4589ff; stroke-width: 1.5; }
+        .both { fill: #262626; stroke: #4589ff; stroke-width: 1.5; stroke-dasharray: 10 4; }
+        .later { fill: #161616; stroke: #8d8d8d; stroke-width: 1.5; stroke-dasharray: 6 5; }
+        .ext { fill: #262626; stroke: #8d8d8d; stroke-width: 1.5; }
+        .t { fill: #f4f4f4; font-size: 15px; font-weight: 600; }
+        .s { fill: #c6c6c6; font-size: 12.5px; }
+        .h { fill: #f4f4f4; font-size: 18px; font-weight: 600; }
+        .hs { fill: #a8a8a8; font-size: 13px; }
+        .lab { font-size: 13px; font-weight: 600; }
+        .mono { font-family: IBM Plex Mono, monospace; font-size: 12px; fill: #c6c6c6; }
+      </style>
+    </defs>
+
+    <!-- GitHub -->
+    <rect class="ext" x="540" y="16" width="320" height="104"/>
+    <text class="t" x="556" y="42">GitHub · the people's own git</text>
+    <text class="s" x="556" y="64">fix-cte · fix-cte/gleb-claude · fix-cte/anna-codex</text>
+    <text class="s" x="556" y="84">checkpoint commits with TeaIDE-* trailers</text>
+    <text class="s" x="556" y="104">refs/notes/teaide-trace · pull requests</text>
+    <path d="M300 150 V68 H536" fill="none" stroke="#be95ff" stroke-width="2" marker-end="url(#mPurple)"/>
+    <path d="M1100 150 V68 H864" fill="none" stroke="#be95ff" stroke-width="2" marker-end="url(#mPurple)"/>
+    <text class="lab" x="312" y="60" fill="#be95ff">push at publish and landing</text>
+    <text class="lab" x="1088" y="60" fill="#be95ff" text-anchor="end">push at publish and landing</text>
+
+    <!-- Providers -->
+    <rect class="ext" x="1180" y="16" width="200" height="104"/>
+    <text class="t" x="1196" y="42">Model providers</text>
+    <text class="s" x="1196" y="64">Anthropic, OpenAI, local</text>
+    <text class="s" x="1196" y="84">Anna's key never leaves</text>
+    <text class="s" x="1196" y="104">Anna's core</text>
+    <path d="M1300 214 V124" fill="none" stroke="#f1c21b" stroke-width="2" marker-end="url(#mAmber)"/>
+
+    <!-- Gleb core -->
+    <rect class="core" x="20" y="150" width="520" height="524"/>
+    <text class="h" x="40" y="180">Gleb's laptop · TeaIDE core</text>
+    <text class="hs" x="40" y="200">his browser ⇄ his core over WebSocket · his clone of sqlgg</text>
+
+    <rect class="both" x="40" y="214" width="140" height="72"/><text class="t" x="52" y="238">Room</text><text class="s" x="52" y="258">roles · members</text><text class="s" x="52" y="276">parent room</text>
+    <rect class="neu" x="190" y="214" width="140" height="72"/><text class="t" x="202" y="238">Plan</text><text class="s" x="202" y="258">tasks · claimants</text><text class="s" x="202" y="276">Split · Attempts</text>
+    <rect class="neu" x="340" y="214" width="140" height="72"/><text class="t" x="352" y="238">Payer · Pool</text><text class="s" x="352" y="258">Own · Member · Pool</text><text class="s" x="352" y="276">fatigue relay</text>
+
+    <rect class="both" x="40" y="298" width="440" height="146"/>
+    <text class="t" x="52" y="320">Agents in teagent · one lane each</text>
+    <rect class="old" x="52" y="330" width="206" height="102"/>
+    <text class="t" x="64" y="352" font-size="14">Claude · Gleb's</text>
+    <text class="mono" x="64" y="372">fix-cte/gleb-claude</text>
+    <text class="s" x="64" y="392">worktree · goal job · wheel</text>
+    <text class="s" x="64" y="412">claims parse_cte@6</text>
+    <rect class="neu" x="266" y="330" width="204" height="102"/>
+    <text class="t" x="278" y="352" font-size="14">screen (Gleb's)</text>
+    <text class="s" x="278" y="372">room MCP server</text>
+    <text class="s" x="278" y="392">frame · describe · pointer</text>
+    <text class="s" x="278" y="412">granted per ask (R-T189)</text>
+
+    <rect class="old" x="40" y="456" width="140" height="72"/><text class="t" x="52" y="480">Journal</text><text class="s" x="52" y="500">events, folded</text><text class="s" x="52" y="518">into every view</text>
+    <rect class="neu" x="190" y="456" width="140" height="72"/><text class="t" x="202" y="480">Room store</text><text class="s" x="202" y="500">refs/teaide/rooms/…</text><text class="s" x="202" y="518">snapshots · head</text>
+    <rect class="old" x="340" y="456" width="140" height="72"/><text class="t" x="352" y="480">Yjs relay</text><text class="s" x="352" y="500">/collab/file:…</text><text class="s" x="352" y="518">open files, cursors</text>
+
+    <rect class="neu" x="40" y="540" width="140" height="72"/><text class="t" x="52" y="564">Claims</text><text class="s" x="52" y="584">per definition</text><text class="s" x="52" y="602">Authority · term</text>
+    <rect class="neu" x="190" y="540" width="140" height="72"/><text class="t" x="202" y="564">Integrator</text><text class="s" x="202" y="584">merge · checks</text><text class="s" x="202" y="602">head by CAS</text>
+    <rect class="both" x="340" y="540" width="140" height="72"/><text class="t" x="352" y="564">Decisions</text><text class="s" x="352" y="584">addressed to one</text><text class="s" x="352" y="602">person, every device</text>
+    <text class="hs" x="40" y="650">the room's Authority lives here while Gleb's lid is open</text>
+
+    <rect class="neu" x="494" y="214" width="38" height="398"/>
+    <text class="t" transform="translate(519 470) rotate(-90)" font-size="14">LINK · LAN / Tailscale</text>
+
+    <!-- Anna core -->
+    <rect class="core" x="860" y="150" width="520" height="524"/>
+    <text class="h" x="920" y="180">Anna's laptop · TeaIDE core</text>
+    <text class="hs" x="920" y="200">her browser ⇄ her core · her clone of sqlgg</text>
+
+    <rect class="both" x="920" y="214" width="140" height="72"/><text class="t" x="932" y="238">Room</text><text class="s" x="932" y="258">same events,</text><text class="s" x="932" y="276">same fold</text>
+    <rect class="neu" x="1070" y="214" width="140" height="72"/><text class="t" x="1082" y="238">Plan</text><text class="s" x="1082" y="258">same tasks</text><text class="s" x="1082" y="276">she reassigns</text>
+    <rect class="neu" x="1220" y="214" width="140" height="72"/><text class="t" x="1232" y="238">Payer</text><text class="s" x="1232" y="258">makes the calls</text><text class="s" x="1232" y="276">with her key</text>
+
+    <rect class="both" x="920" y="298" width="440" height="146"/>
+    <text class="t" x="932" y="320">Agents in teagent · one lane each</text>
+    <rect class="old" x="932" y="330" width="206" height="102"/>
+    <text class="t" x="944" y="352" font-size="14">Codex · Anna's</text>
+    <text class="mono" x="944" y="372">fix-cte/anna-codex</text>
+    <text class="s" x="944" y="392">worktree · goal job · wheel</text>
+    <text class="s" x="944" y="412">claims infer_schema@1</text>
+    <rect class="neu" x="1146" y="330" width="204" height="102"/>
+    <text class="t" x="1158" y="352" font-size="14">github (Anna's)</text>
+    <text class="s" x="1158" y="372">her MCP server, shared</text>
+    <text class="s" x="1158" y="392">Use · changes are</text>
+    <text class="s" x="1158" y="412">decisions for Anna</text>
+
+    <rect class="old" x="920" y="456" width="140" height="72"/><text class="t" x="932" y="480">Journal</text><text class="s" x="932" y="500">her own, plus the</text><text class="s" x="932" y="518">room's events</text>
+    <rect class="neu" x="1070" y="456" width="140" height="72"/><text class="t" x="1082" y="480">Room store</text><text class="s" x="1082" y="500">same objects,</text><text class="s" x="1082" y="518">fetched by hash</text>
+    <rect class="old" x="1220" y="456" width="140" height="72"/><text class="t" x="1232" y="480">Yjs relay</text><text class="s" x="1232" y="500">bridged to Gleb's</text><text class="s" x="1232" y="518">for shared files</text>
+
+    <rect class="neu" x="920" y="540" width="140" height="72"/><text class="t" x="932" y="564">Claims</text><text class="s" x="932" y="584">replica of the</text><text class="s" x="932" y="602">authority's book</text>
+    <rect class="neu" x="1070" y="540" width="140" height="72"/><text class="t" x="1082" y="564">Integrator</text><text class="s" x="1082" y="584">takes over with</text><text class="s" x="1082" y="602">the Authority</text>
+    <rect class="both" x="1220" y="540" width="140" height="72"/><text class="t" x="1232" y="564">Decisions</text><text class="s" x="1232" y="584">the ones for Anna</text><text class="s" x="1232" y="602">go to her phone</text>
+
+    <rect class="neu" x="868" y="214" width="38" height="398"/>
+    <text class="t" transform="translate(893 470) rotate(-90)" font-size="14">LINK · LAN / Tailscale</text>
+
+    <!-- streams between the links -->
+    <g stroke-width="2.5" fill="none">
+      <path d="M536 240 H864" stroke="#3ddbd9" marker-start="url(#mTeal)" marker-end="url(#mTeal)"/>
+      <path d="M536 296 H864" stroke="#be95ff" marker-start="url(#mPurple)" marker-end="url(#mPurple)"/>
+      <path d="M536 352 H864" stroke="#82cfff" marker-start="url(#mCyan)" marker-end="url(#mCyan)"/>
+      <path d="M536 408 H864" stroke="#c6c6c6" marker-start="url(#mGray)" marker-end="url(#mGray)"/>
+      <path d="M536 464 H864" stroke="#f1c21b" marker-end="url(#mAmber)"/>
+      <path d="M536 520 H864" stroke="#ff7eb6" marker-start="url(#mPink)" marker-end="url(#mPink)"/>
+      <path d="M864 576 H536" stroke="#6fdc8c" marker-end="url(#mGreen)"/>
+    </g>
+    <g class="lab" text-anchor="middle">
+      <text x="700" y="232" fill="#3ddbd9">journal events · room.*, claim.*, head.*</text>
+      <text x="700" y="288" fill="#be95ff">git objects · lane snapshots, checkpoints</text>
+      <text x="700" y="344" fill="#82cfff">Yjs updates · files open on both sides</text>
+      <text x="700" y="400" fill="#c6c6c6">presence · who is where, cursors</text>
+      <text x="700" y="456" fill="#f1c21b">model calls of Gleb's lane → Anna's payer</text>
+      <text x="700" y="512" fill="#ff7eb6">decisions and answers · addressed</text>
+      <text x="700" y="568" fill="#6fdc8c">shared tools and screen · MCP calls</text>
+    </g>
+    <text class="hs" x="700" y="646" text-anchor="middle">one Link, one stream each;</text><text class="hs" x="700" y="664" text-anchor="middle">every stream needs a grant</text>
+
+    <!-- phone -->
+    <rect class="ext" x="1120" y="724" width="260" height="212" rx="18"/>
+    <text class="t" x="1140" y="752">Anna's phone · PWA</text>
+    <text class="s" x="1140" y="772">paired to her core (device credential)</text>
+    <rect x="1136" y="786" width="228" height="134" fill="#262626" stroke="#393939"/>
+    <text x="1148" y="808" fill="#ff7eb6" font-size="12.5" font-weight="600">▲ Needs you · Gleb asks</text>
+    <text class="t" x="1148" y="830" font-size="14">Continue this chat on</text>
+    <text class="t" x="1148" y="848" font-size="14">your Claude?</text>
+    <rect x="1148" y="864" width="120" height="32" fill="#0f62fe"/><text x="1158" y="885" fill="#fff" font-size="13">Continue on mine</text>
+    <rect x="1276" y="864" width="76" height="32" fill="none" stroke="#6f6f6f"/><text x="1288" y="885" fill="#f4f4f4" font-size="13">Not now</text>
+    <path d="M1290 614 V720" fill="none" stroke="#ff7eb6" stroke-width="2.5" marker-end="url(#mPink)"/>
+    <text class="lab" x="1280" y="698" fill="#ff7eb6" text-anchor="end">decisions · push · diff cards</text>
+    <text class="lab" x="1280" y="714" fill="#ff7eb6" text-anchor="end">never a model call</text>
+
+    <!-- cloud node, later -->
+    <rect class="later" x="440" y="724" width="520" height="140"/>
+    <text class="t" x="460" y="752">TeaIDE cloud node · relay <tspan fill="#a8a8a8" font-weight="400">· later (M7)</tspan></text>
+    <text class="s" x="460" y="776">a headless core that can hold the room's Authority when every lid is closed</text>
+    <text class="s" x="460" y="796">iroh 1.0: QUIC between node keys, hole punching, relay sees ciphertext</text>
+    <text class="s" x="460" y="816">room store on ocaml-git (ISC), no git binary shipped</text>
+    <text class="s" x="460" y="836">phones without a laptop reach the room through it</text>
+    <path d="M520 724 L513 616" fill="none" stroke="#8d8d8d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#mGray)"/>
+    <path d="M880 724 L887 616" fill="none" stroke="#8d8d8d" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#mGray)"/>
+
+    <!-- legend -->
+    <rect x="20" y="724" width="400" height="212" fill="#161616" stroke="#393939"/>
+    <text class="t" x="36" y="750">Reading the boxes</text>
+    <rect class="old" x="36" y="764" width="36" height="20"/><text class="s" x="84" y="779">exists in the core today (section 2)</text>
+    <rect class="both" x="36" y="796" width="36" height="20"/><text class="s" x="84" y="811">exists in part; this design extends it</text>
+    <rect class="neu" x="36" y="828" width="36" height="20"/><text class="s" x="84" y="843">new module (section 3)</text>
+    <rect class="later" x="36" y="860" width="36" height="20"/><text class="s" x="84" y="875">later</text>
+    <text class="s" x="36" y="912">Arrows name what flows; colours match the streams.</text>
+  </svg>
+  </div>
+
+  <ul class="legend" aria-label="What flows">
+    <li><i style="background:var(--teal)"></i><span><b>Journal events</b>: the room's events (<code>room.*</code>, <code>plan.*</code>, <code>claim.*</code>, <code>checkpoint.cut</code>, <code>head.advanced</code>) sequenced by the room's Authority, replicated to every member's core.</span></li>
+    <li><i style="background:var(--purple)"></i><span><b>Git objects</b>: lane snapshots and checkpoints, fetched by hash from the room store; GitHub only gets branches and checkpoints at publish and landing.</span></li>
+    <li><i style="background:var(--cyan)"></i><span><b>Yjs updates</b>: files open in an editor; agent edits to an open file go through the same document.</span></li>
+    <li><i style="background:var(--gray)"></i><span><b>Presence</b>: Yjs awareness, as <code>/collab/session</code> carries it today.</span></li>
+    <li><i style="background:var(--amber)"></i><span><b>Model calls</b>: always made on the payer's core with the payer's key; the tools still run where the lane is.</span></li>
+    <li><i style="background:var(--pink)"></i><span><b>Decisions</b>: one addressed object, rendered the same on every device; the phone only answers.</span></li>
+    <li><i style="background:var(--green)"></i><span><b>Shared tools and screen</b>: MCP calls to a server on the sharer's machine, routed through the sharer's core.</span></li>
+  </ul>
+</div></section>
+
+<!-- ============================================================ 2 -->
+<section id="exists"><div class="wrap">
+  <h2><span class="n">2</span>What already exists</h2>
+  <p class="intro">Most of the machinery is in the core already: a journal with a generated protocol, a shared wheel folded from it, device pairing, invites with roles, a Yjs relay, agents in worktrees with landing and merging, review-or-trust, chat forks, metered model turns, and teagent's handles, channels, forks and resumes. What board L lacks is mostly <b>entry points in the new UI</b>, and a handful of modules that sit on these.</p>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">The journal, and how an event is declared</h3>
+      <p>Every fact is one line of the project's append-only log, typed by the generated <code>Protocol</code>. An event is declared once, in <code>schema.ml</code>, as a kind and its fields; the generator writes the OCaml and the Elm. The wheel's events show the shape every new event in this design follows.</p>
+      <p>On disk, a line is <code>seq</code>, <code>ts</code>, <code>session</code>, <code>kind</code> and <code>payload</code>.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>protocol/schema/schema.ml:1572–1573, 1586–1587, 1362–1363</code></figcaption><pre>{ kind = <span class="s">"wheel.taken"</span>; fields = [ field <span class="s">"goal"</span> (Id <span class="s">"goal"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"wheel.handed"</span>; fields = [ field <span class="s">"goal"</span> (Id <span class="s">"goal"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>); field <span class="s">"holder"</span> (Record <span class="s">"steerer"</span>) ] };
+<span class="gap">…</span>
+{ kind = <span class="s">"wheel.let_in"</span>; fields = [ field <span class="s">"interjection"</span> (Id <span class="s">"interjection"</span>); field <span class="s">"by"</span> (Variant <span class="s">"let_in_by"</span>) ] };
+{ kind = <span class="s">"wheel.reached"</span>; fields = [ field <span class="s">"interjection"</span> (Id <span class="s">"interjection"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>) ] };
+<span class="gap">…</span>
+{ kind = <span class="s">"device.paired"</span>; fields = [ field <span class="s">"device"</span> (Id <span class="s">"device"</span>); field <span class="s">"name"</span> String; field <span class="s">"pairing"</span> String ] };
+{ kind = <span class="s">"device.revoked"</span>; fields = [ field <span class="s">"device"</span> (Id <span class="s">"device"</span>); field <span class="s">"by"</span> (Variant <span class="s">"revoker"</span>) ] };</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/log/log.mli:20–25</code></figcaption><pre><span class="c">(** Journals the body as valid UTF-8 (an invalid byte becomes U+FFFD) and returns the event as journaled. *)</span>
+<span class="k">val</span> append : t -&gt; session:Protocol.session_id -&gt; Protocol.body -&gt; Protocol.event
+<span class="k">val</span> last : t -&gt; int
+<span class="k">val</span> since : t -&gt; int -&gt; Protocol.event list
+<span class="k">val</span> after : t -&gt; int -&gt; Protocol.event list Lwt.t
+<span class="k">val</span> awaited : t -&gt; from:int -&gt; (Protocol.body -&gt; 'a option) -&gt; 'a Lwt.t</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>test/agents/sqlgg-g71.jsonl:2</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">72</span>,<span class="p">"ts"</span>:<span class="n">1795782971.464789</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"gleb"</span>}}</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">The shared wheel, folded from the journal</h3>
+      <p>This is the pattern the whole design copies: <b>a view is a left fold over events</b>, and a command checks the folded view and answers with the event to append, or a refusal. Nothing is stored twice.</p>
+      <p>In the parallel room the wheel stays, but <b>per agent</b>: the agent's owner holds it, and words someone else sends to that agent queue for the owner (Anna's message to Gleb's Claude). There is no room-wide write lock any more; claims take that job (section 3).</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/sessions/wheel.ml:22–37, 45–52</code></figcaption><pre><span class="k">let</span> of_events goal events =
+  <span class="k">let</span> settled t id standing = { t <span class="k">with</span> said = List.map (<span class="k">fun</span> (i : interjection) -&gt; <span class="k">if</span> i.id = id <span class="k">then</span> { i <span class="k">with</span> standing } <span class="k">else</span> i) t.said } <span class="k">in</span>
+  <span class="k">let</span> mine t id = List.exists (<span class="k">fun</span> (i : interjection) -&gt; i.id = id) t.said <span class="k">in</span>
+  List.fold_left
+    (<span class="k">fun</span> t (event : Protocol.event) -&gt;
+      <span class="k">match</span> event.body <span class="k">with</span>
+      | Goal_asked { goal = asked; by; name } <span class="k">when</span> asked = goal -&gt; { t <span class="k">with</span> holder = Some { person = by; name } }
+      | Wheel_taken { goal = taken; by } <span class="k">when</span> taken = goal -&gt; { t <span class="k">with</span> holder = Some by }
+      | Wheel_handed { goal = handed; holder; _ } <span class="k">when</span> handed = goal -&gt; { t <span class="k">with</span> holder = Some holder }
+      | Wheel_interjected { goal = said; interjection; agent; by; text; source } <span class="k">when</span> said = goal -&gt;
+          { t <span class="k">with</span> said = t.said @ [ { id = interjection; by; text; source; agent; at = event.ts; standing = Waiting } ] }
+      | Wheel_let_in { interjection; by } <span class="k">when</span> mine t interjection -&gt; { (settled t interjection (Let_in by)) <span class="k">with</span> entered = interjection :: t.entered }
+      | Wheel_reached { interjection; agent } <span class="k">when</span> mine t interjection -&gt; settled t interjection (Reached agent)
+      | _ -&gt; t)
+    { goal; holder = None; said = []; entered = [] }
+    events
+<span class="gap">…</span>
+<span class="c">(** Where a person stands to the wheel. *)</span>
+<span class="k">type</span> seat = Holds | Free | Watches
+
+<span class="k">let</span> seat t (by : Protocol.steerer) =
+  Option.fold ~none:Free ~some:(<span class="k">fun</span> (holder : Protocol.steerer) -&gt; <span class="k">match</span> String.equal holder.person by.person <span class="k">with</span> <span class="k">true</span> -&gt; Holds | <span class="k">false</span> -&gt; Watches) t.holder
+
+<span class="k">let</span> handed t ~by holder =
+  <span class="k">match</span> seat t by <span class="k">with</span> Holds -&gt; Ok (Protocol.Wheel_handed { goal = t.goal; by; holder }) | Free | Watches -&gt; Error (Not_at_wheel t.holder)</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:3192–3193</code></figcaption><pre><span class="k">let</span> hand_wheel t goal ~by holder =
+  Result.map (append t) (Result.map_error (refused goal) (Sessions.Wheel.handed (Sessions.Wheel.of_events goal (Log.since t.log 0)) ~by holder))</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Pairing a phone</h3>
+      <p><code>Pairing</code> mints a one-time code and QR link, redeems it into a device credential (only the fingerprint is kept), and revokes a device by cutting its sockets. The registry refuses in named states, never with a bool. Same Wi-Fi is an explicit opt-in, parsed into a private address.</p>
+      <p>The old UI's "Phones and tablets" modal (<code>shell/src/Devices.elm</code>) drives it. The new Home (<code>shell/src/HomeScreen.elm</code>) has no Share button yet: <b>M1 is UI only</b>.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/devices/pairing.mli:13–28</code></figcaption><pre><span class="k">val</span> create : log:Log.t -&gt; session:Protocol.session_id -&gt; dir:string -&gt; t
+<span class="k">val</span> offer : t -&gt; base:string -&gt; replaces:string option -&gt; minted
+
+<span class="k">val</span> redeem :
+  t -&gt;
+  master:string -&gt;
+  code:string -&gt;
+  name:string -&gt;
+  ( Device.t * Credential.t,
+    [&gt; `Registry <span class="k">of</span> Registry.refusal | `Name <span class="k">of</span> Collab.Person.Name.refusal | `Pairing <span class="k">of</span> error ] )
+  result
+
+<span class="k">val</span> holder : t -&gt; string -&gt; Registry.standing option
+<span class="k">val</span> revoke : t -&gt; by:Protocol.revoker -&gt; Protocol.device_id -&gt; (Device.t, [&gt; `Registry <span class="k">of</span> Registry.refusal ]) result
+<span class="k">val</span> revoked : t -&gt; Protocol.device_id -&gt; unit Lwt.t
+<span class="k">val</span> devices : t -&gt; Device.t list</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/devices/registry.mli:6–11</code></figcaption><pre><span class="k">type</span> refusal =
+  | Code_unknown  <span class="c">(** No offer has this code. *)</span>
+  | Code_used  <span class="c">(** The offer was redeemed already: a code pairs one device. *)</span>
+  | Code_expired  <span class="c">(** The offer outlived {!lifetime}, or a newer code replaced it. *)</span>
+  | Locked  <span class="c">(** Too many wrong codes in a row: every live offer was withdrawn. *)</span>
+  | Device_unknown <span class="k">of</span> Protocol.device_id  <span class="c">(** No paired device has this id. *)</span></pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/devices/lan.mli:6–11</code></figcaption><pre><span class="k">type</span> refusal =
+  | Not_ipv4  <span class="c">(** Not four dotted decimal numbers, each 0 to 255. *)</span>
+  | Not_private  <span class="c">(** Outside 10/8, 172.16/12, 192.168/16 and 100.64/10: it could face the internet. *)</span>
+  | Bad_port  <span class="c">(** A port outside 1 to 65535. *)</span>
+
+<span class="k">val</span> parse : string -&gt; (t, [&gt; `Lan <span class="k">of</span> refusal ]) result</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">People, invites and rights</h3>
+      <p>An approver invites by name, role and lifetime; the link carries an id and a secret, and the book keeps only the secret's SHA-256 (<code>docs/collaboration.md</code>, People and invites). A <b>permit</b> is evidence that a member holds a right; commands that need one take it.</p>
+      <p>The board's four words map onto these rights: <b>Watch</b> = View, <b>Comment</b> = Comment, <b>Drive</b> = Start_goal and Steer, <b>Approve</b> = Rule and Answer_consent. The room adds a scope (this chat, or the project) to an invite; it does not add a second rights system.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/team/invite.mli:16–26</code></figcaption><pre><span class="k">type</span> state = Live | Revoked <span class="k">of</span> { by : Handle.t; at : float }
+
+<span class="k">type</span> t = <span class="k">private</span> {
+  id : string;
+  handle : Handle.t;  <span class="c">(** Who it admits. *)</span>
+  name : string;
+  role : Role.t;
+  expires : float;  <span class="c">(** Seconds since the epoch. *)</span>
+  by : Handle.t;  <span class="c">(** Who minted it. *)</span>
+  state : state;
+}</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/team/right.mli:4–12</code></figcaption><pre><span class="k">type</span> t =
+  | View  <span class="c">(** Read the session: the queue, files, widgets, threads; arrange one's own screen. *)</span>
+  | Comment  <span class="c">(** Comment on code, widgets and the canvas. *)</span>
+  | Ask  <span class="c">(** Ask the mentor and follow up in Ask threads. *)</span>
+  | Start_goal  <span class="c">(** Start goals, make widgets and save files through the queue. *)</span>
+  | Steer  <span class="c">(** Answer an agent's question, stop goals and agents, call tools, resolve merges, open terminals and watch this machine's integrations ([node], [terminal]). *)</span>
+  | Rule  <span class="c">(** Accept or ask for changes: diffs, layer proposals, access requests, pull requests. *)</span>
+  | Answer_consent  <span class="c">(** Allow or deny a consent card. *)</span>
+  | Invite  <span class="c">(** Mint and revoke invite links. *)</span></pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/team/permit.mli:3–6</code></figcaption><pre><span class="k">type</span> t = <span class="k">private</span> { member : Member.t; right : Right.t }
+<span class="k">type</span> refusal = Lacks <span class="k">of</span> { handle : Handle.t; role : Role.t; right : Right.t }
+
+<span class="k">val</span> grant : Member.t -&gt; Right.t -&gt; (t, [&gt; `Permit <span class="k">of</span> refusal ]) result</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">The collab relay: Yjs and the people feed</h3>
+      <p>Everything behind <code>/collab/</code>: <code>feed</code> carries people and conversation commands; any other name is a shared document, <code>file:&lt;path&gt;@&lt;sha256&gt;</code>. The relay never merges: it appends an update to the document's log and forwards it to the other peers.</p>
+      <p>For rooms across cores, two cores bridge the same document over the Link's Yjs stream with the same y-websocket messages. The browser keeps talking to its own core.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/collab/relay.ml:216–221</code></figcaption><pre>| Some key, Some _, Some person, Some <span class="s">"feed"</span> -&gt; Lwt.bind (Socket.accept ~key input output) (feed person)
+| Some key, Some _, Some person, Some name -&gt; (
+    <span class="k">match</span> Doc.parse t.project name <span class="k">with</span>
+    | Ok doc -&gt; Lwt.bind (Socket.accept ~key input output) (share doc person)
+    | Error (`Doc _) -&gt; Socket.respond output <span class="s">"404 Not Found"</span>)
+| Some _, None, _, _ | Some _, _, None, _ -&gt; Socket.respond output <span class="s">"403 Forbidden"</span></pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/collab/room.ml:98–105</code></figcaption><pre>| Ok (`Changed (Update.Changes update)) -&gt;
+    Result.iter
+      (<span class="k">fun</span> () -&gt;
+        broadcast
+          (List.filter (<span class="k">fun</span> other -&gt; other.number &lt;&gt; peer.number) t.peers)
+          (sync 2 (Update.to_string update)))
+      (Store.append t.store update);
+    Lwt.return_unit</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/collab/doc.mli:3–6</code></figcaption><pre><span class="k">type</span> t =
+  | Session  <span class="c">(** [session]: no content, it carries everyone's presence. *)</span>
+  | File <span class="k">of</span> { path : Workspace.Path.t; version : string }
+      <span class="c">(** [file:&lt;path&gt;@&lt;sha256&gt;]: one file as it was at that version on disk. *)</span></pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Agents: edits landing, approve, Autonomous</h3>
+      <p>Each agent works in its own worktree under a goal job. teagent asks the host to <code>approve</code> staged changes: with <code>Autonomous</code> they land at once; with <code>Ask_before_changes</code> a <code>diff.staged</code> event waits for the person. Accepted work merges into the goal's branch; a conflict is journaled and waits for a side.</p>
+      <p>A lane is exactly this, named for the room: a goal worktree on <code>fix-cte/&lt;owner&gt;-&lt;agent&gt;</code>, whose turn ends in a checkpoint.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:1486–1518</code></figcaption><pre>approve =
+  (<span class="k">fun</span> changes -&gt;
+    woken ();
+    <span class="k">match</span> (configured t run.goal).edits <span class="k">with</span>
+    | Autonomous -&gt;
+        landing := `Written;
+        wrote := `Written;
+        Lwt.return Driver.Apply
+    | Ask_before_changes -&gt;
+    landing := `Asked;
+    <span class="k">let</span> diff = Protocol.Diff_id (fresh t <span class="s">"d"</span>) <span class="k">in</span>
+    staged := Some diff;
+    awaited
+      (<span class="k">function</span>
+        | Diff_accepted { diff = settled } <span class="k">when</span> settled = diff -&gt;
+            wrote := `Written;
+            Some Driver.Apply
+        | Diff_returned { diff = settled; note } <span class="k">when</span> settled = diff -&gt;
+            refused := Some (Returned_with note);
+            Some Driver.Discard
+        | Diff_rejected { diff = settled } <span class="k">when</span> settled = diff -&gt;
+            refused := Some Rejected;
+            Some Driver.Discard
+        | _ -&gt; None)
+      (<span class="k">let</span> staging = Staging.of_changes changes <span class="k">in</span>
+       Diff_staged
+         {
+           diff;
+           author = By_agent agent;
+           claim = Option.value ~default:task !step;
+           hunks = staging.hunks;
+           unshown = (<span class="k">match</span> staging.unshown <span class="k">with</span> [] -&gt; None | unshown -&gt; Some unshown);
+         }));</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:2606–2615</code></figcaption><pre><span class="k">let</span> merge ~diff ~cancelled tree =
+  Lwt_mutex.with_lock merging (<span class="k">fun</span> () -&gt;
+      <span class="k">let</span> <span class="k">open</span> Lwt_result.Syntax <span class="k">in</span>
+      <span class="k">let</span>* outcome = Worktree.merged ~into:goal_tree tree <span class="k">in</span>
+      <span class="k">let</span>+ commit =
+        <span class="k">match</span> outcome <span class="k">with</span>
+        | Merged commit -&gt; Lwt.return_ok commit
+        | Conflicted files -&gt;
+            <span class="k">let</span> from = Log.last t.log <span class="k">in</span>
+            append t (Merge_conflicted { diff; goal; files });</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/worktree/worktree.mli:12–15</code></figcaption><pre><span class="c">(** How merging an agent's branch into the goal's went. *)</span>
+<span class="k">type</span> merged =
+  | Merged <span class="k">of</span> string  <span class="c">(** The commit on the goal branch. *)</span>
+  | Conflicted <span class="k">of</span> string list  <span class="c">(** The files both sides changed; the merge was aborted. *)</span></pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Worktrees, ownership and places</h3>
+      <p>TeaIDE knows which checkouts are the person's and which it made, and removes only its own, only when merged or discarded and clean. A chat's place on this machine is journaled in <code>places.jsonl</code>, latest line wins. A lane branch in the owner's clone is one more <code>Made</code> entry.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/projects/ownership.mli:11–14</code></figcaption><pre><span class="c">(** A worktree TeaIDE made for one chat: its folder and branch, the base it branched from, and its project's key. *)</span>
+<span class="k">type</span> made = <span class="k">private</span> { path : string; branch : string; base : string; project : string; chat : Protocol.session_ref }
+
+<span class="k">type</span> owner = Persons | Made_for <span class="k">of</span> made</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/projects/ownership.ml:35–40</code></figcaption><pre><span class="k">let</span> verdict owner work changes =
+  <span class="k">match</span> (owner, work, changes) <span class="k">with</span>
+  | Persons, _, _ -&gt; Keep Persons_worktree
+  | Made_for _, Open, _ -&gt; Keep Work_open
+  | Made_for _, (Merged | Discarded), Uncommitted files -&gt; Keep (Has_changes files)
+  | Made_for made, (Merged | Discarded), Clean -&gt; Remove (Removable made)</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/projects/places.mli:9–15</code></figcaption><pre><span class="k">type</span> entry =
+  | Checked_out <span class="k">of</span> { chat : chat; path : string }  <span class="c">(** The chat's next turns run in this checkout. *)</span>
+  | Filed <span class="k">of</span> { chat : chat; filing : Protocol.chat_filing }
+  | Made <span class="k">of</span> Ownership.made
+  | Retired <span class="k">of</span> { path : string }  <span class="c">(** A worktree TeaIDE made is gone. *)</span>
+  | Held <span class="k">of</span> { chat : chat; message : message }  <span class="c">(** A new chat's first message, sent where the chat is filed. *)</span>
+  | Released <span class="k">of</span> { chat : chat }  <span class="c">(** The held message was sent. *)</span></pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Review or trust</h3>
+      <p>Whether edits are looked at file by file or trusted: the chat's own choice, then the person's for every chat, then a question. In a room this stays <b>per lane owner</b>: Anna's choice governs Anna's lane. The head only moves on green checks, whatever each owner chose.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/sessions/oversight.ml:45–51</code></figcaption><pre><span class="k">let</span> review (edits : Settings.edits) chat person : Protocol.edits_review =
+  <span class="k">match</span> (edits, chat, person) <span class="k">with</span>
+  | Ask_before_changes, _, _ -&gt; Edits_file_by_file
+  | Autonomous, Some Reviews_each, _ -&gt; Edits_file_by_file
+  | Autonomous, Some Trusts_chat, _ -&gt; Edits_trusted_chat
+  | Autonomous, None, Trusts_all -&gt; Edits_trusted_all
+  | Autonomous, None, Asks -&gt; Edits_asked</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Chats, forks and the model's context</h3>
+      <p><code>Converse.fork</code> already makes a new conversation from another's turns up to one turn. teagent's <code>Session.forked</code> (R-T13, done) cuts a session's log at the model's n-th reply, and <code>Session.within ~resumed</code> (R-T14, done) goes on from it with the live model. <b>Fork this chat</b> is these three calls plus a branch from the room's head (section 3, <code>Fork</code>).</p>
+      <p>History reaches the model through <code>Chat.Recall</code>: the earlier turns, cut to the context caps. That is where a subset-addressed message is filtered out for an agent outside the subset.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/converse/converse.ml:235–247</code></figcaption><pre><span class="k">let</span> fork t ~author conversation ~turn =
+  Result.bind (found t conversation) (<span class="k">fun</span> source -&gt;
+      <span class="k">match</span> Chat.Ulid.of_string turn <span class="k">with</span>
+      | Error (`Ulid _) -&gt; Error (Protocol.Turn_not_found { conversation; turn })
+      | Ok through -&gt; (
+          <span class="k">match</span>
+            Chat.Fork.events ~source ~through ~author (<span class="k">fun</span> () -&gt; (Chat.Ulid.fresh ~time:(now ()), Chat.Store.stamp t.store))
+          <span class="k">with</span>
+          | Error (`Fork (Chat.Fork.No_such_turn _)) -&gt; Error (Protocol.Turn_not_found { conversation; turn })
+          | Ok (id, events) -&gt;
+              Result.map
+                (<span class="k">fun</span> () -&gt; Protocol.Conversation_id (Chat.Ulid.to_string id))
+                (Result.map_error unwritable (Chat.Store.record t.store (placed t ~author id @ events)))))</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>vendor/teagent/lib/session/session.mli:29–36, 47</code></figcaption><pre><span class="k">val</span> solve :
+  ?resumed:Driver.event list -&gt;
+  ?author:(Driver.previous -&gt; Driver.authored Lwt.t) -&gt;
+  Driver.world -&gt;
+  on:(event -&gt; unit Lwt.t) -&gt;
+  cancelled:unit Lwt.t -&gt;
+  string -&gt;
+  Driver.report Lwt.t
+<span class="gap">…</span>
+<span class="k">val</span> forked : Driver.event list -&gt; replies:int -&gt; Driver.event list</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>vendor/teagent/lib/session/session.ml:254–261</code></figcaption><pre><span class="k">let</span> forked log ~replies =
+  <span class="k">let</span> <span class="k">rec</span> kept seen = <span class="k">function</span>
+    | [] -&gt; []
+    | (Driver.Wrote _ | Guessed _ | Answered _ | Filled _) :: _ <span class="k">when</span> seen = replies -&gt; []
+    | ((Driver.Wrote _ | Guessed _ | Answered _ | Filled _) as event) :: rest -&gt; event :: kept (seen + 1) rest
+    | event :: rest -&gt; event :: kept seen rest
+  <span class="k">in</span>
+  kept 0 log</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/chat/recall.mli:4–8</code></figcaption><pre><span class="c">(** A turn as the session is told it, and how much of its text fit. *)</span>
+<span class="k">type</span> recalled = { turn : Conversation.turn; text : string; fit : Protocol.fit }
+
+<span class="k">val</span> kept : item:int -&gt; total:int -&gt; Conversation.turn list -&gt; recalled list
+<span class="k">val</span> prompt : Conversation.t -&gt; string</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Metered model turns: the seam for the payer</h3>
+      <p>Every agent turn goes through teagent's model server, metered against the goal's job. The <code>run</code> record carries a <code>meter</code> function, and <code>asked</code> calls <code>Servers.Meter.turn</code>; <code>charged</code> journals a <code>budget.tick</code> per turn. That is the spend journal fatigue folds over, and the one place a payer swaps in.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:18, 1426–1438</code></figcaption><pre>meter : Protocol.agent_id -&gt; Job.t -&gt; Model.t -&gt; Servers.Meter.t;
+<span class="gap">…</span>
+(<span class="k">let</span> asked ~system history =
+  woken ();
+  noticed t agent (Began Awaiting_model);
+  <span class="k">let</span> steered =
+    <span class="k">match</span> !(steer.unread) <span class="k">with</span>
+    | 0 -&gt; briefing ()
+    | waiting -&gt;
+        Printf.sprintf
+          <span class="s">"%s\n\nPeople steering you sent %d message%s while you work; %s on `steer`. Begin your next program by taking each with `receive steer`, then follow them over your plan where they differ."</span>
+          (briefing ()) waiting (<span class="k">match</span> waiting <span class="k">with</span> 1 -&gt; <span class="s">""</span> | _ -&gt; <span class="s">"s"</span>) (<span class="k">match</span> waiting <span class="k">with</span> 1 -&gt; <span class="s">"it waits"</span> | _ -&gt; <span class="s">"they wait"</span>)
+  <span class="k">in</span>
+  Lwt.bind
+    (Lwt.bind (Lazy.force stable) (<span class="k">fun</span> map -&gt; Servers.Meter.turn meter ~cue ~stable:(String.concat <span class="s">"\n\n"</span> (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:1927–1944</code></figcaption><pre>Servers.Meter.metered ~select model own
+  ~charged:(<span class="k">fun</span> ({ usage; counted; thinking; seconds; cue; model } : Servers.Meter.spent) -&gt;
+    <span class="k">let</span> input = usage.input + usage.cached + usage.written <span class="k">and</span> before = !spent <span class="k">in</span>
+    spent := before + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
+    took := { turns = !took.turns + 1; fresh = !took.fresh + usage.input + usage.written; cached = !took.cached + usage.cached; output = !took.output + usage.output };
+    (<span class="k">match</span> input + usage.output <span class="k">with</span>
+    | 0 -&gt; ()
+    | _ -&gt;
+        append t
+          (Budget_tick
+             {
+               agent;
+               input_tokens = input;
+               output_tokens = usage.output;
+               counted = Some (<span class="k">match</span> counted <span class="k">with</span> Reported -&gt; Tokens_reported | Estimated -&gt; Tokens_estimated);
+               cached_tokens = Some usage.cached;
+               written_tokens = Some usage.written;
+               model = Some model;</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Integrations served by the core, and images to the model</h3>
+      <p>The core hosts tools of its own with <code>Hub.host</code> (as <code>core/node/served.ml</code> does for <code>node</code>); <code>Hub.bound</code> tells reading from changing calls and who answers. A room-shared MCP server is one more hosted integration on each member's core whose <code>serve</code> forwards over the Link to the sharer's core. (<code>Hub.callback</code> is the OAuth login page, not a routing point.)</p>
+      <p>Chat attachments reach the model as <code>Llm.Image</code> parts; screen frames take the same path.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/integration/hub.mli:48–58, 68–69, 101–108</code></figcaption><pre><span class="c">(** A call of a program bound to the integration that answers it: what the consent card shows, and the call itself. *)</span>
+<span class="k">type</span> bound = {
+  integration : string;
+  tool : string;
+  arguments : Yojson.Safe.t;
+  access : Client.access;
+  side : [ `Demo | `Live ];  <span class="c">(** A demo integration answers from made-up data. *)</span>
+  answered_by : [ `Core | `Server ];
+      <span class="c">(** The core answers the call on this machine ([Hub.host]), or an integration's own server (MCP, OpenAPI). *)</span>
+  run : unit -&gt; (Value.t, Value.t) result Lwt.t;
+}
+<span class="gap">…</span>
+<span class="c">(** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)</span>
+<span class="k">type</span> served = { tool : Client.tool; serve : Yojson.Safe.t -&gt; (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
+<span class="gap">…</span>
+<span class="k">val</span> host :
+  t -&gt;
+  name:string -&gt;
+  title:string -&gt;
+  category:string -&gt;
+  changed:(unit -&gt; unit Lwt.t) -&gt;
+  served list -&gt;
+  (unit, [&gt; `Hub <span class="k">of</span> problem ]) result</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/node/served.ml:291</code></figcaption><pre>Integration.Hub.host hub ~name:<span class="s">"node"</span> ~title:<span class="s">"Projects and hosts"</span> ~category:<span class="s">"TeaIDE"</span> ~changed:(<span class="k">fun</span> () -&gt; Lwt_unix.sleep 5.)</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>core/agents/agents.ml:3383–3394</code></figcaption><pre><span class="k">let</span> attaching history =
+  <span class="k">let</span> folder = Attachments.folder ~project:t.project <span class="k">in</span>
+  <span class="k">let</span> attached =
+    List.filter_map
+      (<span class="k">fun</span> (resolved : Assist.Context.resolved) -&gt;
+        <span class="k">match</span> resolved.item <span class="k">with</span>
+        | Attachment { file; name; _ } -&gt;
+            Option.bind (Attachments.found ~folder file) (<span class="k">fun</span> (found : Attachments.found) -&gt;
+                <span class="k">match</span> (found.kind, In_channel.with_open_bin found.path In_channel.input_all) <span class="k">with</span>
+                | Image, bytes -&gt; Some (Llm.Image { media = found.media; data = Base64.encode_string bytes })
+                | Text, text -&gt; Some (Llm.Text (Printf.sprintf <span class="s">"\n\nThe person attached %s:\n%s"</span> name (String.sub text 0 (min (String.length text) Assist.Context.item_cap))))
+                | (Sound | Document), _ -&gt; None</pre></figure>
+    </div>
+  </div>
+
+  <div class="station">
+    <div class="text">
+      <h3 class="st">teagent: handles that only narrow</h3>
+      <p>R-T163 (done): a program holds handles, an object plus rights, and a copy can only drop rights. This is how a breakout room, a lane, an attempt or a shared widget gets <b>less</b> than its parent, never more.</p>
+      <p>And the network design already sketched the room authority: a lease with a term, fenced, from <code>docs/network.md</code> §8.4.</p>
+    </div>
+    <div class="codes">
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>vendor/teagent/lib/kernel/kernel.mli:39–45</code></figcaption><pre><span class="c">(** An object with the rights to it. Holding one is the only way to act on it. *)</span>
+<span class="k">module</span> Handle : <span class="k">sig</span>
+  <span class="k">type</span> t = <span class="k">private</span> { reaches : Object.t; rights : Right.t list  <span class="c">(** Sorted, each once. *)</span> }
+
+  <span class="k">val</span> granted : Object.t -&gt; Right.t list -&gt; t
+  <span class="k">val</span> derived : from:t -&gt; t -&gt; (t, string) result
+<span class="k">end</span></pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>vendor/teagent/lib/kernel/kernel.ml:133–141</code></figcaption><pre><span class="k">let</span> narrowed process ~number ~presented kept =
+  Result.map
+    (<span class="k">fun</span> (name, (handle : Handle.t)) -&gt;
+      ( name,
+        {
+          handle <span class="k">with</span>
+          rights = List.filter (<span class="k">fun</span> right -&gt; List.mem right presented &amp;&amp; List.mem right kept) handle.rights;
+        } ))
+    (entry process number)</pre></figure>
+      <figure class="code real"><figcaption><span class="tag real">real</span><code>docs/network.md:638–653</code></figcaption><pre><span class="k">module</span> Lease : <span class="k">sig</span>
+  <span class="c">(** The right to run a process and perform its effects, numbered so a stale holder is refused. *)</span>
+  <span class="k">type</span> t = <span class="k">private</span> { process : Event_id.t; holder : Node_id.t; term : int; hold : hold }
+
+  <span class="k">and</span> hold =
+    | Expiring <span class="k">of</span> Hlc.t  <span class="c">(** Renewed by heartbeats; another node may take over after it. *)</span>
+    | Pinned  <span class="c">(** Kept until the same device lets go, or the person takes it over by hand. *)</span>
+
+  <span class="k">type</span> refusal =
+    | Held <span class="k">of</span> { holder : Node_id.t; term : int }
+    | Stale <span class="k">of</span> { term : int; current : int }
+
+  <span class="k">val</span> take : Authority.t -&gt; Event_id.t -&gt; hold -&gt; (t, [&gt; `Lease <span class="k">of</span> refusal ]) result Lwt.t
+  <span class="k">val</span> confirm : Authority.t -&gt; t -&gt; (t, [&gt; `Lease <span class="k">of</span> refusal ]) result Lwt.t
+  <span class="k">val</span> release : Authority.t -&gt; t -&gt; head:Event_id.t -&gt; unit Lwt.t
+<span class="k">end</span></pre></figure>
+    </div>
+  </div>
+
+  <h3 class="st" style="margin-top:32px">What the new UI lacks: entry points, not machinery</h3>
+  <div class="tablewrap"><table class="gaps">
+    <thead><tr><th>Board L shows</th><th>The core has</th><th>Missing</th></tr></thead>
+    <tbody>
+      <tr><td>Share · Your phone</td><td><code>Pairing</code>, <code>Registry</code>, <code>Lan</code>, <code>device.paired</code></td><td>Share button and sheet in the new UI (M1)</td></tr>
+      <tr><td>Share · People, a link to this chat</td><td><code>Invite</code>, <code>Permit</code>, <code>person.invite</code></td><td>scope Chat | Project on an invite; the sheet (M1)</td></tr>
+      <tr><td>Avatars, attribution, queued words</td><td><code>wheel.*</code> events, <code>Chat.Author</code>, the feed</td><td>people bar in the chat; the room fold (M2)</td></tr>
+      <tr><td>"Waiting for Gleb"</td><td><code>decision.asked</code></td><td>an addressee on the decision (M2)</td></tr>
+      <tr><td>Two agents, one branch</td><td>worktrees, <code>Worktree.merged</code></td><td>lanes, claims, checkpoints, the integrator (M3)</td></tr>
+      <tr><td>Anna's core, her Codex</td><td>pairing, the relay protocol</td><td>Link, Authority, room-store sync (M4)</td></tr>
+      <tr><td>Continue on Anna's model, pool</td><td><code>Servers.Meter</code>, <code>budget.tick</code>, R-T167 donations</td><td>Payer, Pool, relay by fatigue (M5)</td></tr>
+      <tr><td>Shared widgets, tools, screen</td><td>widget host, <code>Hub.host</code>, attachments as images</td><td>rights See / Use / Copy, routing, consent (M6)</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<!-- ============================================================ 3 -->
+<section id="modules"><div class="wrap">
+  <h2><span class="n">3</span>New modules, interface first</h2>
+  <p class="intro">Each is one thing with a <code>t</code>, abstract or private, built only through functions that check; refusals are variants tagged by module. Ids are generated <code>Protocol</code> ids (<code>room</code>, <code>lane</code>, <code>task</code> join the list), so modules never depend on each other just to name something. They live in a new library, <code>core/rooms/</code>.</p>
+
+  <!-- Room -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Room: who is in it, and rooms in rooms</h3>
+      <p>A chat or a project opened to people. A room may have a <b>parent</b>. A <b>breakout</b> forks it with a subset of members: the history up to then plus a branch from the head. A <b>widening</b> adds people, turns a chat room into a project room, or merges two rooms (histories interleaved by time, plans joined).</p>
+      <p>Rights, pool and budget pass down to a breakout as teagent handles derived with <code>Handle.derived</code>, so they can only narrow.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/room.mli</code></figcaption><pre><span class="c">(** A chat or a project opened to people, with what each of them may do there. *)</span>
+
+<span class="c">(** What a member may do, from the least to the most. *)</span>
+<span class="k">type</span> role =
+  | Watch  <span class="c">(** Reads the thread, the plan and every lane's changes. *)</span>
+  | Comment  <span class="c">(** Also comments on lines; a comment can become an instruction. *)</span>
+  | Drive  <span class="c">(** Also brings an agent of their own, in a lane, on their machine and model. *)</span>
+  | Approve  <span class="c">(** Also answers decisions addressed to them, lands, and invites. *)</span>
+
+<span class="k">type</span> scope = Chat <span class="k">of</span> Protocol.session_ref | Project <span class="k">of</span> string
+
+<span class="k">type</span> member = <span class="k">private</span> { person : Team.Handle.t; name : Collab.Person.Name.t; role : role }
+
+<span class="c">(** How a room got wider. *)</span>
+<span class="k">type</span> widening =
+  | Added <span class="k">of</span> member * member list
+  | Opened_to_project <span class="k">of</span> string  <span class="c">(** A chat room became its project's room. *)</span>
+  | Merged_with <span class="k">of</span> Protocol.room_id  <span class="c">(** Histories interleaved by time, plans joined. *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> { id : Protocol.room_id; parent : Protocol.room_id option; scope : scope; members : member list }
+
+<span class="k">type</span> refusal =
+  | Not_a_member <span class="k">of</span> Team.Handle.t
+  | Lacks <span class="k">of</span> { person : Team.Handle.t; has : role; needs : role }
+  | Not_a_subset <span class="k">of</span> Team.Handle.t  <span class="c">(** A breakout takes only members of its parent. *)</span>
+
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t
+<span class="k">val</span> seat : t -&gt; Team.Handle.t -&gt; needs:role -&gt; (member, [&gt; `Room <span class="k">of</span> refusal ]) result
+<span class="k">val</span> rights : role -&gt; Team.Right.t list
+<span class="k">val</span> handles : t -&gt; member -&gt; Kernel.Handle.t list
+<span class="k">val</span> breakout : t -&gt; by:member -&gt; Team.Handle.t * Team.Handle.t list -&gt; through:string -&gt; (Protocol.body, [&gt; `Room <span class="k">of</span> refusal ]) result
+<span class="k">val</span> widened : t -&gt; by:member -&gt; widening -&gt; (Protocol.body, [&gt; `Room <span class="k">of</span> refusal ]) result</pre></figure>
+<figure class="code sketch"><figcaption><span class="tag new">sketch</span><code>core/rooms/room.ml · the breakout&#x27;s handles (sketch)</code></figcaption><pre><span class="k">let</span> handles_in_breakout parent breakout member =
+  List.filter_map
+    (<span class="k">fun</span> (narrow : Kernel.Handle.t) -&gt;
+      List.find_map
+        (<span class="k">fun</span> from -&gt; Result.to_option (Kernel.Handle.derived ~from narrow))
+        (handles parent member))
+    (handles breakout member)</pre></figure>
+    </div>
+  </div>
+
+  <!-- Audience -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Audience: messages for a subset</h3>
+      <p>A message addressed to a subset is seen only by those people and agents. The filter sits where history is assembled for the model, <code>Chat.Recall.kept</code>, so <b>an agent outside the subset never gets the message in its context</b>, whatever the UI does. The same fold builds every member's screen.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/audience.mli</code></figcaption><pre><span class="c">(** Who a message is for: the whole room, or some of its people and agents. *)</span>
+
+<span class="c">(** One reader of the room. *)</span>
+<span class="k">type</span> reader = Person <span class="k">of</span> Team.Handle.t | Agent <span class="k">of</span> Protocol.agent_id
+
+<span class="k">type</span> t = <span class="k">private</span> Everyone | Only <span class="k">of</span> reader * reader list
+
+<span class="c">(** What one reader of the room sees: the events their audience lets through, in room order. *)</span>
+<span class="k">type</span> view = <span class="k">private</span> { reader : reader; events : Protocol.event list }
+
+<span class="k">val</span> only : Room.t -&gt; reader * reader list -&gt; (t, [&gt; `Room <span class="k">of</span> Room.refusal ]) result
+<span class="k">val</span> view : Room.t -&gt; reader -&gt; Protocol.event list -&gt; view</pre></figure>
+<figure class="code sketch"><figcaption><span class="tag new">sketch</span><code>core/rooms/audience.ml · the fold behind each member&#x27;s view (sketch)</code></figcaption><pre><span class="k">let</span> view room reader events =
+  <span class="k">let</span> for_reader event = <span class="k">function</span>
+    | Everyone -&gt; Some event
+    | Only (first, rest) -&gt; List.find_map (<span class="k">fun</span> said -&gt; <span class="k">if</span> said = reader <span class="k">then</span> Some event <span class="k">else</span> None) (first :: rest)
+  <span class="k">in</span>
+  {
+    reader;
+    events =
+      List.filter_map
+        (<span class="k">fun</span> (event : Protocol.event) -&gt;
+          <span class="k">match</span> event.body <span class="k">with</span>
+          | Message_addressed { room = said; audience; _ } <span class="k">when</span> said = room.Room.id -&gt; for_reader event (of_protocol audience)
+          | _ -&gt; Some event)
+        events;
+  }</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/chat/recall.mli · the one change: recall for a reader</code></figcaption><pre><span class="k">val</span> kept : reader:Audience.reader -&gt; item:int -&gt; total:int -&gt; Conversation.turn list -&gt; recalled list</pre></figure>
+    </div>
+  </div>
+
+  <!-- Decision -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Decision: addressed to one person</h3>
+      <p>One object per question, folded from the journal the same way on every device: the addressee gets the buttons, everyone else sees "Waiting for Gleb". A push notification carries only its id. The answer must be one of the options, and only the addressee can give it.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/decision.mli</code></figcaption><pre><span class="c">(** A question addressed to one named person, the same object on every device of every member. *)</span>
+
+<span class="k">type</span> asker = Agent <span class="k">of</span> Protocol.agent_id | Person <span class="k">of</span> Team.Handle.t
+
+<span class="k">type</span> state =
+  | Pending
+  | Answered <span class="k">of</span> { by : Team.Handle.t; choice : string; on : Protocol.device_id option }
+  | Withdrawn  <span class="c">(** The asker stopped, or the question no longer applies. *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> {
+  id : Protocol.decision_id;
+  room : Protocol.room_id;
+  addressee : Team.Handle.t;
+  asker : asker;
+  question : string;
+  options : string * string list;
+  state : state;
+}
+
+<span class="k">type</span> refusal = Not_yours <span class="k">of</span> { addressee : Team.Handle.t } | Not_an_option <span class="k">of</span> string | Settled <span class="k">of</span> t
+
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t list
+<span class="k">val</span> asked : Room.member -&gt; asker -&gt; string -&gt; string * string list -&gt; Protocol.body
+<span class="k">val</span> answered : t -&gt; by:Room.member -&gt; string -&gt; (Protocol.body, [&gt; `Decision <span class="k">of</span> refusal ]) result
+<span class="k">val</span> for_ : t list -&gt; Team.Handle.t -&gt; t list</pre></figure>
+    </div>
+  </div>
+
+  <!-- Plan -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Plan: one shared plan, two ways to work a task</h3>
+      <p>Agents write tasks; people edit and reassign them. A task is worked by <b>Split</b> (one claimant per task, different agents on different tasks) or by <b>Attempts</b>: two or more agents do the same task, each in its own lane, and none sees another's code until all are done.</p>
+      <p><code>mode</code> is private: the only way to build <code>Attempts</code> is <code>attempts first second rest</code>, so a list of fewer than two cannot exist, and the same agent twice is refused. Compare shows tests, lines, tokens, cost and payer, time and a summary per attempt; the people settle with <code>Take</code>, <code>Combine</code> (an agent merges them; the result returns as a <code>Proposal</code>) or <code>Cross_review</code>.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/plan.mli</code></figcaption><pre><span class="c">(** The room's shared plan: tasks written by agents and edited by people, each worked one way. *)</span>
+
+<span class="c">(** One agent's try at a task, in a lane of its own, on its owner's model. *)</span>
+<span class="k">type</span> attempt = <span class="k">private</span> { agent : Protocol.agent_id; owner : Team.Handle.t; model : string }
+
+<span class="c">(** How a task is worked. Built by [split] or [attempts], so Attempts always holds two or more. *)</span>
+<span class="k">type</span> mode = <span class="k">private</span> Split | Attempts <span class="k">of</span> attempt list
+
+<span class="c">(** What a finished attempt shows in Compare. *)</span>
+<span class="k">type</span> measured = <span class="k">private</span> {
+  attempt : attempt;
+  lane : Protocol.lane_id;
+  tests : Protocol.tests_run;
+  added : int;
+  removed : int;
+  tokens : int;
+  paid : Payer.spent;
+  seconds : float;
+  summary : string;
+}
+
+<span class="c">(** How the people settle a task's attempts. *)</span>
+<span class="k">type</span> outcome =
+  | Take <span class="k">of</span> attempt
+  | Combine <span class="k">of</span> { by : Protocol.agent_id }  <span class="c">(** That agent merges them; the result comes back as a Proposal. *)</span>
+  | Cross_review  <span class="c">(** Each agent reviews the others in the thread. *)</span>
+
+<span class="c">(** How far a task got, by its mode. *)</span>
+<span class="k">type</span> progress =
+  | Unclaimed
+  | Claimed <span class="k">of</span> Protocol.lane_id
+  | Running <span class="k">of</span> { finished : measured list }  <span class="c">(** Attempts still at work; none sees another's code. *)</span>
+  | Compared <span class="k">of</span> measured * measured * measured list
+  | Settled <span class="k">of</span> outcome
+  | Done <span class="k">of</span> Room_store.Oid.t
+
+<span class="k">type</span> task = <span class="k">private</span> { id : Protocol.task_id; title : string; mode : mode; progress : progress }
+<span class="k">type</span> author = By_agent <span class="k">of</span> Protocol.agent_id | By_person <span class="k">of</span> Team.Handle.t
+
+<span class="k">type</span> t
+
+<span class="k">type</span> refusal =
+  | Same_agent_twice <span class="k">of</span> Protocol.agent_id
+  | Not_attempting <span class="k">of</span> Protocol.task_id
+  | Still_running <span class="k">of</span> Protocol.task_id
+  | Unknown_task <span class="k">of</span> Protocol.task_id
+
+<span class="k">val</span> split : mode
+<span class="k">val</span> attempt : Room.member -&gt; Protocol.agent_id -&gt; model:string -&gt; (attempt, [&gt; `Room <span class="k">of</span> Room.refusal ]) result
+<span class="k">val</span> attempts : attempt -&gt; attempt -&gt; attempt list -&gt; (mode, [&gt; `Plan <span class="k">of</span> refusal ]) result
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t
+<span class="k">val</span> tasks : t -&gt; task list
+<span class="k">val</span> written : t -&gt; author -&gt; title:string -&gt; mode -&gt; Protocol.body
+<span class="k">val</span> claimed : t -&gt; Protocol.task_id -&gt; Protocol.lane_id -&gt; (Protocol.body, [&gt; `Plan <span class="k">of</span> refusal ]) result
+<span class="k">val</span> reassigned : t -&gt; by:Room.member -&gt; Protocol.task_id -&gt; Protocol.lane_id -&gt; (Protocol.body, [&gt; `Plan <span class="k">of</span> refusal ]) result
+<span class="k">val</span> visible : t -&gt; to_:Protocol.lane_id -&gt; Protocol.lane_id list
+<span class="k">val</span> settled : t -&gt; by:Room.member -&gt; Protocol.task_id -&gt; outcome -&gt; (Protocol.body, [&gt; `Plan <span class="k">of</span> refusal ]) result</pre></figure>
+    </div>
+  </div>
+
+  <!-- Lane -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Lane: one agent's fork of the room's branch</h3>
+      <p>On its owner's machine, with its owner's model: a normal branch in the owner's clone, <code>fix-cte/anna-codex</code>, in a TeaIDE worktree or a copy-on-write clone. Its checkpoints sync through the room store. A lane is never stale for long: when the head moves, every idle lane rebases at once, and a busy one at its next step boundary.</p>
+      <p>Changes shows <b>lane chips</b>: "All" is the room's head, and each lane's chip shows its work before it merges. Every hunk carries its agent, owner and turn.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/lane.mli</code></figcaption><pre><span class="c">(** One agent's fork of the room's branch: a branch in its owner's clone, a worktree there, its owner's model. *)</span>
+
+<span class="c">(** Where the lane's files are. *)</span>
+<span class="k">type</span> place =
+  | Here <span class="k">of</span> Projects.Ownership.made  <span class="c">(** On this core, in a worktree TeaIDE made. *)</span>
+  | On <span class="k">of</span> Protocol.device_id  <span class="c">(** On another member's core; seen here through the room store. *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> {
+  id : Protocol.lane_id;
+  room : Protocol.room_id;
+  agent : Protocol.agent_id;
+  owner : Team.Handle.t;
+  branch : Projects.Ownership.Branch.t;
+  base : Room_store.head;
+  place : place;
+}
+
+<span class="c">(** How a lane stands to the room's head. *)</span>
+<span class="k">type</span> standing = Current | Behind <span class="k">of</span> Room_store.head | Away <span class="k">of</span> { since : float }
+
+<span class="k">type</span> refusal = Not_a_driver <span class="k">of</span> Team.Handle.t | Attempt_isolated <span class="k">of</span> Protocol.lane_id
+
+<span class="k">val</span> opened : Room_store.t -&gt; Room.member -&gt; Protocol.agent_id -&gt; (t, [&gt; `Lane <span class="k">of</span> refusal | `Git <span class="k">of</span> string ]) result Lwt.t
+<span class="k">val</span> standing : t -&gt; Room_store.head -&gt; standing
+<span class="k">val</span> rebased : Room_store.t -&gt; t -&gt; onto:Room_store.head -&gt; (t, [&gt; `Merge <span class="k">of</span> Merge.overlap * Merge.overlap list | `Room_store <span class="k">of</span> Room_store.error ]) result Lwt.t</pre></figure>
+    </div>
+  </div>
+
+  <!-- Definition + Claim -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Definition and Claim: two agents never hold the same definition</h3>
+      <p>A claim is a lease with a version on one top-level definition (or a whole file that does not split): "Claude holds <code>parse_cte</code>". The version grows by one with every new holder. A checkpoint presents the versions it holds; a stale one is refused. The second agent that wants a held definition asks in the thread, or waits.</p>
+      <p>The check is enforced at write time, not only at checkpoint: a lane's files are a <b>served root</b> (R-T166, R-T168) whose <code>Write</code> answers from the claim book, so an agent cannot even stage an edit to a definition it does not hold. <code>covering</code> returns evidence, <code>covered</code>, that a checkpoint's edits are all under live claims.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/definition.mli</code></figcaption><pre><span class="c">(** A file split into its top-level definitions, so claims and merges work per definition. Our own lexers, no parser we do not own. *)</span>
+
+<span class="k">type</span> language = Ocaml | Elm | Json_lines | Other
+
+<span class="c">(** A definition's name as the file spells it: [parse_cte], [Msg], [update]. *)</span>
+<span class="k">type</span> name
+
+<span class="k">type</span> t = <span class="k">private</span> { name : name; text : string; first_line : int }
+
+<span class="k">type</span> split =
+  | Definitions <span class="k">of</span> { prelude : string; definitions : t list }
+  | Whole <span class="k">of</span> string  <span class="c">(** No splitter for the language, or the text does not split cleanly. *)</span>
+
+<span class="c">(** What a claim covers and a merge reports. *)</span>
+<span class="k">type</span> place = Named <span class="k">of</span> { path : Workspace.Path.t; name : name } | Whole_file <span class="k">of</span> Workspace.Path.t
+
+<span class="k">val</span> language : Workspace.Path.t -&gt; language
+<span class="k">val</span> split : language -&gt; string -&gt; split
+<span class="k">val</span> joined : split -&gt; string
+<span class="k">val</span> touched : Workspace.Path.t -&gt; base:string -&gt; string -&gt; place list
+<span class="k">val</span> name_to_string : name -&gt; string</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/claim.mli</code></figcaption><pre><span class="c">(** Who holds a definition of the room's code: at most one lane at a time, numbered so a stale holder is refused. *)</span>
+
+<span class="c">(** Grows by one with every new holder of a place. *)</span>
+<span class="k">type</span> version
+
+<span class="k">type</span> t = <span class="k">private</span> { place : Definition.place; holder : Protocol.lane_id; version : version; until : float }
+
+<span class="c">(** Evidence that a lane's edits are all under claims it holds now. *)</span>
+<span class="k">type</span> covered
+
+<span class="k">type</span> refusal =
+  | Held <span class="k">of</span> t  <span class="c">(** Another lane holds it: ask in the thread, or wait. *)</span>
+  | Stale <span class="k">of</span> { place : Definition.place; presented : version; live : version }
+  | Unclaimed <span class="k">of</span> Definition.place
+
+<span class="k">type</span> book
+
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; book
+<span class="k">val</span> take : book -&gt; Authority.held -&gt; Protocol.lane_id -&gt; Definition.place -&gt; now:float -&gt; (Protocol.body, [&gt; `Claim <span class="k">of</span> refusal ]) result
+<span class="k">val</span> handed : book -&gt; Authority.held -&gt; from:Protocol.lane_id -&gt; to_:Protocol.lane_id -&gt; Definition.place -&gt; (Protocol.body, [&gt; `Claim <span class="k">of</span> refusal ]) result
+<span class="k">val</span> covering : book -&gt; Protocol.lane_id -&gt; (Definition.place * version) list -&gt; now:float -&gt; (covered, [&gt; `Claim <span class="k">of</span> refusal ]) result
+<span class="k">val</span> lane : covered -&gt; Protocol.lane_id
+<span class="k">val</span> presented : covered -&gt; (Definition.place * version) list
+<span class="k">val</span> version_to_int : version -&gt; int</pre></figure>
+    </div>
+  </div>
+
+  <!-- Authority -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Authority: one core orders the room</h3>
+      <p>Claims and the head need one place that says who was first. That is the room's <b>Authority</b>: the lease from <code>docs/network.md</code> §8.4, with a term that grows with every new holder. It is not a write lock; agents on every core keep working. It only orders <code>claim.*</code> and <code>head.*</code>. While Gleb's lid is open his core holds it; when he leaves, another member's core (later, the cloud node) takes it at term + 1. Entries from a stale term are refused.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/authority.mli</code></figcaption><pre><span class="c">(** The one core that orders a room's claims and moves its head: a lease with a term (docs/network.md 8.4). *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> { room : Protocol.room_id; holder : Protocol.device_id; term : int; until : float }
+
+<span class="c">(** Evidence that this core holds the authority now. *)</span>
+<span class="k">type</span> held
+
+<span class="k">type</span> refusal = Held_by <span class="k">of</span> t | Stale_term <span class="k">of</span> { presented : int; live : int }
+
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t option
+<span class="k">val</span> take : t option -&gt; Protocol.device_id -&gt; now:float -&gt; (Protocol.body, [&gt; `Authority <span class="k">of</span> refusal ]) result
+<span class="k">val</span> held : t option -&gt; Protocol.device_id -&gt; now:float -&gt; (held, [&gt; `Authority <span class="k">of</span> refusal ]) result
+<span class="k">val</span> term : held -&gt; int</pre></figure>
+    </div>
+  </div>
+
+  <!-- Room_store + Checkpoint -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Room_store and Checkpoint: the hidden layer, and what git sees</h3>
+      <p>The room store keeps lane snapshots and checkpoints as git objects under <code>refs/teaide/rooms/&lt;room&gt;/</code> in each member's own repository. Snapshots respect <code>.gitignore</code>, never take <code>.env*</code>, and pass the existing redaction scan. The head moves only by compare-and-swap: <code>git update-ref &lt;ref&gt; &lt;new&gt; &lt;old&gt;</code>.</p>
+      <p>A <b>checkpoint</b> is cut at the end of a turn, when a claim is handed over, before a rebase, and at a fatigue relay. Its author is the lane's owner; trailers name the room, lane, turn, agent, model, payer and the claims it presents. Provenance per hunk goes into <code>refs/notes/teaide-trace</code>.</p>
+      <p>Implementation: <b>git plumbing</b> through the person's own git, as <code>Worktree</code> already does. See the Irmin finding in section 6.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/room_store.mli</code></figcaption><pre><span class="c">(** A room's objects, under refs/teaide/rooms/&lt;room&gt;/ of the member's own repository: lane snapshots, checkpoints, the head. *)</span>
+
+<span class="c">(** A git object id: 40 or 64 hex digits. *)</span>
+<span class="k">module</span> Oid : <span class="k">sig</span>
+  <span class="k">type</span> t
+
+  <span class="k">val</span> of_hex : string -&gt; (t, [&gt; `Oid <span class="k">of</span> string ]) result
+  <span class="k">val</span> to_hex : t -&gt; string
+<span class="k">end</span>
+
+<span class="c">(** The commit every lane rebases onto, numbered so a stale move is refused. *)</span>
+<span class="k">type</span> head = <span class="k">private</span> { commit : Oid.t; version : int }
+
+<span class="k">type</span> error = Git_failed <span class="k">of</span> { arguments : string list; code : int; output : string } | Secret_found <span class="k">of</span> { path : string; kind : string }
+<span class="k">type</span> moved = Moved_on <span class="k">of</span> { expected : head; live : head }
+
+<span class="k">type</span> t
+
+<span class="k">val</span> opened : project:Projects.Project.t -&gt; Protocol.room_id -&gt; (t, [&gt; `Room_store <span class="k">of</span> error ]) result Lwt.t
+<span class="k">val</span> head : t -&gt; head
+<span class="k">val</span> snapshot : t -&gt; Protocol.lane_id -&gt; worktree:string -&gt; (Oid.t, [&gt; `Room_store <span class="k">of</span> error ]) result Lwt.t
+<span class="k">val</span> advanced : t -&gt; Authority.held -&gt; expected:head -&gt; Oid.t -&gt; (head, [&gt; `Room_store <span class="k">of</span> moved ]) result Lwt.t
+<span class="k">val</span> wanted : t -&gt; have:Oid.t list -&gt; Oid.t list Lwt.t
+<span class="k">val</span> packed : t -&gt; Oid.t list -&gt; (string, [&gt; `Room_store <span class="k">of</span> error ]) result Lwt.t
+<span class="k">val</span> unpacked : t -&gt; string -&gt; (Oid.t list, [&gt; `Room_store <span class="k">of</span> error ]) result Lwt.t</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/checkpoint.mli</code></figcaption><pre><span class="c">(** A commit cut from a lane, authored by the lane's owner, with trailers that say who, what and under which claims. *)</span>
+
+<span class="c">(** Why it was cut. *)</span>
+<span class="k">type</span> cut =
+  | Turn_ended <span class="k">of</span> { goal : Protocol.goal_id; turn : int }
+  | Claim_handed <span class="k">of</span> Definition.place
+  | Before_rebase
+  | Relayed <span class="k">of</span> { to_ : Protocol.agent_id }  <span class="c">(** The agent was tired; the next pool member goes on from here. *)</span>
+
+<span class="k">type</span> trailer =
+  | Room <span class="k">of</span> Protocol.room_id
+  | Lane <span class="k">of</span> Protocol.lane_id
+  | Turn <span class="k">of</span> { goal : Protocol.goal_id; turn : int }
+  | Agent <span class="k">of</span> { agent : Protocol.agent_id; model : string }
+  | Payer <span class="k">of</span> Team.Handle.t
+  | Claim <span class="k">of</span> { place : Definition.place; version : Claim.version }
+  | Head <span class="k">of</span> Room_store.Oid.t  <span class="c">(** The head the lane stood on. *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> { commit : Room_store.Oid.t; parent : Room_store.Oid.t; lane : Protocol.lane_id; cut : cut; trailers : trailer list }
+
+<span class="k">type</span> refusal = No_trailers | Malformed_trailer <span class="k">of</span> string
+
+<span class="k">val</span> cut : Room_store.t -&gt; Claim.covered -&gt; cut -&gt; message:string -&gt; (t, [&gt; `Room_store <span class="k">of</span> Room_store.error ]) result Lwt.t
+<span class="k">val</span> of_message : Room_store.Oid.t -&gt; string -&gt; (t, [&gt; `Checkpoint <span class="k">of</span> refusal ]) result
+<span class="k">val</span> message : t -&gt; string -&gt; string</pre></figure>
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>git log -1 fix-cte/gleb-claude, what the person&#x27;s git shows</code></figcaption><pre>commit 9f3c2e1a7d…
+Author: Gleb &lt;10594395+jongleb@users.noreply.github.com&gt;
+
+    checkpoint: parse_cte reads the CTE's column list
+
+    TeaIDE-Room: r_fixcte
+    TeaIDE-Lane: fix-cte/gleb-claude
+    TeaIDE-Turn: g71/4
+    TeaIDE-Agent: claude (claude-opus-5-5)
+    TeaIDE-Payer: gleb
+    TeaIDE-Claim: lib/syntax.ml#parse_cte@6
+    TeaIDE-Head: 4b1d0aa</pre></figure>
+    </div>
+  </div>
+
+  <!-- Merge + Integrator + Proposal -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Merge, Integrator, Proposal: continuous integration</h3>
+      <p><b>Merge</b> is ours: split each side into definitions, match them by name, take the side that changed; when both changed one definition, a small line diff3 of our own inside it, and an overlap if lines collide. It also ships as an optional git driver (<code>merge=teaide</code> in <code>.gitattributes</code>, <code>teaide merge-driver %O %A %B %P</code>) so people's own merges get the same result. No GPL merge tool is linked or shipped.</p>
+      <p>The <b>Integrator</b> takes each small lane checkpoint: merge onto the head, build and test in a scratch worktree, and only on green move the head by CAS. Every other lane rebases at once. Red and overlaps stay with the lane as a task; nothing half-merged ever becomes head.</p>
+      <p>A <b>Proposal</b> is work that comes from outside the claim loop: a fork brought back, combined attempts, a lane that was away while its claims moved on. It is checked against the head with <code>git merge-tree --write-tree</code> plus <code>Merge</code>.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/merge.mli</code></figcaption><pre><span class="c">(** A three-way merge per top-level definition, with a line merge of our own inside one definition. *)</span>
+
+<span class="k">type</span> overlap = <span class="k">private</span> { place : Definition.place; base : string option; ours : string; theirs : string }
+
+<span class="k">type</span> outcome = Merged <span class="k">of</span> string | Conflicted <span class="k">of</span> overlap * overlap list
+
+<span class="k">val</span> three_way : Workspace.Path.t -&gt; base:string -&gt; ours:string -&gt; theirs:string -&gt; outcome</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/integrator.mli</code></figcaption><pre><span class="c">(** Continuous integration: a lane checkpoint is merged onto the head, built and tested, and moves the head only on green. *)</span>
+
+<span class="k">type</span> tested = Green <span class="k">of</span> { seconds : float } | Red <span class="k">of</span> { command : string; report : string }
+
+<span class="k">type</span> verdict =
+  | Advanced <span class="k">of</span> Room_store.head  <span class="c">(** Every other lane now rebases onto it. *)</span>
+  | Held_red <span class="k">of</span> tested
+  | Overlapped <span class="k">of</span> Merge.overlap * Merge.overlap list  <span class="c">(** Becomes a merge task in the plan. *)</span>
+  | Moved_on <span class="k">of</span> Room_store.head  <span class="c">(** Another checkpoint won the race: merge again onto it. *)</span>
+
+<span class="k">val</span> integrated :
+  Room_store.t -&gt; Authority.held -&gt; Checkpoint.t -&gt; checks:(Room_store.Oid.t -&gt; tested Lwt.t) -&gt; verdict Lwt.t</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/proposal.mli</code></figcaption><pre><span class="c">(** Work offered to the room's head from outside the claim loop. *)</span>
+
+<span class="k">type</span> source =
+  | Forked <span class="k">of</span> Protocol.conversation_id  <span class="c">(** A forked chat brought back. *)</span>
+  | Combined <span class="k">of</span> Protocol.task_id  <span class="c">(** An agent combined a task's attempts. *)</span>
+  | Away <span class="k">of</span> Protocol.lane_id  <span class="c">(** A lane whose claims moved on while its core was offline. *)</span>
+
+<span class="k">type</span> t = <span class="k">private</span> { id : Protocol.proposal_id; source : source; base : Room_store.head; tip : Room_store.Oid.t; by : Team.Handle.t }
+
+<span class="k">type</span> checked = Clean <span class="k">of</span> Room_store.Oid.t | Overlaps <span class="k">of</span> Merge.overlap * Merge.overlap list
+
+<span class="k">val</span> offered : Protocol.room_id -&gt; source -&gt; by:Room.member -&gt; base:Room_store.head -&gt; tip:Room_store.Oid.t -&gt; Protocol.body
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t list
+<span class="k">val</span> checked : Room_store.t -&gt; t -&gt; checked Lwt.t</pre></figure>
+    </div>
+  </div>
+
+  <!-- Fork -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Fork: fork this chat at message n</h3>
+      <p>A new chat with the history up to message n, the model's context forked at the same reply with <code>Session.forked</code> (R-T13, done), and a branch of its own from the room's head. It is <b>private by default</b>. It comes back one of two ways: <b>Bring it back</b> makes it a <code>Proposal</code>; <b>Show side by side</b> compares the two attempts in Changes.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/fork.mli</code></figcaption><pre><span class="c">(** A chat forked at one message: its history, its model's context at the same reply, and a branch from the room's head. *)</span>
+
+<span class="k">type</span> visibility = Private | Shown_to_room
+
+<span class="k">type</span> t = <span class="k">private</span> {
+  chat : Protocol.conversation_id;
+  source : Protocol.conversation_id;
+  through : string;  <span class="c">(** The source's turn it stops at. *)</span>
+  replies : int;  <span class="c">(** The model's replies kept, for Session.forked. *)</span>
+  lane : Lane.t;
+  visibility : visibility;
+}
+
+<span class="k">type</span> return = Bring_back | Side_by_side
+
+<span class="k">val</span> forked :
+  Converse.t -&gt; Room_store.t -&gt; author:Chat.Author.t -&gt; Protocol.conversation_id -&gt; turn:string -&gt; (t, Protocol.problem) result Lwt.t
+<span class="k">val</span> resumed : t -&gt; Driver.event list -&gt; Driver.event list
+<span class="k">val</span> returned : t -&gt; return -&gt; by:Room.member -&gt; Protocol.body</pre></figure>
+<figure class="code sketch"><figcaption><span class="tag new">sketch</span><code>core/rooms/fork.ml · the three real calls it composes (sketch)</code></figcaption><pre><span class="k">let</span> forked converse store ~author source ~turn =
+  <span class="k">match</span> Converse.fork converse ~author source ~turn <span class="k">with</span>
+  | Error problem -&gt; Lwt.return_error problem
+  | Ok chat -&gt;
+      Lwt.map
+        (Result.map (<span class="k">fun</span> lane -&gt; { chat; source; through = turn; replies = replies_through converse source turn; lane; visibility = Private }))
+        (lane_from_head store ~owner:author chat)
+
+<span class="k">let</span> resumed t recorded = Session.forked recorded ~replies:t.replies</pre></figure>
+    </div>
+  </div>
+
+  <!-- Percent, Payer, Pool -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Percent, Payer and Pool: who pays, and the relay by fatigue</h3>
+      <p>The <b>Payer</b> decides where a turn's model call is made: always on the payer's core, with the payer's key; the tools still run where the lane is. Switching needs two yeses (the payer for her account, the owner for what her model sees), so <code>switched</code> takes a <code>consent</code> only <code>consented</code> builds. A personal subscription serves only its owner's chats and cannot be lent.</p>
+      <p><b>Fatigue</b> is the share of an owner's daily cap spent, a <code>Percent.t</code> folded from the spend journal. With the pool rule <code>Relay { at }</code>, when the working agent crosses <code>at</code> it finishes the step, cuts a checkpoint, writes a handover note, the next pool member's agent resumes the same task and lane from that checkpoint with the note in its context, and the claims move. Owners can <b>Keep going</b> (raise the threshold once) or <b>Stop here</b>.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/percent.mli</code></figcaption><pre><span class="c">(** A share from 0 to 100. *)</span>
+<span class="k">type</span> t
+
+<span class="k">type</span> refusal = Out_of_range <span class="k">of</span> int
+
+<span class="k">val</span> of_int : int -&gt; (t, [&gt; `Percent <span class="k">of</span> refusal ]) result
+<span class="k">val</span> of_ratio : spent:int -&gt; cap:int -&gt; t
+<span class="k">val</span> to_int : t -&gt; int
+<span class="k">val</span> compare : t -&gt; t -&gt; int</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/payer.mli</code></figcaption><pre><span class="c">(** Who pays for a chat's model turns, and where the call is made: on the payer's core, with the payer's key. *)</span>
+
+<span class="k">type</span> t =
+  | Own
+  | Member <span class="k">of</span> Team.Handle.t  <span class="c">(** Another member carries the chat on their model, after both said yes. *)</span>
+  | Pool <span class="k">of</span> Protocol.room_id  <span class="c">(** The room's pool picks a lender per turn. *)</span>
+
+<span class="c">(** Where a turn's model call is made. *)</span>
+<span class="k">type</span> route = Here <span class="k">of</span> Servers.Meter.t | Through <span class="k">of</span> { link : Link.t; payer : Team.Handle.t }
+
+<span class="c">(** Both yeses: the payer's for her account, the owner's for what her model will see. *)</span>
+<span class="k">type</span> consent
+
+<span class="k">type</span> spent = <span class="k">private</span> { payer : Team.Handle.t; chat : Protocol.session_ref; tokens : int; micro_usd : int; model : string }
+
+<span class="k">type</span> refusal = Not_both <span class="k">of</span> { missing : Team.Handle.t } | Personal_plan <span class="k">of</span> Team.Handle.t
+
+<span class="k">val</span> of_events : Protocol.session_ref -&gt; Protocol.event list -&gt; t
+<span class="k">val</span> consented : payer:Decision.t -&gt; owner:Decision.t -&gt; (consent, [&gt; `Payer <span class="k">of</span> refusal ]) result
+<span class="k">val</span> switched : consent -&gt; Protocol.session_ref -&gt; t -&gt; Protocol.body
+<span class="k">val</span> metered :
+  t -&gt; here:Team.Handle.t -&gt; Pool.t -&gt; Link.t list -&gt;
+  (Protocol.agent_id -&gt; Job.t -&gt; Model.t -&gt; Servers.Meter.t, [&gt; `Payer <span class="k">of</span> refusal | `Pool <span class="k">of</span> Pool.refusal | `Link <span class="k">of</span> Link.refusal ]) result</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/pool.mli</code></figcaption><pre><span class="c">(** Models people lend to a room, each with a daily cap, and the rule that picks the next turn's lender. *)</span>
+
+<span class="k">type</span> rule =
+  | Take_turns
+  | Cheapest_first
+  | Most_left
+  | Fill_one  <span class="c">(** Use one lender up before the next. *)</span>
+  | Relay <span class="k">of</span> { at : Percent.t }  <span class="c">(** Hand the task over when the working agent's owner is this tired. *)</span>
+
+<span class="c">(** A model lent by API key or organisation billing; a personal plan is never lendable. *)</span>
+<span class="k">type</span> lent = <span class="k">private</span> { lender : Team.Handle.t; model : string; cap : int; price : int }
+
+<span class="c">(** What a tired agent's owner chose. *)</span>
+<span class="k">type</span> answer = Keep_going <span class="k">of</span> { at : Percent.t } | Stop_here
+
+<span class="k">type</span> refusal = Personal_plan | Over_cap <span class="k">of</span> lent | Nobody_left
+
+<span class="k">type</span> t
+
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; day:int -&gt; t
+<span class="k">val</span> lend : Model.t -&gt; by:Room.member -&gt; cap:int -&gt; (Protocol.body, [&gt; `Pool <span class="k">of</span> refusal ]) result
+<span class="k">val</span> fatigue : t -&gt; Team.Handle.t -&gt; Percent.t
+<span class="k">val</span> next : t -&gt; rule -&gt; estimate:int -&gt; (lent, [&gt; `Pool <span class="k">of</span> refusal ]) result
+<span class="k">val</span> tired : t -&gt; rule -&gt; Protocol.agent_id -&gt; owner:Team.Handle.t -&gt; (Protocol.body, [&gt; `Pool <span class="k">of</span> refusal ]) result option</pre></figure>
+<figure class="code sketch"><figcaption><span class="tag new">sketch</span><code>core/rooms/pool.ml · fatigue, folded from the spend journal (sketch)</code></figcaption><pre><span class="k">let</span> fatigue_of_events ~day ~cap owner events =
+  Percent.of_ratio ~cap
+    ~spent:
+      (List.fold_left
+         (<span class="k">fun</span> spent (event : Protocol.event) -&gt;
+           <span class="k">match</span> event.body <span class="k">with</span>
+           | Model_spent { payer; tokens; _ } <span class="k">when</span> String.equal payer (Team.Handle.to_string owner) &amp;&amp; Day.of_ts event.ts = day -&gt; spent + tokens
+           | _ -&gt; spent)
+         0 events)</pre></figure>
+    </div>
+  </div>
+
+  <div class="note"><b>Where the switch happens in <code>core/agents/agents.ml</code>.</b> The <code>run</code> record's <code>meter</code> field (agents.ml:18) is built at goal launch (<code>meter = metered</code>, agents.ml:2631) and called per agent at agents.ml:1411; every model call is <code>Servers.Meter.turn meter</code> inside <code>asked</code> (agents.ml:1426–1438). <b>The payer swaps in at the <code>meter</code> field</b>: <code>Payer.metered</code> returns exactly that field's function, whose turns go over the Link to the payer's core. <b>The relay check sits at the top of <code>asked</code></b>, before the next <code>Servers.Meter.turn</code>: when <code>Pool.tired</code> answers, the turn does not start; the step that just ran is already finished, so the core cuts <code>Checkpoint.Relayed</code>, journals <code>agent.tired</code> and <code>relay.handed_over</code>, moves the claims, and launches the next agent on the same lane with <code>Session.within</code> and the note in its brief. Spend reaches the fold from <code>charged</code> (agents.ml:1927), which already journals <code>budget.tick</code>; <code>model.spent</code> adds the payer and the price.</div>
+
+  <!-- Sharing -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Shared_widget, Shared_tool and Screen</h3>
+      <p><b>Shared widgets</b>: See (a live tile), Use (calls run on the owner's computer), Copy (the source, AirDropped into your own layer). <b>Shared tools</b>: an MCP server running on the sharer's machine, offered to every member's agent as "<code>github (Anna's)</code>"; See lists and reads, Use also calls; a changing call is a decision addressed to the sharer.</p>
+      <p><b>Screen</b> is just another room MCP server, "<code>screen (Gleb's)</code>", with <code>screen.frame</code>, <code>screen.describe</code> and <code>screen.pointer</code>. It is <b>not in any agent's tools by default</b>. When a person asks an agent about the screen, the sharer gets one addressed decision: This time, While I'm showing, or No; a yes grants the capability to the running session mid-turn, which is R-T189. The consent names every model that will receive frames. Frames reach the model as <code>Llm.Image</code>, like attachments.</p>
+      <p>People watch over <b>frames on the core's existing socket</b>, not WebRTC: no new transport for the browser, masking and consent are enforced at one place (the sharer's core) before bytes leave, agents need still frames anyway, and a code demo needs 2 to 5 frames a second, not video. A window is shared, not the whole screen, so notifications and other windows never enter a frame; a full-screen share masks the notification area.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/shared_widget.mli</code></figcaption><pre><span class="c">(** A widget its owner shares into a room. *)</span>
+
+<span class="k">type</span> right = See | Use | Copy
+
+<span class="k">type</span> t = <span class="k">private</span> { widget : Protocol.widget_id; room : Protocol.room_id; owner : Team.Handle.t; right : right; runs_on : Protocol.device_id }
+
+<span class="k">type</span> usable
+<span class="k">type</span> copyable
+<span class="k">type</span> refusal = See_only | Not_copyable
+
+<span class="k">val</span> shared : Room.member -&gt; Protocol.widget_id -&gt; right -&gt; Protocol.body
+<span class="k">val</span> usable : t -&gt; (usable, [&gt; `Shared_widget <span class="k">of</span> refusal ]) result
+<span class="k">val</span> copyable : t -&gt; (copyable, [&gt; `Shared_widget <span class="k">of</span> refusal ]) result</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/shared_tool.mli</code></figcaption><pre><span class="c">(** An MCP server a member shares into a room: it runs on the sharer's machine, and every member's agent sees it as "&lt;server&gt; (&lt;owner&gt;'s)". *)</span>
+
+<span class="k">type</span> right = See | Use
+
+<span class="k">type</span> t = <span class="k">private</span> { room : Protocol.room_id; server : string; owner : Team.Handle.t; right : right; runs_on : Protocol.device_id }
+
+<span class="k">type</span> refusal = See_only | Not_shared <span class="k">of</span> string
+
+<span class="k">val</span> shared : Room.member -&gt; server:string -&gt; right -&gt; Protocol.body
+<span class="k">val</span> of_events : Protocol.room_id -&gt; Protocol.event list -&gt; t list
+<span class="k">val</span> title : t -&gt; string
+<span class="k">val</span> served : t -&gt; Link.t -&gt; Integration.Hub.served list
+<span class="k">val</span> handle : t -&gt; Kernel.Handle.t</pre></figure>
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/screen.mli</code></figcaption><pre><span class="c">(** The sharer's window as a room MCP server: frames, a description, the pointer. In no agent's tools until the sharer grants it. *)</span>
+
+<span class="c">(** What the sharer answered for one agent. *)</span>
+<span class="k">type</span> grant = This_time | While_showing | No
+
+<span class="k">type</span> t = <span class="k">private</span> { room : Protocol.room_id; owner : Team.Handle.t; window : string; masked : string list }
+
+<span class="c">(** A frame as it leaves the sharer's core: masked, and named for the models that will read it. *)</span>
+<span class="k">type</span> frame = <span class="k">private</span> { png : string; width : int; height : int; readers : string * string list }
+
+<span class="k">type</span> refusal = Not_granted <span class="k">of</span> Protocol.agent_id | Ended
+
+<span class="k">val</span> started : Room.member -&gt; window:string -&gt; Protocol.body
+<span class="k">val</span> asked : t -&gt; agent:Protocol.agent_id -&gt; model:string -&gt; by:Room.member -&gt; Protocol.body
+<span class="k">val</span> granted : t -&gt; Decision.t -&gt; (grant, [&gt; `Screen <span class="k">of</span> refusal ]) result
+<span class="k">val</span> frame : t -&gt; Protocol.agent_id -&gt; (frame, [&gt; `Screen <span class="k">of</span> refusal ]) result Lwt.t
+<span class="k">val</span> part : frame -&gt; Llm.part</pre></figure>
+    </div>
+  </div>
+
+  <!-- Link -->
+  <div class="station">
+    <div class="text">
+      <h3 class="st">Link: core to core</h3>
+      <p>Paths: same Wi-Fi (<code>Devices.Lan</code>), Tailscale, and later iroh. One connection, one stream per kind. Opening a stream needs a <code>grant</code> built from the peer's role, so a Watch member's core never gets objects it may not see. Cores pair with each other the way a phone pairs, through <code>Pairing</code>.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>core/rooms/link.mli</code></figcaption><pre><span class="c">(** A connection between two members' cores, whatever carries it, with one stream per kind. *)</span>
+
+<span class="k">type</span> path = Lan <span class="k">of</span> Devices.Lan.t | Tailscale <span class="k">of</span> Collab.Origin.t | Iroh <span class="k">of</span> { node : string }
+
+<span class="k">type</span> stream = Journal | Objects | Yjs <span class="k">of</span> Collab.Doc.t | Presence | Model_calls | Decisions | Tools
+
+<span class="k">type</span> peer = <span class="k">private</span> { device : Protocol.device_id; person : Team.Handle.t; path : path }
+
+<span class="c">(** Evidence that a stream may open to this peer. *)</span>
+<span class="k">type</span> grant
+
+<span class="k">type</span> refusal = Unreachable <span class="k">of</span> path | Unpaired <span class="k">of</span> Protocol.device_id | Not_granted <span class="k">of</span> stream
+
+<span class="k">type</span> t
+
+<span class="k">val</span> granted : Room.t -&gt; peer -&gt; stream -&gt; (grant, [&gt; `Link <span class="k">of</span> refusal ]) result
+<span class="k">val</span> dialed : Devices.Pairing.t -&gt; peer -&gt; (t, [&gt; `Link <span class="k">of</span> refusal ]) result Lwt.t
+<span class="k">val</span> sent : t -&gt; grant -&gt; string -&gt; (unit, [&gt; `Link <span class="k">of</span> refusal ]) result Lwt.t
+<span class="k">val</span> received : t -&gt; grant -&gt; string Lwt_stream.t</pre></figure>
+    </div>
+  </div>
+
+  <h3 class="st" style="margin-top:32px">Protocol additions, declared the way schema.ml declares events</h3>
+  <div class="station" style="border-top:0;margin-top:8px;padding-top:8px">
+    <div class="text">
+      <p>New id kinds: <code>room</code>, <code>lane</code>, <code>task</code>. Room proposals reuse the <code>proposal</code> kind layer proposals already use. Every room event carries <code>room</code> and the Authority's place, <code>at = { term; rseq }</code>, so any core can fold the same events in the same order. <code>decision.asked</code> gains an optional <code>addressee</code>; <code>person.invite</code> gains an optional <code>scope</code>.</p>
+      <p>Variants on the wire are <code>{"tag": …, fields}</code>, as today.</p>
+    </div>
+    <div class="codes">
+<figure class="code new"><figcaption><span class="tag new">new</span><code>protocol/schema/schema.ml · added to events</code></figcaption><pre>{ kind = <span class="s">"room.opened"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"scope"</span> (Variant <span class="s">"room_scope"</span>); field <span class="s">"parent"</span> (Option (Id <span class="s">"room"</span>)); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"room.joined"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"person"</span> String; field <span class="s">"name"</span> String; field <span class="s">"role"</span> (Variant <span class="s">"room_role"</span>); field <span class="s">"at"</span> (Record <span class="s">"room_at"</span>) ] };
+{ kind = <span class="s">"room.breakout_started"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"parent"</span> (Id <span class="s">"room"</span>); field <span class="s">"members"</span> (List String); field <span class="s">"through"</span> String; field <span class="s">"head"</span> String ] };
+{ kind = <span class="s">"room.widened"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"widening"</span> (Variant <span class="s">"widening"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"room.merged"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"absorbed"</span> (Id <span class="s">"room"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"message.addressed"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"audience"</span> (Variant <span class="s">"audience"</span>); field <span class="s">"by"</span> (Variant <span class="s">"reader"</span>); field <span class="s">"text"</span> String ] };
+{ kind = <span class="s">"authority.taken"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"device"</span> (Id <span class="s">"device"</span>); field <span class="s">"term"</span> Int; field <span class="s">"until"</span> Float ] };
+{ kind = <span class="s">"plan.written"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"title"</span> String; field <span class="s">"mode"</span> (Variant <span class="s">"plan_mode"</span>); field <span class="s">"by"</span> (Variant <span class="s">"plan_author"</span>) ] };
+{ kind = <span class="s">"plan.claimed"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>) ] };
+{ kind = <span class="s">"plan.reassigned"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"lane.opened"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"owner"</span> String; field <span class="s">"branch"</span> String; field <span class="s">"base"</span> (Record <span class="s">"head"</span>) ] };
+{ kind = <span class="s">"claim.taken"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"place"</span> (Variant <span class="s">"place"</span>); field <span class="s">"version"</span> Int; field <span class="s">"until"</span> Float; field <span class="s">"at"</span> (Record <span class="s">"room_at"</span>) ] };
+{ kind = <span class="s">"claim.handed"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"from"</span> (Id <span class="s">"lane"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"place"</span> (Variant <span class="s">"place"</span>); field <span class="s">"version"</span> Int; field <span class="s">"at"</span> (Record <span class="s">"room_at"</span>) ] };
+{ kind = <span class="s">"checkpoint.cut"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"commit"</span> String; field <span class="s">"parent"</span> String; field <span class="s">"cut"</span> (Variant <span class="s">"cut"</span>); field <span class="s">"claims"</span> (List (Record <span class="s">"claim_held"</span>)) ] };
+{ kind = <span class="s">"head.advanced"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"head"</span> (Record <span class="s">"head"</span>); field <span class="s">"expected"</span> (Record <span class="s">"head"</span>); field <span class="s">"checkpoint"</span> String; field <span class="s">"tested"</span> (Variant <span class="s">"tested"</span>); field <span class="s">"at"</span> (Record <span class="s">"room_at"</span>) ] };
+{ kind = <span class="s">"head.held"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"checkpoint"</span> String; field <span class="s">"why"</span> (Variant <span class="s">"held_why"</span>) ] };
+{ kind = <span class="s">"lane.rebased"</span>; fields = [ field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"onto"</span> (Record <span class="s">"head"</span>); field <span class="s">"outcome"</span> (Variant <span class="s">"rebase"</span>) ] };
+{ kind = <span class="s">"room.noted"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"addressee"</span> (Option (Id <span class="s">"lane"</span>)); field <span class="s">"text"</span> String; field <span class="s">"places"</span> (List (Variant <span class="s">"place"</span>)) ] };
+{ kind = <span class="s">"chat.forked"</span>; fields = [ field <span class="s">"chat"</span> (Id <span class="s">"conversation"</span>); field <span class="s">"source"</span> (Id <span class="s">"conversation"</span>); field <span class="s">"through"</span> String; field <span class="s">"replies"</span> Int; field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"visibility"</span> (Variant <span class="s">"fork_visibility"</span>) ] };
+{ kind = <span class="s">"proposal.offered"</span>; fields = [ field <span class="s">"proposal"</span> (Id <span class="s">"proposal"</span>); field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"source"</span> (Variant <span class="s">"proposal_source"</span>); field <span class="s">"base"</span> (Record <span class="s">"head"</span>); field <span class="s">"tip"</span> String; field <span class="s">"by"</span> String ] };
+{ kind = <span class="s">"proposal.checked"</span>; fields = [ field <span class="s">"proposal"</span> (Id <span class="s">"proposal"</span>); field <span class="s">"checked"</span> (Variant <span class="s">"proposal_checked"</span>) ] };
+{ kind = <span class="s">"attempts.started"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"attempts"</span> (List (Record <span class="s">"attempt"</span>)) ] };
+{ kind = <span class="s">"attempt.finished"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"tests"</span> (Record <span class="s">"tests_run"</span>); field <span class="s">"added"</span> Int; field <span class="s">"removed"</span> Int; field <span class="s">"tokens"</span> Int; field <span class="s">"micro_usd"</span> Int; field <span class="s">"payer"</span> String; field <span class="s">"seconds"</span> Float; field <span class="s">"summary"</span> String ] };
+{ kind = <span class="s">"attempts.settled"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"outcome"</span> (Variant <span class="s">"attempts_outcome"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"payer.switched"</span>; fields = [ field <span class="s">"chat"</span> (Variant <span class="s">"session_ref"</span>); field <span class="s">"payer"</span> (Variant <span class="s">"payer"</span>) ] };
+{ kind = <span class="s">"model.spent"</span>; fields = [ field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"payer"</span> String; field <span class="s">"tokens"</span> Int; field <span class="s">"micro_usd"</span> Int; field <span class="s">"model"</span> String ] };
+{ kind = <span class="s">"pool.lent"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"lender"</span> String; field <span class="s">"model"</span> String; field <span class="s">"cap"</span> Int ] };
+{ kind = <span class="s">"pool.turned"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"lender"</span> String; field <span class="s">"rule"</span> (Variant <span class="s">"pool_rule"</span>) ] };
+{ kind = <span class="s">"agent.tired"</span>; fields = [ field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"owner"</span> String; field <span class="s">"fatigue"</span> Int; field <span class="s">"at"</span> Int ] };
+{ kind = <span class="s">"relay.handed_over"</span>; fields = [ field <span class="s">"task"</span> (Id <span class="s">"task"</span>); field <span class="s">"lane"</span> (Id <span class="s">"lane"</span>); field <span class="s">"from"</span> (Id <span class="s">"agent"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"checkpoint"</span> String; field <span class="s">"note"</span> String ] };
+{ kind = <span class="s">"relay.answered"</span>; fields = [ field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"answer"</span> (Variant <span class="s">"relay_answer"</span>); field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"widget.shared"</span>; fields = [ field <span class="s">"widget"</span> (Id <span class="s">"widget"</span>); field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"right"</span> (Variant <span class="s">"widget_right"</span>) ] };
+{ kind = <span class="s">"tool.shared"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"server"</span> String; field <span class="s">"owner"</span> String; field <span class="s">"right"</span> (Variant <span class="s">"tool_right"</span>) ] };
+{ kind = <span class="s">"screen.started"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"owner"</span> String; field <span class="s">"window"</span> String ] };
+{ kind = <span class="s">"screen.access_asked"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"ask"</span> (Id <span class="s">"decision"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"model"</span> String; field <span class="s">"by"</span> (Record <span class="s">"steerer"</span>) ] };
+{ kind = <span class="s">"screen.access_granted"</span>; fields = [ field <span class="s">"ask"</span> (Id <span class="s">"decision"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"grant"</span> (Variant <span class="s">"screen_grant"</span>) ] };
+{ kind = <span class="s">"screen.frame_read"</span>; fields = [ field <span class="s">"room"</span> (Id <span class="s">"room"</span>); field <span class="s">"agent"</span> (Id <span class="s">"agent"</span>); field <span class="s">"model"</span> String; field <span class="s">"bytes"</span> Int; field <span class="s">"masked"</span> (List String) ] };</pre></figure>
+    </div>
+  </div>
+</div></section>
+
+<!-- ============================================================ 4 -->
+<section id="scene"><div class="wrap">
+  <h2><span class="n">4</span>One scene, end to end</h2>
+  <p class="intro">Board L's scene, replayed on the parallel design: Gleb at 1440, Anna first on her phone, then on her laptop with Codex. Each step shows the journal lines (the envelope is <code>seq</code>, <code>ts</code>, <code>session</code>, <code>kind</code>, <code>payload</code>; only <code>kind</code> and <code>payload</code> are printed after the first), the module that acts, and what each screen shows. Room events carry <code>at</code>, the Authority's term and room sequence.</p>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 1</span><h3>Gleb works alone</h3><span class="mods"><code>Agents</code><code>Wheel</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal</code></figcaption><pre>{<span class="p">"seq"</span>:<span class="n">401</span>,<span class="p">"ts"</span>:<span class="n">1797084000.1</span>,<span class="p">"session"</span>:<span class="s">"s_6b0977a8"</span>,<span class="p">"kind"</span>:<span class="s">"goal.asked"</span>,
+ <span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Single-player. The bar has only Share. No room exists yet; nothing new is journaled.</div>
+      <div class="screen phone"><b class="who">Anna · phone</b>A message from Gleb, outside TeaIDE.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 2–3</span><h3>Gleb invites Anna to this chat, to drive; she opens the link on her phone</h3><span class="mods"><code>Team.Invite</code><code>Room</code><code>Chat.Redaction</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"room.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"scope"</span>:{<span class="p">"tag"</span>:<span class="s">"chat"</span>,<span class="p">"value"</span>:{<span class="p">"tag"</span>:<span class="s">"goal"</span>,<span class="p">"value"</span>:<span class="s">"g71"</span>}},
+ <span class="p">"parent"</span>:null,<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"authority.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"device"</span>:<span class="s">"d_gleb_mac"</span>,<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"until"</span>:<span class="n">1797084090.0</span>}}
+{<span class="p">"kind"</span>:<span class="s">"invite.issued"</span>,<span class="p">"payload"</span>:{<span class="p">"invite"</span>:<span class="s">"8f1c…"</span>,<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Anna"</span>,<span class="p">"role"</span>:{<span class="p">"tag"</span>:<span class="s">"builder"</span>},
+ <span class="p">"expires"</span>:<span class="n">1797170400</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"room.joined"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Anna"</span>,<span class="p">"role"</span>:{<span class="p">"tag"</span>:<span class="s">"drive"</span>},
+ <span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">3</span>}}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Share › People: "Anna · Drive the agents · This chat · until Sun 13 Dec, 18:40". Before the link exists, the secrets check hides a token found in the chat from her.</div>
+      <div class="screen phone"><b class="who">Anna · phone</b>The guest page asks her name; she joins and sees exactly this chat, nothing else. Her avatar appears in Gleb's bar.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 4–6</span><h3>Claude plans and claims; Anna writes to it while it works; it answers her by name</h3><span class="mods"><code>Plan</code><code>Lane</code><code>Claim</code><code>Wheel</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Gleb&#x27;s journal (the authority)</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"lane.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,
+ <span class="p">"branch"</span>:<span class="s">"fix-cte/gleb-claude"</span>,<span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"4b1d0aa"</span>,<span class="p">"version"</span>:<span class="n">12</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t1"</span>,<span class="p">"title"</span>:<span class="s">"parse_cte reads the column list"</span>,
+ <span class="p">"mode"</span>:{<span class="p">"tag"</span>:<span class="s">"split"</span>},<span class="p">"by"</span>:{<span class="p">"tag"</span>:<span class="s">"agent"</span>,<span class="p">"value"</span>:<span class="s">"a5"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"plan.claimed"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t1"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"claim.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"version"</span>:<span class="n">6</span>,<span class="p">"until"</span>:<span class="n">1797084390.0</span>,
+ <span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">7</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"wheel.interjected"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,
+ <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Anna"</span>},<span class="p">"text"</span>:<span class="s">"Also handle UNION ALL?"</span>,<span class="p">"source"</span>:{<span class="p">"tag"</span>:<span class="s">"typed"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"wheel.let_in"</span>,<span class="p">"payload"</span>:{<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"by"</span>:{<span class="p">"tag"</span>:<span class="s">"wheel"</span>,<span class="p">"holder"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}}}
+{<span class="p">"kind"</span>:<span class="s">"wheel.reached"</span>,<span class="p">"payload"</span>:{<span class="p">"interjection"</span>:<span class="s">"i3"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Plan shows "parse_cte reads the column list · Claude (Gleb's)". Anna's words wait in Claude's queue: Claude is Gleb's, so its wheel is his. He lets them in.</div>
+      <div class="screen phone"><b class="who">Anna · phone</b>"Queued for Claude · Gleb lets it in". Then Claude, by name: "Anna, yes: UNION ALL goes through the same path; editing now."</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 7</span><h3>Anna's Codex joins from her laptop, with a lane and a task of its own</h3><span class="mods"><code>Link</code><code>Lane</code><code>Plan</code><code>Claim</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events, as both cores fold them</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"lane.opened"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,
+ <span class="p">"branch"</span>:<span class="s">"fix-cte/anna-codex"</span>,<span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"4b1d0aa"</span>,<span class="p">"version"</span>:<span class="n">12</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t2"</span>,<span class="p">"title"</span>:<span class="s">"infer_schema types CTE columns"</span>,
+ <span class="p">"mode"</span>:{<span class="p">"tag"</span>:<span class="s">"split"</span>},<span class="p">"by"</span>:{<span class="p">"tag"</span>:<span class="s">"agent"</span>,<span class="p">"value"</span>:<span class="s">"b2"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"plan.claimed"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t2"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"claim.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"version"</span>:<span class="n">1</span>,<span class="p">"until"</span>:<span class="n">1797084420.0</span>,
+ <span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/sql.ml"</span>,<span class="p">"name"</span>:<span class="s">"infer_schema"</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">11</span>}}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen anna"><b class="who">Anna · laptop</b>Her core dialed Gleb's over Tailscale (paired like a phone). Her clone has <code>fix-cte/anna-codex</code> checked out in a worktree; Codex runs on her machine with her OpenAI key.</div>
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Codex appears under its own mark and colour. Changes now has chips: All · Claude (Gleb's) · Codex (Anna's).</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 8</span><h3>Two lanes checkpoint; the integrator moves the head; the other lane rebases at once</h3><span class="mods"><code>Checkpoint</code><code>Integrator</code><code>Merge</code><code>Room_store</code><code>Lane</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"checkpoint.cut"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"commit"</span>:<span class="s">"9f3c2e1"</span>,<span class="p">"parent"</span>:<span class="s">"4b1d0aa"</span>,
+ <span class="p">"cut"</span>:{<span class="p">"tag"</span>:<span class="s">"turn_ended"</span>,<span class="p">"goal"</span>:<span class="s">"g71"</span>,<span class="p">"turn"</span>:<span class="n">4</span>},
+ <span class="p">"claims"</span>:[{<span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>},<span class="p">"version"</span>:<span class="n">6</span>}]}}
+{<span class="p">"kind"</span>:<span class="s">"checkpoint.cut"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"commit"</span>:<span class="s">"c42a817"</span>,<span class="p">"parent"</span>:<span class="s">"4b1d0aa"</span>,
+ <span class="p">"cut"</span>:{<span class="p">"tag"</span>:<span class="s">"turn_ended"</span>,<span class="p">"goal"</span>:<span class="s">"g9"</span>,<span class="p">"turn"</span>:<span class="n">2</span>},
+ <span class="p">"claims"</span>:[{<span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/sql.ml"</span>,<span class="p">"name"</span>:<span class="s">"infer_schema"</span>},<span class="p">"version"</span>:<span class="n">1</span>}]}}
+{<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"4b1d0aa"</span>,<span class="p">"version"</span>:<span class="n">12</span>},
+ <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"e07b5d3"</span>,<span class="p">"version"</span>:<span class="n">13</span>},<span class="p">"checkpoint"</span>:<span class="s">"9f3c2e1"</span>,
+ <span class="p">"tested"</span>:{<span class="p">"tag"</span>:<span class="s">"green"</span>,<span class="p">"seconds"</span>:<span class="n">41.2</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">15</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"lane.rebased"</span>,<span class="p">"payload"</span>:{<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"onto"</span>:{<span class="p">"commit"</span>:<span class="s">"e07b5d3"</span>,<span class="p">"version"</span>:<span class="n">13</span>},<span class="p">"outcome"</span>:{<span class="p">"tag"</span>:<span class="s">"clean"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"e07b5d3"</span>,<span class="p">"version"</span>:<span class="n">13</span>},
+ <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"a61f0c9"</span>,<span class="p">"version"</span>:<span class="n">14</span>},<span class="p">"checkpoint"</span>:<span class="s">"c42a817'"</span>,
+ <span class="p">"tested"</span>:{<span class="p">"tag"</span>:<span class="s">"green"</span>,<span class="p">"seconds"</span>:<span class="n">39.8</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">17</span>}}}</pre></figure>
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>on the wire and on disk, Gleb&#x27;s core</code></figcaption><pre>git merge-tree --write-tree 4b1d0aa e07b5d3 c42a817   # tree, clean: different definitions
+dune build @runtest   (scratch worktree at the merged tree)   # green, 39.8 s
+git update-ref refs/teaide/rooms/r_fixcte/head a61f0c9 e07b5d3   # CAS: fails if head moved
+Link Objects stream → Anna's core: pack of 3 objects (wanted after have=[c42a817])</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>The head line: "Head 14 · Claude's parse_cte and Codex's infer_schema · tests green". Each hunk in Changes is labelled "Claude · Gleb's · turn 4" or "Codex · Anna's · turn 2".</div>
+      <div class="screen anna"><b class="who">Anna · laptop</b>Her lane rebased silently onto head 13 between Codex's steps; its next checkpoint (<code>c42a817'</code>) is the rebased one.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 9</span><h3>A claim conflict, and the agents talk it out in the thread: the claim goes 6 → 7</h3><span class="mods"><code>Claim</code><code>Checkpoint</code><code>Integrator</code><code>Room_store</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"room.noted"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"addressee"</span>:<span class="s">"l_gc"</span>,
+ <span class="p">"text"</span>:<span class="s">"I need parse_cte to return the column types too. May I take it?"</span>,
+ <span class="p">"places"</span>:[{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>}]}}
+{<span class="p">"kind"</span>:<span class="s">"checkpoint.cut"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"commit"</span>:<span class="s">"5d0e9b2"</span>,<span class="p">"parent"</span>:<span class="s">"9f3c2e1"</span>,
+ <span class="p">"cut"</span>:{<span class="p">"tag"</span>:<span class="s">"claim_handed"</span>,<span class="p">"value"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>}},
+ <span class="p">"claims"</span>:[{<span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>},<span class="p">"version"</span>:<span class="n">6</span>}]}}
+{<span class="p">"kind"</span>:<span class="s">"claim.handed"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"from"</span>:<span class="s">"l_gc"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"version"</span>:<span class="n">7</span>,
+ <span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">1</span>,<span class="p">"rseq"</span>:<span class="n">21</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"room.noted"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"addressee"</span>:<span class="s">"l_ac"</span>,
+ <span class="p">"text"</span>:<span class="s">"Yours. I changed parse_cte's signature: it takes ~recursive now. Your call site in infer_schema needs the new argument."</span>,
+ <span class="p">"places"</span>:[{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"parse_cte"</span>}]}}
+{<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"a61f0c9"</span>,<span class="p">"version"</span>:<span class="n">14</span>},
+ <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},<span class="p">"checkpoint"</span>:<span class="s">"5d0e9b2"</span>,<span class="p">"tested"</span>:{<span class="p">"tag"</span>:<span class="s">"green"</span>,<span class="p">"seconds"</span>:<span class="n">40.5</span>}}}</pre></figure>
+<figure class="code mem"><figcaption><span class="tag mem">memory</span><code>Claim book on the authority, after rseq 21</code></figcaption><pre>lib/syntax.ml#parse_cte    holder l_ac  version 7  until 1797084700
+lib/sql.ml#infer_schema    holder l_ac  version 1  until 1797084420
+lib/syntax.ml#union_all    holder l_gc  version 2  until 1797084650
+Codex's next checkpoint presents parse_cte@7: Claim.covering → covered.
+If Claude's lane tried parse_cte@6 now: Error (`Claim (Stale { presented = 6; live = 7 })).</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>In the thread, two agent lines in their colours: Codex asks, Claude hands over and says what changed. A small chip under them: "parse_cte → Codex (Anna's)".</div>
+      <div class="screen anna"><b class="who">Anna · laptop</b>Codex's write to <code>parse_cte</code> had been refused by the lane's served root ("held by Claude (Gleb's)"); after the handover it edits it and fixes the call site, because the note is in its context.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 10–11</span><h3>Anna comments on a line; she asks to push; the decision is addressed to Gleb</h3><span class="mods"><code>Decision</code><code>Agents.instruct</code><code>Room_store</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"comment.added"</span>,<span class="p">"payload"</span>:{<span class="p">"comment"</span>:<span class="s">"c90"</span>,<span class="p">"thread"</span>:null,<span class="p">"author"</span>:<span class="s">"p2"</span>,<span class="p">"text"</span>:<span class="s">"Name this union_columns"</span>,
+ <span class="p">"target"</span>:{<span class="p">"tag"</span>:<span class="s">"file"</span>,<span class="p">"path"</span>:<span class="s">"lib/sql.ml"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"anchor"</span>:<span class="s">"212"</span>,<span class="p">"head"</span>:<span class="s">"a61f0c9"</span>,<span class="p">"quote"</span>:<span class="s">"let cols ="</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"wheel.interjected"</span>,<span class="p">"payload"</span>:{<span class="p">"goal"</span>:<span class="s">"g9"</span>,<span class="p">"interjection"</span>:<span class="s">"i7"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,
+ <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Anna"</span>},<span class="p">"text"</span>:<span class="s">"Name this union_columns"</span>,<span class="p">"source"</span>:{<span class="p">"tag"</span>:<span class="s">"comment"</span>,<span class="p">"comment"</span>:<span class="s">"c90"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"decision.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q14"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"question"</span>:<span class="s">"Push fix-cte to GitHub?"</span>,
+ <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Not now"</span>],<span class="p">"elsewhere"</span>:null,<span class="p">"addressee"</span>:<span class="s">"gleb"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q14"</span>,<span class="p">"choice"</span>:<span class="s">"Allow"</span>}}</pre></figure>
+<figure class="code git"><figcaption><span class="tag wire">git</span><code>what GitHub gets</code></figcaption><pre>git push origin 77c1e40:refs/heads/fix-cte 5d0e9b2:refs/heads/fix-cte/gleb-claude …
+git push origin refs/notes/teaide-trace</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen phone"><b class="who">Anna · phone</b>Diff card per file; she long-presses line 212 and comments. Then "Waiting for Gleb" under the push question: the same object, no buttons for her.</div>
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>The decision card with Allow / Not now. After Allow, the push line names who allowed it. No receipt line.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 12–16</span><h3>Gleb's Claude runs out of credit; it continues on Anna's model</h3><span class="mods"><code>Payer</code><code>Decision</code><code>Link</code><code>Servers.Meter</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"agent.faulted"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"fault"</span>:{<span class="p">"tag"</span>:<span class="s">"model_unreachable"</span>,
+ <span class="p">"fault"</span>:{<span class="p">"tag"</span>:<span class="s">"api_refused"</span>,<span class="p">"code"</span>:<span class="s">"insufficient_quota"</span>,<span class="p">"message"</span>:<span class="s">"Your credit balance is too low"</span>}}}}
+{<span class="p">"kind"</span>:<span class="s">"decision.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q15"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"question"</span>:<span class="s">"Continue this chat on your Claude?"</span>,
+ <span class="p">"options"</span>:[<span class="s">"Continue on mine"</span>,<span class="s">"Not now"</span>],<span class="p">"addressee"</span>:<span class="s">"anna"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q15"</span>,<span class="p">"choice"</span>:<span class="s">"Continue on mine"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"decision.asked"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q16"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"question"</span>:<span class="s">"Let Anna's Claude continue this chat?"</span>,
+ <span class="p">"options"</span>:[<span class="s">"Allow"</span>,<span class="s">"Cancel"</span>],<span class="p">"addressee"</span>:<span class="s">"gleb"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"decision.answered"</span>,<span class="p">"payload"</span>:{<span class="p">"decision"</span>:<span class="s">"q16"</span>,<span class="p">"choice"</span>:<span class="s">"Allow"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"payer.switched"</span>,<span class="p">"payload"</span>:{<span class="p">"chat"</span>:{<span class="p">"tag"</span>:<span class="s">"goal"</span>,<span class="p">"value"</span>:<span class="s">"g71"</span>},<span class="p">"payer"</span>:{<span class="p">"tag"</span>:<span class="s">"member"</span>,<span class="p">"value"</span>:<span class="s">"anna"</span>}}}</pre></figure>
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>Anna&#x27;s journal: her core makes the call and keeps the spend</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"model.spent"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"payer"</span>:<span class="s">"anna"</span>,<span class="p">"tokens"</span>:<span class="n">18240</span>,<span class="p">"micro_usd"</span>:<span class="n">91200</span>,
+ <span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>}}</pre></figure>
+<figure class="code wire"><figcaption><span class="tag wire">wire</span><code>on the wire</code></figcaption><pre>Gleb's core, agents.ml asked → Payer meter → Link Model_calls stream:
+  {system, history, tools} of a5's turn 5 ──▶ Anna's core ──▶ api.anthropic.com (Anna's key)
+  ◀── reply streamed back; tools and edits still run in Gleb's worktree</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>"Gleb's Claude is out of credit. It stopped after its last step; nothing is lost." Two ways on. After both yeses the model row reads "Claude · Anna's account · tools run on Gleb's computer".</div>
+      <div class="screen phone"><b class="who">Anna · phone</b>"▲ Needs you · Gleb asks · Continue this chat on your Claude?" with what her account pays and what her Claude will see.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 17</span><h3>Gleb closes his laptop mid-turn: the stale lane's work becomes a proposal</h3><span class="mods"><code>Authority</code><code>Claim</code><code>Proposal</code><code>Plan</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events, now ordered by Anna&#x27;s core</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"authority.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"device"</span>:<span class="s">"d_anna_mac"</span>,<span class="p">"term"</span>:<span class="n">2</span>,<span class="p">"until"</span>:<span class="n">1797086190.0</span>}}
+{<span class="p">"kind"</span>:<span class="s">"claim.taken"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_ac"</span>,<span class="p">"version"</span>:<span class="n">3</span>,<span class="p">"until"</span>:<span class="n">1797086400.0</span>,
+ <span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>},<span class="p">"at"</span>:{<span class="p">"term"</span>:<span class="n">2</span>,<span class="p">"rseq"</span>:<span class="n">1</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"head.advanced"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"expected"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},
+ <span class="p">"head"</span>:{<span class="p">"commit"</span>:<span class="s">"0b9e3f2"</span>,<span class="p">"version"</span>:<span class="n">16</span>},<span class="p">"checkpoint"</span>:<span class="s">"e5a1c08"</span>,<span class="p">"tested"</span>:{<span class="p">"tag"</span>:<span class="s">"green"</span>,<span class="p">"seconds"</span>:<span class="n">40.9</span>}}}</pre></figure>
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>an hour later: Gleb&#x27;s lid opens, his lane presents union_all@2</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"proposal.offered"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp3"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"source"</span>:{<span class="p">"tag"</span>:<span class="s">"away"</span>,<span class="p">"value"</span>:<span class="s">"l_gc"</span>},
+ <span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"77c1e40"</span>,<span class="p">"version"</span>:<span class="n">15</span>},<span class="p">"tip"</span>:<span class="s">"d3f71aa"</span>,<span class="p">"by"</span>:<span class="s">"gleb"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"proposal.checked"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp3"</span>,<span class="p">"checked"</span>:{<span class="p">"tag"</span>:<span class="s">"overlaps"</span>,
+ <span class="p">"value"</span>:[{<span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>}}]}}}
+{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t5"</span>,<span class="p">"title"</span>:<span class="s">"Merge Gleb's union_all into head 16"</span>,
+ <span class="p">"mode"</span>:{<span class="p">"tag"</span>:<span class="s">"split"</span>},<span class="p">"by"</span>:{<span class="p">"tag"</span>:<span class="s">"person"</span>,<span class="p">"value"</span>:<span class="s">"anna"</span>}}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen anna"><b class="who">Anna · laptop and phone</b>"Gleb closed his laptop. The room goes on from your copy at head 15." Nothing stops: her core took the authority at term 2 after the lease ran out.</div>
+      <div class="screen gleb"><b class="who">Gleb · 1440, on wake</b>His lane was Away; its unfinished checkpoint could not land (<code>Stale { presented = 2; live = 3 }</code>), so it was offered as a proposal: "Your union_all overlaps Codex's. Ask the agent to merge · Open both".</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 18</span><h3>Next time, chip in: a pool, a turn by rule, and a relay by fatigue</h3><span class="mods"><code>Pool</code><code>Percent</code><code>Payer</code><code>Checkpoint</code><code>Agents</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"pool.lent"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lender"</span>:<span class="s">"gleb"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>,<span class="p">"cap"</span>:<span class="n">400000</span>}}
+{<span class="p">"kind"</span>:<span class="s">"pool.lent"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lender"</span>:<span class="s">"anna"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>,<span class="p">"cap"</span>:<span class="n">300000</span>}}
+{<span class="p">"kind"</span>:<span class="s">"pool.turned"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"lender"</span>:<span class="s">"anna"</span>,<span class="p">"rule"</span>:{<span class="p">"tag"</span>:<span class="s">"take_turns"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"agent.tired"</span>,<span class="p">"payload"</span>:{<span class="p">"agent"</span>:<span class="s">"a5"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"fatigue"</span>:<span class="n">82</span>,<span class="p">"at"</span>:<span class="n">80</span>}}
+{<span class="p">"kind"</span>:<span class="s">"checkpoint.cut"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"commit"</span>:<span class="s">"f81c2d4"</span>,<span class="p">"parent"</span>:<span class="s">"d3f71aa"</span>,
+ <span class="p">"cut"</span>:{<span class="p">"tag"</span>:<span class="s">"relayed"</span>,<span class="p">"to"</span>:<span class="s">"b2"</span>},<span class="p">"claims"</span>:[…]}}
+{<span class="p">"kind"</span>:<span class="s">"relay.handed_over"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t3"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"from"</span>:<span class="s">"a5"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"checkpoint"</span>:<span class="s">"f81c2d4"</span>,
+ <span class="p">"note"</span>:<span class="s">"Done: union_all, tests for CTE+UNION. Left: the INTERSECT case in infer_schema; see test/cte.t:40."</span>}}
+{<span class="p">"kind"</span>:<span class="s">"claim.handed"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"from"</span>:<span class="s">"l_gc"</span>,<span class="p">"lane"</span>:<span class="s">"l_gc"</span>,<span class="p">"version"</span>:<span class="n">4</span>,
+ <span class="p">"place"</span>:{<span class="p">"tag"</span>:<span class="s">"named"</span>,<span class="p">"path"</span>:<span class="s">"lib/syntax.ml"</span>,<span class="p">"name"</span>:<span class="s">"union_all"</span>}}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Share › Pool: "Take turns across sqlgg's chats · Gleb 400k/day · Anna 300k/day". At 82 % of his cap: "Claude is tired (82 % of your cap). Codex (Anna's) goes on from checkpoint f81c2d4. Keep going · Stop here".</div>
+      <div class="screen anna"><b class="who">Anna · laptop</b>Codex picks up task t3 in the same lane, with the handover note at the top of its brief. The claims stay on the lane and move to Codex at version 4, so nothing Claude's ended session might still send can land.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 19</span><h3>Fork this chat; and two attempts at one task, then Compare</h3><span class="mods"><code>Fork</code><code>Plan</code><code>Proposal</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"chat.forked"</span>,<span class="p">"payload"</span>:{<span class="p">"chat"</span>:<span class="s">"01JF7Q…"</span>,<span class="p">"source"</span>:<span class="s">"01JF2M…"</span>,<span class="p">"through"</span>:<span class="s">"01JF6Z…"</span>,<span class="p">"replies"</span>:<span class="n">9</span>,
+ <span class="p">"lane"</span>:<span class="s">"l_af1"</span>,<span class="p">"visibility"</span>:{<span class="p">"tag"</span>:<span class="s">"private"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"proposal.offered"</span>,<span class="p">"payload"</span>:{<span class="p">"proposal"</span>:<span class="s">"rp4"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"source"</span>:{<span class="p">"tag"</span>:<span class="s">"forked"</span>,<span class="p">"value"</span>:<span class="s">"01JF7Q…"</span>},
+ <span class="p">"base"</span>:{<span class="p">"commit"</span>:<span class="s">"0b9e3f2"</span>,<span class="p">"version"</span>:<span class="n">16</span>},<span class="p">"tip"</span>:<span class="s">"aa02e7c"</span>,<span class="p">"by"</span>:<span class="s">"anna"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"plan.written"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"title"</span>:<span class="s">"Speed up infer_schema on wide CTEs"</span>,
+ <span class="p">"mode"</span>:{<span class="p">"tag"</span>:<span class="s">"attempts"</span>,<span class="p">"value"</span>:[{<span class="p">"agent"</span>:<span class="s">"a7"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"model"</span>:<span class="s">"claude-opus-5-5"</span>},
+                                   {<span class="p">"agent"</span>:<span class="s">"b4"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>}]},<span class="p">"by"</span>:{<span class="p">"tag"</span>:<span class="s">"person"</span>,<span class="p">"value"</span>:<span class="s">"gleb"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"attempts.started"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"attempts"</span>:[…]}}
+{<span class="p">"kind"</span>:<span class="s">"attempt.finished"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"lane"</span>:<span class="s">"l_a7"</span>,<span class="p">"tests"</span>:{<span class="p">"passed"</span>:<span class="n">214</span>,<span class="p">"failed"</span>:<span class="n">0</span>},<span class="p">"added"</span>:<span class="n">88</span>,<span class="p">"removed"</span>:<span class="n">31</span>,
+ <span class="p">"tokens"</span>:<span class="n">142000</span>,<span class="p">"micro_usd"</span>:<span class="n">710000</span>,<span class="p">"payer"</span>:<span class="s">"gleb"</span>,<span class="p">"seconds"</span>:<span class="n">512.0</span>,<span class="p">"summary"</span>:<span class="s">"Memoised column lookups"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"attempt.finished"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"lane"</span>:<span class="s">"l_b4"</span>,<span class="p">"tests"</span>:{<span class="p">"passed"</span>:<span class="n">213</span>,<span class="p">"failed"</span>:<span class="n">1</span>},<span class="p">"added"</span>:<span class="n">40</span>,<span class="p">"removed"</span>:<span class="n">22</span>,
+ <span class="p">"tokens"</span>:<span class="n">96000</span>,<span class="p">"micro_usd"</span>:<span class="n">288000</span>,<span class="p">"payer"</span>:<span class="s">"anna"</span>,<span class="p">"seconds"</span>:<span class="n">388.0</span>,<span class="p">"summary"</span>:<span class="s">"One pass instead of two"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"attempts.settled"</span>,<span class="p">"payload"</span>:{<span class="p">"task"</span>:<span class="s">"t6"</span>,<span class="p">"outcome"</span>:{<span class="p">"tag"</span>:<span class="s">"combine"</span>,<span class="p">"by"</span>:<span class="s">"a7"</span>},<span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"gleb"</span>,<span class="p">"name"</span>:<span class="s">"Gleb"</span>}}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen anna"><b class="who">Anna · laptop</b>Fork at message 14: a private chat on <code>fix-cte/anna-fork-1</code> whose Codex remembers exactly the first 9 replies. "Bring it back" → proposal rp4, clean.</div>
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>Compare: two columns, tests, +/−, tokens, cost and payer, time, summary. Until both were done, neither lane could read the other (no handle on the sibling's worktree; chips hidden). He picks Combine; Claude merges both; it returns as a proposal.</div>
+    </div>
+  </div>
+
+  <div class="step">
+    <div class="head"><span class="num">Step 20</span><h3>Shared widget, shared tool, and a screen the agents may look at</h3><span class="mods"><code>Shared_widget</code><code>Shared_tool</code><code>Screen</code><code>Decision</code></span></div>
+<div class="codes">
+<figure class="code journal"><figcaption><span class="tag jr">journal</span><code>the room&#x27;s events</code></figcaption><pre>{<span class="p">"kind"</span>:<span class="s">"widget.shared"</span>,<span class="p">"payload"</span>:{<span class="p">"widget"</span>:<span class="s">"w12"</span>,<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"right"</span>:{<span class="p">"tag"</span>:<span class="s">"use"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"tool.shared"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"server"</span>:<span class="s">"github"</span>,<span class="p">"owner"</span>:<span class="s">"anna"</span>,<span class="p">"right"</span>:{<span class="p">"tag"</span>:<span class="s">"use"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"screen.started"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"owner"</span>:<span class="s">"gleb"</span>,<span class="p">"window"</span>:<span class="s">"Firefox · sqlgg playground"</span>}}
+{<span class="p">"kind"</span>:<span class="s">"screen.access_asked"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"ask"</span>:<span class="s">"q21"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>,
+ <span class="p">"by"</span>:{<span class="p">"person"</span>:<span class="s">"anna"</span>,<span class="p">"name"</span>:<span class="s">"Anna"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"screen.access_granted"</span>,<span class="p">"payload"</span>:{<span class="p">"ask"</span>:<span class="s">"q21"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"grant"</span>:{<span class="p">"tag"</span>:<span class="s">"while_showing"</span>}}}
+{<span class="p">"kind"</span>:<span class="s">"screen.frame_read"</span>,<span class="p">"payload"</span>:{<span class="p">"room"</span>:<span class="s">"r_fixcte"</span>,<span class="p">"agent"</span>:<span class="s">"b2"</span>,<span class="p">"model"</span>:<span class="s">"gpt-5.5-codex"</span>,<span class="p">"bytes"</span>:<span class="n">148211</span>,
+ <span class="p">"masked"</span>:[<span class="s">"notification area"</span>]}}</pre></figure>
+</div>
+    <div class="screens">
+      <div class="screen anna"><b class="who">Anna · laptop</b>Gleb's Tests widget: "Run again" runs on Gleb's computer. Her <code>github</code> server shows in Claude's tools as "github (Anna's)"; when Claude opens a PR through it, the card is addressed to her.</div>
+      <div class="screen gleb"><b class="who">Gleb · 1440</b>He shares one window. Anna asks Codex "what does the error on Gleb's screen say?"; Gleb gets: "Let Codex (Anna's, OpenAI gpt-5.5-codex) read your shared window? This time · While I'm showing · No".</div>
+    </div>
+  </div>
+</div></section>
+
+<!-- ============================================================ 5 -->
+<section id="beauty"><div class="wrap">
+  <h2><span class="n">5</span>Beauty rules</h2>
+  <p class="intro">Five rules keep this small, and each has a place in the code that holds it.</p>
+  <div class="rules">
+    <div class="rule"><h3>Everything is a journal event, folded into views</h3><div><p>Room, Plan, Claim book, Decisions, Pool, Payer, Audience views: each is <code>of_events</code>, a left fold like <code>Wheel.of_events</code>. A command reads the fold and answers with the event to append or a refusal. Replication is "send the events"; a new core, a phone or a replay test builds the same views from the same lines. Breakouts and merged rooms are folds over interleaved event lists.</p></div></div>
+    <div class="rule"><h3>Every right is a teagent handle</h3><div><p>R-T163 (done). A lane's OS holds a write handle only on a served root that refuses unclaimed definitions; an attempt holds no handle on its siblings; a breakout's handles are derived from the parent's and can only narrow (<code>Handle.derived</code>, <code>narrowed</code>); a shared tool is a <code>Server</code> handle with <code>Call</code> or without; a screen is added mid-turn as a capability (R-T189) and removed when the share ends. Nothing checks a bool.</p></div></div>
+    <div class="rule"><h3>Every decision is one addressed object</h3><div><p>Push, payer consent, a changing call on a shared tool, screen access, a tired agent: all are <code>Decision.t</code> with an addressee. Every device renders the same object; the addressee gets buttons, others see "Waiting for Gleb". A push carries an id, never a copy, so a banner can never disagree with the card.</p></div></div>
+    <div class="rule"><h3>Every byte that leaves a device is consented</h3><div><p>Link streams need a <code>grant</code> from the peer's role. Invites pass the secrets check first. Snapshots skip ignored files and <code>.env*</code> and stop on a secret. Model calls go only to the payer the owner allowed, and screen frames only to the models named in the sharer's yes, masked at the sharer's core. GitHub gets only what a person publishes.</p></div></div>
+    <div class="rule"><h3>No new transport for the browser</h3><div><p>Browsers and phones talk to their own core over the WebSocket they use today (<code>/collab/*</code> and the feed); screen tiles are frames on that socket. Cores talk to cores over the Link. A screen is just another MCP resource, a shared tool just another hosted integration, so agents have no special path for either.</p></div></div>
+  </div>
+
+  <h3 class="st" style="margin-top:32px">The ugly traps, and how the design avoids them</h3>
+  <div class="tablewrap"><table class="gaps">
+    <thead><tr><th>Trap</th><th>How it bites</th><th>What prevents it</th></tr></thead>
+    <tbody>
+      <tr><td>The shared document and the disk drift apart</td><td>A formatter, a <code>git checkout</code> or an agent writes disk behind an open Y.Doc; edits are lost or doubled.</td><td>While a file is open, its Y.Doc is the truth: agent writes through the lane's served root become Yjs updates with the turn as origin (yrs, MIT, linked into the core), and the core writes disk from the doc. One reconciler turns outside disk changes into Yjs ops. Checkpoints read the doc, not the disk.</td></tr>
+      <tr><td>Split brain</td><td>Gleb's laptop wakes and lands work after Anna's core took over.</td><td>One Authority with a term; claims with versions; the head moves only by CAS (<code>update-ref new old</code>). A stale checkpoint cannot land; it becomes a <code>Proposal</code> with <code>source = Away</code>.</td></tr>
+      <tr><td>Agents contradicting each other</td><td>Two agents rewrite one function in different directions; most 2026 agent merge failures.</td><td>Claims per definition; rebases at every head move, so no lane works on a stale base; notes in the thread that every agent reads (R-T165 channels deliver them mid-turn).</td></tr>
+      <tr><td>Secrets in snapshots</td><td>A <code>.env</code> or a pasted token rides into the room store and on to every member.</td><td><code>Room_store.snapshot</code> respects <code>.gitignore</code>, never takes <code>.env*</code>, runs the existing redaction scan and answers <code>Secret_found</code>; GitHub never sees snapshots.</td></tr>
+      <tr><td>A phone cannot hold a model call open</td><td>iOS suspends the page; a call dies mid-stream.</td><td>The phone never makes a model call. It answers decisions; calls run on the payer's core, and the phone's push carries a decision id.</td></tr>
+      <tr><td>Hidden refs grow without bound</td><td>Thousands of snapshot refs slow every clone.</td><td>Snapshots are garbage-collected once their turn is checkpointed; checkpoints stay; GitHub gets only branches at publish and landing.</td></tr>
+      <tr><td>An addressed message leaks into a model</td><td>The UI hides it, but the agent's history includes it.</td><td>The filter is in <code>Chat.Recall.kept ~reader</code>, the one place history is assembled for the model.</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<!-- ============================================================ 6 -->
+<section id="build"><div class="wrap">
+  <h2><span class="n">6</span>Build order</h2>
+  <p class="intro">Each milestone ships alone and is tested with replay (no live model). Property tests are qcheck, in <code>test/pbt/rooms/</code> unless noted. One e2e per milestone, run in a scratch clone.</p>
+
+  <div class="ms">
+    <div class="mcard"><div><h3><span class="n">M1</span>Share and phone pairing in the new UI</h3><p class="why">The core has all of it; the new Home has no entry point.</p></div>
+      <dl>
+        <dt>Files</dt><dd><code>shell/src/HomeScreen.elm</code> (Share beside the avatars), new <code>shell/src/Share.elm</code> (People · Your phone) composed from <code>shell/src/Ui/*</code>, reusing <code>Devices.elm</code>'s fold; <code>core/team/invite.ml</code> (scope); a board-approved sheet first (CLAUDE.md, design first).</dd>
+        <dt>Protocol</dt><dd><code>person.invite</code> gains <code>scope : room_scope option</code>; <code>invite.issued</code> echoes it.</dd>
+        <dt>Properties</dt><dd><ul><li>an invite scoped to one chat never admits a socket to another chat's events;</li><li>invite JSON round-trips with and without scope;</li><li>existing <code>pbt_devices</code>: a code pairs once, revoked never admits.</li></ul></dd>
+        <dt>e2e</dt><dd><code>share-phone.mjs</code>: pair at 1440 and 390 via the link, test notification, revoke closes the phone's sockets.</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M2</span>A room on one core</h3><p class="why">Guests in a chat, roles, attribution, addressed decisions, subset messages and breakouts.</p></div>
+      <dl>
+        <dt>Files</dt><dd>new <code>core/rooms/{room,audience,decision}.ml(i)</code>; <code>core/collab/relay.ml</code> (door asks <code>Room.seat</code>); <code>core/chat/recall.ml</code> (<code>~reader</code>); <code>core/agents/agents.ml</code> (decisions with addressee); <code>shell/src/</code> people bar, decision card, "Waiting for …".</dd>
+        <dt>Protocol</dt><dd><code>room.opened</code>, <code>room.joined</code>, <code>room.widened</code>, <code>room.breakout_started</code>, <code>room.merged</code>, <code>message.addressed</code>; <code>decision.asked.addressee</code>; ids <code>room</code>.</dd>
+        <dt>Properties</dt><dd><ul><li>only the addressee's answer folds into <code>Answered</code>; any other is refused;</li><li><code>Audience.view</code>: a reader outside the subset never sees the message, and <code>Recall.kept ~reader</code> never contains it;</li><li>breakout handles ⊆ parent handles for every member (via <code>Handle.derived</code>);</li><li>merging rooms: the fold of the interleaving equals the fold of each, joined.</li></ul></dd>
+        <dt>e2e</dt><dd><code>room-guest.mjs</code>: Anna joins at 390, her message queues on Claude's wheel, Gleb lets it in, a push decision addressed to Gleb shows "Waiting for Gleb" to Anna.</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M3</span>Lanes, claims, checkpoints and the integrator on one core</h3><p class="why">Two agents of one person in parallel: the whole code-sync core without a network. Plus Fork this chat.</p></div>
+      <dl>
+        <dt>Files</dt><dd>new <code>core/rooms/{plan,lane,definition,claim,authority,room_store,checkpoint,merge,integrator,proposal,fork}.ml(i)</code>; <code>core/agents/agents.ml</code> (a lane is a goal worktree; turn end cuts a checkpoint; the lane's root is a served root checking claims); <code>core/worktree/worktree.ml</code> (branch <code>fix-cte/&lt;owner&gt;-&lt;agent&gt;</code>); <code>bin/</code> <code>teaide merge-driver</code>; <code>shell/src/Changes.elm</code> lane chips and hunk labels.</dd>
+        <dt>Protocol</dt><dd><code>plan.*</code>, <code>lane.opened</code>, <code>lane.rebased</code>, <code>claim.taken</code>, <code>claim.handed</code>, <code>checkpoint.cut</code>, <code>head.advanced</code>, <code>head.held</code>, <code>room.noted</code>, <code>chat.forked</code>, <code>proposal.offered</code>, <code>proposal.checked</code>, <code>authority.taken</code>; ids <code>lane</code>, <code>task</code>.</dd>
+        <dt>Properties</dt><dd><ul><li><code>Definition.joined (split l s) = s</code> for generated OCaml and Elm files;</li><li><code>Merge.three_way</code>: edits to disjoint definitions always merge, keep both, and the result is the same with ours and theirs swapped;</li><li>in any interleaving of take and hand events, no place has two holders;</li><li>a checkpoint presenting a stale version is always refused; head versions strictly increase;</li><li>trailers: <code>of_message (message t) = t</code>;</li><li>a fork's model log equals the source's log cut at <code>replies</code>.</li></ul></dd>
+        <dt>e2e</dt><dd><code>lanes.mjs</code> (replay): two agents, two checkpoints, head moves on green, the other lane rebases, a claim wait and a note, Changes chips; fork, bring back, proposal clean.</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M4</span>A second core over LAN or Tailscale</h3><p class="why">Anna's own core, her own agent; the room store and journal replicated; the authority moves on lid close.</p></div>
+      <dl>
+        <dt>Files</dt><dd>new <code>core/rooms/link.ml(i)</code>; <code>core/rooms/authority.ml</code> (expiry, term + 1); <code>core/rooms/room_store.ml</code> (<code>wanted</code>, packs over the Objects stream); <code>core/devices/pairing.ml</code> (core-to-core pairing); <code>core/collab/room.ml</code> (bridge a document to a peer core); yrs (MIT) through <code>yffi</code> for agent edits into open documents.</dd>
+        <dt>Protocol</dt><dd><code>room_at</code> on room events; <code>link.opened</code>, <code>link.closed</code>; <code>proposal.source = away</code>.</dd>
+        <dt>Properties</dt><dd><ul><li>two cores that receive the same room events in any order fold to the same Room, Plan and Claim views;</li><li>no two authority holders share a term; an entry with a stale term is refused;</li><li>objects received = objects sent, for random packs;</li><li>a Watch peer is never granted <code>Objects</code>.</li></ul></dd>
+        <dt>e2e</dt><dd><code>two-cores.mjs</code>: two cores on scratch clones over loopback, Anna's checkpoint lands on Gleb's head; kill Gleb's core, Anna's takes term 2; restart Gleb's, his lane becomes a proposal.</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M5</span>Payer, pool, relay by fatigue, attempts</h3><p class="why">Who pays, said on every turn; Compare needs cost, so attempts land here.</p></div>
+      <dl>
+        <dt>Files</dt><dd>new <code>core/rooms/{percent,payer,pool}.ml(i)</code>; <code>core/agents/agents.ml</code> (<code>meter</code> from <code>Payer.metered</code>, relay check in <code>asked</code>, donations per R-T167); <code>core/servers/servers.ml</code> (a meter over the Link); <code>core/rooms/plan.ml</code> (Attempts, Compare); shell model row "Claude · Anna's account", pool tab, Compare.</dd>
+        <dt>Protocol</dt><dd><code>payer.switched</code>, <code>model.spent</code>, <code>pool.lent</code>, <code>pool.turned</code>, <code>agent.tired</code>, <code>relay.handed_over</code>, <code>relay.answered</code>, <code>attempts.started</code>, <code>attempt.finished</code>, <code>attempts.settled</code>.</dd>
+        <dt>Properties</dt><dd><ul><li>every turn is charged to exactly one payer, on that payer's core;</li><li>a lender's day never passes its cap; <code>Take_turns</code> counts differ by at most one;</li><li>a personal plan is never lendable;</li><li><code>Percent.of_int</code> accepts exactly 0..100; fatigue is monotone in spend;</li><li>a relay moves the claim and the next agent starts from the relayed checkpoint;</li><li>an attempt lane holds no handle on a sibling until the task is compared.</li></ul></dd>
+        <dt>e2e</dt><dd><code>payer.mjs</code> (replay): out of credit, both yeses, the spend line appears on Anna's core; a relay at 80 %; Compare for two attempts.</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M6</span>Shared widgets, shared tools, screen</h3><p class="why">See, Use, Copy; MCP servers and a window, routed through the sharer's core.</p></div>
+      <dl>
+        <dt>Files</dt><dd>new <code>core/rooms/{shared_widget,shared_tool,screen}.ml(i)</code>; <code>core/integration/hub.ml</code> (host a peer's server as "<code>&lt;server&gt; (&lt;owner&gt;'s)</code>"); <code>core/widgets/</code> host; <code>core/agents/agents.ml</code> (frames as <code>Llm.Image</code>, capability granted mid-turn); shell widget tray, live tile.</dd>
+        <dt>Protocol</dt><dd><code>widget.shared</code>, <code>tool.shared</code>, <code>screen.started</code>, <code>screen.access_asked</code>, <code>screen.access_granted</code>, <code>screen.frame_read</code>.</dd>
+        <dt>Properties</dt><dd><ul><li>See never yields a call; Use runs only on the owner's core;</li><li>a changing shared-tool call always produces a decision addressed to the sharer;</li><li>no frame reaches a model the grant did not name; <code>This_time</code> allows exactly one read.</li></ul></dd>
+        <dt>e2e</dt><dd><code>shared-room.mjs</code>: Anna runs Gleb's Tests widget; Claude calls <code>github (Anna's)</code>; Codex reads Gleb's window after "While I'm showing".</dd>
+      </dl></div>
+
+    <div class="mcard"><div><h3><span class="n">M7</span>iroh and the cloud node</h3><p class="why">Across the internet without Tailscale; the room continues with every lid closed.</p></div>
+      <dl>
+        <dt>Files</dt><dd><code>packaging/</code> iroh 1.x sidecar (Rust, MIT/Apache-2.0) over a Unix socket; <code>core/rooms/link.ml</code> (<code>Iroh</code> path); <code>teaide node</code> as a headless core holding the authority; <code>Room_store</code> on ocaml-git (ISC) where no git binary is installed.</dd>
+        <dt>Protocol</dt><dd>node key on <code>device.paired</code>; <code>link.path = iroh</code>.</dd>
+        <dt>Properties</dt><dd><ul><li>link frames round-trip through the sidecar protocol;</li><li>git-plumbing and ocaml-git stores agree on every object id.</li></ul></dd>
+        <dt>e2e</dt><dd><code>cloud-continues.mjs</code>: both laptop cores stop, the node holds term 3, Anna's phone answers a decision through it.</dd>
+      </dl></div>
+  </div>
+
+  <div class="grid2" style="margin-top:32px">
+    <div>
+      <h3 class="st">External requests</h3>
+      <p style="color:var(--sec);margin-top:8px">From <code>docs/requests.md</code>, checked today:</p>
+      <ul class="plain">
+        <li><b>R-T13</b> fork a session: <b>done</b> (teagent <code>2a6e182</code>); TeaIDE has no "fork an agent" yet, M3 adds it.</li>
+        <li><b>R-T14</b> resume a session: <b>done</b> (<code>2a6e182</code>); used for a rebased lane and a relay.</li>
+        <li><b>R-T163</b> handles with rights: <b>done</b> (<code>e699c5e</code>, <code>77f1149</code>).</li>
+        <li><b>R-T165</b> typed channels: <b>done</b> (<code>77f1149</code>); room notes reach a running agent on <code>steer</code>.</li>
+        <li><b>R-T167</b> quotas donated per request: <b>done</b>; TeaIDE's turns do not donate yet (M5).</li>
+        <li><b>R-T189</b> a capability granted to a running session: the maintainer says done; <code>docs/requests.md</code> in this tree has no Status line and the vendored teagent has no <code>Os.granting_apis</code>. Re-vendor and mark it before M6.</li>
+        <li><b>New, R-T191</b> (to file through the maintainer): keep the successful writes of a failed program as staged edits, or land edits per call. Today "a program that fails writes nothing it changed", so a lane loses good work at a failed step and its checkpoints come in bigger, later chunks. Blocks nothing; M3 lives with it.</li>
+      </ul>
+    </div>
+    <div>
+      <h3 class="st">Irmin, ocaml-git, and the plain choice</h3>
+      <div class="note warn" style="margin-top:12px"><b>Irmin</b> (ISC): the latest release is <b>3.11.0, 2025-06-19</b> on GitHub (opam: 23 Jun 2025), nearly 18 months ago. The Eio-based 4.x lives on branches and has not been released. The repository is not dead: maintenance commits on 2026-11-16/18 (a qcheck 0.90 build fix), and irmin-pack fix PRs opened 2026-12-09/11. That is maintenance mode, not momentum. Checked on GitHub's API and opam on 2026-12-12.</div>
+      <div class="note ok"><b>ocaml-git</b> (<code>mirage/ocaml-git</code>, the <code>git</code> opam package): <b>3.19.0, 2026-11-09</b>, licence <b>ISC</b> per GitHub's API (the code-sync research note says MIT; it is ISC, also permissive). The opam repository of the <code>test54</code> switch still lists 3.18.0.</div>
+      <p style="color:var(--sec);margin-top:12px"><b>Decision proposed:</b> do not build on Irmin. <code>Room_store</code> is our own small store on <b>git plumbing</b> through the person's own git (<code>hash-object</code>, <code>commit-tree</code>, <code>update-ref</code> with the old value, <code>merge-tree --write-tree</code>, <code>notes</code>, packs), exactly as <code>Worktree</code> already shells out. git runs as the person's program; we never link or ship it. Where no git is installed (the cloud node, M7), the same interface sits on ocaml-git. The interface hides which.</p>
+      <h3 class="st" style="margin-top:20px">Licences: no copyleft</h3>
+      <ul class="plain">
+        <li>Yjs, yrs: MIT · iroh: MIT/Apache-2.0 · ocaml-git, Irmin: ISC · teagent: BSD-3-Clause.</li>
+        <li>Merge and definition splitting are ours. Mergiraf (GPL-3.0) from the research is <b>not</b> used, linked or required.</li>
+      </ul>
+    </div>
+  </div>
+</div></section>
+
+<footer><div class="wrap">Sources: <code>docs/design/mockups/People.dc.html</code> (board L, draft), <code>docs/research/2026-12-12-collaboration.md</code>, <code>docs/research/2026-12-12-code-sync.md</code>, <code>docs/collaboration.md</code>, <code>docs/network.md</code>, <code>docs/requests.md</code>, and the code cited at each station. Green-edged blocks are copied from the repository; blue-edged blocks are proposed.</div></footer>
+</body>
+</html>
