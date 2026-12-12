@@ -2500,6 +2500,113 @@ chatMoverDecoder =
                         Decode.fail ("unknown chat_mover " ++ tag)
             )
 
+type SubjectKind
+    = SubjectFileChanged
+    | SubjectFileRead
+    | SubjectChanges
+    | SubjectLink
+    | SubjectCommandRan
+
+subjectKindDecoder : Decode.Decoder SubjectKind
+subjectKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file.changed" ->
+                        Decode.succeed SubjectFileChanged
+
+                    "file.read" ->
+                        Decode.succeed SubjectFileRead
+
+                    "changes" ->
+                        Decode.succeed SubjectChanges
+
+                    "link" ->
+                        Decode.succeed SubjectLink
+
+                    "command.ran" ->
+                        Decode.succeed SubjectCommandRan
+
+                    _ ->
+                        Decode.fail ("unknown subject_kind " ++ tag)
+            )
+
+type ChatSubject
+    = FileChangedSubject { checkout : String, path : String, before : String, after : String, standing : ChangeStanding }
+    | FileReadSubject { checkout : String, path : String, line : Maybe Int }
+    | ChangesSubject { chat : SessionRef }
+    | LinkSubject { url : String }
+    | CommandRanSubject { command : String, outcome : RanOutcome }
+
+chatSubjectDecoder : Decode.Decoder ChatSubject
+chatSubjectDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file.changed" ->
+                        Decode.map5
+                            (\checkout path before after standing -> FileChangedSubject { checkout = checkout, path = path, before = before, after = after, standing = standing })
+                            (Decode.field "checkout" Decode.string)
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "before" Decode.string)
+                            (Decode.field "after" Decode.string)
+                            (Decode.field "standing" changeStandingDecoder)
+
+                    "file.read" ->
+                        Decode.map3
+                            (\checkout path line -> FileReadSubject { checkout = checkout, path = path, line = line })
+                            (Decode.field "checkout" Decode.string)
+                            (Decode.field "path" Decode.string)
+                            (Decode.oneOf [ Decode.field "line" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+
+                    "changes" ->
+                        Decode.map
+                            (\chat -> ChangesSubject { chat = chat })
+                            (Decode.field "chat" sessionRefDecoder)
+
+                    "link" ->
+                        Decode.map
+                            (\url -> LinkSubject { url = url })
+                            (Decode.field "url" Decode.string)
+
+                    "command.ran" ->
+                        Decode.map2
+                            (\command outcome -> CommandRanSubject { command = command, outcome = outcome })
+                            (Decode.field "command" Decode.string)
+                            (Decode.field "outcome" ranOutcomeDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown chat_subject " ++ tag)
+            )
+
+type ChatPlace
+    = AppearsInline
+    | AppearsBanner
+    | AppearsCover { seconds : Int }
+
+chatPlaceDecoder : Decode.Decoder ChatPlace
+chatPlaceDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "inline" ->
+                        Decode.succeed AppearsInline
+
+                    "banner" ->
+                        Decode.succeed AppearsBanner
+
+                    "cover" ->
+                        Decode.map
+                            (\seconds -> AppearsCover { seconds = seconds })
+                            (Decode.field "seconds" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown chat_place " ++ tag)
+            )
+
 type ChatHistory
     = FreshChat
     | SpokenChat
@@ -5953,6 +6060,44 @@ encodeChatDelivery value =
             Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
 
+encodeSubjectKind : SubjectKind -> Encode.Value
+encodeSubjectKind value =
+    case value of
+        SubjectFileChanged ->
+            Encode.object [ ( "tag", Encode.string "file.changed" ) ]
+
+        SubjectFileRead ->
+            Encode.object [ ( "tag", Encode.string "file.read" ) ]
+
+        SubjectChanges ->
+            Encode.object [ ( "tag", Encode.string "changes" ) ]
+
+        SubjectLink ->
+            Encode.object [ ( "tag", Encode.string "link" ) ]
+
+        SubjectCommandRan ->
+            Encode.object [ ( "tag", Encode.string "command.ran" ) ]
+
+
+encodeChatSubject : ChatSubject -> Encode.Value
+encodeChatSubject value =
+    case value of
+        FileChangedSubject fields ->
+            Encode.object [ ( "tag", Encode.string "file.changed" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "before", Encode.string fields.before ), ( "after", Encode.string fields.after ), ( "standing", (encodeChangeStanding fields.standing) ) ]
+
+        FileReadSubject fields ->
+            Encode.object [ ( "tag", Encode.string "file.read" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "line", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.line)) ) ]
+
+        ChangesSubject fields ->
+            Encode.object [ ( "tag", Encode.string "changes" ), ( "chat", (encodeSessionRef fields.chat) ) ]
+
+        LinkSubject fields ->
+            Encode.object [ ( "tag", Encode.string "link" ), ( "url", Encode.string fields.url ) ]
+
+        CommandRanSubject fields ->
+            Encode.object [ ( "tag", Encode.string "command.ran" ), ( "command", Encode.string fields.command ), ( "outcome", (encodeRanOutcome fields.outcome) ) ]
+
+
 encodeRunReply : RunReply -> Encode.Value
 encodeRunReply value =
     case value of
@@ -6026,6 +6171,16 @@ encodeDictationStep value =
 
         TakeCancel ->
             Encode.object [ ( "tag", Encode.string "cancel" ) ]
+
+
+encodeRanOutcome : RanOutcome -> Encode.Value
+encodeRanOutcome value =
+    case value of
+        RanDone fields ->
+            Encode.object [ ( "tag", Encode.string "done" ), ( "seconds", Encode.float fields.seconds ) ]
+
+        RanFailed fields ->
+            Encode.object [ ( "tag", Encode.string "failed" ), ( "code", Encode.int fields.code ) ]
 
 
 encodeLayoutFold : LayoutFold -> Encode.Value
@@ -6157,6 +6312,19 @@ encodeFileRuling value =
 
         FileDiscard ->
             Encode.object [ ( "tag", Encode.string "discard" ) ]
+
+
+encodeChangeStanding : ChangeStanding -> Encode.Value
+encodeChangeStanding value =
+    case value of
+        ChangeUndecided ->
+            Encode.object [ ( "tag", Encode.string "undecided" ) ]
+
+        ChangeAccepted ->
+            Encode.object [ ( "tag", Encode.string "accepted" ) ]
+
+        ChangeDiscarded ->
+            Encode.object [ ( "tag", Encode.string "discarded" ) ]
 
 
 encodeViewedMark : ViewedMark -> Encode.Value
@@ -6401,6 +6569,12 @@ type Body
     | ChatQueueFinished { number : Int, failure : Maybe String }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
+    | ChatAppeared { widget : WidgetId, place : ChatPlace }
+    | ChatVanished { widget : WidgetId }
+    | ChatAccessGranted { app : String, widget : WidgetId, title : String, rights : List String, opens : List SubjectKind }
+    | ChatAccessRemoved { app : String }
+    | ChatOpenerSet { subject : SubjectKind, widget : Maybe WidgetId }
+    | ChatHanded { widget : WidgetId, subject : ChatSubject }
     | WorktreeRetired { path : String, work : WorktreeWork }
     | RunAsked { ask : DecisionId, agent : AgentId, commands : List String, folder : String }
     | RunAnswered { ask : DecisionId, answer : RunReply }
@@ -6476,6 +6650,10 @@ type Command
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
     | ChatRelay { project : String, command : Decode.Value }
+    | ChatPresent { session : Maybe SessionRef }
+    | ChatAccessRemove { app : String }
+    | ChatOpener { subject : SubjectKind, widget : Maybe WidgetId }
+    | ChatOpen { widget : WidgetId, subject : ChatSubject }
     | DictationPrepare {}
     | DictationConfigure { baseUrl : String, model : String, key : Maybe String }
     | DictationAudio { take : String, step : DictationStep }
@@ -7210,6 +7388,37 @@ bodyDecoder kind =
                 (Decode.field "session" sessionRefDecoder)
                 (Decode.field "into" Decode.string)
                 (Decode.field "by" chatMoverDecoder)
+        "chat.appeared" ->
+            Decode.map2
+                (\widget place -> ChatAppeared { widget = widget, place = place })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "place" chatPlaceDecoder)
+        "chat.vanished" ->
+            Decode.map
+                (\widget -> ChatVanished { widget = widget })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+        "chat.access_granted" ->
+            Decode.map5
+                (\app widget title rights opens -> ChatAccessGranted { app = app, widget = widget, title = title, rights = rights, opens = opens })
+                (Decode.field "app" Decode.string)
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "title" Decode.string)
+                (Decode.field "rights" (Decode.list Decode.string))
+                (Decode.field "opens" (Decode.list subjectKindDecoder))
+        "chat.access_removed" ->
+            Decode.map
+                (\app -> ChatAccessRemoved { app = app })
+                (Decode.field "app" Decode.string)
+        "chat.opener_set" ->
+            Decode.map2
+                (\subject widget -> ChatOpenerSet { subject = subject, widget = widget })
+                (Decode.field "subject" subjectKindDecoder)
+                (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
+        "chat.handed" ->
+            Decode.map2
+                (\widget subject -> ChatHanded { widget = widget, subject = subject })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "subject" chatSubjectDecoder)
         "worktree.retired" ->
             Decode.map2
                 (\path work -> WorktreeRetired { path = path, work = work })
@@ -7746,6 +7955,26 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.relay" )
                 , ( "payload", Encode.object [ ( "project", Encode.string payload.project ), ( "command", payload.command ) ] )
+                ]
+        ChatPresent payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.present" )
+                , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                ]
+        ChatAccessRemove payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.access_remove" )
+                , ( "payload", Encode.object [ ( "app", Encode.string payload.app ) ] )
+                ]
+        ChatOpener payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.opener" )
+                , ( "payload", Encode.object [ ( "subject", (encodeSubjectKind payload.subject) ), ( "widget", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string (widgetIdToString present)) payload.widget)) ) ] )
+                ]
+        ChatOpen payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.open" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "subject", (encodeChatSubject payload.subject) ) ] )
                 ]
         DictationPrepare payload ->
             Encode.object

@@ -27,12 +27,13 @@ let needed : Protocol.command -> t = function
         (List.find_opt (fun source -> List.exists (fun prefix -> String.starts_with ~prefix source) [ "mcp:node/"; "mcp:terminal/" ]) sources)
   | Log_since _ | Display_attach _ | Display_acks _ | Surface_visibility _ | File_list _ | File_open _ | Editor_focused _ | Ref_focused _
   | Auto_view _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Widget_event _ | Widget_pointer _ | Device_pair _ | Device_revoke _ | Push_subscribe _
-  | Push_unsubscribe _ | Push_test _ | Github_connect _ | Integration_secret _ | Evidence_export _ | Model_settings _ | Model_configure _ | Chat_model _ | Dictation_configure _ ->
+  | Push_unsubscribe _ | Push_test _ | Github_connect _ | Integration_secret _ | Evidence_export _ | Model_settings _ | Model_configure _ | Chat_model _ | Dictation_configure _ | Chat_present _ ->
       View
   | Comment_on_file _ | Comment_on_widget _ | Comment_on_node _ | Comment_reply _ | Thread_resolve _ -> Comment
   | Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _ | Dictation_prepare | Dictation_audio _ -> Ask
   | Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _ | Chat_relay _ | Chat_action _ | File_save _ | Widget_create _ | Widget_create_from_bus _ | Goal_continue _ -> Start_goal
-  | Decision_answer _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ -> Steer
+  | Decision_answer _ | Widget_drop _ | Widget_restore _ | Integration_use _ | Goal_stop _ | Question_stop _ | Agent_stop _ | Agent_retry _ | Tool_call _ | Merge_resolve _ | File_external _ | Chat_place _ | Worktree_retire _ | Chat_opener _ -> Steer
+  | Chat_open _ -> View
   | Diff_accept _ | Diff_return _ | Diff_reject _ | Diff_file_rule _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ -> Rule
-  | Consent_answer _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ -> Answer_consent
+  | Consent_answer _ | Trust_grant _ | Trust_review _ | Run_answer _ | Capability_answer _ | Chat_access_remove _ -> Answer_consent
   | Person_invite _ | Invite_revoke _ -> Invite

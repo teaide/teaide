@@ -246,6 +246,8 @@ let () =
               Widgets.Host.drop host ~widget;
               Lwt.return_unit);
           widget_restore = (fun ~widget ~reply -> Widgets.Host.restore host ~widget ~reply);
+          chat_present = (fun ~session -> Widgets.Host.entered host ~session);
+          chat_open = (fun ~widget ~subject -> Widgets.Host.handed host ~widget ~subject);
         }
       in
       Lwt_main.run

@@ -76,22 +76,14 @@ let page =
       ("Bus", "What TeaIDE tells a widget: agents, goals, sessions, people and more. `Bus.on Bus.agents GotAgents` in subscriptions; it needs `\"listen\": \"reads\"` in app.json.", Library.bus);
       ("Scheme", "The protocol of a server for a scheme, and of a filesystem: build one with `Scheme.server { scheme, init, answer }`.", Agent.scheme);
       ("Schemes", "Another app's scheme, read from a widget: `Schemes.list \"recipes\" \"\"` and `Schemes.read \"recipes\" \"tea.md\"`, tasks you run with `Live.attempt`. It needs `\"schemes\": \"reads\"` in app.json.", Library.schemes);
+      ("Chat", "The person's chats, for a widget they let in (the Chat API below): `Chat.listen GotActivity` in subscriptions, `Chat.appear Chat.Inline view` as the root of the view. It needs a `chat` section in app.json and the person's Allow.", Library.chat);
       ("Fetch", "The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.", Device.source Device.Fetch);
     ]
   in
   let example (example : Examples.t) =
-    let heading =
-      match example.kind with
-      | View -> "A panel"
-      | Canvas -> "A shader canvas"
-      | Server -> "A server for a scheme"
-      | Filesystem -> "A filesystem served as a folder, in memory"
-      | Game -> "A small game, keys and swipe"
-      | Agent | Layer -> "An app"
-    in
     String.concat "\n\n"
       [
-        "### " ^ heading ^ " (examples/apps/" ^ example.folder ^ ")";
+        "### " ^ example.heading ^ " (examples/apps/" ^ example.folder ^ ")";
         "`app.json`:";
         fenced "json" example.app;
         "`" ^ example.module_name ^ ".elm`:";
@@ -134,6 +126,7 @@ let page =
               "    \"commands\": \"none\",                 // none or run";
               "    \"network\": \"none\"                   // none, or { \"hosts\": [ \"api.example.com\" ] }";
               "  },";
+              "  \"chat\": { \"listens\": [ \"chat.active\" ] }, // only for a widget that works with chats: see Chat API";
               "  \"entries\": [ \"StarField\" ]           // modules whose main runs";
               "}";
             ]);
@@ -150,7 +143,7 @@ let page =
            "- Draw only with the `Widget` and `Canvas` modules. The shell draws in Carbon's styles; an app chooses no fonts or colours outside a canvas.";
            "- Keys: `Widget.keys [ ( \"ArrowLeft\", Left ), ... ] body`. On a touch screen a swipe across the body is the arrow key in its direction, so a game bound to the arrows plays on a phone.";
            "- The network: import `Fetch` and list the hosts in `rights.network` (`api.example.com`, or `*.example.com` for every name under it). Nothing else is reachable, a redirect is not followed, and an app from an author the person does not know has no network until they allow it.";
-           "- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Scheme`, `Schemes`, `Fetch`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.";
+           "- Module names `Widget`, `Bus`, `Live`, `Canvas`, `Chat`, `Scheme`, `Schemes`, `Fetch`, `Feed`, `Auto`, `Action`, `Desktop`, `Layer` and every integration's are taken.";
          ];
        "## Replay tests";
        String.concat "\n"
@@ -189,9 +182,47 @@ let page =
            "";
            "A person installs with `teaide app install <name|file|url>` or the Store screen. Install checks the hash and the seal and shows a consent card with the rights; an update whose rights grow asks again, listing only the new rights. Raise `version` with every change you publish.";
          ];
+       "## Chat API";
+       String.concat "\n"
+         [
+           "A person's chats expose what each line is about as a typed subject, and a widget's app.json claims what it does with them. Nothing is granted by default: the claims are lines of the app's consent card, which TeaIDE shows in the chat thread, and the person can take the access away again from Apps with access to chats.";
+           "";
+           "Subjects (the `tag` of the JSON a widget receives):";
+           "";
+           "- `file.changed`: `checkout`, `path`, `before`, `after` (the file's text), `standing` (`{ \"tag\": \"undecided\" | \"accepted\" | \"discarded\" }`). An Edited line.";
+           "- `file.read`: `checkout`, `path`, `line` (or null). A Read line.";
+           "- `changes`: `chat`. The chat's whole set of changes.";
+           "- `link`: `url`. A link in the chat's words.";
+           "- `command.ran`: `command`, `outcome` (`{ \"tag\": \"done\", \"seconds\": 1.2 }` or `{ \"tag\": \"failed\", \"code\": 2 }`). A Ran line.";
+           "";
+           "The `chat` section of app.json, every field optional:";
+         ];
+       fenced "json"
+         (String.concat "\n"
+            [
+              "\"chat\": {";
+              "  \"opens\":    [ { \"subject\": \"file.changed\", \"as\": \"diff\" } ],              // level 1: Open with ▾ on a line lists this widget; each subject once";
+              "  \"previews\": [ { \"subject\": \"link\", \"match\": \"figma.com/file/*\", \"height\": 160 } ], // at most 240 px (drawn from milestone 2)";
+              "  \"listens\":  [ \"chat.active\", \"turn.started\", \"turn.finished\" ],      // level 2: that you are in a chat and for how long, turns starting and ending";
+              "  \"reads\":    \"words\",                                                // \"none\" (the default) or \"words\": the turns' text too, a separate right; needs listens";
+              "  \"appears\":  [ \"inline\", \"banner\", { \"cover\": { \"seconds\": 20 } } ], // where it may show; a cover lasts at most 60 seconds, always with Skip";
+              "  \"acts\":     [ \"chat.say\", \"changes.rule\" ]                           // say in the chat it opened from; accept or discard the files it opened (from milestone 2)";
+              "}";
+            ]);
+       String.concat "\n"
+         [
+           "The Elm side is the `Chat` module (outlined below with the others):";
+           "";
+           "- `Chat.listen GotActivity` in `subscriptions`: `{ chat : Maybe String, minutes : Int, turn : Maybe Turn }`, the chat the person is in now, their whole minutes in chats, and the newest turn of any chat. A turn's `words` is `Nothing` unless app.json says `\"reads\": \"words\"`: TeaIDE leaves the text out of every event otherwise.";
+           "- `Chat.activeFor (Chat.Minutes 20) TimeToRest`: how many periods of 20 minutes the person has spent in chats.";
+           "- `Chat.opened Opened`: the subject the person opened with this widget (`Chat.FileChanged { checkout, path, before, after, standing }`, `Chat.FileRead`, `Chat.Changes`, `Chat.Link`, `Chat.CommandRan`), or `Nothing` before they do. Only the subjects app.json `opens` arrive.";
+           "- `Chat.appear Chat.Inline view` as the root of the view draws it as a card in the thread, `Chat.Banner` over the composer, `Chat.Cover { seconds = 20, skipped = Skipped }` over the whole screen for at most the seconds app.json grants, with a Skip the person holds for a second, which sends `skipped`. The agents keep working underneath. A view without `Chat.appear` does not show in chats.";
+           "";
+           "Two tools of the `agents` integration help write and test one, for any model and over MCP (`agents__chat_subjects`, `agents__chat_sample`): `agents.chat_subjects` lists the subjects and their fields, and `agents.chat_sample` (`{ \"subject\": \"file.changed\" }`) gives a real one from the person's chats, for a replay step. In a replay test, feed `chat` or `chat.opened` like any source: `{ \"feed\": { \"source\": \"chat.opened\", \"data\": { \"tag\": \"file.changed\", ... } } }`. Eye Break and Tiny Editor below are complete examples.";
+         ];
        "## The modules an app imports";
      ]
     @ List.concat_map (fun (name, about, source) -> [ "### " ^ name; about; fenced "elm" (outline source) ]) modules
-    @ [ "## Five complete examples" ]
+    @ [ "## Complete examples" ]
     @ List.map example Examples.all)
   ^ "\n"

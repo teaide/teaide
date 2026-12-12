@@ -61,6 +61,48 @@ let () =
     in
     ignore (Lwt_main.run ((grants class_of handler).Handler.perform tool [] ()));
     !reached in
+  let seconds = Gen.map (fun seconds -> Option.get (Chat_api.Seconds.of_int seconds)) (Gen.int_range 1 Chat_api.Seconds.most) in
+  let chat =
+    Gen.(
+      let some gen = map (List.sort_uniq compare) (list_size (int_range 0 3) gen) in
+      let word = string_size ~gen:(char_range 'a' 'z') (int_range 1 6) in
+      let opens =
+        map2
+          (fun kinds views -> List.mapi (fun index subject -> { Apps.App.Chat.subject; view = List.nth views (index mod List.length views) }) kinds)
+          (some (oneof_list Chat_api.Subject.kinds))
+          (list_size (int_range 1 3) (option word))
+      in
+      let previews =
+        map
+          (fun found -> List.sort_uniq (fun (a : Apps.App.Chat.preview) b -> compare (a.subject, a.matching) (b.subject, b.matching)) found)
+          (list_size (int_range 0 2)
+             (map3
+                (fun subject matching height -> { Apps.App.Chat.subject; matching; height = Option.get (Chat_api.Height.of_int height) })
+                (oneof_list Chat_api.Subject.kinds)
+                (option (oneof_list [ "figma.com/file/*"; "github.com/*/pull/*"; "*.example.org" ]))
+                (int_range 1 Chat_api.Height.most)))
+      in
+      let listening =
+        oneof
+          [
+            return Apps.App.Chat.Deaf;
+            map2
+              (fun events reading ->
+                match events with first :: rest -> Apps.App.Chat.Listening { events = (first, rest); reading } | [] -> Apps.App.Chat.Deaf)
+              (map (List.sort_uniq compare) (list_size (int_range 1 3) (oneof_list Chat_api.Activity.listens)))
+              (oneof_list [ Chat_api.Activity.Blind; Words ]);
+          ]
+      in
+      let appears =
+        map3
+          (fun inline banner cover ->
+            List.filter_map Fun.id
+              [ Option.map (fun () -> Chat_api.Appearance.Inline) inline; Option.map (fun () -> Chat_api.Appearance.Banner) banner; Option.map (fun seconds -> Chat_api.Appearance.Cover seconds) cover ])
+          (option unit) (option unit) (option seconds)
+      in
+      map
+        (fun ((opens, previews), (listening, appears, acts)) -> Apps.App.Chat.make ~opens ~previews ~listening ~appears ~acts)
+        (pair (pair opens previews) (triple listening appears (some (oneof_list [ Apps.App.Chat.Say; Rule_changes ]))))) in
   let app =
     Gen.(
       let word = string_size ~gen:(char_range 'a' 'z') (int_range 1 6) in
@@ -70,8 +112,9 @@ let () =
       let kinds = map (fun kinds -> List.sort_uniq compare kinds) (list_size (int_range 1 4) (oneof_list Apps.App.Kind.all)) in
       let entries = map (List.sort_uniq compare) (list_size (int_range 1 3) entry) in
       map
-        (fun ((name, title, author), (major, minor, patch), (kinds, entries, rights)) ->
+        (fun ((name, title, author), (major, minor, patch), (kinds, entries, (rights, chat))) ->
           Result.bind rights (fun rights ->
+              Result.bind chat (fun chat ->
               Apps.App.make ~name ~title ~author
                 ~version:(Option.get (Apps.App.Version.make ~major ~minor ~patch))
                 ~kinds:(List.hd kinds, List.tl kinds)
@@ -79,8 +122,8 @@ let () =
                   (match List.exists (fun kind -> kind = Apps.App.Kind.Server || kind = Filesystem) kinds with
                   | true -> Apps.App.Scheme_name.of_string (String.concat "" (String.split_on_char '-' (Apps.App.Name.to_string name)))
                   | false -> None)
-                ~rights ~server:None ~entries:(List.hd entries, List.tl entries)))
-        (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries rights))) in
+                ~rights ~server:None ~chat ~entries:(List.hd entries, List.tl entries))))
+        (triple (triple name line line) (triple (int_range 0 20) (int_range 0 20) (int_range 0 99)) (triple kinds entries (pair rights chat)))) in
   Pbt.run
     [
       Test.make ~name:"words that ask for a new app give its name and kind, in English and in Russian" ~count:(Pbt.count 300)
@@ -206,6 +249,93 @@ let () =
                   | Ok again -> again = app || Test.fail_reportf "it parsed back as %s" (Apps.App.print again)
                   | Error (`App error) -> Test.fail_reportf "its print does not parse: %s" (Apps.App.explained error))
               | Some _, _ -> Test.fail_report "two registries were read"));
+      Test.make
+        ~name:
+          "app.json's chat section is strict: an unknown field, a claim made twice, words read without listening, a cover \
+           over 60 seconds, a preview over 240 px or an unknown subject is refused with the field named"
+        ~count:(Pbt.count 500)
+        ~print:(fun (chat, flaw) -> Printf.sprintf "flaw %d in %s" flaw (match chat with Ok _ -> "a chat section" | Error (`App error) -> Apps.App.explained error))
+        Gen.(pair chat (int_range 0 6))
+        (fun (chat, flaw) ->
+          match chat with
+          | Error (`App error) -> Test.fail_reportf "a generated chat section was refused: %s" (Apps.App.explained error)
+          | Ok _ -> (
+              let flawed =
+                match flaw with
+                | 0 -> `Assoc [ ("listens", `List [ `String "chat.active" ]); ("watches", `List []) ]
+                | 1 -> `Assoc [ ("opens", `List [ `Assoc [ ("subject", `String "file.changed") ]; `Assoc [ ("subject", `String "file.changed"); ("as", `String "diff") ] ]) ]
+                | 2 -> `Assoc [ ("reads", `String "words") ]
+                | 3 -> `Assoc [ ("listens", `List [ `String "chat.active" ]); ("appears", `List [ `Assoc [ ("cover", `Assoc [ ("seconds", `Int (61 + flaw)) ]) ] ]) ]
+                | 4 -> `Assoc [ ("previews", `List [ `Assoc [ ("subject", `String "link"); ("height", `Int 241) ] ]) ]
+                | 5 -> `Assoc [ ("opens", `List [ `Assoc [ ("subject", `String "file.deleted") ] ]) ]
+                | _ -> `Assoc [ ("appears", `List [ `String "inline"; `String "inline" ]) ]
+              in
+              let manifest =
+                `Assoc
+                  [
+                    ("name", `String "eyes"); ("title", `String "Eyes"); ("version", `String "0.1.0"); ("author", `String "someone");
+                    ("kinds", `List [ `String "view" ]); ("chat", flawed); ("entries", `List [ `String "Eyes" ]);
+                  ]
+              in
+              match Apps.App.of_json manifest with
+              | Ok _ -> Test.fail_reportf "flaw %d was let through" flaw
+              | Error (`App (Unknown field | Missing field | Misshaped { field; _ } | Repeated { field; _ })) ->
+                  String.starts_with ~prefix:"chat." field || Test.fail_reportf "flaw %d was refused naming %s" flaw field
+              | Error (`App (Not_json _)) -> Test.fail_report "valid JSON was read as not JSON"));
+      Test.make
+        ~name:"a widget without the right to read words never receives them: no event it is fed carries a turn's text"
+        ~count:(Pbt.count 1000)
+        ~print:(fun (listening, words, minutes, phase) ->
+          Printf.sprintf "%s; %S; %d minutes; %s" (String.concat ", " (List.map Chat_api.Activity.listen_to_string listening)) words minutes
+            (match phase with Chat_api.Activity.Started -> "started" | Finished -> "finished"))
+        Gen.(
+          quad
+            (map (List.sort_uniq compare) (list_size (int_range 0 3) (oneof_list Chat_api.Activity.listens)))
+            (map (fun text -> "secret " ^ text) (string_size ~gen:printable (int_range 0 40)))
+            (int_range 0 600)
+            (oneof_list [ Chat_api.Activity.Started; Finished ]))
+        (fun (listening, words, minutes, phase) ->
+          let turn = { Chat_api.Activity.number = 7; chat = Protocol.Goal_session { goal = Goal_id "g1" }; phase; words } in
+          let activity = { Chat_api.Activity.chat = Some (Protocol.Thread_session { conversation = Conversation_id "c1" }); minutes; turn = Some turn } in
+          let rec strings (json : Yojson.Safe.t) =
+            match json with
+            | `String text -> [ text ]
+            | `Assoc members -> List.concat_map (fun (key, value) -> key :: strings value) members
+            | `List items -> List.concat_map strings items
+            | _ -> []
+          in
+          let blind = strings (Chat_api.Activity.fed Blind listening activity) in
+          let heard = strings (Chat_api.Activity.fed Words listening activity) in
+          let told = match phase with Started -> List.mem Chat_api.Activity.Turn_started listening | Finished -> List.mem Chat_api.Activity.Turn_finished listening in
+          (not (List.exists (fun text -> text = "words" || String.starts_with ~prefix:"secret " text) blind))
+          || Test.fail_reportf "a blind widget was fed %s" (String.concat " | " blind)
+          &&
+          match told with
+          | true -> List.mem words heard || Test.fail_report "a widget that reads words did not get the turn's"
+          | false -> (not (List.mem words heard)) || Test.fail_report "a turn it does not listen to reached it");
+      Test.make
+        ~name:"a cover never lasts longer than the person granted, and a widget appears only where app.json lets it"
+        ~count:(Pbt.count 1000)
+        ~print:(fun (places, asked) ->
+          Printf.sprintf "granted %s; asked %s"
+            (String.concat ", "
+               (List.map (function Chat_api.Appearance.Inline -> "inline" | Banner -> "banner" | Cover seconds -> Printf.sprintf "cover %d" (Chat_api.Seconds.to_int seconds)) places))
+            (match asked with Chat_api.Appearance.Asked_inline -> "inline" | Asked_banner -> "banner" | Asked_cover seconds -> Printf.sprintf "cover %d" seconds))
+        Gen.(
+          pair
+            (list_size (int_range 0 3) (oneof [ return Chat_api.Appearance.Inline; return Chat_api.Appearance.Banner; map (fun seconds -> Chat_api.Appearance.Cover seconds) seconds ]))
+            (oneof [ return Chat_api.Appearance.Asked_inline; return Chat_api.Appearance.Asked_banner; map (fun seconds -> Chat_api.Appearance.Asked_cover seconds) (int_range (-5) 600) ]))
+        (fun (places, asked) ->
+          let grant = List.find_map (function Chat_api.Appearance.Cover seconds -> Some (Chat_api.Seconds.to_int seconds) | Inline | Banner -> None) places in
+          match (Chat_api.Appearance.granted places asked, asked) with
+          | Some (Appears_cover { seconds }), Asked_cover _ ->
+              Option.fold ~none:false ~some:(fun grant -> seconds >= 1 && seconds <= grant) grant || Test.fail_reportf "it covers for %d seconds" seconds
+          | Some Appears_inline, Asked_inline -> List.mem Chat_api.Appearance.Inline places || Test.fail_report "inline appeared without the grant"
+          | Some Appears_banner, Asked_banner -> List.mem Chat_api.Appearance.Banner places || Test.fail_report "a banner appeared without the grant"
+          | Some _, _ -> Test.fail_report "it appeared somewhere it did not ask for"
+          | None, Asked_cover _ -> Option.is_none grant || Test.fail_report "a granted cover did not show"
+          | None, Asked_inline -> (not (List.mem Chat_api.Appearance.Inline places)) || Test.fail_report "a granted card did not show"
+          | None, Asked_banner -> (not (List.mem Chat_api.Appearance.Banner places)) || Test.fail_report "a granted banner did not show");
       Test.make ~name:"app.json prints and parses back to the same manifest" ~count:(Pbt.count 500)
         ~print:(function Ok app -> Apps.App.print app | Error (`App error) -> Apps.App.explained error)
         app

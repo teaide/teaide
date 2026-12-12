@@ -929,3 +929,54 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ed-dl[data-looked="true"] .ed-acts .ed-keys { display: none; }
   .ed-foot { display: none; }
 }
+
+/* Board K, the Chat API: a widget's card in the thread, its ask to come into chats, the cover, the apps let in. */
+.ch-appeared { box-sizing: border-box; max-inline-size: 440px; padding: 12px 14px; border: 1px solid #08bdba; background: #0d2526; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
+.ch-appeared-head { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: #9ef0f0; }
+.ch-appeared, .ch-cover-body { --cds-button-primary: #08bdba; --cds-button-primary-hover: #07a6a3; --cds-button-primary-active: #057d7b; --cds-text-on-color: #161616; --cds-link-primary: #9ef0f0; --cds-link-primary-hover: #c6f7f7; }
+.ch-asks { box-sizing: border-box; max-inline-size: 460px; padding: 14px 16px; border: 1px solid #393939; background: #1c1c1c; }
+.ch-asks h3 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.ch-asks ul { margin: 0 0 10px; padding: 0; list-style: none; }
+.ch-asks li { position: relative; padding: 6px 0 6px 26px; font-size: 14px; line-height: 20px; }
+.ch-asks li::before { content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 9px; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 1px solid #c6c6c6; }
+.ch-asks small { display: block; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-cover { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; box-sizing: border-box; background: rgba(0, 0, 0, 0.88); text-align: center; }
+.ch-cover-head { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.04em; color: #9ef0f0; }
+.ch-cover-body { inline-size: min(560px, 100%); }
+.ch-cover-body h3 { box-sizing: border-box; display: flex; align-items: center; justify-content: center; inline-size: 180px; block-size: 180px; margin: 8px auto; border: 6px solid #393939; border-block-start-color: #08bdba; border-radius: 50%; font-size: 56px; line-height: 1; font-weight: 300; }
+.ch-cover-skip { all: unset; position: relative; cursor: pointer; min-block-size: 44px; padding: 0 12px; overflow: hidden; color: #8d8d8d; font-size: 13px; }
+.ch-cover-skip:focus-visible { outline: 2px solid #fff; }
+.ch-cover-hold { position: absolute; inset-inline-start: 0; inset-block-end: 6px; block-size: 2px; inline-size: 0; background: #08bdba; }
+.ch-cover-skip:active .ch-cover-hold { animation: ch-hold 1s linear forwards; }
+@keyframes ch-hold { to { inline-size: 100%; } }
+.ch-access-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 8px 8px 8px 24px; font-size: 14px; line-height: 20px; }
+.ch-access-row strong { font-weight: 400; }
+.ch-access-row span { grid-column: 1; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-access-row button { grid-column: 2; grid-row: 1 / span 2; min-block-size: 44px; }
+.ch-edit { position: relative; display: flex; align-items: stretch; min-inline-size: 0; }
+.ch-edit > .ch-act.ch-open { flex: 1; }
+.ch-via { display: inline-flex; gap: 6px; align-items: center; margin-inline-start: auto; color: #8d8d8d; font: 400 12px/16px "IBM Plex Sans", system-ui, sans-serif; }
+.ch-via span { padding: 0 6px; border: 1px solid #525252; color: #c6c6c6; }
+.ch-more { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; inline-size: 28px; min-block-size: 28px; color: #c6c6c6; }
+.ch-more:hover, .ch-more[aria-expanded="true"] { background: #393939; }
+.ch-more:focus-visible { outline: 2px solid #f4f4f4; outline-offset: -2px; }
+.ch-with { position: absolute; inset-block-start: 100%; inset-inline-end: 0; z-index: 5; box-sizing: border-box; inline-size: 330px; max-inline-size: 100%; padding: 4px 0; border: 1px solid #393939; background: #262626; box-shadow: 0 8px 24px #000a; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
+.ch-with-head { margin: 0; padding: 8px 16px 4px; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-with-row { all: unset; box-sizing: border-box; cursor: pointer; display: flex; gap: 10px; align-items: center; inline-size: 100%; padding: 10px 16px; color: #f4f4f4; }
+.ch-with-row:hover, .ch-with-row:focus-visible { background: #393939; }
+.ch-with-mark { padding: 0 6px; background: #d4bbff; color: #161616; font-size: 11px; line-height: 16px; }
+.ch-with-row:first-of-type .ch-with-mark { background: #a6c8ff; }
+.ch-with-note { margin-inline-start: auto; color: #8d8d8d; font-size: 12px; }
+.ch-with hr { margin: 4px 0; border: 0; border-block-start: 1px solid #393939; }
+@media (max-width: 767.98px) {
+  .ch-with { position: fixed; inset: auto 0 0 0; inline-size: auto; max-inline-size: none; padding: 4px 0 28px; border-radius: 12px 12px 0 0; box-shadow: 0 0 0 100vmax #000a; }
+  .ch-with::before { content: ""; display: block; inline-size: 36px; block-size: 4px; margin: 6px auto 4px; border-radius: 2px; background: #6f6f6f; }
+  .ch-with-row { min-block-size: 48px; }
+  .ch-more { inline-size: 44px; min-block-size: 44px; }
+}
+.ch-beside { display: flex; flex-direction: column; min-inline-size: 0; block-size: 100%; background: #1b1430; }
+.ch-beside-head { display: flex; gap: 10px; align-items: center; min-block-size: 40px; padding: 0 16px; border-block-end: 1px solid #3b2a66; background: #24193f; font-size: 14px; }
+.ch-beside-head strong { color: #be95ff; font-weight: 400; }
+.ch-beside-head span { overflow: hidden; color: #a8a8a8; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; }
+.ch-beside-close { all: unset; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; inline-size: 44px; block-size: 40px; margin-inline-start: auto; color: #c6c6c6; }
+.ch-beside-body { flex: 1; min-block-size: 0; overflow: auto; padding: 12px 16px; }

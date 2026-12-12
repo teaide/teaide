@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, composer, list, thread, tone, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -177,7 +177,32 @@ type alias Action =
 {-| A file an agent changed, as a line that opens its diff: Created or Edited, its path, the lines added and removed, whether the editor shows it now, and what pressing it does.
 -}
 type alias Touched msg =
-    { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg }
+    { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg, with : Maybe (OpenWith msg) }
+
+
+{-| Whether an Edited line's Open with menu is open.
+-}
+type Openers
+    = OpenersShut
+    | OpenersShown
+
+
+{-| Open with ▾ on an Edited line (board K).
+-}
+type alias OpenWith msg =
+    { via : Maybe String, openers : Openers, toggle : msg, choices : List { title : String, mark : String, note : String, open : msg }, always : List { label : String, set : msg } }
+
+
+{-| A widget opened beside the chat with what a line shows.
+-}
+type alias Beside msg =
+    { title : String, about : String, body : Html msg, close : msg }
+
+
+{-| An app in Apps with access to chats.
+-}
+type alias Access msg =
+    { title : String, rights : List String, remove : msg }
 
 
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
@@ -201,6 +226,8 @@ type Turn msg
     | Blocked { title : String, body : String, snippets : List String, way : Maybe (Choice msg) }
     | Invitation String
     | Offer (Choice msg)
+    | Appeared { widget : String, title : String, body : Html msg }
+    | Asks { title : String, rights : List String, allow : msg, later : msg }
 
 
 
@@ -274,7 +301,7 @@ picture kind attached =
         []
 
 
-list : { picked : Maybe String, folders : List (Folder msg), onNew : msg } -> Html msg
+list : { picked : Maybe String, folders : List (Folder msg), onNew : msg, access : List (Access msg) } -> Html msg
 list shown =
     let
         checkoutWords checkout =
@@ -395,7 +422,49 @@ list shown =
             , Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick shown.onNew ] [ Html.text "New chat" ]
             ]
             :: List.map folder shown.folders
+            ++ (case shown.access of
+                    [] ->
+                        []
+
+                    apps ->
+                        [ Html.section [ class "ch-access", attribute "aria-label" "Apps with access to chats" ]
+                            (Html.h2 [ class "ch-workspace" ] [ Html.strong [] [ Html.text "Apps with access to chats" ] ]
+                                :: Html.p [ class "ch-list-empty" ] [ Html.text "Widgets you allowed into your chats. Nothing gets this by default." ]
+                                :: List.map
+                                    (\app ->
+                                        Html.div [ class "ch-access-row", attribute "data-access" app.title ]
+                                            [ Html.strong [] [ Html.text ("◉ " ++ app.title) ]
+                                            , Html.span [] [ Html.text (String.join " · " (List.map (\right -> Maybe.withDefault right (List.head (String.split " — " right))) app.rights)) ]
+                                            , Html.button [ class "hs-ghost", attribute "type" "button", Html.Events.onClick app.remove ] [ Html.text "Remove access" ]
+                                            ]
+                                    )
+                                    apps
+                            )
+                        ]
+               )
         )
+
+
+beside : Beside msg -> Html msg
+beside shown =
+    Html.section [ class "ch-beside", attribute "aria-label" shown.title ]
+        [ Html.div [ class "ch-beside-head" ]
+            [ Html.strong [] [ Html.text ("◆ " ++ shown.title) ]
+            , Html.span [] [ Html.text shown.about ]
+            , Html.button [ class "ch-beside-close", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.title), Html.Events.onClick shown.close ] [ Html.text "✕" ]
+            ]
+        , Html.div [ class "ch-beside-body" ] [ shown.body ]
+        ]
+
+
+cover : { widget : String, title : String, body : Html msg, skip : msg } -> Html msg
+cover shown =
+    Html.div [ class "ch-cover", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.title, attribute "data-cover" shown.widget ]
+        [ Html.p [ class "ch-cover-head" ] [ Html.text (String.toUpper shown.title ++ " · your widget · covers the screen when you allowed it") ]
+        , Html.div [ class "ch-cover-body" ] [ shown.body ]
+        , Html.button [ class "ch-cover-skip", attribute "type" "button", Html.Events.on "animationend" (Json.Decode.succeed shown.skip) ]
+            [ Html.text "Skip this once (hold)", Html.span [ class "ch-cover-hold", attribute "aria-hidden" "true" ] [] ]
+        ]
 
 
 thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
@@ -507,17 +576,71 @@ thread shown =
                     Html.div [ class "ch-edits", placed ]
                         (List.map
                             (\file ->
-                                Html.button
-                                    [ class "ch-act ch-open"
-                                    , attribute "type" "button"
-                                    , attribute "data-file" file.path
-                                    , attribute "data-opens" "diff"
-                                    , attribute "aria-current" (looking file.looking)
-                                    , Html.Events.onClick file.open
-                                    ]
-                                    [ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
-                                    , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
-                                    ]
+                                let
+                                    edited =
+                                        Html.button
+                                            [ class "ch-act ch-open"
+                                            , attribute "type" "button"
+                                            , attribute "data-file" file.path
+                                            , attribute "data-opens" "diff"
+                                            , attribute "aria-current" (looking file.looking)
+                                            , Html.Events.onClick file.open
+                                            ]
+                                            ([ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
+                                             , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
+                                             ]
+                                                ++ Maybe.withDefault [] (Maybe.andThen (\with -> Maybe.map (\via -> [ Html.span [ class "ch-via" ] [ Html.text "opens in ", Html.span [] [ Html.text via ] ] ]) with.via) file.with)
+                                            )
+                                in
+                                Maybe.withDefault edited
+                                    (Maybe.map
+                                        (\with ->
+                                            Html.div [ class "ch-edit" ]
+                                                (edited
+                                                    :: Html.button
+                                                        [ class "ch-more"
+                                                        , attribute "type" "button"
+                                                        , attribute "aria-label" ("Open " ++ file.path ++ " with")
+                                                        , attribute "aria-haspopup" "menu"
+                                                        , attribute "aria-expanded"
+                                                            (case with.openers of
+                                                                OpenersShown ->
+                                                                    "true"
+
+                                                                OpenersShut ->
+                                                                    "false"
+                                                            )
+                                                        , Html.Events.onClick with.toggle
+                                                        ]
+                                                        [ Html.text "▾" ]
+                                                    :: (case with.openers of
+                                                            OpenersShut ->
+                                                                []
+
+                                                            OpenersShown ->
+                                                                [ Html.div [ class "ch-with", attribute "role" "menu", attribute "aria-label" ("Open " ++ file.path ++ "'s change with") ]
+                                                                    (Html.p [ class "ch-with-head" ] [ Html.text ("Open " ++ file.path ++ "'s change with") ]
+                                                                        :: List.map
+                                                                            (\choice ->
+                                                                                Html.button [ class "ch-with-row", attribute "type" "button", attribute "role" "menuitem", Html.Events.onClick choice.open ]
+                                                                                    [ Html.text choice.title, Html.span [ class "ch-with-mark" ] [ Html.text choice.mark ], Html.span [ class "ch-with-note" ] [ Html.text choice.note ] ]
+                                                                            )
+                                                                            with.choices
+                                                                        ++ (case with.always of
+                                                                                [] ->
+                                                                                    []
+
+                                                                                kept ->
+                                                                                    Html.hr [] []
+                                                                                        :: List.map (\choice -> Html.button [ class "ch-with-row", attribute "type" "button", attribute "role" "menuitem", Html.Events.onClick choice.set ] [ Html.text choice.label ]) kept
+                                                                           )
+                                                                    )
+                                                                ]
+                                                       )
+                                                )
+                                        )
+                                        file.with
+                                    )
                             )
                             files
                         )
@@ -641,6 +764,33 @@ thread shown =
 
                 Offer offer ->
                     Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
+
+                Appeared appeared ->
+                    Html.section [ class "ch-appeared", placed, attribute "data-appeared" appeared.widget, attribute "aria-label" appeared.title ]
+                        [ Html.p [ class "ch-appeared-head" ] [ Html.text ("◉ " ++ appeared.title ++ " · your widget · appears in chats") ]
+                        , appeared.body
+                        ]
+
+                Asks asks ->
+                    Html.section [ class "ch-asks", placed, attribute "aria-label" (asks.title ++ " asks to come into your chats") ]
+                        [ Html.h3 [] [ Html.text (asks.title ++ " asks to come into your chats") ]
+                        , Html.ul []
+                            (List.map
+                                (\right ->
+                                    case String.split " — " right of
+                                        said :: aside :: _ ->
+                                            Html.li [] [ Html.text said, Html.small [] [ Html.text (String.toUpper (String.left 1 aside) ++ String.dropLeft 1 aside) ] ]
+
+                                        _ ->
+                                            Html.li [] [ Html.text right ]
+                                )
+                                asks.rights
+                            )
+                        , Html.div [ class "ch-decision-actions" ]
+                            [ button "hs-secondary" { label = "Not now", onPress = asks.later }
+                            , button "hs-primary" { label = "Allow", onPress = asks.allow }
+                            ]
+                        ]
 
     in
     Html.main_

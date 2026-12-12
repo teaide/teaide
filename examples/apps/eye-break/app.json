@@ -1,0 +1,19 @@
+{
+  "name": "eye-break",
+  "title": "Eye Break",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none"
+  },
+  "chat": {
+    "listens": [ "chat.active" ],
+    "appears": [ "inline", { "cover": { "seconds": 20 } } ]
+  },
+  "entries": [ "EyeBreak" ]
+}
