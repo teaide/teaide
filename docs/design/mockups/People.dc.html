@@ -86,6 +86,9 @@ ul, ol { list-style: none; }
 .try button:hover { background: var(--chrome-hover); }
 .try button[aria-pressed="true"] { background: var(--l1); box-shadow: inset 0 -2px var(--accent); }
 .try button.play { border: 1px solid var(--line1); }
+.try button.m1 { box-shadow: inset 0 -2px var(--ok); }
+.try button.m1[aria-pressed="true"] { box-shadow: inset 0 -2px var(--ok), inset 0 0 0 1px var(--ok); }
+.tag.m1t { border-color: var(--ok); color: var(--ok); }
 .scenebar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px 12px; background: var(--l1); }
 .scenebar .n { color: var(--help); font-size: 12px; white-space: nowrap; }
 .scenebar .cap { flex: 1 1 320px; min-width: 0; }
@@ -807,9 +810,10 @@ const TRY = [
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Anna watches, points'],
 ];
+const M1 = new Set(['home', 'chat', 'none', 'lan', 'pair-lan', 'pair-ts', 'paired', 'revoke', 'p-scan', 'p-name', 'p-home', 'p-revoked', 'p-unpaired', 'people', 'link', 'guest-name', 'guest-in', 'guest-ended', 'viewing']);
 const renderStrip = () => {
   const tries = TRY.map(([id, label, later]) => label === undefined ? `<span>${esc(id)}</span>`
-    : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}">${esc(label)}${later ? ' <span class="tag later">later</span>' : ''}</button>`).join('');
+    : `<button data-act="step" data-arg="${id}" aria-pressed="${S.step === id}" class="${M1.has(id) ? 'm1' : ''}">${esc(label)}${later ? ' <span class="tag later">later</span>' : ''}${M1.has(id) ? ' <span class="tag m1t">M1</span>' : ''}</button>`).join('');
   const seeAs = TOGETHER.includes(S.step) || S.step === 'follow'
     ? `<span>See it as</span><button data-act="as" data-arg="gleb" aria-pressed="${S.as === 'gleb'}">Gleb, owner</button><button data-act="as" data-arg="anna" aria-pressed="${S.as === 'anna'}">Anna, driver</button>` : '';
   const st0 = S.step;
