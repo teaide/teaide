@@ -605,6 +605,7 @@ let () =
                 (fun ~ref ->
                   Seen.focused_ref seen ref;
                   Lwt.return_unit);
+              chat_present = (fun ~session -> Widgets.Host.entered host ~session);
               evidence_export = (fun ~scope ~reply -> reply (exported (Evidence.Export.scope ~now:(Unix.gettimeofday ()) scope)));
               widget_drop =
                 (fun ~widget ->

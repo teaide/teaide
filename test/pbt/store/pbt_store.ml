@@ -86,7 +86,7 @@ let app_of ((kinds, modules, calls, files, commands, hosts), server) =
   match
     Apps.App.make ~name:(Option.get (Apps.App.Name.of_string "grower")) ~title:"Grower"
       ~version:(Option.get (Apps.App.Version.of_string "1.0.0"))
-      ~author:"teaide" ~kinds:(List.hd kinds, List.tl kinds) ~scheme ~rights ~server:None ~entries:("Grower", [])
+      ~author:"teaide" ~kinds:(List.hd kinds, List.tl kinds) ~scheme ~rights ~server:None ~chat:Apps.App.Chat.none ~entries:("Grower", [])
   with
   | Error (`App error) -> failwith (Apps.App.explained error)
   | Ok app -> (

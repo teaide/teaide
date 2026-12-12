@@ -1378,6 +1378,7 @@ view :
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
         , device : Surface.Device
+        , inChats : { cards : List (Ui.Chat.Turn msg), access : List (Ui.Chat.Access msg) }
         }
     -> List (Html msg)
 view event drawn =
@@ -2208,6 +2209,7 @@ view event drawn =
                         )
                         (general ++ here ++ others)
                 , onNew = event Started
+                , access = drawn.inChats.access
                 }
         , surface =
             Maybe.andThen
@@ -2223,7 +2225,7 @@ view event drawn =
                 , onToggle = event TogglePanel
                 , panel = model.panel
                 , workspace = currentWorkspace
-                , turns = turns ++ navigation
+                , turns = turns ++ drawn.inChats.cards ++ navigation
                 , composer =
                     Ui.Chat.composer
                         { draft = model.draft

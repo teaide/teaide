@@ -784,11 +784,26 @@ main =
                                     { watched | revealed = [] }
 
                 ( after, command ) =
+                    let
+                        present seen =
+                            if seen.start.showing == Start.Showing "view:threads" then
+                                Maybe.map .session (Chats.place seen.chats)
+
+                            else
+                                Nothing
+
+                        told =
+                            if present before == present changed then
+                                issued
+
+                            else
+                                Cmd.batch [ issued, send (Protocol.ChatPresent { session = present changed }) ]
+                    in
                     if sources before == sources changed then
-                        ( changed, issued )
+                        ( changed, told )
 
                     else
-                        ( changed, Cmd.batch [ issued, send (SourceWatch { sources = sources changed }) ] )
+                        ( changed, Cmd.batch [ told, send (SourceWatch { sources = sources changed }) ] )
 
                 open =
                     Code.openPaths after.code
@@ -7061,6 +7076,38 @@ packView model name toasting =
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = Maybe.withDefault [] (Maybe.map (\placed -> List.concatMap (Springboard.tiles >> List.map .key) placed.pages) (Chrome.home current model.arranged))
+                                                        , inChats =
+                                                            { cards =
+                                                                List.filterMap
+                                                                    (\appearing ->
+                                                                        case appearing.place of
+                                                                            Protocol.AppearsCover _ ->
+                                                                                Nothing
+
+                                                                            _ ->
+                                                                                Maybe.map
+                                                                                    (\hosted ->
+                                                                                        Ui.Chat.Appeared
+                                                                                            { widget = widgetIdToString hosted.id
+                                                                                            , title = Maybe.withDefault hosted.title (List.head (List.filterMap (\app -> if app.widget == hosted.id then Just app.title else Nothing) (Dict.values model.board.inChats)))
+                                                                                            , body = Html.node "x-surface" [ attribute "surface" (widgetIdToString hosted.id) ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                                                                            }
+                                                                                    )
+                                                                                    (Dict.get (widgetIdToString appearing.widget) model.board.hosted)
+                                                                    )
+                                                                    (Dict.values model.board.appearing)
+                                                                    ++ List.filterMap
+                                                                        (\consent ->
+                                                                            case ( consent.call, consent.resolution ) of
+                                                                                ( Protocol.AppRights app, Board.Open ) ->
+                                                                                    Just (Ui.Chat.Asks { title = app.title, rights = app.rights, allow = Consent consent.id Protocol.Always, later = Consent consent.id Protocol.Deny })
+
+                                                                                _ ->
+                                                                                    Nothing
+                                                                        )
+                                                                        (Dict.values model.board.consents)
+                                                            , access = List.map (\app -> { title = app.title, rights = app.rights, remove = Commanded (Protocol.ChatAccessRemove { app = app.app }) }) (Dict.values model.board.inChats)
+                                                            }
                                                         }
 
                                                 else
@@ -10388,6 +10435,25 @@ workbench model =
                     Bare ->
                         []
                )
+                ++ List.filterMap
+                    (\appearing ->
+                        case appearing.place of
+                            Protocol.AppearsCover _ ->
+                                Maybe.map
+                                    (\hosted ->
+                                        Ui.Chat.cover
+                                            { widget = widgetIdToString hosted.id
+                                            , title = Maybe.withDefault hosted.title (List.head (List.filterMap (\app -> if app.widget == hosted.id then Just app.title else Nothing) (Dict.values model.board.inChats)))
+                                            , body = Html.node "x-surface" [ attribute "surface" (widgetIdToString hosted.id) ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widgetIdToString hosted.id) hosted) ]
+                                            , skip = Interacted hosted.id [ Encode.int 1, Encode.string "skipped" ] Nothing
+                                            }
+                                    )
+                                    (Dict.get (widgetIdToString appearing.widget) model.board.hosted)
+
+                            _ ->
+                                Nothing
+                    )
+                    (Dict.values model.board.appearing)
 
         pocket =
             Mobile.view

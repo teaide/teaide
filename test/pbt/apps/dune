@@ -22,7 +22,9 @@
   teagent.os
   teagent.run
   teagent.scheme
-  teagent.server))
+  teagent.server
+  protocol
+  chat_api))
 
 (executable
  (name print_llms)

@@ -76,22 +76,14 @@ let page =
       ("Bus", "What TeaIDE tells a widget: agents, goals, sessions, people and more. `Bus.on Bus.agents GotAgents` in subscriptions; it needs `\"listen\": \"reads\"` in app.json.", Library.bus);
       ("Scheme", "The protocol of a server for a scheme, and of a filesystem: build one with `Scheme.server { scheme, init, answer }`.", Agent.scheme);
       ("Schemes", "Another app's scheme, read from a widget: `Schemes.list \"recipes\" \"\"` and `Schemes.read \"recipes\" \"tea.md\"`, tasks you run with `Live.attempt`. It needs `\"schemes\": \"reads\"` in app.json.", Library.schemes);
+      ("Chat", "The person's chats, for a widget they let in (the Chat API below): `Chat.listen GotActivity` in subscriptions, `Chat.appear Chat.Inline view` as the root of the view. It needs a `chat` section in app.json and the person's Allow.", Library.chat);
       ("Fetch", "The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.", Device.source Device.Fetch);
     ]
   in
   let example (example : Examples.t) =
-    let heading =
-      match example.kind with
-      | View -> "A panel"
-      | Canvas -> "A shader canvas"
-      | Server -> "A server for a scheme"
-      | Filesystem -> "A filesystem served as a folder, in memory"
-      | Game -> "A small game, keys and swipe"
-      | Agent | Layer -> "An app"
-    in
     String.concat "\n\n"
       [
-        "### " ^ heading ^ " (examples/apps/" ^ example.folder ^ ")";
+        "### " ^ example.heading ^ " (examples/apps/" ^ example.folder ^ ")";
         "`app.json`:";
         fenced "json" example.app;
         "`" ^ example.module_name ^ ".elm`:";
@@ -192,6 +184,6 @@ let page =
        "## The modules an app imports";
      ]
     @ List.concat_map (fun (name, about, source) -> [ "### " ^ name; about; fenced "elm" (outline source) ]) modules
-    @ [ "## Five complete examples" ]
+    @ [ "## Complete examples" ]
     @ List.map example Examples.all)
   ^ "\n"

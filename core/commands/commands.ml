@@ -53,6 +53,7 @@ type elsewhere = {
   agent_retry : agent:Protocol.agent_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   editor_focused : path:string option -> unit Lwt.t;
   ref_focused : ref:string option -> unit Lwt.t;
+  chat_present : session:Protocol.session_ref option -> unit Lwt.t;
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;
   widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -153,6 +154,9 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Worktree_retire { path; work } -> elsewhere.worktree_retire ~path ~work ~reply
   | Editor_focused { path } -> elsewhere.editor_focused ~path
   | Ref_focused { ref } -> elsewhere.ref_focused ~ref
+  | Chat_present { session } -> elsewhere.chat_present ~session
+  | Chat_access_remove { app } -> append (Chat_access_removed { app })
+  | Chat_opener { subject; widget } -> append (Chat_opener_set { subject; widget })
   | Widget_create { name; integration; tool; arguments } -> elsewhere.widget_create ~name ~integration ~tool ~arguments ~reply
   | Widget_create_from_bus { name; source } -> elsewhere.widget_create_from_bus ~name ~source ~reply
   | Auto_view { call; value } ->

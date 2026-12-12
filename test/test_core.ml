@@ -199,6 +199,7 @@ let () =
           evidence_export = (fun ~scope:_ ~reply:_ -> Lwt.return_unit);
           widget_drop = (fun ~widget:_ -> Lwt.return_unit);
           widget_restore = (fun ~widget:_ -> unrouted);
+          chat_present = (fun ~session:_ -> Lwt.return_unit);
         }
       in
       let answered command =

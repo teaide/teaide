@@ -38,11 +38,12 @@
   store
   staging
   contained
-  project_command))
+  project_command
+  chat_api))
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm)
  (action
   (with-stdout-to
    library.ml
@@ -63,50 +64,59 @@
     (cat lib/Desktop.elm)
     (echo "|elm}\n\nlet schemes = {elm|")
     (cat lib/Schemes.elm)
+    (echo "|elm}\n\nlet chat = {elm|")
+    (cat lib/Chat.elm)
     (echo "|elm}\n")))))
 
 (rule
  (targets examples.ml)
- (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json)
+ (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json ../../examples/apps/eye-break/app.json ../../examples/apps/eye-break/EyeBreak.elm ../../examples/apps/eye-break/tests/replay.json)
  (action
   (with-stdout-to
    examples.ml
    (progn
-    (echo "(** The five example apps of examples/apps, as the build read them. *)\n\ntype t = { folder : string; kind : Apps.App.Kind.t; module_name : string; app : string; source : string; replay : string }\n\nlet all = [\n")
-    (echo "  { folder = \"panel\"; kind = Apps.App.Kind.View; module_name = \"AgentsAtWork\"; app = {json|")
+    (echo "(** The example apps of examples/apps, as the build read them. *)\n\ntype t = { folder : string; kind : Apps.App.Kind.t; module_name : string; heading : string; app : string; source : string; replay : string }\n\nlet all = [\n")
+    (echo "  { folder = \"panel\"; kind = Apps.App.Kind.View; module_name = \"AgentsAtWork\"; heading = \"A panel\"; app = {json|")
     (cat ../../examples/apps/panel/app.json)
     (echo "|json}; source = {elm|")
     (cat ../../examples/apps/panel/AgentsAtWork.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/panel/tests/replay.json)
     (echo "|json} };\n")
-    (echo "  { folder = \"canvas\"; kind = Apps.App.Kind.Canvas; module_name = \"Plasma\"; app = {json|")
+    (echo "  { folder = \"canvas\"; kind = Apps.App.Kind.Canvas; module_name = \"Plasma\"; heading = \"A shader canvas\"; app = {json|")
     (cat ../../examples/apps/canvas/app.json)
     (echo "|json}; source = {elm|")
     (cat ../../examples/apps/canvas/Plasma.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/canvas/tests/replay.json)
     (echo "|json} };\n")
-    (echo "  { folder = \"server\"; kind = Apps.App.Kind.Server; module_name = \"Recipes\"; app = {json|")
+    (echo "  { folder = \"server\"; kind = Apps.App.Kind.Server; module_name = \"Recipes\"; heading = \"A server for a scheme\"; app = {json|")
     (cat ../../examples/apps/server/app.json)
     (echo "|json}; source = {elm|")
     (cat ../../examples/apps/server/Recipes.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/server/tests/replay.json)
     (echo "|json} };\n")
-    (echo "  { folder = \"filesystem\"; kind = Apps.App.Kind.Filesystem; module_name = \"ScratchFolder\"; app = {json|")
+    (echo "  { folder = \"filesystem\"; kind = Apps.App.Kind.Filesystem; module_name = \"ScratchFolder\"; heading = \"A filesystem served as a folder, in memory\"; app = {json|")
     (cat ../../examples/apps/filesystem/app.json)
     (echo "|json}; source = {elm|")
     (cat ../../examples/apps/filesystem/ScratchFolder.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/filesystem/tests/replay.json)
     (echo "|json} };\n")
-    (echo "  { folder = \"game\"; kind = Apps.App.Kind.Game; module_name = \"Catch\"; app = {json|")
+    (echo "  { folder = \"game\"; kind = Apps.App.Kind.Game; module_name = \"Catch\"; heading = \"A small game, keys and swipe\"; app = {json|")
     (cat ../../examples/apps/game/app.json)
     (echo "|json}; source = {elm|")
     (cat ../../examples/apps/game/Catch.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/game/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"eye-break\"; kind = Apps.App.Kind.View; module_name = \"EyeBreak\"; heading = \"A widget in your chats (the Chat API, level 2): Eye Break\"; app = {json|")
+    (cat ../../examples/apps/eye-break/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/eye-break/EyeBreak.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/eye-break/tests/replay.json)
     (echo "|json} };\n")
     (echo "]\n")))))
 

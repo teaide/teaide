@@ -169,6 +169,8 @@ The same model on a phone, at full parity:
 
 **Provider actions.** The palette offers the actions advertised by the configured project provider. Codex offers **Review uncommitted changes**, which opens a new chat and runs its native review against the project's working tree.
 
+**Widgets in chats ([board K](design/mockups/ChatApi.dc.html), milestone 1 built 2026-12-12).** A widget whose app.json has a `chat` section asks to come into the person's chats with a card in the thread (the same consent the core offers for its rights; nothing by default). Once allowed, it appears in the thread as a teal card with its own buttons, or covers the whole screen for at most the granted seconds with a held Skip while the agents keep working. The chat list ends with **Apps with access to chats** and Remove access. Eye Break (`examples/apps/eye-break`) is the example. The phone states are a draft on the board (`device=phone`). Details in [`apps.md`](apps.md) (The Chat API).
+
 ### Workspace navigation and project identity
 
 - **Editor** on Home opens the editor for the project and checkout served by that TeaIDE window. The editor should make the project and branch or worktree visible when they can be confused with another open workspace.

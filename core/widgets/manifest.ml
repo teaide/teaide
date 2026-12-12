@@ -1,4 +1,5 @@
-type t = Handler.Ceiling.grant list
+type chat = Not_in_chats | In_chats of Apps.App.Chat.t
+type t = { grants : Handler.Ceiling.grant list; chat : chat }
 type standing = Granted | Withheld
 type missing = { imported : string; right : string }
 
@@ -19,7 +20,7 @@ let needed devices sources =
       | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> None)
     devices
 
-let declared devices sources = Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd (needed devices sources)
+let declared devices sources = { grants = Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd (needed devices sources); chat = Not_in_chats }
 
 let within rights standing devices sources =
   let pure call = Handler.class_of devices (Value.Call { name = call; argument = V_unit }) = Value.Pure in
@@ -54,7 +55,7 @@ let within rights standing devices sources =
   let met wanted granted = List.concat_map (fun want -> List.filter_map (meet want) granted) wanted in
   let imports = needed devices sources in
   Option.fold
-    ~none:(Ok (met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held))
+    ~none:(Ok { grants = Handler.Ceiling.Call "listen.chat" :: met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held; chat = Not_in_chats })
     ~some:(fun (imported, wanted) ->
       Error
         (`Manifest
@@ -69,5 +70,14 @@ let within rights standing devices sources =
           }))
     (List.find_opt (fun (_, wanted) -> wanted <> [] && met wanted asked = []) imports)
 
-let ceiled t devices handler = Handler.ceiled t ~class_of:(Handler.class_of devices) handler
-let hosts t = List.concat_map (function Handler.Ceiling.Hosts hosts -> hosts | Module _ | Call _ | Files _ | Commands -> []) t
+let into_chats section t = { t with chat = In_chats section }
+let chat t = t.chat
+
+type feeds = Follows_feeds | No_feeds
+
+let feeds t =
+  match List.exists (function Handler.Ceiling.Module { name = "listen"; _ } -> true | Module _ | Call _ | Files _ | Commands | Hosts _ -> false) t.grants with
+  | true -> Follows_feeds
+  | false -> No_feeds
+let ceiled t devices handler = Handler.ceiled t.grants ~class_of:(Handler.class_of devices) handler
+let hosts t = List.concat_map (function Handler.Ceiling.Hosts hosts -> hosts | Module _ | Call _ | Files _ | Commands -> []) t.grants

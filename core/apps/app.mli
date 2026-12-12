@@ -69,6 +69,48 @@ module Server : sig
   val command : t -> string * string list
 end
 
+(** Why an [app.json] was refused. *)
+type error =
+  | Not_json of string
+  | Missing of string  (** A field that must be there. *)
+  | Unknown of string  (** A field app.json does not have. *)
+  | Misshaped of { field : string; expected : string }
+  | Repeated of { field : string; value : string }
+
+(** What an app claims of the person's chats (board K, the Chat API): the subjects it opens and previews from a line,
+    what it listens to and where it appears once the person lets it into their chats, and what it may do back. *)
+module Chat : sig
+  (** A subject it opens when the person picks it on a line, and the view it opens as, such as [diff]. *)
+  type opener = { subject : Protocol.subject_kind; view : string option }
+
+  (** A subject it previews in the thread, the pattern of the links it takes, and the card's height. *)
+  type preview = { subject : Protocol.subject_kind; matching : string option; height : Chat_api.Height.t }
+
+  (** Whether it listens to the person's chats: not at all, or to these, with their words or without them. *)
+  type listening = Deaf | Listening of { events : Chat_api.Activity.listen * Chat_api.Activity.listen list; reading : Chat_api.Activity.reading }
+
+  (** What it may do back: say in the chat, accept or discard the changed files it opened. *)
+  type act = Say | Rule_changes
+
+  type t = private {
+    opens : opener list;
+    previews : preview list;
+    listening : listening;
+    appears : Chat_api.Appearance.place list;  (** Each place once; nothing appears while this is empty. *)
+    acts : act list;
+  }
+
+  val none : t
+
+  val make :
+    opens:opener list ->
+    previews:preview list ->
+    listening:listening ->
+    appears:Chat_api.Appearance.place list ->
+    acts:act list ->
+    (t, [> `App of error ]) result
+end
+
 (** Whether an app may reach the network, and where. *)
 type network = No_network | Hosts of string * string list
 
@@ -96,16 +138,9 @@ type t = private {
   scheme : Scheme_name.t option;  (** Present exactly when [kinds] holds [server] or [filesystem]. *)
   rights : rights;
   server : Server.t option;
+  chat : Chat.t;
   entries : string * string list;  (** The modules whose [main] runs, each a program of its own. *)
 }
-
-(** Why an [app.json] was refused. *)
-type error =
-  | Not_json of string
-  | Missing of string  (** A field that must be there. *)
-  | Unknown of string  (** A field app.json does not have. *)
-  | Misshaped of { field : string; expected : string }
-  | Repeated of { field : string; value : string }
 
 val rights :
   modules:(string * Handler.Ceiling.access) list ->
@@ -124,6 +159,7 @@ val make :
   scheme:Scheme_name.t option ->
   rights:rights ->
   server:Server.t option ->
+  chat:Chat.t ->
   entries:string * string list ->
   (t, [> `App of error ]) result
 
@@ -134,7 +170,7 @@ val print : t -> string
 
 val grants : rights -> Handler.Ceiling.grant list
 
-(** Every right as the consent card lists it, the server's too. *)
+(** Every right as the consent card lists it, the server's and the chats' too. *)
 val lines : t -> string list
 
 val explained : error -> string

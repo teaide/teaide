@@ -161,6 +161,27 @@ TeaIDE's journal already records everything that happens to the work: goals, tur
 - **Real games.** Multiplayer through the session room's channels (`docs/collaboration.md`), drawn on the WebGL canvas, running in the same sandbox with the same budgets.
 - **Rules that keep it honest.** A game may read the journal and show things. It may only change the work through the same calls and consent as a person.
 
+## The Chat API (board K; milestone 1 built 2026-12-12)
+
+Chats expose typed subjects and a widget's `app.json` claims what it does with them ([board K](design/mockups/ChatApi.dc.html)).
+
+- **Subjects** (`chat_subject` in the protocol, `core/chat_api/subject.ml`): `file.changed {checkout, path, before, after, standing}`, `file.read {checkout, path, line?}`, `changes {chat}`, `link {url}`, `command.ran {command, outcome}`. A chat line's subject comes from the action records the chat already keeps (Read, Ran, Edited, web reads, links in the words).
+- **The `chat` section of app.json**, parsed strictly in `core/apps/app.ml` (an unknown field, a claim made twice, words without listening, a cover over 60 s or a preview over 240 px is refused with the field named):
+  ```json
+  "chat": {
+    "opens":    [ { "subject": "file.changed", "as": "diff" } ],
+    "previews": [ { "subject": "link", "match": "figma.com/file/*", "height": 160 } ],
+    "listens":  [ "chat.active", "turn.started", "turn.finished" ],
+    "reads":    "words",
+    "appears":  [ "inline", "banner", { "cover": { "seconds": 20 } } ],
+    "acts":     [ "chat.say", "changes.rule" ]
+  }
+  ```
+- **Rights.** Every claim adds a line to the app's consent card, the one the core already offers at scan (`app_rights`): "Know when I'm in a chat and for how long — not what I or the agents write", "Appear in my chats as a card", "Cover the screen for up to N seconds — always with Skip; the agents keep working". The card shows in the chat thread too. Nothing is granted by default; Allow lets the app into chats (`chat.access_granted`), and the chat list's **Apps with access to chats** takes it out again (`chat.access_remove`).
+- **Level 2, a widget in every chat.** The core feeds a widget it let in the `chat` source: the chat the person is in (the shell says so with `chat.present`), their whole minutes in chats, and the newest turn as it starts and finishes. The turn's words come only with `"reads": "words"`; without it the kernel leaves them out of every event (`Chat_api.Activity.fed`). In Elm: `Chat.listen GotActivity`, and `Chat.appear Chat.Inline view`, `Chat.Banner` or `Chat.Cover { seconds, skipped }` as the root of the view. The core decides where it shows from the grant (`chat.appeared`/`chat.vanished`), clamps a cover to the granted seconds and ends it one second after. The shell draws the inline card in the thread with the widget's buttons, and the cover over the whole screen with a Skip that needs a one-second hold; the agents keep running underneath.
+- **The example**: `examples/apps/eye-break` (the 20-20-20 rule: after 20 minutes in chats a card asks to look 6 m away; Start covers the screen with a dot and a 20 s countdown). `TEAIDE_CHAT_MINUTE` shortens a minute for tests.
+- **Left for milestone 2:** previews (Figma) in the thread, the banner over the composer (drawn inline for now), `chat.say` and `changes.rule` from Elm, the bar's always-on widgets (level 3).
+
 ## Distribution
 
 - **The IDE Store** (`docs/store.md`, built 2026-12-05). Signed `.teaapp` packages and signed, hash-chained indexes, read from any number of stores in settings. An organization can pin its private store and block the public one. Installs and updates go through the consent card, and each app has its own storage folder.

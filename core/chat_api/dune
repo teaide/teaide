@@ -1,0 +1,4 @@
+(library
+ (name chat_api)
+ (public_name teaide.chat_api)
+ (libraries yojson protocol))

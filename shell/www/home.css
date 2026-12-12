@@ -928,3 +928,27 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ed-dl[data-looked="true"] .ed-acts .ed-keys { display: none; }
   .ed-foot { display: none; }
 }
+
+/* Board K, the Chat API: a widget's card in the thread, its ask to come into chats, the cover, the apps let in. */
+.ch-appeared { box-sizing: border-box; max-inline-size: 440px; padding: 12px 14px; border: 1px solid #08bdba; background: #0d2526; animation: hs-in 0.3s cubic-bezier(0, 0, 0.3, 1); }
+.ch-appeared-head { margin: 0 0 6px; font-size: 12px; line-height: 16px; color: #9ef0f0; }
+.ch-appeared, .ch-cover-body { --cds-button-primary: #08bdba; --cds-button-primary-hover: #07a6a3; --cds-button-primary-active: #057d7b; --cds-text-on-color: #161616; --cds-link-primary: #9ef0f0; --cds-link-primary-hover: #c6f7f7; }
+.ch-asks { box-sizing: border-box; max-inline-size: 460px; padding: 14px 16px; border: 1px solid #393939; background: #1c1c1c; }
+.ch-asks h3 { margin: 0 0 4px; font-size: 14px; line-height: 20px; font-weight: 600; }
+.ch-asks ul { margin: 0 0 10px; padding: 0; list-style: none; }
+.ch-asks li { position: relative; padding: 6px 0 6px 26px; font-size: 14px; line-height: 20px; }
+.ch-asks li::before { content: ""; position: absolute; inset-inline-start: 0; inset-block-start: 9px; inline-size: 14px; block-size: 14px; box-sizing: border-box; border: 1px solid #c6c6c6; }
+.ch-asks small { display: block; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-cover { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; box-sizing: border-box; background: rgba(0, 0, 0, 0.88); text-align: center; }
+.ch-cover-head { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.04em; color: #9ef0f0; }
+.ch-cover-body { inline-size: min(560px, 100%); }
+.ch-cover-body h3 { box-sizing: border-box; display: flex; align-items: center; justify-content: center; inline-size: 180px; block-size: 180px; margin: 8px auto; border: 6px solid #393939; border-block-start-color: #08bdba; border-radius: 50%; font-size: 56px; line-height: 1; font-weight: 300; }
+.ch-cover-skip { all: unset; position: relative; cursor: pointer; min-block-size: 44px; padding: 0 12px; overflow: hidden; color: #8d8d8d; font-size: 13px; }
+.ch-cover-skip:focus-visible { outline: 2px solid #fff; }
+.ch-cover-hold { position: absolute; inset-inline-start: 0; inset-block-end: 6px; block-size: 2px; inline-size: 0; background: #08bdba; }
+.ch-cover-skip:active .ch-cover-hold { animation: ch-hold 1s linear forwards; }
+@keyframes ch-hold { to { inline-size: 100%; } }
+.ch-access-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; padding: 8px 8px 8px 24px; font-size: 14px; line-height: 20px; }
+.ch-access-row strong { font-weight: 400; }
+.ch-access-row span { grid-column: 1; color: #8d8d8d; font-size: 12px; line-height: 16px; }
+.ch-access-row button { grid-column: 2; grid-row: 1 / span 2; min-block-size: 44px; }

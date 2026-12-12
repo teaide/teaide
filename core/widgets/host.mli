@@ -83,6 +83,9 @@ val view : t -> call:string -> value:Yojson.Safe.t -> reply:(Protocol.reply -> u
 (** The Code screen's active file changed: widgets following [Teaide.activeFileFeed] get it. *)
 val focus : t -> path:string option -> unit Lwt.t
 
+(** The person opened a chat or left the chats: widgets with access to chats count the time and hear it. *)
+val entered : t -> session:Protocol.session_ref option -> unit Lwt.t
+
 val preview : t -> scope:Protocol.layer_scope -> source:string -> (preview, [> `Preview of refusal ]) result Lwt.t
 
 val present : t -> Yojson.Safe.t -> unit
