@@ -77,6 +77,8 @@ let page =
       ("Scheme", "The protocol of a server for a scheme, and of a filesystem: build one with `Scheme.server { scheme, init, answer }`.", Agent.scheme);
       ("Schemes", "Another app's scheme, read from a widget: `Schemes.list \"recipes\" \"\"` and `Schemes.read \"recipes\" \"tea.md\"`, tasks you run with `Live.attempt`. It needs `\"schemes\": \"reads\"` in app.json.", Library.schemes);
       ("Chat", "The person's chats, for a widget they let in (the Chat API below): `Chat.listen GotActivity` in subscriptions, `Chat.appear Chat.Inline view` as the root of the view. It needs a `chat` section in app.json and the person's Allow.", Library.chat);
+      ("People", "Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `\"people\": \"see\"` or `\"people\": \"invite\"` in app.json's rights.", Library.people);
+      ("Phone", "Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable) and `Phone.revoke id` as tasks. Only the computer's owner pairs, and each one asks. It needs `\"devices\": \"see\"` or `\"devices\": \"pair\"` in app.json's rights.", Library.phone);
       ("Fetch", "The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.", Device.source Device.Fetch);
     ]
   in
@@ -124,7 +126,9 @@ let page =
               "    \"calls\": [ \"teaide.open_file\" ],    // single calls by full name";
               "    \"files\": \"none\",                    // none, reads or acts";
               "    \"commands\": \"none\",                 // none or run";
-              "    \"network\": \"none\"                   // none, or { \"hosts\": [ \"api.example.com\" ] }";
+              "    \"network\": \"none\",                  // none, or { \"hosts\": [ \"api.example.com\" ] }";
+              "    \"people\": \"none\",                   // none, see (who is here) or invite (also make and revoke invite links): the People module";
+              "    \"devices\": \"none\"                   // none, see (paired phones) or pair (also pair and unpair): the Phone module";
               "  },";
               "  \"chat\": { \"listens\": [ \"chat.active\" ] }, // only for a widget that works with chats: see Chat API";
               "  \"entries\": [ \"StarField\" ]           // modules whose main runs";

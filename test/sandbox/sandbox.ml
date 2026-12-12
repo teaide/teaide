@@ -182,7 +182,7 @@ let () =
         Widgets.Host.create log ~hub ~core ~project ~session
           ~packs:[ List.fold_left Filename.concat root [ Filename.parent_dir_name; Filename.parent_dir_name; "packs" ] ]
           ~display
-          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []) }
+          ~workspace:{ starters = [ "classic-ide"; "tiled"; "tiles"; "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []) }
       in
       let skills =
         Skills.Catalog.roots ~config:(Filename.concat project ".teaide") ~project
@@ -275,7 +275,7 @@ let () =
                            let refused = ref None in
                            Lwt.map
                              (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                             (Commands.handle kernel elsewhere command ~by:{ person = "sandbox"; name = "Sandbox" } ~reply:(function
+                             (Commands.handle kernel elsewhere command ~runs:(fun _ -> Lwt.return_error Protocol.Owner_only) ~by:{ person = "sandbox"; name = "Sandbox" } ~reply:(function
                                | Protocol.Problem { problem } ->
                                    refused := Some problem;
                                    Lwt.return_unit

@@ -119,6 +119,12 @@ type files = No_files | Files of Handler.Ceiling.access
 (** Whether an app may run commands. *)
 type commands = No_commands | Commands
 
+(** Whether an app may see who is here ([People.here]), and also make and revoke invite links as the person. *)
+type people = No_people | See_people | Invite_people
+
+(** Whether an app may see the owner's paired devices ([Phone.paired]), and also pair and unpair them as the person. *)
+type devices = No_devices | See_devices | Pair_devices
+
 (** The rights an app asks for: each module once, each call once. *)
 type rights = private {
   modules : (string * Handler.Ceiling.access) list;  (** [jira] reads, [api.Github] acts; [listen] for feeds. *)
@@ -126,6 +132,8 @@ type rights = private {
   files : files;
   commands : commands;
   network : network;
+  people : people;
+  devices : devices;
 }
 
 type t = private {
@@ -147,6 +155,8 @@ val rights :
   files:files ->
   commands:commands ->
   network:network ->
+  people:people ->
+  devices:devices ->
   (rights, [> `App of error ]) result
 
 val make :
@@ -168,6 +178,10 @@ val parse : string -> (t, [> `App of error ]) result
 val print : t -> string
 
 val grants : rights -> Handler.Ceiling.grant list
+
+(** The calls the people and devices sections grant: what only those sections grant, never [rights.modules] or
+    [rights.calls]. *)
+val sectioned : people -> devices -> Handler.Ceiling.grant list
 
 (** Every right as the consent card lists it, the server's and the chats' too. *)
 val lines : t -> string list

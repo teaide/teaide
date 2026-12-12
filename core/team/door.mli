@@ -16,6 +16,8 @@ type error =
   | Unknown_invite of string
   | Departed of Handle.t
   | Not_permitted of Right.t  (** The permit is for another right. *)
+  | Above_inviter of { role : Role.t; inviter : Role.t }  (** An invite never brings in a role above its inviter's. *)
+  | Unenforced_scope of Invite.Scope.t  (** A scope admission cannot hold to yet: one chat alone. *)
 
 type t
 
@@ -29,7 +31,7 @@ val roster : t -> Roster.t
 
 val enter : t -> string -> (Member.t * entry) option
 
-val invite : t -> Permit.t -> name:string -> role:Role.t -> hours:int -> (Invite.t * Invite.Code.t, [> `Door of error ]) result
+val invite : t -> Permit.t -> name:string -> role:Role.t -> hours:int -> scope:Invite.Scope.t -> (Invite.t * Invite.Code.t, [> `Door of error ]) result
 
 val invites : t -> Invite.t list
 val revoke : t -> Permit.t -> string -> (unit, [> `Door of error ]) result

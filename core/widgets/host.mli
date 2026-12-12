@@ -9,6 +9,13 @@ type t
 (** A person of the roster, the owner first: their handle, name and role, and the rights the role holds. *)
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
 
+(** A live invite link as [People.invites] lists it, never its secret: its id, who it admits, their role, when it stops
+    admitting (seconds since the epoch), what it opens and who made it. *)
+type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
+
+(** A phone or tablet paired with this computer, as [Phone.paired] lists it. *)
+type paired = { device : Protocol.device_id; name : string }
+
 (** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
     (the first is the default, which proposals change; another starter's program and stack are built only once some
     compositor shows it, so the default's first render never waits for them), the person's TeaIDE folder where their layers and the
@@ -21,6 +28,8 @@ type workspace = {
       (** The people besides the owner who may come in: each one a compositor shows gets a program of their own, with
           their role layer and their own layers (docs/os.md OS-4). *)
   members : unit -> member list;  (** The roster, the one source of everyone's role. *)
+  invites : unit -> invited list;  (** The invite links that still admit. *)
+  paired : unit -> paired list;  (** The devices paired now. *)
 }
 
 (** What a proposed layer changes: the desktop's parts, the status bar before and after, and what the layer may now
@@ -57,9 +66,12 @@ val called :
   (Value.t, Value.t) result Lwt.t
 val make : t -> Blueprint.order -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t
 
+(** [runs] carries out a protocol command as the person who pressed, with their own rights: what [People] and [Phone]
+    calls do for them. *)
 val event :
   t ->
   by:Protocol.steerer ->
+  runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
   widget:Protocol.widget_id ->
   path:Yojson.Safe.t ->
   text:string option ->
@@ -70,6 +82,7 @@ val event :
 val pointer :
   t ->
   by:Protocol.steerer ->
+  runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
   widget:Protocol.widget_id ->
   path:Yojson.Safe.t ->
   pointer:Protocol.pointer ->
@@ -106,6 +119,9 @@ val thoughts : t -> Thoughts.t
 (** The Elm a model reads of each module a widget calls besides the core's library: every integration's and TeaIDE's
     own, up to its decoders and encoders. *)
 val outlines : t -> string list
+
+(** The modules of TeaIDE's library that call the core, as devices: [Schemes], [People], [Phone] and [Teaide]. *)
+val hosted : Device.t list
 
 val displayed : Value.t -> (Yojson.Safe.t, Protocol.widget_failure) result
 val failure_code : Protocol.widget_failure -> string

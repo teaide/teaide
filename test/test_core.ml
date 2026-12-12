@@ -176,8 +176,8 @@ let () =
       let unrouted ~reply:_ = Lwt.return_unit in
       let elsewhere =
         {
-          Commands.widget_event = (fun ~by:_ ~widget:_ ~path:_ ~text:_ -> unrouted);
-          widget_pointer = (fun ~by:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
+          Commands.widget_event = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~text:_ -> unrouted);
+          widget_pointer = (fun ~by:_ ~runs:_ ~widget:_ ~path:_ ~pointer:_ -> unrouted);
           tool_call = (fun ~call:_ ~integration:_ ~tool:_ ~arguments:_ -> unrouted);
           input_submit = (fun ~by:_ ~text:_ -> unrouted);
           chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ -> unrouted);
@@ -207,7 +207,7 @@ let () =
       let answered command =
         let replies = ref [] in
         Lwt_main.run
-          (Commands.handle kernel elsewhere ~by:{ person = "tester"; name = "Tester" }
+          (Commands.handle kernel elsewhere ~by:{ person = "tester"; name = "Tester" } ~runs:(fun _ -> Lwt.return_error Protocol.Owner_only)
              ~reply:(fun reply ->
                replies := reply :: !replies;
                Lwt.return_unit)

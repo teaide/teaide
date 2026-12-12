@@ -1,0 +1,16 @@
+{
+  "name": "people-count",
+  "title": "People here",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none",
+    "people": "invite"
+  },
+  "entries": [ "PeopleCount" ]
+}

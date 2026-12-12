@@ -1,2 +1,10 @@
+; The protocol's single source (schema.ml), a library the parity ratchet (shell/apiparity) reads too, and its generator
+(library
+ (name protocol_schema)
+ (wrapped false)
+ (modules schema names))
+
 (executable
- (name gen))
+ (name gen)
+ (modules gen elm_out ocaml_out)
+ (libraries protocol_schema))

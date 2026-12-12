@@ -44,6 +44,8 @@ type showing = Up | Spent
 type appearing = { place : Protocol.chat_place; since : float; showing : showing }
 
 type member = { handle : string; name : string; role : Protocol.team_role; rights : string list }
+type invited = { invite : string; name : string; role : Protocol.team_role; expires : int; scope : Protocol.invite_scope; by : string }
+type paired = { device : Protocol.device_id; name : string }
 
 type workspace = {
   starters : string list;
@@ -51,6 +53,8 @@ type workspace = {
   mode : Protocol.stack_mode;
   viewers : unit -> Layers.Stack.viewer list;
   members : unit -> member list;
+  invites : unit -> invited list;
+  paired : unit -> paired list;
 }
 
 type preview = {
@@ -124,7 +128,14 @@ type t = {
 
 (** Who a widget's calls answer to: the person whose own input event they follow, at the control of that path, or
     nobody when its init, a source or a timer set them going. *)
-type audience = Nobody | Person of { by : Protocol.steerer; control : Yojson.Safe.t; reply : Protocol.reply -> unit Lwt.t }
+type audience =
+  | Nobody
+  | Person of {
+      by : Protocol.steerer;
+      control : Yojson.Safe.t;
+      reply : Protocol.reply -> unit Lwt.t;
+      runs : Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t;  (** A command as this person, with their own rights. *)
+    }
 
 (** What widgets can listen to at one moment: the log's rows, then the integrations' data, the host that answers their calls, and whom they answer. *)
 type bus = { rows : (string * Yojson.Safe.t) list; host : t; audience : audience; widget : Protocol.widget_id; manifest : Manifest.t }
@@ -149,6 +160,61 @@ let last_good_file (workspace : workspace) pack =
   if Some pack = List.nth_opt workspace.starters 0 then "stack.json" else "stack-" ^ pack ^ ".json"
 
 let fresh_stack last_good = { found = None; standing = Partial; states = []; context = `Null; generation = -1; last_good }
+
+let hosted =
+  List.concat_map
+    (Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> []))
+    [
+      Device.hosted ~name:"Schemes" ~source:Library.schemes
+        ~calls:[ ("schemes.list", Value.Pure); ("schemes.read", Value.Pure) ];
+      Device.hosted ~name:"People" ~source:Library.people
+        ~calls:
+          [
+            ("people.invite", Value.Irreversible { question = "make an invite link to this project"; declined = Value.V_string "declined" });
+            ("people.revoke", Value.Irreversible { question = "revoke an invite link to this project"; declined = Value.V_string "declined" });
+          ];
+      Device.hosted ~name:"Phone" ~source:Library.phone
+        ~calls:
+          [
+            ("phone.pair", Value.Irreversible { question = "pair a new phone or tablet with this computer"; declined = Value.V_string "declined" });
+            ("phone.revoke", Value.Irreversible { question = "unpair a phone or tablet from this computer"; declined = Value.V_string "declined" });
+          ];
+      Device.hosted ~name:"Teaide"
+       ~source:
+         (String.concat "\n"
+            [
+              "module Teaide exposing (activeFileFeed, createWidget, openFile)";
+              "";
+              "{-| TeaIDE itself. createWidget writes Name.elm into the person's own widgets over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
+              "-}";
+              "";
+              "import Agent exposing (Task)";
+              "import Json.Decode as Decode";
+              "import Json.Encode as Encode";
+              "import Live";
+              "";
+              "";
+              "activeFileFeed : (Decode.Value -> msg) -> Sub msg";
+              "activeFileFeed toMsg =";
+              "    Live.listen \"teaide.active_file\" toMsg";
+              "";
+              "";
+              "createWidget : Encode.Value -> Task String Decode.Value";
+              "createWidget arguments =";
+              "    Elm.Kernel.Agent.call \"teaide.create_widget\" arguments";
+              "";
+              "";
+              "openFile : Encode.Value -> Task String Decode.Value";
+              "openFile arguments =";
+              "    Elm.Kernel.Agent.call \"teaide.open_file\" arguments";
+              "";
+            ])
+       ~calls:
+         [
+           ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" });
+           ("teaide.open_file", Value.Pure);
+         ];
+    ]
 
 let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
   {
@@ -190,48 +256,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     scanned = Unscanned;
     packs = (Filename.concat project "packs", Project_packs) :: List.map (fun folder -> (folder, Shipped_packs)) packs;
     packed = Hashtbl.create 4;
-    teaide =
-      List.concat_map
-        (Result.fold ~ok:(fun device -> [ device ]) ~error:(fun _ -> []))
-        [
-          Device.hosted ~name:"Schemes" ~source:Library.schemes
-            ~calls:[ ("schemes.list", Value.Pure); ("schemes.read", Value.Pure) ];
-          Device.hosted ~name:"Teaide"
-           ~source:
-             (String.concat "\n"
-                [
-                  "module Teaide exposing (activeFileFeed, createWidget, openFile)";
-                  "";
-                  "{-| TeaIDE itself. createWidget writes Name.elm into the person's own widgets over one integration tool from { integration, tool, arguments, name (optional) }, answers { widget }, and fails with a problem code. openFile opens { path, line (optional), column (optional), changes (optional: \"head\" or \"index\", to compare the file with its last commit or its staged version), commit (optional: a commit hash, to show what that commit changed in the file) } in the Code screen of the person who pressed, answers { path }, and fails with unattended when nobody pressed, or with malformed. activeFileFeed follows the file open in the Code screen as { path }, path null when none is.";
-                  "-}";
-                  "";
-                  "import Agent exposing (Task)";
-                  "import Json.Decode as Decode";
-                  "import Json.Encode as Encode";
-                  "import Live";
-                  "";
-                  "";
-                  "activeFileFeed : (Decode.Value -> msg) -> Sub msg";
-                  "activeFileFeed toMsg =";
-                  "    Live.listen \"teaide.active_file\" toMsg";
-                  "";
-                  "";
-                  "createWidget : Encode.Value -> Task String Decode.Value";
-                  "createWidget arguments =";
-                  "    Elm.Kernel.Agent.call \"teaide.create_widget\" arguments";
-                  "";
-                  "";
-                  "openFile : Encode.Value -> Task String Decode.Value";
-                  "openFile arguments =";
-                  "    Elm.Kernel.Agent.call \"teaide.open_file\" arguments";
-                  "";
-                ])
-           ~calls:
-             [
-               ("teaide.create_widget", Value.Irreversible { question = "teaide: create_widget"; declined = Value.V_string "declined" });
-               ("teaide.open_file", Value.Pure);
-             ];
-        ];
+    teaide = hosted;
     brief = List.fold_left Filename.concat project [ ".teaide"; "brief.md" ];
     session;
     active = ref (`Assoc [ ("path", `Null) ]);
@@ -349,10 +374,40 @@ let role_word : Protocol.team_role -> string = function
 
 let data bus source =
   match List.assoc_opt source bus.rows with
-  | _ when Manifest.feeds bus.manifest = No_feeds && source <> "chat" && source <> "chat.opened" && not (String.starts_with ~prefix:"mcp:" source) ->
+  | _
+    when Manifest.feeds bus.manifest = No_feeds
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.invites"; "phone.paired" ]))
+         && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
+  | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
+      Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
+  | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
+      Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
+  | _ when source = "phone.paired" && Manifest.devices bus.manifest = No_devices ->
+      Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
+  | _ when source = "people.invites" ->
+      Some
+        (`List
+           (List.map
+              (fun (invited : invited) ->
+                `Assoc
+                  [
+                    ("invite", `String invited.invite);
+                    ("name", `String invited.name);
+                    ("role", `String (role_word invited.role));
+                    ("expires", `Int invited.expires);
+                    ("scope", Protocol.invite_scope_to_json invited.scope);
+                    ("by", `String invited.by);
+                  ])
+              (bus.host.workspace.invites ())))
+  | _ when source = "phone.paired" ->
+      Some
+        (`List
+           (List.map
+              (fun ({ device = Protocol.Device_id device; name } : paired) -> `Assoc [ ("device", `String device); ("name", `String name) ])
+              (bus.host.workspace.paired ())))
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
-  | _ when source = "people" ->
+  | _ when source = "people" || source = "people.here" ->
       let members = bus.host.workspace.members () in
       Some
         (match !(bus.host.people) with
@@ -367,8 +422,9 @@ let data bus source =
                          | Some _ | None -> List.find_opt (fun (member : member) -> Some (`String member.name) = List.assoc_opt "name" fields) members
                        in
                        `Assoc
-                         (List.filter (fun (key, _) -> key <> "role" && key <> "handle") fields
+                         (List.filter (fun (key, _) -> key <> "role" && key <> "handle" && key <> "owner") fields
                          @ [
+                             ("owner", `Bool (List.assoc_opt "role" fields = Some (`String "owner")));
                              ("role", `String (Option.fold ~none:"guest" ~some:(fun (member : member) -> role_word member.role) rostered));
                              ("handle", `String (Option.fold ~none:"" ~some:(fun (member : member) -> member.handle) rostered));
                            ])
@@ -432,6 +488,17 @@ let called log ~session widget ~asked (bound : Integration.Hub.bound) =
 
 let ran bus program task =
   let devices = devices bus.host and untrusted = "fetch" :: Integration.Hub.untrusted bus.host.hub in
+  let commanded ~name argument =
+    let json = match snd (Value.plain argument) with Value.V_json json -> json | plain -> Wire.json plain in
+    match (name, Protocol.command_of_json json) with
+    | "people.invite", Ok (Person_invite _ as command)
+    | "people.revoke", Ok (Invite_revoke _ as command)
+    | "phone.pair", Ok (Device_pair _ as command)
+    | "phone.revoke", Ok (Device_revoke _ as command) ->
+        `Command command
+    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke"), _ -> `Malformed
+    | _ -> `Other
+  in
   let asking : Consent.widget =
     let (Protocol.Widget_id name) = bus.widget in
     {
@@ -472,6 +539,28 @@ let ran bus program task =
   let answered ~name argument sources =
     let unknown () = Lwt.return_error (Value.V_string ("unknown_source:" ^ name)) in
     let asked = Consent.steering ~untrusted sources in
+    match commanded ~name argument with
+    | `Command command -> (
+        match bus.audience with
+        | Nobody -> Lwt.return_error (Value.V_string "unattended")
+        | Person { runs; _ } ->
+            Lwt.map
+              (Result.fold
+                 ~ok:(fun replies ->
+                   Ok
+                     (Value.V_json
+                        (`List
+                           (List.map
+                              (fun reply ->
+                                match Protocol.inbound_to_json (Replied reply) with `Assoc [ ("reply", json) ] -> json | json -> json)
+                              replies))))
+                 ~error:(fun problem ->
+                   Error
+                     (Value.V_string
+                        (match Protocol.problem_to_json problem with `Assoc (("tag", `String tag) :: _) -> tag | _ -> "refused"))))
+              (runs command))
+    | `Malformed -> Lwt.return_error (Value.V_string "malformed")
+    | `Other ->
     if String.starts_with ~prefix:"listen." name then
       Option.fold ~none:(unknown ()) ~some:(fun json -> Lwt.return_ok (Value.V_json json))
         (data bus (String.sub name 7 (String.length name - 7)))
@@ -597,6 +686,25 @@ let ran bus program task =
          ~class_of:(fun tool ->
            match tool with
            | Call { name; argument } when Option.is_some (Integration.Hub.bound bus.host.hub ~name argument) -> Value.Pure
+           | Call { name; argument } -> (
+               let roles : Protocol.team_role -> string = function
+                 | Role_guest -> "Watch (sees, writes nothing)"
+                 | Role_member -> "Comment"
+                 | Role_builder -> "Drive the agents"
+                 | Role_approver -> "Run and approve (allows what runs or leaves this computer, and invites)"
+               in
+               let asked question = Value.Irreversible { question; declined = Value.V_string "declined" } in
+               match commanded ~name argument with
+               | `Command (Person_invite { name = person; role; hours; scope }) ->
+                   asked
+                     (Printf.sprintf "make an invite link for %s to come into %s as %s, for %d hours" person
+                        (match scope with Some (Scope_chat { chat }) -> "the chat " ^ chat | Some Scope_project | None -> "this project")
+                        (roles (Option.value ~default:Protocol.Role_member role))
+                        (Option.value ~default:72 hours))
+               | `Command (Invite_revoke { invite }) -> asked ("revoke the invite link " ^ invite ^ ", which then admits nobody")
+               | `Command (Device_pair _) -> asked "pair a new phone or tablet with this computer: it gets your rights here"
+               | `Command (Device_revoke { device = Device_id device }) -> asked ("unpair the device " ^ device ^ "; its open sessions close")
+               | `Command _ | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
          ~person:(fun question ->
@@ -1560,7 +1668,7 @@ let delivered t ~audience ~widget ~path ~arguments ~reply =
          | _ -> Lwt.map (fun () -> None) (problem (Widget_not_running { widget }))))
     (Option.fold ~none:Lwt.return_unit ~some:(fun (program, manifest, tasks) -> performed program manifest 64 tasks))
 
-let event t ~by ~widget ~path ~text ~reply =
+let event t ~by ~runs ~widget ~path ~text ~reply =
   let deliver audience = delivered t ~audience ~widget ~path ~arguments:(Option.fold ~none:[] ~some:(fun text -> [ Value.V_string text ]) text) ~reply in
   let (Protocol.Widget_id name) = widget in
   match List.rev (match path with `List steps -> steps | _ -> []) with
@@ -1574,10 +1682,10 @@ let event t ~by ~widget ~path ~text ~reply =
             (fun () ->
               Hashtbl.replace t.clocks name (Clock.taken (Option.value ~default:busy (Hashtbl.find_opt t.clocks name)));
               Lwt.return_unit))
-  | _ -> deliver (Person { by; control = path; reply })
+  | _ -> deliver (Person { by; control = path; reply; runs })
 
-let pointer t ~by ~widget ~path ~(pointer : Protocol.pointer) ~reply =
-  delivered t ~audience:(Person { by; control = path; reply }) ~widget ~path
+let pointer t ~by ~runs ~widget ~path ~(pointer : Protocol.pointer) ~reply =
+  delivered t ~audience:(Person { by; control = path; reply; runs }) ~widget ~path
     ~arguments:[ Canvas.pointer (match pointer.press with Press_down -> Canvas.Down | Press_up -> Up | Press_move -> Move) ~x:pointer.x ~y:pointer.y ]
     ~reply
 

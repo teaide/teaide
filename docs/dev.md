@@ -155,6 +155,13 @@ TeaIDE from a phone (pairing by code, the paired device's cookie, Web Push decry
 
 The protocol changes only in `protocol/schema/schema.ml`. `shell/src/Protocol.elm` is generated and promoted by the build; nobody edits it by hand.
 
+The API parity ratchet (`shell/apiparity`, next to Law 0's `shell/law0`) enforces DESIGN.md's "no private API": whatever a built-in app does, a widget can do with the same rights.
+- **What it counts.** It lists every protocol command, event and reply the shell's Elm uses (a `Protocol` constructor of `Command`, `Body` or `Reply`, named as a value or a pattern, never in a comment, string or type). It then lists every one the widget library (`core/widgets/lib/*.elm`) reaches. A command or reply counts as reached when a definition calling `Elm.Kernel.Agent.call` writes its kind, as `People.invite` writes `person.invite`. An event counts when a `Live.listen` follows its kind.
+- **The baseline.** What the shell uses and no widget reaches is private. `shell/apiparity/baseline` lists it, one `command|event|reply <kind>` per line. In `@runtest`, a new private use fails. A message the baseline lists that a widget now reaches fails too: the baseline is stale.
+- **Lowering it.** Run `dune exec shell/apiparity/main.exe -- write shell/src core/widgets/lib shell/apiparity/baseline`. It refuses to add an entry. To use a new message from the shell, first give the widget library a module that reaches it with the runner's rights, as `People` and `Phone` do.
+- **What it does not see.** Protocol use from the shell's JavaScript (`elements/js`, such as the invite dialog's `/collab/feed`) is outside the count.
+- **Its tests.** `shell/apiparity/test_apiparity.ml` (qcheck) tests the parsing.
+
 Live agents run in the core. A goal typed in the command line needs `.teaide/model.json` in the project:
 
 ```

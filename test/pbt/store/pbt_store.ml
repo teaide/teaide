@@ -81,7 +81,8 @@ let app_of ((kinds, modules, calls, files, commands, hosts), server) =
   let rights =
     Result.get_ok
       (Apps.App.rights ~modules ~calls ~files ~commands
-         ~network:(match hosts with [] -> Apps.App.No_network | first :: rest -> Hosts (first, rest)))
+         ~network:(match hosts with [] -> Apps.App.No_network | first :: rest -> Hosts (first, rest))
+         ~people:No_people ~devices:No_devices)
   in
   match
     Apps.App.make ~name:(Option.get (Apps.App.Name.of_string "grower")) ~title:"Grower"

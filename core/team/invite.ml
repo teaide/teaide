@@ -11,8 +11,24 @@ module Code = struct
   let to_string t = t.id ^ "." ^ t.secret
 end
 
+module Scope = struct
+  type t = Project | Chat of string
+  type error = Malformed of string
+
+  let of_string text =
+    match String.index_opt text ':' with
+    | None when text = "project" -> Ok Project
+    | Some colon when String.sub text 0 colon = "chat" && colon + 1 < String.length text ->
+        Ok (Chat (String.sub text (colon + 1) (String.length text - colon - 1)))
+    | None | Some _ -> Error (`Scope (Malformed text))
+
+  let to_string = function Project -> "project" | Chat chat -> "chat:" ^ chat
+  let of_protocol : Protocol.invite_scope -> t = function Scope_project -> Project | Scope_chat { chat } -> Chat chat
+  let to_protocol : t -> Protocol.invite_scope = function Project -> Scope_project | Chat chat -> Scope_chat { chat }
+end
+
 type state = Live | Revoked of { by : Handle.t; at : float }
-type t = { id : string; handle : Handle.t; name : string; role : Role.t; expires : float; by : Handle.t; state : state }
+type t = { id : string; handle : Handle.t; name : string; role : Role.t; scope : Scope.t; expires : float; by : Handle.t; state : state }
 type refusal = Unknown_invite | Expired_invite of t | Revoked_invite of t
 type error = Unreadable of string | Unwritable of { path : string; report : string }
 type book = (t * string) list
@@ -21,9 +37,9 @@ let empty = []
 let hex text = String.concat "" (List.map (fun c -> Printf.sprintf "%02x" (Char.code c)) (List.of_seq (String.to_seq text)))
 let digest secret = Digestif.SHA256.(to_hex (digest_string secret))
 
-let mint book ~now ~lifetime ~by ~handle ~name ~role ~entropy =
+let mint book ~now ~lifetime ~by ~handle ~name ~role ~scope ~entropy =
   let id = hex (String.sub entropy 0 8) and secret = hex (String.sub entropy 8 32) in
-  let invite = { id; handle; name; role; expires = now +. lifetime; by; state = Live } in
+  let invite = { id; handle; name; role; scope; expires = now +. lifetime; by; state = Live } in
   (book @ [ (invite, digest secret) ], invite, { Code.id; secret })
 
 let revoked ~now ~by invite = match invite.state with Live -> { invite with state = Revoked { by; at = now } } | Revoked _ -> invite
@@ -68,6 +84,7 @@ let to_json book =
                    ("handle", `String (Handle.to_string invite.handle));
                    ("name", `String invite.name);
                    ("role", `String (Role.to_string invite.role));
+                   ("scope", `String (Scope.to_string invite.scope));
                    ("expires", `Float invite.expires);
                    ("by", `String (Handle.to_string invite.by));
                    ( "revoked",
@@ -90,6 +107,12 @@ let of_json json =
     let* who = handle "handle" in
     let* name = text "name" in
     let* role = Result.bind (text "role") (fun found -> Result.map_error (fun (`Role (Role.Unknown found)) -> "not a role: " ^ found) (Role.of_string found)) in
+    let* scope =
+      match member "scope" json with
+      | `Null -> Ok Scope.Project
+      | `String found -> Result.map_error (fun (`Scope (Scope.Malformed found)) -> "not a scope: " ^ found) (Scope.of_string found)
+      | _ -> Error "no scope"
+    in
     let* expires = number "expires" in
     let* by = handle "by" in
     let* state =
@@ -100,7 +123,7 @@ let of_json json =
           let* at = match member "at" revoked with `Float value -> Ok value | `Int value -> Ok (float_of_int value) | _ -> Error "no revocation time" in
           Ok (Revoked { by = revoker; at })
     in
-    Ok ({ id; handle = who; name; role; expires; by; state }, hash)
+    Ok ({ id; handle = who; name; role; scope; expires; by; state }, hash)
   in
   match json with
   | `Assoc _ -> (

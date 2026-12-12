@@ -5,6 +5,8 @@ type error =
   | Unknown_invite of string
   | Departed of Handle.t
   | Not_permitted of Right.t
+  | Above_inviter of { role : Role.t; inviter : Role.t }
+  | Unenforced_scope of Invite.Scope.t
 
 type t = {
   log : Log.t;
@@ -86,16 +88,18 @@ let unclaimed t handle =
   let rec from n = if free (Handle.numbered handle n) then Handle.numbered handle n else from (n + 1) in
   if free handle then handle else from 2
 
-let invite t (permit : Permit.t) ~name ~role ~hours =
-  match permit with
-  | { right = Invite; member = by } ->
+let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
+  match (permit, scope) with
+  | { right = Invite; member = by }, _ when Role.rank role > Role.rank by.role -> Error (`Door (Above_inviter { role; inviter = by.role }))
+  | { right = Invite; _ }, (Invite.Scope.Chat _ as scope) -> Error (`Door (Unenforced_scope scope))
+  | { right = Invite; member = by }, Project ->
       let open Result.Syntax in
       (try Unix.mkdir (Filename.dirname t.invites) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
       let handle = unclaimed t (Handle.of_name name) in
       let profile = { Member.handle; name; email = ""; team = ""; title = ""; layer = None; github = None } in
       let* () = enrolled t (Member.seated profile role) in
       let book, invite, code =
-        Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~entropy:(random 40)
+        Invite.mint t.book ~now:(Unix.gettimeofday ()) ~lifetime:(float_of_int (max 1 hours) *. 3600.) ~by:by.profile.handle ~handle ~name:profile.name ~role ~scope ~entropy:(random 40)
       in
       let* () = saved t book in
       append t
@@ -107,9 +111,10 @@ let invite t (permit : Permit.t) ~name ~role ~hours =
              role = Role.to_protocol role;
              expires = int_of_float invite.expires;
              by = Handle.to_string by.profile.handle;
+             scope = Some (Invite.Scope.to_protocol scope);
            });
       Ok (invite, code)
-  | { right; _ } -> Error (`Door (Not_permitted right))
+  | { right; _ }, _ -> Error (`Door (Not_permitted right))
 
 let invites t = Invite.invites t.book
 

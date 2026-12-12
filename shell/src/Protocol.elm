@@ -1010,6 +1010,28 @@ reachDecoder =
                         Decode.fail ("unknown reach " ++ tag)
             )
 
+type InviteScope
+    = ScopeProject
+    | ScopeChat { chat : String }
+
+inviteScopeDecoder : Decode.Decoder InviteScope
+inviteScopeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "project" ->
+                        Decode.succeed ScopeProject
+
+                    "chat" ->
+                        Decode.map
+                            (\chat -> ScopeChat { chat = chat })
+                            (Decode.field "chat" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown invite_scope " ++ tag)
+            )
+
 type Revoker
     = ByOwner
     | ByDevice
@@ -3670,6 +3692,8 @@ type Problem
     | SecretUnsaved { report : String }
     | InviteUnknown { invite : String }
     | InviteRoleUnknown { role : String }
+    | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
+    | InviteScopeUnenforced { scope : InviteScope }
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
     | StoreFailed { report : String }
@@ -4338,6 +4362,17 @@ problemDecoder =
                         Decode.map
                             (\role -> InviteRoleUnknown { role = role })
                             (Decode.field "role" Decode.string)
+
+                    "invite_role_above" ->
+                        Decode.map2
+                            (\role inviter -> InviteRoleAbove { role = role, inviter = inviter })
+                            (Decode.field "role" teamRoleDecoder)
+                            (Decode.field "inviter" teamRoleDecoder)
+
+                    "invite_scope_unenforced" ->
+                        Decode.map
+                            (\scope -> InviteScopeUnenforced { scope = scope })
+                            (Decode.field "scope" inviteScopeDecoder)
 
                     "roster_unwritten" ->
                         Decode.map2
@@ -6042,6 +6077,16 @@ encodeAccessAnswer value =
             Encode.object [ ( "tag", Encode.string "deny" ) ]
 
 
+encodeInviteScope : InviteScope -> Encode.Value
+encodeInviteScope value =
+    case value of
+        ScopeProject ->
+            Encode.object [ ( "tag", Encode.string "project" ) ]
+
+        ScopeChat fields ->
+            Encode.object [ ( "tag", Encode.string "chat" ), ( "chat", Encode.string fields.chat ) ]
+
+
 encodeProviderAction : ProviderAction -> Encode.Value
 encodeProviderAction value =
     case value of
@@ -6625,7 +6670,7 @@ type Body
     | ReviewRuled { item : ReviewItem, by : String, name : String, role : TeamRole, verdict : Verdict, stamp : String }
     | ReviewStood { item : ReviewItem, standing : ReviewStanding }
     | GoalAsked { goal : GoalId, by : String, name : String }
-    | InviteIssued { invite : String, person : String, name : String, role : TeamRole, expires : Int, by : String }
+    | InviteIssued { invite : String, person : String, name : String, role : TeamRole, expires : Int, by : String, scope : Maybe InviteScope }
     | InviteRevoked { invite : String, by : String }
     | MemberSignedIn { person : String, name : String, role : TeamRole, entry : Entry }
     | MemberDeparted { person : String, by : String }
@@ -6692,7 +6737,7 @@ type Command
     | CommentOnNode { node : String, text : String }
     | CommentReply { thread : CommentId, text : String }
     | ThreadResolve { thread : CommentId }
-    | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int }
+    | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int, scope : Maybe InviteScope }
     | InviteRevoke { invite : String }
     | GithubConnect { token : String }
     | IntegrationSecret { integration : String, variable : String, value : String }
@@ -6765,7 +6810,7 @@ type Reply
     | ToolRefused { call : String, problem : Problem }
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
-    | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int }
+    | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope }
     | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
     | SourceChanged { source : String, value : Decode.Value }
@@ -7358,14 +7403,15 @@ bodyDecoder kind =
                 (Decode.field "by" Decode.string)
                 (Decode.field "name" Decode.string)
         "invite.issued" ->
-            Decode.map6
-                (\invite person name role expires by -> InviteIssued { invite = invite, person = person, name = name, role = role, expires = expires, by = by })
+            Decode.map7
+                (\invite person name role expires by scope -> InviteIssued { invite = invite, person = person, name = name, role = role, expires = expires, by = by, scope = scope })
                 (Decode.field "invite" Decode.string)
                 (Decode.field "person" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "role" teamRoleDecoder)
                 (Decode.field "expires" Decode.int)
                 (Decode.field "by" Decode.string)
+                (Decode.oneOf [ Decode.field "scope" (Decode.nullable inviteScopeDecoder), Decode.succeed Nothing ])
         "invite.revoked" ->
             Decode.map2
                 (\invite by -> InviteRevoked { invite = invite, by = by })
@@ -7676,14 +7722,15 @@ replyDecoder kind =
                 (Decode.oneOf [ Decode.field "column" (Decode.nullable Decode.int), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "changes" (Decode.nullable baselineDecoder), Decode.succeed Nothing ])
         "invite.minted" ->
-            Decode.map6
-                (\person name link invite role expires -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires })
+            Decode.map7
+                (\person name link invite role expires scope -> InviteMinted { person = person, name = name, link = link, invite = invite, role = role, expires = expires, scope = scope })
                 (Decode.field "person" (Decode.map PersonId Decode.string))
                 (Decode.field "name" Decode.string)
                 (Decode.field "link" Decode.string)
                 (Decode.field "invite" Decode.string)
                 (Decode.field "role" teamRoleDecoder)
                 (Decode.field "expires" Decode.int)
+                (Decode.oneOf [ Decode.field "scope" (Decode.nullable inviteScopeDecoder), Decode.succeed Nothing ])
         "member.admitted" ->
             Decode.map6
                 (\person name role seat rights github -> MemberAdmitted { person = person, name = name, role = role, seat = seat, rights = rights, github = github })
@@ -7879,7 +7926,7 @@ encodeCommand command =
         PersonInvite payload ->
             Encode.object
                 [ ( "kind", Encode.string "person.invite" )
-                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ), ( "role", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeTeamRole present)) payload.role)) ), ( "hours", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.hours)) ) ] )
+                , ( "payload", Encode.object [ ( "name", Encode.string payload.name ), ( "role", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeTeamRole present)) payload.role)) ), ( "hours", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) payload.hours)) ), ( "scope", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeInviteScope present)) payload.scope)) ) ] )
                 ]
         InviteRevoke payload ->
             Encode.object

@@ -21,6 +21,13 @@ val into_chats : Apps.App.Chat.t -> t -> t
 
 val chat : t -> chat
 
+(** What app.json's people section lets the widget do, narrowed to seeing while the person has not allowed the app;
+    nothing for a widget without an app.json. *)
+val people : t -> Apps.App.people
+
+(** The same for the devices section. *)
+val devices : t -> Apps.App.devices
+
 (** Whether a widget may follow TeaIDE's feeds (Bus); the chats' own feed is apart. *)
 type feeds = Follows_feeds | No_feeds
 

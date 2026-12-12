@@ -6,6 +6,10 @@ type step =
   | Submit of { field : string; text : string }
   | Pointer of { press : Canvas.press; x : float; y : float }
   | Feed of { source : string; data : Yojson.Safe.t }
+  | Answer of { call : string; answer : (Yojson.Safe.t, string) result }
+
+(** What the replay has fed so far: each source's data, and each call's answer. *)
+type fed = { sources : (string * Yojson.Safe.t) list; calls : (string * (Yojson.Safe.t, string) result) list }
 
 type t = { entry : string; steps : step * step list }
 type failure = Unreadable of string | Unbuilt of string | Failed of { step : int; report : string }
@@ -14,7 +18,7 @@ let of_json json =
   let unreadable report = Error (`Replay (Unreadable report)) in
   let number = function `Int n -> Some (Float.of_int n) | `Float f -> Some f | _ -> None in
   let step index (json : Yojson.Safe.t) =
-    let wrong () = unreadable (Printf.sprintf "step %d is not one of shows, hides, press, key, submit, pointer or feed, as the examples write them" index) in
+    let wrong () = unreadable (Printf.sprintf "step %d is not one of shows, hides, press, key, submit, pointer, feed or answer, as the examples write them" index) in
     match json with
     | `Assoc [ ("shows", `String text) ] -> Ok (Shows text)
     | `Assoc [ ("hides", `String text) ] -> Ok (Hides text)
@@ -35,6 +39,11 @@ let of_json json =
         | _ -> wrong ())
     | `Assoc [ ("feed", `Assoc fields) ] -> (
         match List.sort compare fields with [ ("data", data); ("source", `String source) ] -> Ok (Feed { source; data }) | _ -> wrong ())
+    | `Assoc [ ("answer", `Assoc fields) ] -> (
+        match List.sort compare fields with
+        | [ ("call", `String call); ("data", data) ] -> Ok (Answer { call; answer = Ok data })
+        | [ ("call", `String call); ("error", `String words) ] -> Ok (Answer { call; answer = Error words })
+        | _ -> wrong ())
     | _ -> wrong ()
   in
   match json with
@@ -67,9 +76,9 @@ let run modules t =
     Lwt.return
       (Result.map_error
          (fun report -> `Replay (Unbuilt report))
-         (Result.map (Interp.load ~budget:(Each 5_000_000)) (Lang.compile_modules (Lang.Calls.plugging [] Lang.Calls.pure) sources ~entries:[ main ])))
+         (Result.map (Interp.load ~budget:(Each 5_000_000)) (Lang.compile_modules (Lang.Calls.plugging Host.hosted Lang.Calls.pure) sources ~entries:[ main ])))
   in
-  let ran feeds task =
+  let ran fed task =
     let handler : unit Handler.t =
       {
         perform =
@@ -79,9 +88,16 @@ let run modules t =
                 let source = String.sub name 7 (String.length name - 7) in
                 Lwt.return
                   (Handler.Performed
-                     ( Option.fold ~none:(Error (Value.V_string ("nothing was fed to " ^ source))) ~some:(fun data -> Ok (Value.V_json data)) (List.assoc_opt source feeds),
+                     ( Option.fold ~none:(Error (Value.V_string ("nothing was fed to " ^ source))) ~some:(fun data -> Ok (Value.V_json data)) (List.assoc_opt source fed.sources),
                        () ))
-            | Call { name; _ } -> Lwt.return (Handler.Performed (Error (Value.V_string (name ^ " is not answered in a replay")), ()))
+            | Call { name; _ } ->
+                Lwt.return
+                  (Handler.Performed
+                     ( Option.fold
+                         ~none:(Error (Value.V_string (name ^ " is not answered in a replay")))
+                         ~some:(Result.fold ~ok:(fun data -> Ok (Value.V_json data)) ~error:(fun words -> Error (Value.V_string words)))
+                         (List.assoc_opt name fed.calls),
+                       () ))
             | Open _ | Duplicate _ -> Lwt.return (Handler.Performed (Ok Value.V_unit, ()))
             | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Send _ | Receive _ -> Lwt.return Handler.Blocked);
       }
@@ -94,19 +110,19 @@ let run modules t =
         | Finished (Error (`Failed _ | `Exhausted)) | Stopped _ | Reached _ -> Error "a task of the program did not finish")
       (Handler.interpret (Kernel.Process.of_table Kernel.Table.empty) handler program () task)
   in
-  let rec settled feeds fuel live = function
+  let rec settled fed fuel live = function
     | [] -> Lwt.return_ok live
     | _ :: _ when fuel = 0 -> Lwt.return_error "the program keeps producing commands"
     | task :: rest ->
-        let* message = ran feeds task in
+        let* message = ran fed task in
         let* live, more = Lwt.return (Result.map_error said (Live.updated live message)) in
-        settled feeds (fuel - 1) live (rest @ more)
+        settled fed (fuel - 1) live (rest @ more)
   in
   let* live =
     Lwt.map
       (Result.map_error (fun report -> `Replay (Unbuilt report)))
       (let* live, tasks = Lwt.return (Result.map_error said (Live.started program main)) in
-       settled [] 64 live tasks)
+       settled { sources = []; calls = [] } 64 live tasks)
   in
   let shown live =
     Result.bind (Result.map_error said (Live.drawn live)) (fun value ->
@@ -131,7 +147,7 @@ let run modules t =
   in
   let member name value = function `Assoc members -> List.assoc_opt name members = Some value | _ -> false in
   let has name = function `Assoc members -> List.mem_assoc name members | _ -> false in
-  let rec steps number feeds live = function
+  let rec steps number fed live = function
     | [] -> Lwt.return (Result.map ignore (Result.map_error (fun report -> `Replay (Failed { step = number; report })) (shown live)))
     | step :: rest ->
         let failed report = Lwt.return_error (`Replay (Failed { step = number; report })) in
@@ -145,12 +161,13 @@ let run modules t =
                   ~some:(fun path ->
                     let* message = Lwt.return (Result.map_error said (Live.message live ~view:value path arguments)) in
                     let* live, tasks = Lwt.return (Result.map_error said (Live.updated live message)) in
-                    Lwt_result.map (fun live -> (feeds, live)) (settled feeds 64 live tasks))
+                    Lwt_result.map (fun live -> (fed, live)) (settled fed 64 live tasks))
                   found
               in
               match step with
-              | Shows part -> Lwt.return (if List.exists (holds part) (texts json) then Ok (feeds, live) else Error ("the view does not show " ^ part))
-              | Hides part -> Lwt.return (if List.exists (holds part) (texts json) then Error ("the view still shows " ^ part) else Ok (feeds, live))
+              | Shows part -> Lwt.return (if List.exists (holds part) (texts json) then Ok (fed, live) else Error ("the view does not show " ^ part))
+              | Hides part -> Lwt.return (if List.exists (holds part) (texts json) then Error ("the view still shows " ^ part) else Ok (fed, live))
+              | Answer { call; answer } -> Lwt.return (Ok ({ fed with calls = (call, answer) :: List.remove_assoc call fed.calls }, live))
               | Press label ->
                   acted
                     (Option.map (fun path -> path @ [ Wire.Key "onPress" ]) (path (fun node -> member "label" (`String label) node && has "onPress" node) json))
@@ -170,17 +187,17 @@ let run modules t =
                        (path (function `Assoc members -> (match List.assoc_opt "pointer" members with Some (`List (`String "Just" :: _)) -> true | _ -> false) | _ -> false) json))
                     [ Canvas.pointer press ~x ~y ] "no canvas has Canvas.onPointer"
               | Feed { source; data } -> (
-                  let feeds = (source, data) :: List.remove_assoc source feeds in
+                  let fed = { fed with sources = (source, data) :: List.remove_assoc source fed.sources } in
                   match Result.map (List.find_opt (fun (listening : Live.listening) -> listening.source = source)) (Live.listening live) with
                   | Error error -> Lwt.return_error (said error)
                   | Ok None -> Lwt.return_error ("the program does not listen to " ^ source)
                   | Ok (Some listening) ->
-                      let* message = ran feeds listening.task in
+                      let* message = ran fed listening.task in
                       let* live, tasks = Lwt.return (Result.map_error said (Live.updated live message)) in
-                      Lwt_result.map (fun live -> (feeds, live)) (settled feeds 64 live tasks))))
-          (function Error report -> failed report | Ok (feeds, live) -> steps (number + 1) feeds live rest)
+                      Lwt_result.map (fun live -> (fed, live)) (settled fed 64 live tasks))))
+          (function Error report -> failed report | Ok (fed, live) -> steps (number + 1) fed live rest)
   in
-  steps 1 [] live (fst t.steps :: snd t.steps)
+  steps 1 { sources = []; calls = [] } live (fst t.steps :: snd t.steps)
 
 let explained = function
   | Unreadable report -> "The replay cannot be read: " ^ report

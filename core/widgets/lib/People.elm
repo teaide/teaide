@@ -1,0 +1,292 @@
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, revoke)
+
+{-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
+`"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
+more than that person's rights: only an owner or an approver invites, never with a role above their own.
+
+    subscriptions _ =
+        Sub.batch [ People.here GotPeople, People.invites GotInvites ]
+
+    update msg model =
+        case msg of
+            Invite ->
+                ( model
+                , Live.attempt Invited
+                    (People.invite { name = "Ana", role = People.Comment, hours = 24, scope = People.ThisProject })
+                )
+
+`People.here` gives everyone in the project now: their id, name, Carbon tag colour, role, whether they are the owner,
+and where they are (`Nothing` while away). `People.invites` gives the invite links that still admit: who for, the role,
+when they stop (seconds since the epoch) and what they open; a link's secret is shown once, in the `Invite` that
+`People.invite` answers, and never again. `People.revoke` ends one by its id. The roles are the board's words: `Watch`
+(sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject`; `ThisChat`
+(one chat by its key) is refused with `ChatScopeNotYet` until admission keeps a guest to one chat.
+
+-}
+
+import Agent exposing (Task)
+import Json.Decode as Decode
+import Json.Encode as Encode
+import Live
+
+
+{-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
+-}
+type Role
+    = Watch
+    | Comment
+    | Drive
+    | RunAndApprove
+
+
+{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1").
+-}
+type Scope
+    = ThisProject
+    | ThisChat String
+
+
+{-| Whether a person here is the project's owner or came in later.
+-}
+type Standing
+    = Owner
+    | Joined
+
+
+{-| Where a person is: the screen they look at, the file open there, and the item they look at.
+-}
+type alias Where =
+    { screen : String, file : Maybe String, item : Maybe String }
+
+
+{-| Someone in the project now.
+-}
+type alias Person =
+    { id : String, name : String, colour : String, role : Role, standing : Standing, here : Maybe Where }
+
+
+{-| A live invite link, without its secret.
+-}
+type alias Invited =
+    { id : String, name : String, role : Role, expires : Int, scope : Scope, by : String }
+
+
+{-| A link just made: the only time its `link` is told.
+-}
+type alias Invite =
+    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
+
+
+{-| Why an invite or a revoke did not happen.
+-}
+type Problem
+    = NotAllowed
+    | AboveYourRole
+    | ChatScopeNotYet
+    | NameEmpty
+    | NameTooLong
+    | NameNotText
+    | UnknownInvite
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+
+here : (List Person -> msg) -> Sub msg
+here toMsg =
+    let
+        place =
+            Decode.map3 (\screen file item -> { screen = screen, file = file, item = item })
+                (Decode.field "screen" Decode.string)
+                (Decode.oneOf [ Decode.field "file" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "item" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
+        person =
+            Decode.map6 (\id name colour given standing at -> { id = id, name = name, colour = colour, role = given, standing = standing, here = at })
+                (Decode.field "person" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.oneOf [ Decode.field "colour" Decode.string, Decode.succeed "gray" ])
+                (Decode.field "role" (Decode.map role Decode.string))
+                (Decode.oneOf
+                    [ Decode.field "owner" Decode.bool
+                        |> Decode.map
+                            (\owner ->
+                                if owner then
+                                    Owner
+
+                                else
+                                    Joined
+                            )
+                    , Decode.succeed Joined
+                    ]
+                )
+                (Decode.oneOf [ Decode.field "here" (Decode.nullable place), Decode.succeed Nothing ])
+    in
+    Live.listen "people.here" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list person) value)))
+
+
+invites : (List Invited -> msg) -> Sub msg
+invites toMsg =
+    let
+        invited =
+            Decode.map6 (\id name given expires scope by -> { id = id, name = name, role = given, expires = expires, scope = scope, by = by })
+                (Decode.field "invite" Decode.string)
+                (Decode.field "name" Decode.string)
+                (Decode.field "role" (Decode.map role Decode.string))
+                (Decode.field "expires" Decode.int)
+                (Decode.field "scope" scoped)
+                (Decode.field "by" Decode.string)
+    in
+    Live.listen "people.invites" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list invited) value)))
+
+
+invite : { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+invite order =
+    let
+        minted =
+            Decode.field "kind" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "invite.minted" then
+                            Decode.field "payload"
+                                (Decode.map7 (\id person name link given expires scope -> { id = id, person = person, name = name, link = link, role = given, expires = expires, scope = scope })
+                                    (Decode.field "invite" Decode.string)
+                                    (Decode.field "person" Decode.string)
+                                    (Decode.field "name" Decode.string)
+                                    (Decode.field "link" Decode.string)
+                                    (Decode.at [ "role", "tag" ] (Decode.map role Decode.string))
+                                    (Decode.field "expires" Decode.int)
+                                    (Decode.oneOf [ Decode.field "scope" scoped, Decode.succeed ThisProject ])
+                                )
+
+                        else
+                            Decode.fail kind
+                    )
+
+        tag word =
+            Encode.object [ ( "tag", Encode.string word ) ]
+
+        command =
+            Encode.object
+                [ ( "kind", Encode.string "person.invite" )
+                , ( "payload"
+                  , Encode.object
+                        [ ( "name", Encode.string order.name )
+                        , ( "role"
+                          , tag
+                                (case order.role of
+                                    Watch ->
+                                        "guest"
+
+                                    Comment ->
+                                        "member"
+
+                                    Drive ->
+                                        "builder"
+
+                                    RunAndApprove ->
+                                        "approver"
+                                )
+                          )
+                        , ( "hours", Encode.int order.hours )
+                        , ( "scope"
+                          , case order.scope of
+                                ThisProject ->
+                                    tag "project"
+
+                                ThisChat chat ->
+                                    Encode.object [ ( "tag", Encode.string "chat" ), ( "chat", Encode.string chat ) ]
+                          )
+                        ]
+                  )
+                ]
+    in
+    Elm.Kernel.Agent.call "people.invite" command
+        |> Agent.mapErr problem
+        |> Agent.andThen
+            (\answer ->
+                case Decode.decodeValue (Decode.index 0 minted) answer of
+                    Ok made ->
+                        Agent.succeed made
+
+                    Err _ ->
+                        Agent.fail (Failed "no invite came back")
+            )
+
+
+revoke : String -> Task Problem ()
+revoke id =
+    Elm.Kernel.Agent.call "people.revoke" (Encode.object [ ( "kind", Encode.string "invite.revoke" ), ( "payload", Encode.object [ ( "invite", Encode.string id ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+role : String -> Role
+role word =
+    case word of
+        "approver" ->
+            RunAndApprove
+
+        "builder" ->
+            Drive
+
+        "member" ->
+            Comment
+
+        _ ->
+            Watch
+
+
+scoped : Decode.Decoder Scope
+scoped =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                if tag == "chat" then
+                    Decode.map ThisChat (Decode.field "chat" Decode.string)
+
+                else
+                    Decode.succeed ThisProject
+            )
+
+
+problem : String -> Problem
+problem said =
+    case said of
+        "not_permitted" ->
+            NotAllowed
+
+        "owner_only" ->
+            NotAllowed
+
+        "invite_role_above" ->
+            AboveYourRole
+
+        "invite_scope_unenforced" ->
+            ChatScopeNotYet
+
+        "name_empty" ->
+            NameEmpty
+
+        "name_too_long" ->
+            NameTooLong
+
+        "name_not_text" ->
+            NameNotText
+
+        "invite_unknown" ->
+            UnknownInvite
+
+        "unattended" ->
+            NobodyPressed
+
+        "declined" ->
+            Declined
+
+        _ ->
+            if String.startsWith "the manifest does not grant" said then
+                NotGranted
+
+            else
+                Failed said

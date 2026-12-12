@@ -34,8 +34,9 @@ let () =
   let rights =
     Gen.(
       map
-        (fun (named, called, (files, commands, network)) ->
-          Apps.App.rights ~modules:named ~calls:called ~files ~commands ~network)
+        (fun ((named, called, (files, commands, network)), (people, devices)) ->
+          Apps.App.rights ~modules:named ~calls:called ~files ~commands ~network ~people ~devices)
+        (pair
         (triple
            (map (List.sort_uniq (fun (a, _) (b, _) -> compare a b)) (list_size (int_range 0 4) (pair (oneof_list [ "listen"; "slack"; "jira"; "terminal"; "teaide"; "api"; "api.Github" ]) access)))
            (map (List.sort_uniq compare) (list_size (int_range 0 3) (oneof_list calls)))
@@ -48,7 +49,8 @@ let () =
                    map
                      (fun (first, rest) -> Apps.App.Hosts (first, List.sort_uniq compare rest))
                      (pair (oneof_list [ "api.example.com"; "localhost:8080" ]) (list_size (int_range 0 2) (oneof_list [ "s3.example.com"; "*.example.org" ])));
-                 ])))) in
+                 ])))
+        (pair (oneof_list [ Apps.App.No_people; See_people; Invite_people ]) (oneof_list [ Apps.App.No_devices; See_devices; Pair_devices ])))) in
   let reached grants class_of tool =
     let reached = ref `Stopped in
     let handler =
@@ -160,7 +162,7 @@ let () =
           let devices = [ Device.Fetch ] in
           match
             Result.bind
-              (Apps.App.rights ~modules:[] ~calls:[] ~files:No_files ~commands:No_commands ~network:(Hosts (List.hd listed, List.tl listed)))
+              (Apps.App.rights ~modules:[] ~calls:[] ~files:No_files ~commands:No_commands ~network:(Hosts (List.hd listed, List.tl listed)) ~people:No_people ~devices:No_devices)
               (fun rights -> Widgets.Manifest.within rights standing devices [ "module Mine exposing (main)\n\nimport Fetch\n\nmain = 1" ])
           with
           | Error (`App error) -> Test.fail_reportf "the rights were refused: %s" (Apps.App.explained error)

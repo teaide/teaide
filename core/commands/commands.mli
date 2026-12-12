@@ -6,6 +6,7 @@ type t
 type elsewhere = {
   widget_event :
     by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     text:string option ->
@@ -14,6 +15,7 @@ type elsewhere = {
       (** Runs in the background, so a consent card it waits on can be answered on the same socket. *)
   widget_pointer :
     by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     pointer:Protocol.pointer ->
@@ -70,4 +72,13 @@ type elsewhere = {
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t
-val handle : t -> elsewhere -> by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t
+
+(** [runs] carries out a command as the sender, with their own rights: what a widget they press may do for them. *)
+val handle :
+  t ->
+  elsewhere ->
+  by:Protocol.steerer ->
+  runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
+  reply:(Protocol.reply -> unit Lwt.t) ->
+  Protocol.command ->
+  unit Lwt.t

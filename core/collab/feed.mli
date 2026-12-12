@@ -5,7 +5,7 @@ type command =
   | Start of { target : Protocol.target; text : Threads.Text.t }
   | Reply of { thread : Protocol.comment_id; text : Threads.Text.t }
   | Resolve of Protocol.comment_id
-  | Invite of { name : Person.Name.t; role : Protocol.team_role option; hours : int option }
+  | Invite of { name : Person.Name.t; role : Protocol.team_role option; hours : int option; scope : Protocol.invite_scope option }
   | Revoke of string  (** An invite's id. *)
   | Converse of Protocol.command  (** A conversation command, which the conversations' owner reads further. *)
 

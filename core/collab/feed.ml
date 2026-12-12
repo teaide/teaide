@@ -2,7 +2,7 @@ type command =
   | Start of { target : Protocol.target; text : Threads.Text.t }
   | Reply of { thread : Protocol.comment_id; text : Threads.Text.t }
   | Resolve of Protocol.comment_id
-  | Invite of { name : Person.Name.t; role : Protocol.team_role option; hours : int option }
+  | Invite of { name : Person.Name.t; role : Protocol.team_role option; hours : int option; scope : Protocol.invite_scope option }
   | Revoke of string
   | Converse of Protocol.command
 
@@ -44,13 +44,13 @@ let parse project frame =
   | Comment_reply { thread; text = body } -> Result.map (fun text -> Reply { thread; text }) (text body)
   | Thread_resolve { thread } -> Ok (Resolve thread)
   | Invite_revoke { invite } -> Ok (Revoke invite)
-  | Person_invite { name; role; hours } ->
+  | Person_invite { name; role; hours; scope } ->
       Result.map_error
         (function
           | `Name Person.Name.Empty -> Protocol.Name_empty
           | `Name Person.Name.Too_long -> Protocol.Name_too_long { name }
           | `Name Person.Name.Not_text -> Protocol.Name_not_text { name })
-        (Result.map (fun name -> Invite { name; role; hours }) (Person.Name.of_string name))
+        (Result.map (fun name -> Invite { name; role; hours; scope }) (Person.Name.of_string name))
   | (Conversation_ask _ | Conversation_reply _ | Conversation_fork _ | Conversation_set _) as command -> Ok (Converse command)
   | other ->
       Error

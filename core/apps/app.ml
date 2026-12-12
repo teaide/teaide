@@ -378,6 +378,8 @@ end
 type network = No_network | Hosts of string * string list
 type files = No_files | Files of Handler.Ceiling.access
 type commands = No_commands | Commands
+type people = No_people | See_people | Invite_people
+type devices = No_devices | See_devices | Pair_devices
 
 type rights = {
   modules : (string * Handler.Ceiling.access) list;
@@ -385,6 +387,8 @@ type rights = {
   files : files;
   commands : commands;
   network : network;
+  people : people;
+  devices : devices;
 }
 
 type t = {
@@ -400,7 +404,7 @@ type t = {
   entries : string * string list;
 }
 
-let rights ~modules ~calls ~files ~commands ~network =
+let rights ~modules ~calls ~files ~commands ~network ~people ~devices =
   let ( let* ) = Result.bind in
   let named text =
     let part index word =
@@ -428,6 +432,17 @@ let rights ~modules ~calls ~files ~commands ~network =
     Option.fold ~none:(Ok ()) ~some:(fun _ -> misshaped "rights.calls" "a call's full name such as teaide.open_file")
       (List.find_opt (fun call -> not (called call)) calls)
   in
+  let sections = [ "people"; "phone" ] in
+  let* () =
+    Option.fold ~none:(Ok ())
+      ~some:(fun (name, _) -> misshaped ("rights.modules." ^ name) "left out: people and devices have their own sections, rights.people and rights.devices")
+      (List.find_opt (fun (name, _) -> List.mem (List.hd (String.split_on_char '.' name)) sections) modules)
+  in
+  let* () =
+    Option.fold ~none:(Ok ())
+      ~some:(fun call -> misshaped ("rights.calls." ^ call) "left out: people and devices have their own sections, rights.people and rights.devices")
+      (List.find_opt (fun call -> List.mem (List.hd (String.split_on_char '.' call)) sections) calls)
+  in
   let* () =
     match network with
     | No_network -> Ok ()
@@ -438,7 +453,7 @@ let rights ~modules ~calls ~files ~commands ~network =
              (fun host -> not (host_name host))
              (first :: rest))
   in
-  Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network }
+  Ok { modules = List.sort compare modules; calls = List.sort compare calls; files; commands; network; people; devices }
 
 let make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries =
   let ( let* ) = Result.bind in
@@ -481,13 +496,15 @@ let to_json t =
     @ [
       ( "rights",
         `Assoc
-          [
+          ([
             ("modules", `Assoc (List.map (fun (name, access) -> (name, `String (access_to_string access))) t.rights.modules));
             ("calls", strings t.rights.calls);
             ("files", `String (match t.rights.files with No_files -> "none" | Files access -> access_to_string access));
             ("commands", `String (match t.rights.commands with No_commands -> "none" | Commands -> "run"));
             ("network", match t.rights.network with No_network -> `String "none" | Hosts (first, rest) -> `Assoc [ ("hosts", strings (first :: rest)) ]);
-          ] );
+          ]
+          @ (match t.rights.people with No_people -> [] | See_people -> [ ("people", `String "see") ] | Invite_people -> [ ("people", `String "invite") ])
+          @ match t.rights.devices with No_devices -> [] | See_devices -> [ ("devices", `String "see") ] | Pair_devices -> [ ("devices", `String "pair") ]) );
     ]
     @ Option.fold ~none:[] ~some:(fun server -> [ ("server", Server.to_json server) ]) t.server
     @ (match t.chat = Chat.none with true -> [] | false -> [ ("chat", Chat.to_json t.chat) ])
@@ -534,7 +551,7 @@ let of_json json =
       (List.assoc_opt "scheme" top)
   in
   let* entries = Result.bind (required "entries") (fun entries -> Result.bind (texts "entries" "module names" Option.some entries) (some_of "entries")) in
-  let* given = fields "rights" [ "modules"; "calls"; "files"; "commands"; "network" ] (Option.value ~default:(`Assoc []) (List.assoc_opt "rights" top)) in
+  let* given = fields "rights" [ "modules"; "calls"; "files"; "commands"; "network"; "people"; "devices" ] (Option.value ~default:(`Assoc []) (List.assoc_opt "rights" top)) in
   let member key = List.assoc_opt key given in
   let* modules =
     match member "modules" with
@@ -565,7 +582,17 @@ let of_json json =
           (fun hosts -> Result.map (fun (first, rest) -> Hosts (first, rest)) (some_of "rights.network.hosts" hosts))
     | Some _ -> misshaped "rights.network" "none, or {\"hosts\": [...]}"
   in
-  let* rights = rights ~modules ~calls ~files ~commands ~network in
+  let* people =
+    Option.fold ~none:(Ok No_people)
+      ~some:(text "rights.people" "none, see or invite" (function "none" -> Some No_people | "see" -> Some See_people | "invite" -> Some Invite_people | _ -> None))
+      (member "people")
+  in
+  let* devices =
+    Option.fold ~none:(Ok No_devices)
+      ~some:(text "rights.devices" "none, see or pair" (function "none" -> Some No_devices | "see" -> Some See_devices | "pair" -> Some Pair_devices | _ -> None))
+      (member "devices")
+  in
+  let* rights = rights ~modules ~calls ~files ~commands ~network ~people ~devices in
   let* server = Option.fold ~none:(Ok None) ~some:(fun server -> Result.map Option.some (Server.of_json server)) (List.assoc_opt "server" top) in
   let* chat = Option.fold ~none:(Ok Chat.none) ~some:Chat.of_json (List.assoc_opt "chat" top) in
   make ~name ~title ~version ~author ~kinds ~scheme ~rights ~server ~chat ~entries
@@ -573,8 +600,18 @@ let of_json json =
 let parse text = match Yojson.Safe.from_string text with json -> of_json json | exception Yojson.Json_error report -> Error (`App (Not_json report))
 let print t = Yojson.Safe.pretty_to_string (to_json t) ^ "\n"
 
+let sectioned people devices =
+  List.map
+    (fun call -> Handler.Ceiling.Call call)
+    ((match people with
+     | No_people -> []
+     | See_people -> [ "listen.people.here" ]
+     | Invite_people -> [ "listen.people.here"; "listen.people.invites"; "people.invite"; "people.revoke" ])
+    @ match devices with No_devices -> [] | See_devices -> [ "listen.phone.paired" ] | Pair_devices -> [ "listen.phone.paired"; "phone.pair"; "phone.revoke" ])
+
 let grants rights =
-  List.map (fun (name, access) -> Handler.Ceiling.Module { name; access }) rights.modules
+  sectioned rights.people rights.devices
+  @ List.map (fun (name, access) -> Handler.Ceiling.Module { name; access }) rights.modules
   @ List.map (fun call -> Handler.Ceiling.Call call) rights.calls
   @ (match rights.files with No_files -> [] | Files access -> [ Handler.Ceiling.Files access ])
   @ (match rights.commands with No_commands -> [] | Commands -> [ Handler.Ceiling.Commands ])
@@ -595,6 +632,15 @@ let lines t =
      (match t.rights.files with No_files -> refused "Project files: none" | Files Reads -> [ "Project files: read" ] | Files Acts -> [ "Project files: read and write" ])
      @ (match t.rights.commands with No_commands -> refused "Commands: none" | Commands -> [ "Commands: run them" ])
      @ match t.rights.network with No_network -> refused "Network: none" | Hosts (first, rest) -> [ "Network: " ^ String.concat ", " (first :: rest) ])
+  @ (match t.rights.people with
+    | No_people -> []
+    | See_people -> [ "See who is here in this project and where they are" ]
+    | Invite_people ->
+        [ "See who is here in this project and where they are"; "Make and revoke invite links to this project as you, never with a role above yours" ])
+  @ (match t.rights.devices with
+    | No_devices -> []
+    | See_devices -> [ "See the phones and tablets paired with this computer" ]
+    | Pair_devices -> [ "See the phones and tablets paired with this computer"; "Pair a phone or tablet with this computer and unpair one, when you are its owner" ])
   @ Option.fold ~none:[]
       ~some:(fun (server : Server.t) ->
         [

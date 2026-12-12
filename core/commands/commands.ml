@@ -3,6 +3,7 @@ type t = { log : Log.t; workspace : Workspace.t; toolchain : Toolchain.t; sessio
 type elsewhere = {
   widget_event :
     by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     text:string option ->
@@ -10,6 +11,7 @@ type elsewhere = {
     unit Lwt.t;
   widget_pointer :
     by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
     widget:Protocol.widget_id ->
     path:Yojson.Safe.t ->
     pointer:Protocol.pointer ->
@@ -69,7 +71,7 @@ type 'a pending = Open of 'a | Closed of closed
 
 let create log workspace ~toolchain ~session = { log; workspace; toolchain; session }
 
-let handle t elsewhere ~by ~reply (command : Protocol.command) =
+let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   let problem problem = reply (Protocol.Problem { problem }) in
   let pending opens settles =
     List.fold_left
@@ -139,10 +141,10 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
   | Log_since _ | Source_watch _ | Display_attach _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Access_answer _ | Pull_rule _ | Github_connect _ | Integration_secret _ | Integration_use _ | Trust_grant _ | Trust_review _ | Model_settings _ | Model_configure _ | Chat_model _ | Chat_relay _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _ ->
       Lwt.return_unit
   | Widget_event { widget; path; text } ->
-      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~by ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_event ~by ~runs ~widget ~path ~text ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Widget_pointer { widget; path; pointer } ->
-      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_pointer ~by ~widget ~path ~pointer ~reply) (fun _ -> Lwt.return_unit));
+      Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.widget_pointer ~by ~runs ~widget ~path ~pointer ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Tool_call { call; integration; tool; arguments } ->
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));

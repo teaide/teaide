@@ -28,7 +28,9 @@ Start one with `teaide new app <name> --kind view|canvas|server|filesystem|game`
     "calls": [ "teaide.open_file" ],    // single calls by full name
     "files": "none",                    // none, reads or acts
     "commands": "none",                 // none or run
-    "network": "none"                   // none, or { "hosts": [ "api.example.com" ] }
+    "network": "none",                  // none, or { "hosts": [ "api.example.com" ] }
+    "people": "none",                   // none, see (who is here) or invite (also make and revoke invite links): the People module
+    "devices": "none"                   // none, see (paired phones) or pair (also pair and unpair): the Phone module
   },
   "chat": { "listens": [ "chat.active" ] }, // only for a widget that works with chats: see Chat API
   "entries": [ "StarField" ]           // modules whose main runs
@@ -1590,6 +1592,118 @@ activeFor : Minutes -> (Int -> msg) -> Sub msg
 appear : Appearance msg -> Widget msg -> Widget msg
 ```
 
+### People
+
+Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
+
+```elm
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, revoke)
+
+{-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
+-}
+type Role
+    = Watch
+    | Comment
+    | Drive
+    | RunAndApprove
+
+{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1").
+-}
+type Scope
+    = ThisProject
+    | ThisChat String
+
+{-| Whether a person here is the project's owner or came in later.
+-}
+type Standing
+    = Owner
+    | Joined
+
+{-| Where a person is: the screen they look at, the file open there, and the item they look at.
+-}
+type alias Where =
+    { screen : String, file : Maybe String, item : Maybe String }
+
+{-| Someone in the project now.
+-}
+type alias Person =
+    { id : String, name : String, colour : String, role : Role, standing : Standing, here : Maybe Where }
+
+{-| A live invite link, without its secret.
+-}
+type alias Invited =
+    { id : String, name : String, role : Role, expires : Int, scope : Scope, by : String }
+
+{-| A link just made: the only time its `link` is told.
+-}
+type alias Invite =
+    { id : String, person : String, name : String, link : String, role : Role, expires : Int, scope : Scope }
+
+{-| Why an invite or a revoke did not happen.
+-}
+type Problem
+    = NotAllowed
+    | AboveYourRole
+    | ChatScopeNotYet
+    | NameEmpty
+    | NameTooLong
+    | NameNotText
+    | UnknownInvite
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+here : (List Person -> msg) -> Sub msg
+
+invites : (List Invited -> msg) -> Sub msg
+
+invite : { name : String, role : Role, hours : Int, scope : Scope } -> Task Problem Invite
+
+revoke : String -> Task Problem ()
+```
+
+### Phone
+
+Phones and tablets paired with this computer: `Phone.paired GotDevices` in subscriptions, `Phone.pair` (a code, a QR data URI, a link, its lifetime and its reach: SameWifi, Tailscale or NotReachable) and `Phone.revoke id` as tasks. Only the computer's owner pairs, and each one asks. It needs `"devices": "see"` or `"devices": "pair"` in app.json's rights.
+
+```elm
+module Phone exposing (Device, Pairing, Problem(..), Reach(..), pair, paired, revoke)
+
+{-| How a phone reaches this computer.
+-}
+type Reach
+    = SameWifi
+    | Tailscale
+    | NotReachable
+
+{-| A paired phone or tablet: its id and the name it was given.
+-}
+type alias Device =
+    { id : String, name : String }
+
+{-| A pairing offer: the code, the QR as a data URI, the link, its lifetime in seconds and how a phone reaches it.
+-}
+type alias Pairing =
+    { code : String, qr : String, link : String, lifetime : Int, reach : Reach }
+
+{-| Why a pairing or an unpairing did not happen.
+-}
+type Problem
+    = OwnerOnly
+    | UnknownDevice
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+paired : (List Device -> msg) -> Sub msg
+
+pair : Task Problem Pairing
+
+revoke : String -> Task Problem ()
+```
+
 ### Fetch
 
 The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.
@@ -2760,6 +2874,218 @@ view model =
     { "shows": "Got file.changed from a chat · undecided · +2 −1" },
     { "shows": "  2 + let marker = 42" },
     { "shows": "  − let marker = 41" }
+  ]
+}
+```
+
+### A widget for the people here (the People module): People here (examples/apps/people-count)
+
+`app.json`:
+
+```json
+{
+  "name": "people-count",
+  "title": "People here",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none",
+    "people": "invite"
+  },
+  "entries": [ "PeopleCount" ]
+}
+```
+
+`PeopleCount.elm`:
+
+```elm
+module PeopleCount exposing (main)
+
+{-| People here: who is in the project now and where, and a button that makes an invite link for a guest to comment
+for a day. It needs `"people": "invite"` in app.json; the link is made as the person who pressed, with their rights.
+-}
+
+import Live
+import People
+import Widget exposing (Widget)
+
+
+type Link
+    = NoLink
+    | Making
+    | Made People.Invite
+    | Refused People.Problem
+
+
+type alias Model =
+    { people : List People.Person, link : Link }
+
+
+type Msg
+    = GotPeople (List People.Person)
+    | Invite
+    | Invited (Result People.Problem People.Invite)
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { people = [], link = NoLink }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> People.here GotPeople
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotPeople people ->
+            ( { model | people = people }, Cmd.none )
+
+        Invite ->
+            ( { model | link = Making }
+            , Live.attempt Invited (People.invite { name = "Guest", role = People.Comment, hours = 24, scope = People.ThisProject })
+            )
+
+        Invited (Ok invite) ->
+            ( { model | link = Made invite }, Cmd.none )
+
+        Invited (Err problem) ->
+            ( { model | link = Refused problem }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    let
+        role person =
+            case person.role of
+                People.Watch ->
+                    "watches"
+
+                People.Comment ->
+                    "comments"
+
+                People.Drive ->
+                    "drives the agents"
+
+                People.RunAndApprove ->
+                    "runs and approves"
+
+        place person =
+            case person.here of
+                Just at ->
+                    "in " ++ at.screen ++ Maybe.withDefault "" (Maybe.map (\file -> ", " ++ file) at.file)
+
+                Nothing ->
+                    "away"
+
+        owner person =
+            case person.standing of
+                People.Owner ->
+                    " (owner)"
+
+                People.Joined ->
+                    ""
+
+        count =
+            case List.length model.people of
+                0 ->
+                    "Nobody here yet."
+
+                1 ->
+                    "1 person here."
+
+                many ->
+                    String.fromInt many ++ " people here."
+
+        said problem =
+            case problem of
+                People.NotAllowed ->
+                    "Only an owner or an approver makes invite links."
+
+                People.AboveYourRole ->
+                    "An invite never brings someone in above your own role."
+
+                People.NobodyPressed ->
+                    "Press the button yourself to make a link."
+
+                People.Declined ->
+                    "You said no to this link."
+
+                People.NotGranted ->
+                    "This app may not invite: its app.json has no \"people\": \"invite\"."
+
+                _ ->
+                    "The link was not made."
+    in
+    Widget.panel "People here"
+        [ Widget.text count
+        , Widget.keyValue (List.map (\person -> ( person.name ++ owner person, role person ++ ", " ++ place person )) model.people)
+        , Widget.button "Invite a guest to comment for a day" Invite
+        , case model.link of
+            NoLink ->
+                Widget.muted "A link admits one person; send it only to them."
+
+            Making ->
+                Widget.muted "Making the link…"
+
+            Made invite ->
+                Widget.text ("Send this link to " ++ invite.name ++ ": " ++ invite.link)
+
+            Refused problem ->
+                Widget.muted (said problem)
+        ]
+```
+
+`tests/replay.json`:
+
+```json
+{
+  "entry": "PeopleCount",
+  "steps": [
+    { "shows": "Nobody here yet." },
+    {
+      "feed": {
+        "source": "people.here",
+        "data": [
+          { "person": "p1", "name": "Gleb", "colour": "purple", "role": "approver", "owner": true, "here": { "screen": "code", "file": "src/lexer.ml" } },
+          { "person": "p2", "name": "Ana", "colour": "teal", "role": "member", "owner": false, "here": null }
+        ]
+      }
+    },
+    { "shows": "2 people here." },
+    { "shows": "runs and approves, in code, src/lexer.ml" },
+    { "shows": "comments, away" },
+    {
+      "answer": {
+        "call": "people.invite",
+        "data": [
+          {
+            "kind": "invite.minted",
+            "payload": {
+              "person": "guest",
+              "name": "Guest",
+              "link": "http://127.0.0.1:7777/?token=0123456789abcdef.secret",
+              "invite": "0123456789abcdef",
+              "role": { "tag": "member" },
+              "expires": 1800086400,
+              "scope": { "tag": "project" }
+            }
+          }
+        ]
+      }
+    },
+    { "press": "Invite a guest to comment for a day" },
+    { "shows": "Send this link to Guest: http://127.0.0.1:7777/?token=0123456789abcdef.secret" },
+    { "answer": { "call": "people.invite", "error": "not_permitted" } },
+    { "press": "Invite a guest to comment for a day" },
+    { "shows": "Only an owner or an approver makes invite links." }
   ]
 }
 ```

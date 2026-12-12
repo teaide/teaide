@@ -9014,6 +9014,12 @@ problemText problem =
         Protocol.InviteRoleUnknown p ->
             "There is no role named " ++ p.role ++ "."
 
+        Protocol.InviteRoleAbove _ ->
+            "An invite never brings someone in with a role above yours."
+
+        Protocol.InviteScopeUnenforced _ ->
+            "An invite to one chat alone is not possible yet: invite to the project."
+
         Protocol.RosterUnwritten p ->
             "The organization's roster was not written to " ++ p.path ++ ": " ++ p.report
 

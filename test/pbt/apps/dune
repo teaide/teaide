@@ -1,6 +1,6 @@
 (tests
- (names test_examples pbt_apps pbt_mounts)
- (modules test_examples pbt_apps pbt_mounts)
+ (names test_examples pbt_apps pbt_mounts pbt_people)
+ (modules test_examples pbt_apps pbt_mounts pbt_people)
  (libraries
   pbt
   apps
