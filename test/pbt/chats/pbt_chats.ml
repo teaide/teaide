@@ -437,6 +437,72 @@ let () =
           | (`Said_then_step | `Step_then_spoken), Some (Chat_working { step = Some step; _ }) -> step <> words
           | `Step_alone, Some (Chat_working { step = Some step; _ }) -> step = words
           | _, _ -> false);
+      Test.make ~name:"chats: a reply shows once: no two replies in a row carry the same words unless the log has two replies with them"
+        ~count:(Pbt.count 400)
+        Gen.(
+          let replies = oneof_list [ "Done."; "beta_marker is 42 now."; "Added two lines:\n- lib/a.ml, above `let add`:\n```ocaml\n(* note *)\n```" ] in
+          list_size (int_range 0 30)
+            (oneof_weighted
+               [
+                 (1, map (fun g -> `Create g) (int_range 0 1));
+                 (2, map2 (fun a g -> `Spawn (a, g)) (int_range 0 2) (int_range 0 1));
+                 (2, map (fun a -> `Step a) (int_range 0 2));
+                 (4, map3 (fun a turn text -> `Speak (a, turn, text)) (int_range 0 2) (int_range 0 2) replies);
+                 (3, map2 (fun a text -> `Finish (a, text)) (int_range 0 2) replies);
+                 (1, map (fun g -> `Follow g) (int_range 0 1));
+               ]))
+        (fun ops ->
+          let body = function
+            | `Create g -> Protocol.Goal_created { goal = goal g; text = "change something" }
+            | `Spawn (a, g) -> Agent_spawned { agent = agent a; goal = goal g; parent = None; task = "t"; title = None; role = None }
+            | `Step a -> Agent_step { agent = agent a; step = 1; description = "writing" }
+            | `Speak (a, turn, text) -> Agent_message { agent = agent a; turn; text = Option.value ~default:"" (Plan.public_message text) }
+            | `Finish (a, summary) -> Agent_finished { agent = agent a; summary }
+            | `Follow g -> Goal_followed { goal = goal g; turn = 1; text = "again"; target = To_goal; by = None; comment = None }
+          in
+          let log = List.mapi (fun seq op : Protocol.event -> { seq; ts = 7000. +. float_of_int seq; session = Session_id "s"; body = body op }) ops in
+          let replies text =
+            let spoken =
+              List.sort_uniq compare
+                (List.filter_map (function `Speak (a, turn, said) when Plan.public_message said = Plan.public_message text -> Some (a, turn) | _ -> None) ops)
+            in
+            let finished =
+              List.filter_map
+                (fun (at, op) ->
+                  match op with
+                  | `Finish (a, summary) when summary = text ->
+                      let before = List.rev (List.filteri (fun earlier _ -> earlier < at) ops) in
+                      let last = List.find_map (function `Speak (b, _, said) when b = a -> Some said | _ -> None) before in
+                      let earlier = List.find_opt (function `Finish (b, _) -> b = a | _ -> false) before in
+                      (match (earlier, last) with None, Some said when Plan.public_message said = Plan.public_message text -> None | _ -> Some at)
+                  | _ -> None)
+                (List.mapi (fun at op -> (at, op)) ops)
+            in
+            List.length spoken + List.length finished
+          in
+          let rec once = function
+            | Protocol.Chat_answered { text } :: (Chat_answered { text = next } :: _ as rest) -> (text <> next || replies text >= 2) && once rest
+            | _ :: rest -> once rest
+            | [] -> true
+          in
+          let t = Chats.of_events log [] in
+          List.for_all
+            (fun g -> Option.fold ~none:true ~some:(fun (shown : Protocol.chat_thread) -> once shown.entries) (Chats.shown t (Goal_session { goal = goal g })))
+            [ 0; 1 ]);
+      Test.make ~name:"chats: an agent that speaks its last words and finishes with them shows them once, whole" ~count:(Pbt.count 100)
+        Gen.(pair (int_range 0 30) (oneof_list [ "beta_marker is 42 now."; "Added two lines:\n- lib/a.ml, above `let add`:\n```ocaml\n(* note *)\n```" ]))
+        (fun (g, reply) ->
+          let at seq body : Protocol.event = { seq; ts = 8000. +. float_of_int seq; session = Session_id "s"; body } in
+          let log =
+            List.mapi at
+              [ Protocol.Goal_created { goal = goal g; text = "change something" }; Agent_spawned { agent = agent g; goal = goal g; parent = None; task = "t"; title = None; role = None };
+                Agent_message { agent = agent g; turn = 1; text = "Writing the marker." };
+                Agent_message { agent = agent g; turn = 2; text = Option.value ~default:"" (Plan.public_message reply) };
+                Agent_finished { agent = agent g; summary = reply } ]
+          in
+          match Chats.shown (Chats.of_events log []) (Goal_session { goal = goal g }) with
+          | Some { entries; _ } -> List.filter_map (function Protocol.Chat_answered { text } -> Some text | _ -> None) entries = [ "Writing the marker."; reply ]
+          | None -> false);
       Test.make ~name:"chats: a failed agent's reason survives goal completion without changes" ~count Gen.(pair (int_range 0 30) (int_range 0 30))
         (fun (g, a) ->
           let reason = Printf.sprintf "Agent %d could not make the widget." a in

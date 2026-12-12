@@ -289,6 +289,7 @@
 /* The phone (Phone.dc.html): the pill, two columns, the floating tray, the home indicator */
 @media (max-width: 767.98px) {
   .wb-home { --hs-top: max(54px, env(safe-area-inset-top, 0px)); }
+  .wb-home:has(.ch-surfaced) { --hs-top: env(safe-area-inset-top, 0px); }
   .hs-top { display: none; }
   .hs-edit-on .hs-top { display: flex; inset-block-start: calc(var(--hs-top) + 8px); inset-inline: 20px; justify-content: flex-end; }
   .hs-edit-on .hs-place { display: none; }
@@ -305,7 +306,7 @@
   .hs-island-held .hs-held-actions :is(.hs-primary, .hs-secondary, .hs-ghost) { block-size: 44px; }
   .hs-island .hs-island-track { background: #393939; }
   .hs-banner, .hs-agents, .hs-app > .hs-banner { display: none; }
-  .wb-home:has(.hs-edit-on) .hs-island { display: none; }
+  .wb-home:has(.hs-edit-on, .ch-surfaced) .hs-island { display: none; }
 
   .hs-rising { position: absolute; inset-inline: 20px; inset-block-start: 270px; inline-size: auto; block-size: auto; margin: 0; transform: none; display: block; border-radius: 20px; padding: 18px; box-shadow: none; animation: hs-rise 0.4s cubic-bezier(0, 0, 0.3, 1); }
   @keyframes hs-rise { from { opacity: 0; transform: translateY(60px); } }

@@ -141,7 +141,9 @@ try {
   };
   for (let tries = 0; tries < 100 && !landed("lib/syntax.ml").includes("Schema.compound"); tries += 1) await page.waitForTimeout(100);
   assert.ok(landed("lib/syntax.ml").includes("Schema.compound"));
-  console.log("The three edits are in the checkout before any click, and the turn finishes without Accept.");
+  const replies = (text) => thread.locator(".ch-agent").filter({ hasText: text }).count();
+  assert.equal(await replies("infer_schema now combines both branches"), 1);
+  console.log("The three edits are in the checkout before any click, the turn finishes without Accept, and its reply shows once.");
 
   const surface = page.locator(".ed");
   const back = page.getByRole("button", { name: "Back to chat", exact: true });
@@ -281,6 +283,8 @@ try {
   await message.press("Enter");
   const betaEdited = thread.locator('.ch-open[data-opens="diff"][data-file="src/beta.ml"]');
   await reveal(betaEdited);
+  await page.locator(".ch-composer [data-stop]").waitFor({ state: "detached", timeout: 60000 });
+  assert.equal(await replies("beta_marker is 42 now."), 1);
   await betaEdited.click();
   await page.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
   assert.equal(await page.locator(".ed-head").getByText("beta", { exact: true }).count(), 1);
