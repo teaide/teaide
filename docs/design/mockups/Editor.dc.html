@@ -1178,7 +1178,7 @@ const renderStrip = () => {
   const paras = [`<p class="${S.v === 'b' ? 'on' : ''}">${VARIANTS.b.text}</p>`, `<p class="${S.v === 'b' ? 'on' : ''}">${FLOW}</p>`,
     ...(S.others ? ['a', 'c'].map((v) => `<p class="other ${S.v === v ? 'on' : ''}">${VARIANTS[v].text}</p>`) : [])];
   return `<div class="strip">
-    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">v3 approved; v4 draft: review or trust edits</span><span class="tag">v4 · 12 Dec</span><span class="grow"></span>
+    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">Approved v4: review or trust edits</span><span class="tag">v4 · 12 Dec</span><span class="grow"></span>
       <div class="switch" role="group" aria-label="Width">
         <button data-act="device" data-arg="desktop" aria-pressed="${S.device === 'desktop'}">1440</button>
         <button data-act="device" data-arg="phone" aria-pressed="${S.device === 'phone'}">390</button></div></div>
