@@ -132,7 +132,7 @@ check("a new person's first load is the home screen: the default workspace is Ho
 await fresh.context().close();
 
 await page.goto(`${url}&workspace=home`);
-check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home .hs-prompt-top .hs-ask") && document.querySelectorAll(".hs-dot").length >= 2 && document.querySelectorAll(".hs-dock [data-dock]").length === 5, null, 30000));
+check("the home screen draws: the prompt, the dots, the dock", await settled(() => !!document.querySelector(".wb-home .hs-prompt-top .hs-ask") && document.querySelectorAll(".hs-dot").length >= 2 && document.querySelectorAll(".hs-dock [data-dock]").length === 4, null, 30000));
 check("the first page is the prompt alone, with no decision", await page.evaluate(() => !document.querySelector(".hs-first .hs-decision") && /Tell an agent what to do/.test(document.querySelector(".hs-prompt-top .hs-ask")?.placeholder ?? "")));
 const swipe = await page.locator("x-pages").evaluate(strip => {
   const first = strip.querySelector(".hs-first .hs-ask");
@@ -179,7 +179,6 @@ const card = await page.evaluate(() => {
 });
 check("F's decision card: 620 × 220 at 300, centred, a magenta top", JSON.stringify(card) === JSON.stringify([620, 220, 300, 720, "rgb(255, 126, 182)"]), JSON.stringify(card));
 check("the agent that needs you is its decision card in place on the widgets' page", await settled(() => !!document.querySelector('.hs-widgets .hs-cell[data-size="card"] .hs-decision'), null, 10000));
-check("the agents' dock icon says it needs you", await page.evaluate(() => !!document.querySelector('.hs-dock [data-dock="view:agents"].hs-needs-ring')));
 await shoot("home-decision-1440");
 
 // the pages: the dots, the arrow keys
