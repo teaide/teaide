@@ -870,7 +870,7 @@ const renderStrip = () => {
     ...(S.othersScope ? ['b', 'a', 'c'].filter((v) => v !== S.scope).map((v) => `<p class="other">${SCOPE[v].text}</p>`) : [])];
   const sc = S.scene != null ? SCENE[S.scene] : null;
   return `<div class="strip">
-    <div class="strip-head"><h1>L · People and phones: reach your TeaIDE, work together in a chat</h1><span class="tag">Draft · awaiting the maintainer</span><span class="tag">v1 · 12 Dec</span><span class="grow"></span>
+    <div class="strip-head"><h1>L · People and phones: reach your TeaIDE, work together in a chat</h1><span class="tag">M1 approved · the rest draft</span><span class="tag">v1 · 12 Dec</span><span class="grow"></span>
       <div class="switch" role="group" aria-label="Width">
         <button data-act="device" data-arg="desktop" aria-pressed="${S.device === 'desktop'}">1440</button>
         <button data-act="device" data-arg="phone" aria-pressed="${S.device === 'phone'}">390</button></div></div>
