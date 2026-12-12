@@ -49,11 +49,78 @@ let make ~home project ~chat ~base branch =
         List.fold_left Filename.concat home
           [ "worktrees"; name ^ "-" ^ String.sub (Digest.to_hex (Digest.string common)) 0 8; String.map (function '/' -> '-' | c -> c) branch ]
       in
-      Lwt.map
-        (Result.map (fun _ ->
-             let path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path in
-             { path; branch; base; project = common; chat }))
-        (Git.run common [ "worktree"; "add"; "-b"; branch; path; base ])
+      let remote =
+        Lwt.map
+          (fun remotes ->
+            List.find_opt
+              (fun remote -> remote <> "" && String.starts_with ~prefix:(remote ^ "/") base)
+              (String.split_on_char '\n' (Result.value ~default:"" remotes)))
+          (Git.run common [ "remote" ])
+      in
+      Lwt.bind remote (fun remote ->
+          Lwt.bind
+            (Option.fold ~none:(Lwt.return_ok "")
+               ~some:(fun remote ->
+                 let branch = String.sub base (String.length remote + 1) (String.length base - String.length remote - 1) in
+                 Git.run common [ "fetch"; remote; "+refs/heads/" ^ branch ^ ":refs/remotes/" ^ remote ^ "/" ^ branch ])
+               remote)
+            (function
+              | Error problem -> Lwt.return_error problem
+              | Ok _ ->
+                  Lwt.map
+                    (Result.map (fun _ ->
+                         let path = match Unix.realpath path with real -> real | exception Unix.Unix_error _ -> path in
+                         { path; branch; base; project = common; chat }))
+                    (Git.run common [ "worktree"; "add"; "-b"; branch; path; base ])))
+
+let default_base project =
+  match (project : Project.t) with
+  | Folder _ | General _ -> Lwt.return_error (`Git (Project.folder project ^ " is not a git repository"))
+  | Repository { common; _ } ->
+      let rec first = function
+        | [] -> Lwt.map (Result.map String.trim) (Git.run common [ "symbolic-ref"; "--short"; "HEAD" ])
+        | (base, reference) :: rest ->
+            Lwt.bind (Git.run common [ "rev-parse"; "--verify"; "--quiet"; reference ]) (function Ok _ -> Lwt.return_ok base | Error _ -> first rest)
+      in
+      Lwt.bind (Git.run common [ "symbolic-ref"; "--short"; "refs/remotes/origin/HEAD" ]) (function
+        | Ok base -> Lwt.return_ok (String.trim base)
+        | Error _ ->
+            first
+              [
+                ("origin/main", "refs/remotes/origin/main");
+                ("origin/master", "refs/remotes/origin/master");
+                ("main", "refs/heads/main");
+                ("master", "refs/heads/master");
+              ])
+
+let named project title =
+  let words =
+    List.filter (fun word -> word <> "")
+      (String.split_on_char '-' (String.map (fun c -> match Char.lowercase_ascii c with ('a' .. 'z' | '0' .. '9') as c -> c | _ -> '-') title))
+  in
+  let slug =
+    match
+      List.fold_left
+        (fun kept word ->
+          match (kept, String.length kept + String.length word < 40) with
+          | "", _ -> word
+          | _, true -> kept ^ "-" ^ word
+          | _, false -> kept)
+        "" words
+    with
+    | "" -> "chat"
+    | slug -> String.sub slug 0 (min 40 (String.length slug))
+  in
+  match (project : Project.t) with
+  | Folder _ | General _ -> Lwt.return slug
+  | Repository { common; _ } ->
+      let rec free count =
+        let name = match count with 1 -> slug | count -> slug ^ "-" ^ string_of_int count in
+        match count >= 100 with
+        | true -> Lwt.return name
+        | false -> Lwt.bind (Git.run common [ "rev-parse"; "--verify"; "--quiet"; "refs/heads/" ^ name ]) (function Ok _ -> free (count + 1) | Error _ -> Lwt.return name)
+      in
+      free 1
 
 let changes path =
   Lwt.map

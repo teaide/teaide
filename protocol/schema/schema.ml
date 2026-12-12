@@ -668,6 +668,10 @@ let protocol =
           cases = [ named "done" "ran_done" [ field "seconds" Float ]; named "failed" "ran_failed" [ field "code" Int ] ];
         };
         {
+          name = "call_outcome";
+          cases = [ named "answered" "call_answered" []; named "failed" "call_failed" [] ];
+        };
+        {
           name = "chat_action";
           cases =
             [
@@ -678,6 +682,8 @@ let protocol =
               named "listed" "action_listed" [ field "path" String; field "folders" Int ];
               named "cloned" "action_cloned" [ field "url" String; field "folder" String ];
               named "opened" "action_opened" [ field "folder" String ];
+              named "worktree_made" "action_worktree_made" [ field "branch" String; field "base" String; field "path" String ];
+              named "called" "action_called" [ field "call" String; field "outcome" (Variant "call_outcome"); field "output" String ];
               named "web_searched" "action_web_searched" [ field "query" String; field "results" Int; field "output" String ];
               named "web_read" "action_web_read" [ field "url" String; field "words" Int; field "output" String ];
             ];

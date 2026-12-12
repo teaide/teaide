@@ -188,6 +188,7 @@ let host hub ~project ~room =
     | Error (Not_a_name name) -> Lwt.return_error (Control.failure "not_a_name" [ ("name", `String name) ])
     | Error (Not_a_lookup tool) -> Lwt.return_error (Control.failure "unknown_tool" [ ("tool", `String tool) ])
     | Error (Not_a_work work) -> Lwt.return_error (Control.failure "not_a_work" [ ("work", `String work); ("fix", `String "new or same") ])
+    | Error (Not_a_branch name) -> Lwt.return_error (Control.failure "not_a_branch" [ ("name", `String name) ])
     | Ok (Find { name; under }) ->
         let current = match room with Project -> [ root ] | Launcher _ -> [] in
         let reached paths = List.filter_map (fun path -> Option.map Projects.Scope.path (Projects.Scope.place scope path)) paths in
@@ -284,6 +285,7 @@ let host hub ~project ~room =
     | Ok (Ask _) -> Lwt.return_error (Control.failure "only_agents_ask" [ ("fix", `String "an agent's call asks the person in its chat") ])
     | Ok (Move _) -> Lwt.return_error (Control.failure "only_agents_move" [ ("fix", `String "an agent's call moves the chat it works for") ])
     | Ok (Work _) -> Lwt.return_error (Control.failure "only_agents_work" [ ("fix", `String "a chat's turn starts work on its request") ])
+    | Ok (Worktree _) -> Lwt.return_error (Control.failure "only_agents_branch" [ ("fix", `String "an agent's call moves the chat it works for into a new worktree") ])
   in
   Integration.Hub.host hub ~name:"node" ~title:"Projects and hosts" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 5.)
     [
@@ -431,6 +433,16 @@ let host hub ~project ~room =
         Changes
         [ ("work", "\"new\" (the default) starts new work; \"same\" goes on with this chat's last work and its files, such as changing a widget it made.") ]
         [] (looked "start_work");
+      tool "chat_worktree"
+        "Moves the chat you work for into a new worktree of its project, made from base (a branch; origin/<branch> fetches it \
+         first; the project's default branch when left out), named after the chat when name is left out. Use it when the person \
+         asks for a fresh worktree or branch to work in; then the request goes on there."
+        Changes
+        [
+          ("base", "The branch the worktree starts from, such as origin/master; the project's default branch when left out.");
+          ("name", "The new branch and worktree's name; named after the chat when left out.");
+        ]
+        [] (looked "chat_worktree");
       tool "clone_project"
         "Clones a git repository with the person's own git and credentials into a new folder of their projects folder, named after the repository (with -2, -3… when it is taken), then opens it as a project in this window. TeaIDE asks the person before it clones."
         Changes [ ("url", "The repository: an https or ssh URL.") ] [ "url" ] (looked "clone_project");

@@ -8,5 +8,6 @@ val kept : int
 (** A command that ran: its exit code, how long it took and the end of its output. *)
 val ran : command:string -> code:int -> seconds:float -> output:string -> Protocol.chat_action
 
+val called : string -> (Value.t, Value.t) result -> Protocol.chat_action
 val of_tool : Value.tool -> (Value.t, Value.t) result -> seconds:float -> Protocol.chat_action option
 val of_codex : Yojson.Safe.t -> Protocol.chat_action option

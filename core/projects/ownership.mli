@@ -29,6 +29,8 @@ type verdict = Remove of removable | Keep of kept
 val verdict : owner -> work -> changes -> verdict
 val removing : removable -> made
 val make : home:string -> Project.t -> chat:Protocol.session_ref -> base:string -> Branch.t -> (made, [> `Git of string ]) result Lwt.t
+val default_base : Project.t -> (string, [> `Git of string ]) result Lwt.t
+val named : Project.t -> string -> Branch.t Lwt.t
 val changes : string -> (changes, [> `Git of string ]) result Lwt.t
 val work : made -> [ `Discarded | `Claimed_merged ] -> work Lwt.t
 val remove : removable -> (made, [> `Git of string ]) result Lwt.t

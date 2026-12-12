@@ -10,6 +10,16 @@ let ran ~command ~code ~seconds ~output : Protocol.chat_action =
   in
   Action_ran { command; outcome = (match code with 0 -> Ran_done { seconds } | code -> Ran_failed { code }); output = tail }
 
+let called name result : Protocol.chat_action =
+  let shown value = match value with Value.V_string text -> text | value -> Value.to_elm value in
+  let output = Result.fold ~ok:shown ~error:shown result in
+  Action_called
+    {
+      call = (match String.split_on_char '.' name with [ "api"; module_called; tool ] -> module_called ^ "." ^ tool | _ -> name);
+      outcome = Result.fold ~ok:(fun _ -> Protocol.Call_answered) ~error:(fun _ -> Protocol.Call_failed) result;
+      output = String.sub output 0 (min (String.length output) 1_200);
+    }
+
 let of_tool (tool : Value.tool) result ~seconds =
   let rec plain = function Value.V_labelled { value; _ } -> plain value | value -> value in
   match (tool, Result.map plain result) with

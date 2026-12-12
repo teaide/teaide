@@ -2,9 +2,11 @@
 // message runs at once on General's core: with no model anywhere it ends in words (the Model setup message), and once
 // the window's project has one, General takes it and answers a general question there, with no filing step. Words
 // about a project's files make the model call move_chat in the same turn: the chat moves into that project, the thread
-// says so with Keep it in General, and the request goes on in that project's core, with the chat's model, while the
+// says so with one Moved line, and the request goes on in that project's core, with the chat's model, while the
 // composer offers Stop. The replay is one recording for both cores: General's turn moves, sqlgg's finds the chat there
-// already and works. Replay only, a scratch home.
+// already and works. Asked for a new worktree from fresh main, the chat turn calls chat_worktree: origin/main is
+// fetched, the worktree is made from it, the thread shows one Made worktree line and the header names the worktree.
+// Replay only, a scratch home.
 // Usage: node chat-moves.mjs [build dir] [screenshots dir].
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -47,17 +49,42 @@ const done = (said) => ["```json", JSON.stringify({ target: "project", no_work: 
 
 const alpha = repository(join(scratch, "alpha"));
 const sqlgg = repository(join(work, "sqlgg"));
+const remote = join(scratch, "remotes", "sqlgg.git");
+mkdirSync(join(scratch, "remotes"), { recursive: true });
+const run = (...args) => execFileSync("git", args, { stdio: "ignore" });
+run("init", "-q", "--bare", "-b", "main", remote);
+run("-C", sqlgg, "remote", "add", "origin", remote);
+run("-C", sqlgg, "push", "-q", "origin", "main");
+run("-C", sqlgg, "fetch", "-q", "origin");
+const upstream = join(scratch, "upstream");
+run("clone", "-q", remote, upstream);
+run("-C", upstream, "config", "user.name", "Fixture");
+run("-C", upstream, "config", "user.email", "fixture@example.invalid");
+writeFileSync(join(upstream, "CHANGES.md"), "Fresh on main\n");
+run("-C", upstream, "add", "CHANGES.md");
+run("-C", upstream, "commit", "-q", "-m", "Fresh on main");
+run("-C", upstream, "push", "-q", "origin", "main");
+const fresh = execFileSync("git", ["-C", upstream, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
 const eggs = "How long should I boil eggs for a soft yolk?";
 const eggsAnswer = "Six and a half minutes from boiling water gives a soft yolk.";
 const paragraphs = "Напиши три абзаца о том, как варить яйца";
 const written = ["Положите яйца в кастрюлю и залейте холодной водой.", "Доведите воду до кипения и варите шесть минут для мягкого желтка.", "Переложите яйца в холодную воду, чтобы они легко чистились."];
 const fix = "Fix the typo in the sqlgg README";
 const fixed = "Fixed the typo in README.md.";
+const worktreeAsk = "Open sqlgg in a new worktree from fresh main";
+const worktreeSaid = "The chat is now in the new worktree sqlgg-fresh, made from a fresh origin/main.";
 const windowScript = join(scratch, "window.json");
 writeFileSync(windowScript, JSON.stringify({
   questions: [
     { question: eggs, turns: [{ reply: eggsAnswer }, { reply: eggsAnswer }, { reply: eggsAnswer }] },
     { question: paragraphs, turns: [{ reply: written.join("\n\n") }, { reply: written.join("\n\n") }, { reply: written.join("\n\n") }] },
+    {
+      question: worktreeAsk,
+      turns: [
+        { reply: program("", ['    Node.chatWorktree { base = Just "origin/main", name = Just "sqlgg-fresh" }', '        |> mapErr (\\_ -> "no worktree")', '        |> map (\\_ -> "made")']).join("\n") },
+        { reply: worktreeSaid },
+      ],
+    },
   ],
   goals: [{
     goal: fix,
@@ -124,10 +151,9 @@ try {
   if (screenshots) await page.screenshot({ path: join(screenshots, "moves-paragraphs-1440.png") });
 
   await ask(fix);
-  await thread.getByText("This is about sqlgg, so the chat is now in sqlgg and runs in its main folder.", { exact: true }).waitFor({ timeout: 30000 });
+  await thread.locator(".ch-act").filter({ hasText: /^Moved to sqlgg/ }).first().waitFor({ state: "attached", timeout: 30000 });
   await header.filter({ hasText: /^sqlgg/ }).waitFor({ timeout: 30000 });
-  check("work on sqlgg's files moves the chat into sqlgg in the same turn, with one Moved line", (await thread.getByText(/^Moved to sqlgg/).count()) === 1, await thread.innerText());
-  check("the thread offers Keep it in General", await thread.getByRole("button", { name: "Keep it in General", exact: true }).isVisible());
+  check("work on sqlgg's files moves the chat into sqlgg in the same turn, with one Moved line", (await thread.locator(".ch-act").filter({ hasText: /^Moved to sqlgg/ }).count()) === 1, await thread.innerText());
   await page.locator(".ch-composer").getByRole("button", { name: "Stop", exact: true }).waitFor({ timeout: 30000 });
   check("while the request runs in sqlgg the composer offers Stop", true);
   if (screenshots) await page.screenshot({ path: join(screenshots, "moves-sqlgg-working-1440.png") });
@@ -148,16 +174,24 @@ try {
   await phone.goto(address.href);
   await phone.locator('.hs-tray [data-dock="view:threads"]').click();
   await phone.locator(".ch-row[data-chat]").filter({ hasText: fix }).click();
-  await phone.locator(".ch-thread").getByText("This is about sqlgg, so the chat is now in sqlgg and runs in its main folder.", { exact: true }).waitFor({ timeout: 20000 });
-  check("on a phone the moved chat opens with its Moved line and Keep it in General", await phone.locator(".ch-thread").getByRole("button", { name: "Keep it in General", exact: true }).isVisible());
+  await phone.locator(".ch-thread .ch-act").filter({ hasText: /^Moved to sqlgg/ }).first().waitFor({ state: "attached", timeout: 20000 });
+  check("on a phone the moved chat opens with its Moved line", true);
   if (screenshots) await phone.screenshot({ path: join(screenshots, "moves-sqlgg-390.png") });
   await phone.close();
 
-  await thread.getByRole("button", { name: "Keep it in General", exact: true }).click();
-  await header.filter({ hasText: /^General/ }).waitFor({ timeout: 30000 });
-  await thread.getByText("Kept in General.", { exact: true }).waitFor({ timeout: 30000 });
-  await folder("General").locator("[data-chat]").filter({ hasText: fix }).waitFor({ timeout: 20000 });
-  check("Keep it in General brings the chat back to General, listed once", (await page.locator(".ch-list [data-chat]").filter({ hasText: fix }).count()) === 1);
+  await say.fill(worktreeAsk);
+  await say.press("Enter");
+  await thread.getByText(worktreeSaid, { exact: true }).waitFor({ timeout: 60000 });
+  await header.filter({ hasText: /branch sqlgg-fresh/ }).waitFor({ timeout: 30000 });
+  const made = thread.locator(".ch-act").filter({ hasText: /^Made worktree sqlgg-fresh/ });
+  check("asked for a new worktree from fresh main, the thread shows one Made worktree line from origin/main",
+    (await made.count()) === 1 && /from origin\/main/.test(await made.innerText()), await thread.innerText());
+  check("and the header names the worktree", /Worktree .* · branch sqlgg-fresh/.test(await header.innerText()), await header.innerText());
+  check("origin/main was fetched first: the new branch starts at the commit pushed after sqlgg last fetched",
+    execFileSync("git", ["-C", sqlgg, "rev-parse", "sqlgg-fresh"], { encoding: "utf8" }).trim() === fresh);
+  check("the thread never narrates its tooling", !/[Ss]hell .*(unavailable|недоступ)|which calls|какие вызовы/.test(await thread.innerText()));
+  if (screenshots) await page.screenshot({ path: join(screenshots, "moves-worktree-1440.png") });
+
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {
   failed += 1;

@@ -2994,6 +2994,26 @@ ranOutcomeDecoder =
                         Decode.fail ("unknown ran_outcome " ++ tag)
             )
 
+type CallOutcome
+    = CallAnswered
+    | CallFailed
+
+callOutcomeDecoder : Decode.Decoder CallOutcome
+callOutcomeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "answered" ->
+                        Decode.succeed CallAnswered
+
+                    "failed" ->
+                        Decode.succeed CallFailed
+
+                    _ ->
+                        Decode.fail ("unknown call_outcome " ++ tag)
+            )
+
 type ChatAction
     = ActionRead { path : String, lines : Maybe Int }
     | ActionSearched { pattern : String, matches : Int }
@@ -3002,6 +3022,8 @@ type ChatAction
     | ActionListed { path : String, folders : Int }
     | ActionCloned { url : String, folder : String }
     | ActionOpened { folder : String }
+    | ActionWorktreeMade { branch : String, base : String, path : String }
+    | ActionCalled { call : String, outcome : CallOutcome, output : String }
     | ActionWebSearched { query : String, results : Int, output : String }
     | ActionWebRead { url : String, words : Int, output : String }
 
@@ -3053,6 +3075,20 @@ chatActionDecoder =
                         Decode.map
                             (\folder -> ActionOpened { folder = folder })
                             (Decode.field "folder" Decode.string)
+
+                    "worktree_made" ->
+                        Decode.map3
+                            (\branch base path -> ActionWorktreeMade { branch = branch, base = base, path = path })
+                            (Decode.field "branch" Decode.string)
+                            (Decode.field "base" Decode.string)
+                            (Decode.field "path" Decode.string)
+
+                    "called" ->
+                        Decode.map3
+                            (\call outcome output -> ActionCalled { call = call, outcome = outcome, output = output })
+                            (Decode.field "call" Decode.string)
+                            (Decode.field "outcome" callOutcomeDecoder)
+                            (Decode.field "output" Decode.string)
 
                     "web_searched" ->
                         Decode.map3

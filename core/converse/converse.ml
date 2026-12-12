@@ -884,6 +884,15 @@ let checked_out t session =
   let+ _, place = placing t in
   ignore (Log.append t.log ~session:t.session (Chat_placed { session; place = (let where, _, _ = place session in where) }))
 
+let worktree_made t session ~base branch =
+  let* made = Projects.Ownership.make ~home:t.machine.data t.this ~chat:session ~base branch in
+  match made with
+  | Error (`Git report) -> Lwt.return_error (refused (Place_git_failed { report }))
+  | Ok made -> (
+      match noted t [ Made made; Checked_out { chat = chat_of t session; path = made.path } ] with
+      | Error problem -> Lwt.return_error problem
+      | Ok () -> Lwt.map (fun () -> Ok made) (checked_out t session))
+
 let placed t (session : Protocol.session_ref) (change : Protocol.place_change) =
   let known = match session with Thread_session { conversation } -> Result.map ignore (found t conversation) | Goal_session { goal } -> Option.to_result ~none:(Protocol.Goal_not_found { goal }) (Option.map ignore (chat_state t session)) in
   match (known, change) with
@@ -899,14 +908,7 @@ let placed t (session : Protocol.session_ref) (change : Protocol.place_change) =
   | Ok (), Change_new_worktree { name; base } -> (
       match Projects.Ownership.Branch.of_string name with
       | Error (`Branch name) -> Lwt.return_error (refused (Bad_branch_name { name }))
-      | Ok branch -> (
-          let* made = Projects.Ownership.make ~home:t.machine.data t.this ~chat:session ~base branch in
-          match made with
-          | Error (`Git report) -> Lwt.return_error (refused (Place_git_failed { report }))
-          | Ok made -> (
-              match noted t [ Made made; Checked_out { chat = chat_of t session; path = made.path } ] with
-              | Error problem -> Lwt.return_error problem
-              | Ok () -> Lwt.map Result.ok (checked_out t session))))
+      | Ok branch -> Lwt.map (Result.map ignore) (worktree_made t session ~base branch))
   | Ok (), Change_move { folder } -> moved t session ~into:folder ~arrival:(Brought { by = Moved_by_person; handed = None })
   | Ok (), Change_keep_general -> (
       Option.fold ~none:(Lwt.return_error (refused Not_filed_by_model))
@@ -975,6 +977,25 @@ let handed t (moving : Agents.moving) =
                   by = Moved_by_model;
                   handed = Some { message = moving.handed; taken = Option.bind moving.taken (fun turn -> Result.to_option (Chat.Ulid.of_string turn)) };
                 }))
+
+let branched t ({ thread; worktree = { base; name } } : Agents.branching) =
+  let session = Protocol.Thread_session { conversation = thread } in
+  let* resolved =
+    match base with
+    | From branch -> Lwt.return_ok (Projects.Ownership.Branch.to_string branch)
+    | Default_branch -> Lwt.map (Result.map_error (fun (`Git report) -> report)) (Projects.Ownership.default_base t.this)
+  in
+  match resolved with
+  | Error report -> Lwt.return_error report
+  | Ok base ->
+      let* branch =
+        match name with
+        | Called branch -> Lwt.return branch
+        | After_chat -> Projects.Ownership.named t.this (Result.fold ~ok:(fun (conversation : Chat.Conversation.t) -> conversation.title) ~error:(fun _ -> "") (found t thread))
+      in
+      Lwt.map
+        (Result.map_error (function Protocol.Chat_place_refused { report; _ } -> report | problem -> Yojson.Safe.to_string (Protocol.problem_to_json problem)))
+        (worktree_made t session ~base branch)
 
 let window t =
   let+ this, own = own_rows t in

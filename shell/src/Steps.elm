@@ -16,6 +16,8 @@ type Kind
     | Edited
     | Opened
     | Moved
+    | MadeWorktree
+    | Used
     | WebSearched
     | WebRead
 
@@ -56,6 +58,12 @@ phrase kind =
 
         Moved ->
             { verb = "Moved", said = "moved", one = "chat", many = "chats" }
+
+        MadeWorktree ->
+            { verb = "Made worktree", said = "made", one = "worktree", many = "worktrees" }
+
+        Used ->
+            { verb = "Used", said = "used", one = "tool", many = "tools" }
 
         WebSearched ->
             { verb = "Searched the web", said = "searched the web", one = "time", many = "times" }

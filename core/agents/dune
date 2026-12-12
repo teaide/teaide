@@ -4,6 +4,7 @@
  (libraries
   protocol
   acted
+  budget
   attachments
   base64
   toolchain

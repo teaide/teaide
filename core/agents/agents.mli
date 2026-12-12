@@ -67,7 +67,15 @@ type moved_chat = Moved_into of string | Already_in of string
 (** A chat's turn that starts work on the person's words. *)
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
 
-val wire : t -> move:(moving -> (moved_chat, string) result Lwt.t) -> work:(working -> (unit, string) result Lwt.t) -> unit
+(** A model's ask to move its chat into a new worktree of the chat's project. *)
+type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
+
+val wire :
+  t ->
+  move:(moving -> (moved_chat, string) result Lwt.t) ->
+  work:(working -> (unit, string) result Lwt.t) ->
+  branch:(branching -> (Projects.Ownership.made, string) result Lwt.t) ->
+  unit
 
 val start :
   t -> where:where -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
