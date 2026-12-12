@@ -954,4 +954,10 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?cloud ?shot
             stopped = Lwt.join (accept Loopback socket :: Option.to_list (Option.map (accept Network) networked));
           })
         (Option.fold lan ~none:Lwt.return_none ~some:(fun lan ->
-             Lwt.map (fun (networked, _) -> Some networked) (listen (Devices.Lan.address lan) lan_port))))
+             Lwt.catch
+               (fun () -> Lwt.map (fun (networked, _) -> Some networked) (listen (Devices.Lan.address lan) lan_port))
+               (function
+                 | Unix.Unix_error (error, _, _) ->
+                     prerr_endline (Printf.sprintf "the Wi-Fi listener on port %d is not open: %s" lan_port (Unix.error_message error));
+                     Lwt.return_none
+                 | other -> Lwt.reraise other))))
