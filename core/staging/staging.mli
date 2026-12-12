@@ -29,6 +29,9 @@ module Verdicts : sig
   (** Rules one file: refused for a file the diff does not show, or one already ruled. *)
   val rule : file:string -> Protocol.file_ruling -> t -> (t, [ `Unknown | `Decided ]) result
 
+  (** Rules every file still open the same way, as ruling the whole diff does. *)
+  val settle : Protocol.file_ruling -> t -> t
+
   (** What the rulings so far settle. *)
   type outcome = Pending | Accepted of { discarded : string list } | Rejected
 

@@ -1,0 +1,482 @@
+module Ui.Editor exposing (Acts(..), Cell, Kind(..), Looking(..), Option, Place, Rail, Width(..), change, diff, diffLine, empty, fileBar, fileView, group, head, hints, hit, hitFile, hunkHead, note, panel, rail, review, search, seg, splitRow, sub, surface, tab, treeFile, treeFolder)
+
+{-| The editor surface's components (board H4, `Editor.dc.html`): the surface beside a chat or full width with its header (the place, Full width, close), the rail (Files, Search, Changes), the side panel with the tree, the search and the changed files with Accept and Discard, the review bar, the file bar with File | Diff, the unified or split diff with its hunks, the file at a line, and the key hints. Styled by the OS layer's sheet, `home.css`.
+-}
+
+import Html exposing (Html)
+import Html.Attributes exposing (attribute, class, id, property)
+import Html.Events
+import Json.Decode
+import Json.Encode
+import Ui.Os
+
+
+{-| Whether a row, a rail item or a toggle is the one shown now.
+-}
+type Looking
+    = Looked
+    | Unlooked
+
+
+{-| Whether the surface shares the screen with the chat or takes all of it.
+-}
+type Width
+    = Beside
+    | Full
+
+
+{-| Where the surface's files are: the project, the branch or worktree, and the project's tone.
+-}
+type alias Place =
+    { project : String, branch : String, tone : String }
+
+
+{-| A rail item: its words, its keys, its glyph, whether its panel shows, the count on it, and what pressing it does.
+-}
+type alias Rail msg =
+    { label : String, keys : String, glyph : String, looking : Looking, badge : Maybe Int, onPress : msg }
+
+
+{-| One choice of a segmented toggle.
+-}
+type alias Option msg =
+    { label : String, looking : Looking, onPress : msg }
+
+
+{-| What a changed file offers here: Accept and Discard while undecided, nothing while undecided with its buttons in the file bar (a phone), or nothing once decided.
+-}
+type Acts msg
+    = Deciding { accept : msg, discard : msg }
+    | Elsewhere
+    | Decided
+
+
+{-| What a line of a diff is.
+-}
+type Kind
+    = Kept
+    | Added
+    | Removed
+
+
+{-| One side of a split diff's row: its line number, what it is, its text, whether it is picked, and what a click and a double click do.
+-}
+type alias Cell msg =
+    { number : Int, kind : Kind, text : String, looking : Looking, onPick : msg, onOpen : msg }
+
+
+looked : Looking -> String
+looked looking =
+    case looking of
+        Looked ->
+            "true"
+
+        Unlooked ->
+            "false"
+
+
+surface : { width : Width, keys : Json.Decode.Decoder ( msg, Bool ), head : Html msg, rail : Html msg, side : Maybe (Html msg), main : List (Html msg) } -> Html msg
+surface shown =
+    Html.section
+        [ class "ed"
+        , id "ed"
+        , attribute "aria-label" "Editor"
+        , attribute "tabindex" "-1"
+        , attribute "data-width"
+            (case shown.width of
+                Beside ->
+                    "beside"
+
+                Full ->
+                    "full"
+            )
+        , attribute "data-side"
+            (Maybe.withDefault "shut" (Maybe.map (\_ -> "open") shown.side))
+        , Html.Events.preventDefaultOn "keydown" shown.keys
+        ]
+        (shown.head :: shown.rail :: Maybe.withDefault [] (Maybe.map List.singleton shown.side) ++ [ Html.div [ class "ed-col" ] shown.main ])
+
+
+head : { place : Place, toggle : Maybe (Html msg), full : Maybe { width : Width, onPress : msg }, onClose : msg } -> Html msg
+head shown =
+    Html.header [ class "ed-head" ]
+        ([ Html.span [ class "ed-place", attribute "data-workspace-tone" shown.place.tone, attribute "aria-label" ("Place: " ++ shown.place.project ++ " · " ++ shown.place.branch) ]
+            [ Ui.Os.glyph "branch", Html.span [ class "ed-place-name" ] [ Html.text shown.place.project ], Html.span [ class "ed-place-branch" ] [ Html.text shown.place.branch ] ]
+         , Html.span [ class "ed-grow" ] []
+         ]
+            ++ Maybe.withDefault [] (Maybe.map (\toggle -> [ toggle ]) shown.toggle)
+            ++ Maybe.withDefault []
+                (Maybe.map
+                    (\full ->
+                        [ Html.button
+                            [ class "ed-sq"
+                            , attribute "type" "button"
+                            , attribute "data-full" ""
+                            , attribute "aria-pressed"
+                                (case full.width of
+                                    Full ->
+                                        "true"
+
+                                    Beside ->
+                                        "false"
+                                )
+                            , Html.Events.onClick full.onPress
+                            ]
+                            [ Ui.Os.glyph "maximize", Html.text "Full width"
+                            ]
+                        ]
+                    )
+                    shown.full
+                )
+            ++ [ Html.button [ class "ed-sq ed-icon", attribute "type" "button", attribute "aria-label" "Close the editor", Html.Events.onClick shown.onClose ] [ Ui.Os.glyph "close" ] ]
+        )
+
+
+rail : List (Rail msg) -> Html msg
+rail items =
+    Html.nav [ class "ed-rail", attribute "aria-label" "Editor views" ]
+        (List.map
+            (\item ->
+                Html.button
+                    [ attribute "type" "button"
+                    , attribute "data-rail" item.label
+                    , attribute "aria-pressed" (looked item.looking)
+                    , attribute "aria-label" (item.label ++ Maybe.withDefault "" (Maybe.map (\count -> ", " ++ String.fromInt count ++ " to decide") item.badge) ++ " (" ++ item.keys ++ ")")
+                    , Html.Events.onClick item.onPress
+                    ]
+                    (Ui.Os.glyph (item.glyph ++ "/20") :: Maybe.withDefault [] (Maybe.map (\count -> [ Html.span [ class "ed-badge", attribute "aria-hidden" "true" ] [ Html.text (String.fromInt count) ] ]) item.badge))
+            )
+            items
+        )
+
+
+panel : { title : String, onHide : msg, sub : List (Html msg), body : List (Html msg) } -> Html msg
+panel shown =
+    Html.aside [ class "ed-side", attribute "aria-label" shown.title ]
+        (Html.div [ class "ed-panel-head" ]
+            [ Html.h2 [] [ Html.text shown.title ]
+            , Html.button [ class "ed-sq ed-icon ed-hide", attribute "type" "button", attribute "aria-label" ("Hide " ++ shown.title), Html.Events.onClick shown.onHide ] [ Ui.Os.glyph "close" ]
+            ]
+            :: shown.sub
+            ++ [ Html.div [ class "ed-panel-body" ] shown.body ]
+        )
+
+
+sub : { lead : Maybe String, text : String } -> Html msg
+sub shown =
+    Html.p [ class "ed-sub" ] (Maybe.withDefault [] (Maybe.map (\lead -> [ Html.span [] [ Html.text lead ] ]) shown.lead) ++ [ Html.text shown.text ])
+
+
+note : String -> Html msg
+note words =
+    Html.p [ class "ed-note" ] [ Html.text words ]
+
+
+group : String -> Html msg
+group words =
+    Html.p [ class "ed-group" ] [ Html.text words ]
+
+
+treeFolder : { name : String, depth : Int } -> Html msg
+treeFolder shown =
+    Html.p [ class "ed-tree ed-tree-dir", attribute "data-depth" (String.fromInt (min 8 shown.depth)) ] [ Ui.Os.glyph "folder", Html.text shown.name ]
+
+
+treeFile : { path : String, name : String, depth : Int, mark : Maybe String, looking : Looking, onOpen : msg } -> Html msg
+treeFile shown =
+    Html.button
+        [ class "ed-tree ed-tree-file"
+        , attribute "type" "button"
+        , attribute "data-depth" (String.fromInt (min 8 shown.depth))
+        , attribute "data-path" shown.path
+        , attribute "aria-current" (looked shown.looking)
+        , Html.Events.onClick shown.onOpen
+        ]
+        (Ui.Os.glyph "document" :: Html.span [ class "ed-tree-name" ] [ Html.text shown.name ] :: Maybe.withDefault [] (Maybe.map (\mark -> [ Html.span [ class "ed-tree-mark" ] [ Html.text mark ] ]) shown.mark))
+
+
+search : { value : String, label : String, onInput : String -> msg } -> Html msg
+search shown =
+    Html.div [ class "ed-find" ]
+        [ Html.input
+            [ id "ed-find"
+            , attribute "type" "search"
+            , attribute "placeholder" "Search"
+            , attribute "aria-label" shown.label
+            , attribute "autocomplete" "off"
+            , property "value" (Json.Encode.string shown.value)
+            , Html.Events.onInput shown.onInput
+            ]
+            []
+        ]
+
+
+hitFile : { name : String, dir : String, count : Int } -> Html msg
+hitFile shown =
+    Html.p [ class "ed-hit-file" ] [ Ui.Os.glyph "document", Html.strong [] [ Html.text shown.name ], Html.span [ class "ed-dir" ] [ Html.text shown.dir ], Html.span [ class "ed-hit-count" ] [ Html.text (String.fromInt shown.count) ] ]
+
+
+hit : { line : Int, text : String, query : String, onOpen : msg } -> Html msg
+hit shown =
+    let
+        trimmed =
+            String.trimLeft shown.text
+
+        at =
+            Maybe.withDefault -1 (List.head (String.indexes (String.toLower shown.query) (String.toLower trimmed)))
+
+        cut =
+            if at < 0 then
+                [ Html.text trimmed ]
+
+            else
+                [ Html.text (String.left at trimmed)
+                , Html.mark [] [ Html.text (String.slice at (at + String.length shown.query) trimmed) ]
+                , Html.text (String.dropLeft (at + String.length shown.query) trimmed)
+                ]
+    in
+    Html.button [ class "ed-hit", attribute "type" "button", Html.Events.onClick shown.onOpen ] [ Html.span [ class "ed-no" ] [ Html.text (String.fromInt shown.line) ], Html.code [] cut ]
+
+
+change : { path : String, status : String, statusLabel : String, name : String, dir : String, added : Int, removed : Int, looking : Looking, onOpen : msg, acts : Acts msg } -> Html msg
+change shown =
+    Html.div
+        [ class "ed-cf-row"
+        , attribute "data-file" shown.path
+        , attribute "data-looked" (looked shown.looking)
+        , attribute "data-decided"
+            (case shown.acts of
+                Decided ->
+                    "true"
+
+                _ ->
+                    "false"
+            )
+        ]
+        [ Html.button [ class "ed-cf", attribute "type" "button", attribute "role" "option", attribute "aria-selected" (looked shown.looking), Html.Events.onClick shown.onOpen ]
+            [ Html.span [ class "ed-cf-st", attribute "aria-label" shown.statusLabel ] [ Html.text shown.status ]
+            , Html.span [ class "ed-cf-nm" ] [ Html.span [] [ Html.text shown.name ], Html.span [ class "ed-dir" ] [ Html.text shown.dir ] ]
+            , Html.span [ class "ed-cf-cnt" ] [ Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ], Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ] ]
+            ]
+        , case shown.acts of
+            Deciding deciding ->
+                Html.span [ class "ed-cf-acts" ]
+                    [ Html.button [ attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick deciding.discard ] [ Html.text "Discard" ]
+                    , Html.button [ attribute "type" "button", attribute "data-rule" "accept", attribute "aria-label" ("Accept " ++ shown.name), Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
+                    ]
+
+            _ ->
+                Html.text ""
+        ]
+
+
+review : { files : Int, added : Int, removed : Int, base : String, done : String, acts : Acts msg } -> Html msg
+review shown =
+    Html.div [ class "ed-review" ]
+        (Html.span [ class "ed-review-text" ]
+            (if shown.files == 0 then
+                [ Html.text
+                    ("Nothing left to decide"
+                        ++ (if String.isEmpty shown.done then
+                                ""
+
+                            else
+                                " · " ++ shown.done
+                           )
+                    )
+                ]
+
+             else
+                [ Html.text
+                    ("All changes · "
+                        ++ String.fromInt shown.files
+                        ++ (if shown.files == 1 then
+                                " file · "
+
+                            else
+                                " files · "
+                           )
+                    )
+                , Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ]
+                , Html.text " "
+                , Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ]
+                , Html.span [ class "ed-quiet" ]
+                    [ Html.text
+                        (" against "
+                            ++ shown.base
+                            ++ (if String.isEmpty shown.done then
+                                    ""
+
+                                else
+                                    " · " ++ shown.done
+                               )
+                        )
+                    ]
+                ]
+            )
+            :: (case shown.acts of
+                    Deciding deciding ->
+                        [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule-all" "discard", Html.Events.onClick deciding.discard ] [ Html.text "Discard all" ]
+                        , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-rule-all" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept all" ]
+                        ]
+
+                    _ ->
+                        []
+               )
+        )
+
+
+seg : { label : String, options : List (Option msg) } -> Html msg
+seg shown =
+    Html.div [ class "ed-seg", attribute "role" "group", attribute "aria-label" shown.label ]
+        (List.map (\option -> Html.button [ attribute "type" "button", attribute "aria-pressed" (looked option.looking), Html.Events.onClick option.onPress ] [ Html.text option.label ]) shown.options)
+
+
+tab : { name : String, kind : Maybe String, onClose : msg } -> Html msg
+tab shown =
+    Html.div [ class "ed-tabs", attribute "role" "tablist", attribute "aria-label" "Open files" ]
+        [ Html.div [ class "ed-tab", attribute "role" "tab", attribute "aria-selected" "true" ]
+            (Ui.Os.glyph "document"
+                :: Html.span [ class "ed-tab-name" ] [ Html.text shown.name ]
+                :: Maybe.withDefault [] (Maybe.map (\kind -> [ Html.span [ class "ed-tab-kind" ] [ Html.text kind ] ]) shown.kind)
+                ++ [ Html.button [ class "ed-tab-x", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.name), Html.Events.onClick shown.onClose ] [ Ui.Os.glyph "close" ] ]
+            )
+        ]
+
+
+fileBar : { dir : String, name : String, counts : Maybe { added : Int, removed : Int }, layout : Maybe (Html msg), toggle : Maybe (Html msg), acts : Acts msg } -> Html msg
+fileBar shown =
+    Html.nav [ class "ed-fbar", attribute "aria-label" "File" ]
+        (Html.span [ class "ed-crumb" ]
+            (Html.span [ class "ed-path" ] [ Html.span [ class "ed-dir" ] [ Html.text shown.dir ], Html.strong [] [ Html.text shown.name ] ]
+                :: Maybe.withDefault [] (Maybe.map (\counts -> [ Html.span [ class "ed-crumb-cnt" ] [ Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt counts.added) ], Html.text " ", Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt counts.removed) ] ] ]) shown.counts)
+            )
+            :: Maybe.withDefault [] (Maybe.map (\layout -> [ Html.span [ class "ed-fbar-layout" ] [ layout ] ]) shown.layout)
+            ++ Maybe.withDefault [] (Maybe.map (\toggle -> [ Html.span [ class "ed-fbar-toggle" ] [ toggle, Html.span [ class "ed-keys" ] [ Html.text "⌘D" ] ] ]) shown.toggle)
+            ++ (case shown.acts of
+                    Deciding deciding ->
+                        [ Html.span [ class "ed-fbar-acts" ]
+                            [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "discard", Html.Events.onClick deciding.discard ] [ Html.text "Discard" ]
+                            , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-rule" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
+                            ]
+                        ]
+
+                    _ ->
+                        []
+               )
+        )
+
+
+diff : { label : String, rows : List (Html msg) } -> Html msg
+diff shown =
+    Html.div [ class "ed-body", attribute "role" "grid", attribute "aria-label" shown.label ] shown.rows
+
+
+hunkHead : { text : String, context : Maybe String, looking : Looking } -> Html msg
+hunkHead shown =
+    Html.p [ class "ed-hunk", attribute "data-looked" (looked shown.looking) ]
+        (Html.span [] [ Html.text shown.text ] :: Maybe.withDefault [] (Maybe.map (\context -> [ Html.span [ class "ed-hunk-fn" ] [ Html.text (String.trim context) ] ]) shown.context))
+
+
+kindName : Kind -> String
+kindName kind =
+    case kind of
+        Kept ->
+            "kept"
+
+        Added ->
+            "added"
+
+        Removed ->
+            "removed"
+
+
+sign : Kind -> String
+sign kind =
+    case kind of
+        Kept ->
+            ""
+
+        Added ->
+            "+"
+
+        Removed ->
+            "−"
+
+
+diffLine : { old : Maybe Int, new : Maybe Int, kind : Kind, text : String, looking : Looking, onPick : msg, onOpen : msg } -> Html msg
+diffLine shown =
+    let
+        number found =
+            Maybe.withDefault "" (Maybe.map String.fromInt found)
+    in
+    Html.div
+        [ class "ed-dl"
+        , attribute "data-kind" (kindName shown.kind)
+        , attribute "data-looked" (looked shown.looking)
+        , attribute "data-line" (number shown.new)
+        , Html.Events.onClick shown.onPick
+        , Html.Events.onDoubleClick shown.onOpen
+        ]
+        [ Html.span [ class "ed-no ed-no-old" ] [ Html.text (number shown.old) ]
+        , Html.span [ class "ed-no ed-no-new" ] [ Html.text (number shown.new) ]
+        , Html.span [ class "ed-no ed-no-one" ]
+            [ Html.text
+                (case shown.kind of
+                    Removed ->
+                        number shown.old
+
+                    _ ->
+                        number shown.new
+                )
+            ]
+        , Html.span [ class "ed-bar" ] []
+        , Html.span [ class "ed-sg" ] [ Html.text (sign shown.kind) ]
+        , Html.code [] [ Html.text shown.text ]
+        , Html.span [ class "ed-acts" ] [ Html.button [ attribute "type" "button", Html.Events.onClick shown.onOpen ] [ Html.text "Open file", Html.span [ class "ed-keys" ] [ Html.text "↵" ] ] ]
+        ]
+
+
+splitRow : { left : Maybe (Cell msg), right : Maybe (Cell msg) } -> Html msg
+splitRow shown =
+    let
+        cell found =
+            Maybe.withDefault (Html.div [ class "ed-dl ed-dl-empty" ] [ Html.span [ class "ed-no" ] [], Html.span [ class "ed-bar" ] [], Html.span [ class "ed-sg" ] [], Html.code [] [] ])
+                (Maybe.map
+                    (\one ->
+                        Html.div
+                            [ class "ed-dl"
+                            , attribute "data-kind" (kindName one.kind)
+                            , attribute "data-looked" (looked one.looking)
+                            , Html.Events.onClick one.onPick
+                            , Html.Events.onDoubleClick one.onOpen
+                            ]
+                            [ Html.span [ class "ed-no" ] [ Html.text (String.fromInt one.number) ], Html.span [ class "ed-bar" ] [], Html.span [ class "ed-sg" ] [ Html.text (sign one.kind) ], Html.code [] [ Html.text one.text ] ]
+                    )
+                    found
+                )
+    in
+    Html.div [ class "ed-split" ] [ cell shown.left, cell shown.right ]
+
+
+fileView : { path : String, text : String, version : String, line : Int, stamp : Int } -> Html msg
+fileView shown =
+    Html.div [ class "ed-code" ]
+        [ Html.node "x-editor"
+            [ class "ed-editor"
+            , property "doc" (Json.Encode.object [ ( "path", Json.Encode.string shown.path ), ( "text", Json.Encode.string shown.text ), ( "version", Json.Encode.string shown.version ), ( "language", Json.Encode.string "" ) ])
+            , property "mode" (Json.Encode.string "read")
+            , property "reveal" (Json.Encode.object [ ( "stamp", Json.Encode.int shown.stamp ), ( "line", Json.Encode.int shown.line ), ( "column", Json.Encode.int 1 ) ])
+            ]
+            []
+        ]
+
+
+empty : { title : String, text : String } -> Html msg
+empty shown =
+    Html.div [ class "ed-start" ] [ Html.h2 [] [ Html.text shown.title ], Html.p [] [ Html.text shown.text ] ]
+
+
+hints : List String -> Html msg
+hints words =
+    Html.footer [ class "ed-foot" ] (List.map (\word -> Html.span [] [ Html.text word ]) words)

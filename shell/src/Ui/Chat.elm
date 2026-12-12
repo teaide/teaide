@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Turn(..), Workspace, composer, list, thread, view)
+module Ui.Chat exposing (Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, composer, list, thread, tone, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -11,8 +11,8 @@ import Json.Decode
 import Json.Encode
 import Protocol
 import Steps
+import Ui.Editor
 import Ui.Os
-import Unified
 
 
 {-| Which pane a phone shows: the list, or the thread pushed in over it.
@@ -174,6 +174,12 @@ type alias Action =
     { kind : Steps.Kind, target : String, result : String, output : String }
 
 
+{-| A file an agent changed, as a line that opens its diff: Created or Edited, its path, the lines added and removed, whether the editor shows it now, and what pressing it does.
+-}
+type alias Touched msg =
+    { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg }
+
+
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
@@ -185,7 +191,9 @@ type Turn msg
     | Answer (Html msg)
     | Decision { id : String, question : String, choices : List (Choice msg) }
     | WorkspaceChoices { project : String, first : { label : String, path : String, open : msg }, rest : List { label : String, path : String, open : msg } }
-    | Edited { files : List Protocol.Hunk, open : msg }
+    | Edited (List (Touched msg))
+    | Read { path : String, looking : Ui.Editor.Looking, open : msg }
+    | Changed { files : Int, added : Int, removed : Int, open : msg }
     | Made { widget : String, name : String, open : msg, pin : Pin msg }
     | Trust { project : String, folder : String, runs : Runs, allow : msg, later : msg }
     | Capability { capability : Protocol.TurnCapability, why : String, place : String, answer : Protocol.CapabilityReply -> msg }
@@ -196,11 +204,11 @@ type Turn msg
 
 
 
-view : Pane -> { list : Html msg, thread : Html msg } -> Html msg
+view : Pane -> { list : Html msg, thread : Html msg, surface : Maybe (Html msg) } -> Html msg
 view pane drawn =
     Html.div
         [ class
-            (case pane of
+            ((case pane of
                 ThreadShown PanelOpen ->
                     "ch ch-threaded ch-with-panel"
 
@@ -209,9 +217,11 @@ view pane drawn =
 
                 ListShown ->
                     "ch ch-listed"
+             )
+                ++ Maybe.withDefault "" (Maybe.map (\_ -> " ch-surfaced") drawn.surface)
             )
         ]
-        [ drawn.list, drawn.thread ]
+        (drawn.list :: drawn.thread :: Maybe.withDefault [] (Maybe.map List.singleton drawn.surface))
 
 
 tone : Workspace -> String
@@ -388,7 +398,7 @@ list shown =
         )
 
 
-thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg } -> Html msg
+thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         button kind choice =
@@ -399,6 +409,14 @@ thread shown =
             , Html.text (" " ++ target)
             , Html.span [ class "ch-act-out" ] [ Html.text (" — " ++ result) ]
             ]
+
+        looking shown_ =
+            case shown_ of
+                Ui.Editor.Looked ->
+                    "true"
+
+                Ui.Editor.Unlooked ->
+                    "false"
 
         drawn ( at, turn ) =
             let
@@ -485,38 +503,58 @@ thread shown =
                             )
                         ]
 
-                Edited edited ->
-                    if List.isEmpty edited.files then
-                        Html.text ""
-
-                    else
-                        Html.section [ class "ch-edits", placed ]
-                            (List.map
-                                (\hunk ->
-                                    let
-                                        counts =
-                                            Unified.counts hunk.before hunk.after
-                                    in
-                                    Html.node "details"
-                                        [ class "ch-act ch-edit", attribute "data-file" hunk.file ]
-                                        [ Html.node "summary" [] (line Steps.Edited hunk.file ("+" ++ String.fromInt counts.added ++ " −" ++ String.fromInt counts.removed))
-                                        , Html.node "x-diff"
-                                            [ property "doc"
-                                                (Json.Encode.object
-                                                    [ ( "path", Json.Encode.string hunk.file )
-                                                    , ( "language", Json.Encode.string "" )
-                                                    , ( "before", Json.Encode.string hunk.before )
-                                                    , ( "after", Json.Encode.string hunk.after )
-                                                    , ( "layout", Json.Encode.string "unified" )
-                                                    ]
-                                                )
-                                            ]
-                                            []
-                                        , button "hs-ghost" { label = "Open full diff", onPress = edited.open }
-                                        ]
-                                )
-                                edited.files
+                Edited files ->
+                    Html.div [ class "ch-edits", placed ]
+                        (List.map
+                            (\file ->
+                                Html.button
+                                    [ class "ch-act ch-open"
+                                    , attribute "type" "button"
+                                    , attribute "data-file" file.path
+                                    , attribute "data-opens" "diff"
+                                    , attribute "aria-current" (looking file.looking)
+                                    , Html.Events.onClick file.open
+                                    ]
+                                    [ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
+                                    , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
+                                    ]
                             )
+                            files
+                        )
+
+                Read read ->
+                    Html.button
+                        [ class "ch-act ch-open"
+                        , placed
+                        , attribute "type" "button"
+                        , attribute "data-file" read.path
+                        , attribute "data-opens" "file"
+                        , attribute "aria-current" (looking read.looking)
+                        , Html.Events.onClick read.open
+                        ]
+                        [ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text (Steps.phrase Steps.ReadFile).verb ], Html.text (" " ++ read.path) ]
+                        , Html.span [ class "ch-open-go" ] [ Ui.Os.glyph "code", Html.text "Open" ]
+                        ]
+
+                Changed changed ->
+                    Html.button [ class "ch-changed", placed, attribute "type" "button", attribute "aria-keyshortcuts" "Meta+Shift+G", Html.Events.onClick changed.open ]
+                        [ Html.span []
+                            [ Html.text
+                                ("Changed "
+                                    ++ String.fromInt changed.files
+                                    ++ (if changed.files == 1 then
+                                            " file · "
+
+                                        else
+                                            " files · "
+                                       )
+                                )
+                            , Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt changed.added) ]
+                            , Html.text " "
+                            , Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt changed.removed) ]
+                            ]
+                        , Html.span [ class "ch-keys" ] [ Html.text "⌘⇧G" ]
+                        ]
 
                 Made made ->
                     Html.div [ class "ch-made", placed, attribute "data-made" made.widget ]
@@ -605,7 +643,33 @@ thread shown =
                     Html.div [ class "ch-decision-actions", placed, attribute "data-offer" "" ] [ button "hs-primary" offer ]
 
     in
-    Html.main_ [ class "ch-main", attribute "aria-label" shown.title ]
+    Html.main_
+        (class "ch-main"
+            :: attribute "aria-label" shown.title
+            :: Maybe.withDefault []
+                (Maybe.map
+                    (\changes ->
+                        [ Html.Events.preventDefaultOn "keydown"
+                            (Json.Decode.map4
+                                (\key meta control shift ->
+                                    case ( String.toLower key, meta || control, shift ) of
+                                        ( "g", True, True ) ->
+                                            Just changes
+
+                                        _ ->
+                                            Nothing
+                                )
+                                (Json.Decode.field "key" Json.Decode.string)
+                                (Json.Decode.field "metaKey" Json.Decode.bool)
+                                (Json.Decode.field "ctrlKey" Json.Decode.bool)
+                                (Json.Decode.field "shiftKey" Json.Decode.bool)
+                                |> Json.Decode.andThen (Maybe.withDefault (Json.Decode.fail "not ⌘⇧G") << Maybe.map (\found -> Json.Decode.succeed ( found, True )))
+                            )
+                        ]
+                    )
+                    shown.onChanges
+                )
+        )
         [ Html.div [ class "ch-head" ]
             [ Html.div []
                 [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ] ]
@@ -683,8 +747,11 @@ thread shown =
                                 Acted action ->
                                     Just [ action.kind ]
 
-                                Edited edited ->
-                                    Just (List.map (\_ -> Steps.Edited) edited.files)
+                                Edited files ->
+                                    Just (List.map (\_ -> Steps.Edited) files)
+
+                                Read _ ->
+                                    Just [ Steps.ReadFile ]
 
                                 _ ->
                                     Nothing

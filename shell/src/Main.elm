@@ -56,6 +56,7 @@ import Review
 import Springboard
 import System
 import Start
+import Surface
 import Task
 import Time
 import Typing
@@ -66,6 +67,7 @@ import Ui
 import Ui.Callout
 import Ui.Chat
 import Ui.Content
+import Ui.Editor
 import Ui.Notification
 import Ui.ModelSettings
 import Ui.Os
@@ -1385,19 +1387,23 @@ update msg model =
                 Chats.TogglePanel ->
                     ( { model | chats = Chats.togglePanel model.chats }, Cmd.none )
 
-                Chats.OpenedDiff diff ->
-                    let
-                        key =
-                            "tab:doc:review:" ++ Protocol.diffIdToString diff
+                Chats.Surfaced opening ->
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map
+                            (\( chats, commands ) -> ( { model | chats = chats }, Cmd.batch (focus "ed" :: List.map send commands) ))
+                            (Chats.surfaced (deviceOf model) opening model.chats)
+                        )
 
-                        ( opened, opening ) =
-                            startEvent (Start.Opened key) model
+                Chats.InSurface msg ->
+                    let
+                        ( chats, commands ) =
+                            Chats.inSurface (deviceOf model) msg model.chats
                     in
-                    ( opened
+                    ( { model | chats = chats }
                     , Cmd.batch
-                        [ browser (Encode.object [ ( "action", Encode.string "remember-chat-view" ), ( "review", Encode.string key ) ])
-                        , opening
-                        ]
+                        (Maybe.withDefault (focus "ch-say") (Maybe.map (\_ -> Cmd.none) (Chats.surfaceWidth chats))
+                            :: List.map send commands
+                        )
                     )
 
                 Chats.OpenWorkspace folder ->
@@ -2101,7 +2107,10 @@ update msg model =
                     ( notice News (infoText reply.info) { model | chats = Chats.told model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (ToolAnswered answered))) ->
-            if String.startsWith "changes:" answered.call then
+            if String.startsWith "surface:" answered.call then
+                ( { model | chats = Chats.surfaceAnswered answered.call (Ok answered.result) model.chats }, Cmd.none )
+
+            else if String.startsWith "changes:" answered.call then
                 ( { model | changes = Changes.answered answered.result model.changes }, Cmd.none )
 
             else if String.startsWith "bring:" answered.call then
@@ -2439,7 +2448,10 @@ update msg model =
                     ( model, Cmd.none )
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
-            if String.startsWith "changes:" refused.call then
+            if String.startsWith "surface:" refused.call then
+                ( { model | chats = Chats.surfaceAnswered refused.call (Err (toolText refused.problem)) model.chats }, Cmd.none )
+
+            else if String.startsWith "changes:" refused.call then
                 ( { model | changes = Changes.refused (toolText refused.problem) model.changes }, Cmd.none )
 
             else if String.startsWith "bring:" refused.call then
@@ -4678,6 +4690,9 @@ startEvent event model =
                     Start.WentBackWorkspace ->
                         ( { model | chats = Chats.returned model.chats }, focus "ch-say" )
 
+                    Start.WentBackFromEditor ->
+                        ( { model | chats = Chats.shut model.chats }, focus "ch-say" )
+
                     Start.WentBackToChat ->
                         case ( session.showing, model.modelLink ) of
                             ( Start.Showing key, Just link ) ->
@@ -4689,13 +4704,7 @@ startEvent event model =
                                         ( selected, loading ) =
                                             update (FromChats (Chats.Picked (Chats.chatOf link.chat.session next.chats))) next
                                     in
-                                    ( selected
-                                    , Cmd.batch
-                                        [ showing
-                                        , loading
-                                        , browser (Encode.object [ ( "action", Encode.string "restore-chat-view" ), ( "review", Encode.string key ) ])
-                                        ]
-                                    )
+                                    ( selected, Cmd.batch [ showing, loading ] )
 
                                 else
                                     ( model, Cmd.none )
@@ -4707,7 +4716,11 @@ startEvent event model =
                         summoned ">" (with calm)
 
                     Start.WentHome ->
-                        ( with { calm | showing = Start.Home }, Cmd.none )
+                        let
+                            home =
+                                with { calm | showing = Start.Home }
+                        in
+                        ( { home | chats = Chats.shut home.chats }, Cmd.none )
 
                     Start.Switched by ->
                         let
@@ -7017,11 +7030,25 @@ packView model name toasting =
                                                         Just
                                                             { key = key
                                                             , surface = surfaceOf key
-                                                            , title = Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
+                                                            , title =
+                                                                case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
+                                                                    ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
+                                                                        "Chats"
+
+                                                                    ( "view:threads", Just _, _ ) ->
+                                                                        "Editor"
+
+                                                                    _ ->
+                                                                        Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (Maybe.andThen (\code -> code.tiles key) tiledCode))
                                                             , back =
-                                                                Maybe.withDefault
-                                                                    (Maybe.andThen (\_ -> if key == "view:threads" then Just Start.WentBackWorkspace else Nothing) (Chats.returning model.chats))
-                                                                    (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
+                                                                case ( key, Chats.surfaceWidth model.chats ) of
+                                                                    ( "view:threads", Just _ ) ->
+                                                                        Just Start.WentBackFromEditor
+
+                                                                    _ ->
+                                                                        Maybe.withDefault
+                                                                            (Maybe.andThen (\_ -> if key == "view:threads" then Just Start.WentBackWorkspace else Nothing) (Chats.returning model.chats))
+                                                                            (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
                                             , chats =
@@ -7030,6 +7057,7 @@ packView model name toasting =
                                                         { chats = model.chats
                                                         , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
+                                                        , device = deviceOf model
                                                         , modelChip = \session -> Ui.ModelSettings.chip FromModels Ui.ModelSettings.FromChats session model.models "ms-chat"
                                                         , modelPicker = Ui.ModelSettings.picker FromModels model.models
                                                         , home = Maybe.withDefault [] (Maybe.map (\placed -> List.concatMap (Springboard.tiles >> List.map .key) placed.pages) (Chrome.home current model.arranged))
@@ -9025,6 +9053,16 @@ failureText failure =
 
         Protocol.IntegrationFailed p ->
             "It needs " ++ p.integration ++ ", which did not connect: " ++ p.report
+
+
+deviceOf : Model -> Surface.Device
+deviceOf model =
+    case model.form of
+        Protocol.PhoneForm ->
+            Surface.Phone
+
+        _ ->
+            Surface.Desk
 
 
 send : Command -> Cmd Msg

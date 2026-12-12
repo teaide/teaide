@@ -101,6 +101,8 @@ module Verdicts = struct
     | Some (_, Some _) -> Error `Decided
     | Some (_, None) -> Ok (List.map (fun ((hunk : Protocol.hunk), was) -> (hunk, if String.equal hunk.file file then Some ruling else was)) t)
 
+  let settle ruling t = List.map (fun (hunk, was) -> (hunk, Some (Option.value ~default:ruling was))) t
+
   let outcome t =
     match List.for_all (fun (_, ruled) -> Option.is_some ruled) t with
     | false -> Pending
@@ -110,14 +112,13 @@ module Verdicts = struct
         | true -> Accepted { discarded = List.filter_map (fun ((hunk : Protocol.hunk), ruled) -> if ruled = Some Protocol.File_discard then Some hunk.file else None) t })
 
   let of_events diff events =
-    let closed_as ruling = List.map (fun (hunk, was) -> (hunk, Some (Option.value ~default:ruling was))) in
     List.fold_left
       (fun found (event : Protocol.event) ->
         match event.body with
         | Diff_staged staged when staged.diff = diff -> Some (List.map (fun hunk -> (hunk, None)) staged.hunks)
         | Diff_file_ruled ruled when ruled.diff = diff -> Option.map (fun t -> Result.value ~default:t (rule ~file:ruled.file ruled.ruling t)) found
-        | Diff_accepted settled when settled.diff = diff -> Option.map (closed_as Protocol.File_accept) found
-        | (Diff_rejected { diff = settled } | Diff_returned { diff = settled; _ }) when settled = diff -> Option.map (closed_as Protocol.File_discard) found
+        | Diff_accepted settled when settled.diff = diff -> Option.map (settle Protocol.File_accept) found
+        | (Diff_rejected { diff = settled } | Diff_returned { diff = settled; _ }) when settled = diff -> Option.map (settle Protocol.File_discard) found
         | _ -> found)
       None events
 

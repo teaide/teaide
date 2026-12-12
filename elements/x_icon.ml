@@ -79,6 +79,8 @@ end = struct
       "error--outline/20";
       "warning--alt/20";
       "search/20";
+      "folder/20";
+      "branch/20";
       "error--filled/20";
       "checkmark--filled/20";
       "warning--filled/20";

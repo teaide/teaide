@@ -163,7 +163,15 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
   | Diff_accept { diff } -> (
       match diff_state diff with
-      | Open (author, hunks) -> accepted diff author hunks []
+      | Open (author, hunks) ->
+          accepted diff author hunks
+            (match
+               Staging.Verdicts.outcome
+                 (Staging.Verdicts.settle File_accept
+                    (Option.value ~default:(Staging.Verdicts.staged hunks) (Staging.Verdicts.of_events diff (Log.since t.log 0))))
+             with
+            | Accepted { discarded } -> discarded
+            | Pending | Rejected -> [])
       | Closed closed -> diff_closed diff closed)
   | Diff_file_rule { diff; file; ruling } -> (
       match diff_state diff with

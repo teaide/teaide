@@ -142,6 +142,7 @@ type Event
     = Opened String
     | WentBackToChat
     | WentBackWorkspace
+    | WentBackFromEditor
     | Commands
     | WentHome
     | Switched Int
