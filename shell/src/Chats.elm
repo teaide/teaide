@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
+module Chats exposing (Chat, Event(..), Model, Refusal(..), Route(..), WorkspaceFeedback(..), actionStarted, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -11,7 +11,11 @@ import Json.Encode as Encode
 import Markdown
 import Protocol exposing (ChatEntry(..), ChatRow, ChatState(..), ChatThread, ModelSetup(..), QuestionFault(..), SessionRef(..))
 import Steps
+import Surface
+import Trail
 import Ui.Chat
+import Ui.Editor
+import Unified
 
 
 {-| The person's words and the files that go with them.
@@ -45,12 +49,12 @@ type Target
     | Into String
 
 
-{-| What the thread column shows: no chat, a new one with where it goes, or a chat the core holds and its thread once read.
+{-| What the thread column shows: no chat, a new one with where it goes, or a chat the core holds with its thread and its changes once read, and the editor surface beside it when open.
 -}
 type Pane
     = Unpicked
     | Fresh { target : Target, saying : Saying }
-    | Showing { session : SessionRef, project : String, thread : Maybe ChatThread, saying : Saying }
+    | Showing { session : SessionRef, project : String, thread : Maybe ChatThread, saying : Saying, changes : Maybe (List Protocol.ChatChange), surface : Maybe Surface.Model }
 
 
 {-| A chat as the window names it: the key of the project it is in and its session there.
@@ -125,7 +129,8 @@ type Event
     | Unattached Int
     | Sent Protocol.ChatDelivery
     | TogglePanel
-    | OpenedDiff Protocol.DiffId
+    | Surfaced Surface.Opening
+    | InSurface Surface.Msg
     | OpenWorkspace String
     | Answered String String
     | OpenedWidget String
@@ -224,11 +229,13 @@ targetKey target model =
         model.projects
 
 
-threadSource : Model -> { a | project : String, session : SessionRef } -> String
-threadSource model chat =
+chatSource : String -> Model -> { a | project : String, session : SessionRef } -> String
+chatSource tool model chat =
     let
         local =
-            "mcp:agents/chat?"
+            "mcp:agents/"
+                ++ tool
+                ++ "?"
                 ++ Encode.encode 0
                     (Encode.object
                         (case chat.session of
@@ -300,6 +307,9 @@ routed model command =
                 Protocol.TrustGrant _ ->
                     relayed
 
+                Protocol.DiffFileRule _ ->
+                    relayed
+
                 _ ->
                     command
 
@@ -355,7 +365,7 @@ sources : Model -> List String
 sources model =
     case model.pane of
         Showing shown ->
-            [ listSource, projectsSource, threadSource model shown ]
+            [ listSource, projectsSource, chatSource "chat" model shown, chatSource "changes" model shown ]
 
         Unpicked ->
             [ listSource, projectsSource ]
@@ -385,7 +395,11 @@ changed source model =
     else
         case model.pane of
             Showing shown ->
-                if source.source == threadSource model shown then
+                if source.source == chatSource "changes" model shown then
+                    Maybe.map (\changes -> { model | pane = Showing { shown | changes = Just changes } })
+                        (Result.toMaybe (Decode.decodeValue (Decode.field "files" (Decode.list Protocol.chatChangeDecoder)) source.value))
+
+                else if source.source == chatSource "chat" model shown then
                     Maybe.map
                         (\thread ->
                             let
@@ -435,7 +449,7 @@ picked chat model =
             case model.pane of
                 Showing shown ->
                     if shown.session == chat.session && shown.project == chat.project then
-                        shown.thread
+                        Just shown
 
                     else
                         Nothing
@@ -444,7 +458,7 @@ picked chat model =
                     Nothing
     in
     { model
-        | pane = Showing { session = chat.session, project = chat.project, thread = kept, saying = Writing }
+        | pane = Showing { session = chat.session, project = chat.project, thread = Maybe.andThen .thread kept, saying = Writing, changes = Maybe.andThen .changes kept, surface = Maybe.andThen .surface kept }
         , workspaceRequest = Nothing
         , draft = Maybe.withDefault "" (Dict.get (chatKey chat) model.drafts)
         , menu = MenuShut
@@ -918,7 +932,7 @@ opened session model =
                     { seen | workspaceRequest = Just { session = session, text = text, from = 0 } }
 
                 ThreadSession _ ->
-                    { seen | pane = Showing { session = session, project = project, thread = Nothing, saying = saying }, workspaceRequest = Just { session = session, text = text, from = 0 } }
+                    { seen | pane = Showing { session = session, project = project, thread = Nothing, saying = saying, changes = Nothing, surface = Nothing }, workspaceRequest = Just { session = session, text = text, from = 0 } }
     in
     case model.pane of
         Fresh { saying } ->
@@ -1134,6 +1148,127 @@ back model =
     { model | pane = Unpicked, menu = MenuShut }
 
 
+surfaceContext : Surface.Device -> Model -> { a | session : SessionRef, project : String, thread : Maybe ChatThread, changes : Maybe (List Protocol.ChatChange) } -> Surface.Context
+surfaceContext device model shown =
+    let
+        location =
+            Maybe.withDefault
+                (Maybe.andThen .place (List.head (List.filter (\row -> row.session == shown.session) model.rows)))
+                (Maybe.map .place shown.thread)
+
+        branchOf checkout =
+            case checkout.head of
+                Protocol.HeadBranch branch ->
+                    branch.name
+
+                Protocol.HeadDetached detached ->
+                    String.left 7 detached.commit
+
+                Protocol.HeadUnversioned ->
+                    "no branch"
+
+        label found =
+            case ( found.kind, found.checkout.kind ) of
+                ( Protocol.GeneralProject, _ ) ->
+                    { project = "General", branch = "no project", tone = "neutral" }
+
+                ( _, Protocol.MainFolder ) ->
+                    { project = found.name, branch = branchOf found.checkout, tone = Ui.Chat.tone { project = found.project, name = found.name, path = found.checkout.path, checkout = Ui.Chat.MainFolder Nothing } }
+
+                ( _, Protocol.LinkedWorktree ) ->
+                    { project = found.name
+                    , branch = Maybe.withDefault found.checkout.path (List.head (List.reverse (List.filter (not << String.isEmpty) (String.split "/" found.checkout.path))))
+                    , tone = Ui.Chat.tone { project = found.project, name = found.name, path = found.checkout.path, checkout = Ui.Chat.MainFolder Nothing }
+                    }
+
+        reach =
+            case ( routeOf model shown.project, Maybe.map (\found -> ( found.kind, found.checkout.kind )) location ) of
+                ( InWindow, Just ( Protocol.GeneralProject, _ ) ) ->
+                    Surface.Unserved "This chat is in General: it has no project files to list or search."
+
+                ( InWindow, Just ( _, Protocol.MainFolder ) ) ->
+                    Surface.Served
+
+                ( InWindow, Nothing ) ->
+                    Surface.Served
+
+                ( InWindow, Just ( _, Protocol.LinkedWorktree ) ) ->
+                    Surface.Unserved "Files and Search read this window's main folder; this chat works in a worktree. Its changes are in Changes."
+
+                ( InProject _, _ ) ->
+                    Surface.Unserved "Files and Search read this window's project; this chat is in another one. Its changes are in Changes."
+    in
+    { changes = Maybe.withDefault [] shown.changes
+    , place = Maybe.withDefault { project = "General", branch = "no project", tone = "neutral" } (Maybe.map label location)
+    , title = Maybe.withDefault "Chat" (Maybe.map .title shown.thread)
+    , base = Maybe.withDefault "the checkout" (Maybe.map (\found -> branchOf found.checkout) location)
+    , device = device
+    , reach = reach
+    }
+
+
+surfaced : Surface.Device -> Surface.Opening -> Model -> Maybe ( Model, List Protocol.Command )
+surfaced device opening model =
+    case model.pane of
+        Showing shown ->
+            Maybe.map
+                (\( surface, commands ) -> ( { model | pane = Showing { shown | surface = Just surface } }, List.map (routed model) commands ))
+                (Surface.open opening (surfaceContext device model shown) shown.surface)
+
+        _ ->
+            Nothing
+
+
+inSurface : Surface.Device -> Surface.Msg -> Model -> ( Model, List Protocol.Command )
+inSurface device msg model =
+    case model.pane of
+        Showing shown ->
+            Maybe.withDefault ( model, [] )
+                (Maybe.map
+                    (\surface ->
+                        let
+                            ( next, commands ) =
+                                Surface.update msg (surfaceContext device model shown) surface
+                        in
+                        ( { model | pane = Showing { shown | surface = next } }, List.map (routed model) commands )
+                    )
+                    shown.surface
+                )
+
+        _ ->
+            ( model, [] )
+
+
+surfaceAnswered : String -> Result String Decode.Value -> Model -> Model
+surfaceAnswered call result model =
+    case model.pane of
+        Showing shown ->
+            { model | pane = Showing { shown | surface = Maybe.map (Surface.answered call result) shown.surface } }
+
+        _ ->
+            model
+
+
+shut : Model -> Model
+shut model =
+    case model.pane of
+        Showing shown ->
+            { model | pane = Showing { shown | surface = Nothing } }
+
+        _ ->
+            model
+
+
+surfaceWidth : Model -> Maybe Ui.Editor.Width
+surfaceWidth model =
+    case model.pane of
+        Showing shown ->
+            Maybe.map Surface.width shown.surface
+
+        _ ->
+            Nothing
+
+
 place : Model -> Maybe Chat
 place model =
     case model.pane of
@@ -1243,12 +1378,50 @@ view :
         , modelPicker : Html msg
         , chosen : SessionRef -> Maybe Protocol.ConfiguredModel
         , files : Protocol.DiffId -> List Protocol.Hunk
+        , device : Surface.Device
         }
     -> List (Html msg)
 view event drawn =
     let
         model =
             drawn.chats
+
+        showing =
+            case model.pane of
+                Showing shown ->
+                    Just shown
+
+                _ ->
+                    Nothing
+
+        surfaceNow =
+            Maybe.map Surface.shown (Maybe.andThen .surface showing)
+
+        lookingAt view_ =
+            if surfaceNow == Just view_ then
+                Ui.Editor.Looked
+
+            else
+                Ui.Editor.Unlooked
+
+        root =
+            Maybe.map (\location -> location.checkout.path ++ "/") (Maybe.andThen .place (Maybe.andThen .thread showing))
+
+        relative path =
+            Maybe.withDefault path
+                (Maybe.andThen
+                    (\prefix ->
+                        if String.startsWith prefix path then
+                            Just (String.dropLeft (String.length prefix) path)
+
+                        else
+                            Nothing
+                    )
+                    root
+                )
+
+        shownChanges =
+            Maybe.andThen .changes showing
 
         projects =
             Maybe.withDefault { listed = [], this = "", home = "" } model.projects
@@ -1554,7 +1727,17 @@ view event drawn =
                     [ Ui.Chat.Answer (Markdown.view (\_ -> Nothing) answer.text) ]
 
                 ChatActed done ->
-                    [ Ui.Chat.Acted (acted done.action) ]
+                    case done.action of
+                        Protocol.ActionRead read ->
+                            [ Ui.Chat.Read
+                                { path = relative read.path
+                                , looking = lookingAt (Trail.FileAt { path = relative read.path, line = 1 })
+                                , open = event (Surfaced (Surface.ToFile (relative read.path)))
+                                }
+                            ]
+
+                        other ->
+                            [ Ui.Chat.Acted (acted other) ]
 
                 ChatUnanswered unanswered ->
                     [ case unanswered.fault of
@@ -1589,10 +1772,61 @@ view event drawn =
                             []
 
                 ChatEdited edited ->
+                    let
+                        diff =
+                            Protocol.diffIdToString edited.diff
+
+                        touched path before after verb =
+                            let
+                                counted =
+                                    Unified.counts before after
+                            in
+                            { verb = verb
+                            , path = path
+                            , added = counted.added
+                            , removed = counted.removed
+                            , looking = lookingAt (Trail.DiffOf { diff = diff, path = path })
+                            , open = event (Surfaced (Surface.ToDiff { diff = diff, path = path }))
+                            }
+
+                        listed =
+                            List.filter (\change -> change.diff == edited.diff) (Maybe.withDefault [] shownChanges)
+                    in
                     [ Ui.Chat.Edited
-                          { files = drawn.files edited.diff
-                          , open = event (OpenedDiff edited.diff)
-                          }
+                        (if List.isEmpty listed then
+                            List.map
+                                (\hunk ->
+                                    touched hunk.file
+                                        hunk.before
+                                        hunk.after
+                                        (if String.isEmpty hunk.before then
+                                            "Created"
+
+                                         else
+                                            "Edited"
+                                        )
+                                )
+                                (drawn.files edited.diff)
+
+                         else
+                            List.map
+                                (\change ->
+                                    touched change.file
+                                        change.before
+                                        change.after
+                                        (case change.status of
+                                            Protocol.ChangeAdded ->
+                                                "Created"
+
+                                            Protocol.ChangeModified ->
+                                                "Edited"
+
+                                            Protocol.ChangeDeleted ->
+                                                "Deleted"
+                                        )
+                                )
+                                listed
+                        )
                     ]
 
                 ChatOffered offered ->
@@ -1777,21 +2011,85 @@ view event drawn =
                         ( Maybe.withDefault "Chat" (Maybe.map .title (List.head (List.filter (\row -> row.session == shown.session) model.rows))), Ui.Chat.Doing "Opening the chat" :: sayingTurns shown.saying )
                         (Maybe.map
                             (\thread ->
+                                let
+                                    summary seen inTurn =
+                                        if List.isEmpty inTurn then
+                                            []
+
+                                        else
+                                            let
+                                                counted =
+                                                    List.filter (\change -> List.member change.diff seen && change.standing /= Protocol.ChangeDiscarded) (Maybe.withDefault [] shownChanges)
+
+                                                sum =
+                                                    List.foldl
+                                                        (\change total ->
+                                                            let
+                                                                one =
+                                                                    Unified.counts change.before change.after
+                                                            in
+                                                            { added = total.added + one.added, removed = total.removed + one.removed }
+                                                        )
+                                                        { added = 0, removed = 0 }
+                                                        counted
+
+                                                files =
+                                                    List.foldl
+                                                        (\change found ->
+                                                            if List.member change.file found then
+                                                                found
+
+                                                            else
+                                                                change.file :: found
+                                                        )
+                                                        []
+                                                        counted
+                                            in
+                                            if List.isEmpty files then
+                                                []
+
+                                            else
+                                                [ Ui.Chat.Changed { files = List.length files, added = sum.added, removed = sum.removed, open = event (Surfaced Surface.ToChanges) } ]
+
+                                    ( seenAll, lastTurn, built ) =
+                                        List.foldl
+                                            (\found ( seen, inTurn, done ) ->
+                                                case found of
+                                                    ChatSaid _ ->
+                                                        ( seen, [], List.reverse (entry found) ++ summary seen inTurn ++ done )
+
+                                                    ChatEdited edited ->
+                                                        ( edited.diff :: seen, edited.diff :: inTurn, List.reverse (entry found) ++ done )
+
+                                                    _ ->
+                                                        ( seen, inTurn, List.reverse (entry found) ++ done )
+                                            )
+                                            ( [], [], [] )
+                                            (List.filter
+                                                (\found ->
+                                                    case ( found, shown.saying ) of
+                                                        ( ChatOffered _, Writing ) ->
+                                                            True
+
+                                                        ( ChatOffered _, _ ) ->
+                                                            False
+
+                                                        _ ->
+                                                            True
+                                                )
+                                                thread.entries
+                                            )
+                                in
                                 ( thread.title
-                                , List.concatMap entry
-                                    (List.filter
-                                        (\found ->
-                                            case ( found, shown.saying ) of
-                                                ( ChatOffered _, Writing ) ->
-                                                    True
+                                , List.reverse
+                                    ((case ( thread.state, List.filter (\change -> List.member change.diff lastTurn && change.standing == Protocol.ChangeUndecided) (Maybe.withDefault [] shownChanges) ) of
+                                        ( ChatWorking _, [] ) ->
+                                            []
 
-                                                ( ChatOffered _, _ ) ->
-                                                    False
-
-                                                _ ->
-                                                    True
-                                        )
-                                        thread.entries
+                                        _ ->
+                                            summary seenAll lastTurn
+                                     )
+                                        ++ built
                                     )
                                     ++ stood thread.state
                                     ++ sayingTurns shown.saying
@@ -1892,9 +2190,16 @@ view event drawn =
                         (general ++ here ++ others)
                 , onNew = event Started
                 }
+        , surface =
+            Maybe.andThen
+                (\shown ->
+                    Maybe.map (\surface -> Html.map (\msg -> event (InSurface msg)) (Surface.view (surfaceContext drawn.device model shown) surface)) shown.surface
+                )
+                showing
         , thread =
             Ui.Chat.thread
                 { title = title
+                , onChanges = Maybe.map (\_ -> event (Surfaced Surface.ToChanges)) showing
                 , onBack = event Back
                 , onToggle = event TogglePanel
                 , panel = model.panel

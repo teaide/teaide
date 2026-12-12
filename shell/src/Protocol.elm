@@ -432,6 +432,30 @@ queuedChatMessageDecoder =
         (Decode.field "number" Decode.int)
         (Decode.field "text" Decode.string)
 
+type alias ChatChange =
+    { diff : DiffId, file : String, status : ChangeStatus, before : String, after : String, standing : ChangeStanding }
+
+chatChangeDecoder : Decode.Decoder ChatChange
+chatChangeDecoder =
+    Decode.map6
+        (\diff file status before after standing ->  { diff = diff, file = file, status = status, before = before, after = after, standing = standing })
+        (Decode.field "diff" (Decode.map DiffId Decode.string))
+        (Decode.field "file" Decode.string)
+        (Decode.field "status" changeStatusDecoder)
+        (Decode.field "before" Decode.string)
+        (Decode.field "after" Decode.string)
+        (Decode.field "standing" changeStandingDecoder)
+
+type alias ChatChanges =
+    { session : SessionRef, files : List ChatChange }
+
+chatChangesDecoder : Decode.Decoder ChatChanges
+chatChangesDecoder =
+    Decode.map2
+        (\session files ->  { session = session, files = files })
+        (Decode.field "session" sessionRefDecoder)
+        (Decode.field "files" (Decode.list chatChangeDecoder))
+
 type alias ChatUpload =
     { name : String, media : String, data : String }
 
@@ -3310,6 +3334,8 @@ type Problem
     | DiffNotFound { diff : DiffId }
     | DiffSettled { diff : DiffId }
     | DiffOutdated { diff : DiffId, path : String }
+    | DiffFileUnknown { diff : DiffId, file : String }
+    | DiffFileDecided { diff : DiffId, file : String }
     | DecisionNotFound { decision : DecisionId }
     | DecisionSettled { decision : DecisionId }
     | PathOutside { path : String }
@@ -3471,6 +3497,18 @@ problemDecoder =
                             (\diff path -> DiffOutdated { diff = diff, path = path })
                             (Decode.field "diff" (Decode.map DiffId Decode.string))
                             (Decode.field "path" Decode.string)
+
+                    "diff_file_unknown" ->
+                        Decode.map2
+                            (\diff file -> DiffFileUnknown { diff = diff, file = file })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            (Decode.field "file" Decode.string)
+
+                    "diff_file_decided" ->
+                        Decode.map2
+                            (\diff file -> DiffFileDecided { diff = diff, file = file })
+                            (Decode.field "diff" (Decode.map DiffId Decode.string))
+                            (Decode.field "file" Decode.string)
 
                     "decision_not_found" ->
                         Decode.map
@@ -4840,6 +4878,74 @@ tileSizeDecoder =
                         Decode.fail ("unknown tile_size " ++ tag)
             )
 
+type FileRuling
+    = FileAccept
+    | FileDiscard
+
+fileRulingDecoder : Decode.Decoder FileRuling
+fileRulingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "accept" ->
+                        Decode.succeed FileAccept
+
+                    "discard" ->
+                        Decode.succeed FileDiscard
+
+                    _ ->
+                        Decode.fail ("unknown file_ruling " ++ tag)
+            )
+
+type ChangeStatus
+    = ChangeAdded
+    | ChangeModified
+    | ChangeDeleted
+
+changeStatusDecoder : Decode.Decoder ChangeStatus
+changeStatusDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "added" ->
+                        Decode.succeed ChangeAdded
+
+                    "modified" ->
+                        Decode.succeed ChangeModified
+
+                    "deleted" ->
+                        Decode.succeed ChangeDeleted
+
+                    _ ->
+                        Decode.fail ("unknown change_status " ++ tag)
+            )
+
+type ChangeStanding
+    = ChangeUndecided
+    | ChangeAccepted
+    | ChangeDiscarded
+
+changeStandingDecoder : Decode.Decoder ChangeStanding
+changeStandingDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "undecided" ->
+                        Decode.succeed ChangeUndecided
+
+                    "accepted" ->
+                        Decode.succeed ChangeAccepted
+
+                    "discarded" ->
+                        Decode.succeed ChangeDiscarded
+
+                    _ ->
+                        Decode.fail ("unknown change_standing " ++ tag)
+            )
+
 type ViewedMark
     = FileViewed
     | FileUnviewed
@@ -5898,6 +6004,16 @@ encodeTileSize value =
             Encode.object [ ( "tag", Encode.string "large" ) ]
 
 
+encodeFileRuling : FileRuling -> Encode.Value
+encodeFileRuling value =
+    case value of
+        FileAccept ->
+            Encode.object [ ( "tag", Encode.string "accept" ) ]
+
+        FileDiscard ->
+            Encode.object [ ( "tag", Encode.string "discard" ) ]
+
+
 encodeViewedMark : ViewedMark -> Encode.Value
 encodeViewedMark value =
     case value of
@@ -6045,6 +6161,7 @@ type Body
     | DiffAccepted { diff : DiffId }
     | DiffReturned { diff : DiffId, note : String }
     | DiffRejected { diff : DiffId }
+    | DiffFileRuled { diff : DiffId, file : String, ruling : FileRuling }
     | DecisionAsked { decision : DecisionId, agent : AgentId, question : String, options : List String, elsewhere : Maybe Elsewhere }
     | DecisionAnswered { decision : DecisionId, choice : String }
     | WidgetInstalled { widget : WidgetId, title : String, source : String, path : Maybe String, config : Maybe String }
@@ -6165,6 +6282,7 @@ type Command
     | DiffAccept { diff : DiffId }
     | DiffReturn { diff : DiffId, note : String }
     | DiffReject { diff : DiffId }
+    | DiffFileRule { diff : DiffId, file : String, ruling : FileRuling }
     | DecisionAnswer { decision : DecisionId, choice : String }
     | FileList { query : String }
     | FileOpen { path : String }
@@ -6368,6 +6486,12 @@ bodyDecoder kind =
             Decode.map
                 (\diff -> DiffRejected { diff = diff })
                 (Decode.field "diff" (Decode.map DiffId Decode.string))
+        "diff.file_ruled" ->
+            Decode.map3
+                (\diff file ruling -> DiffFileRuled { diff = diff, file = file, ruling = ruling })
+                (Decode.field "diff" (Decode.map DiffId Decode.string))
+                (Decode.field "file" Decode.string)
+                (Decode.field "ruling" fileRulingDecoder)
         "decision.asked" ->
             Decode.map5
                 (\decision agent question options elsewhere -> DecisionAsked { decision = decision, agent = agent, question = question, options = options, elsewhere = elsewhere })
@@ -7230,6 +7354,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "diff.reject" )
                 , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ) ] )
+                ]
+        DiffFileRule payload ->
+            Encode.object
+                [ ( "kind", Encode.string "diff.file_rule" )
+                , ( "payload", Encode.object [ ( "diff", Encode.string (diffIdToString payload.diff) ), ( "file", Encode.string payload.file ), ( "ruling", (encodeFileRuling payload.ruling) ) ] )
                 ]
         DecisionAnswer payload ->
             Encode.object

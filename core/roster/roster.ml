@@ -547,6 +547,18 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
             | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
             | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
             | None, None -> None));
+      tool "changes" "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet."
+        Integration.Client.Reads
+        [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]
+        []
+        (fun arguments ->
+          Option.fold
+            ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
+            ~some:(fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session)))
+            (match (text "goal" arguments, text "thread" arguments) with
+            | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
+            | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
+            | None, None -> None));
       tool "thread" "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
         Integration.Client.Reads
         [ thread_id; ("commit", Text, "A commit whose TeaIDE-Thread trailers name threads.") ]

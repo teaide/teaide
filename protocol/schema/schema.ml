@@ -117,6 +117,13 @@ let protocol =
         };
         { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
         { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String ] };
+        {
+          name = "chat_change";
+          fields =
+            [ field "diff" (Id "diff"); field "file" String; field "status" (Variant "change_status"); field "before" String; field "after" String;
+              field "standing" (Variant "change_standing") ];
+        };
+        { name = "chat_changes"; fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")) ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
         { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
         {
@@ -728,6 +735,8 @@ let protocol =
               case "diff_not_found" [ field "diff" (Id "diff") ];
               case "diff_settled" [ field "diff" (Id "diff") ];
               case "diff_outdated" [ field "diff" (Id "diff"); field "path" String ];
+              case "diff_file_unknown" [ field "diff" (Id "diff"); field "file" String ];
+              case "diff_file_decided" [ field "diff" (Id "diff"); field "file" String ];
               case "decision_not_found" [ field "decision" (Id "decision") ];
               case "decision_settled" [ field "decision" (Id "decision") ];
               case "path_outside" [ field "path" String ];
@@ -979,6 +988,12 @@ let protocol =
           name = "tile_size";
           cases = [ named "small" "tile_small" []; named "medium" "tile_medium" []; named "wide" "tile_wide" []; named "large" "tile_large" [] ];
         };
+        { name = "file_ruling"; cases = [ named "accept" "file_accept" []; named "discard" "file_discard" [] ] };
+        { name = "change_status"; cases = [ named "added" "change_added" []; named "modified" "change_modified" []; named "deleted" "change_deleted" [] ] };
+        {
+          name = "change_standing";
+          cases = [ named "undecided" "change_undecided" []; named "accepted" "change_accepted" []; named "discarded" "change_discarded" [] ];
+        };
         { name = "viewed_mark"; cases = [ named "viewed" "file_viewed" []; named "unviewed" "file_unviewed" [] ] };
         {
           name = "layout_change";
@@ -1205,6 +1220,7 @@ let protocol =
         { kind = "diff.accepted"; fields = [ field "diff" (Id "diff") ] };
         { kind = "diff.returned"; fields = [ field "diff" (Id "diff"); field "note" String ] };
         { kind = "diff.rejected"; fields = [ field "diff" (Id "diff") ] };
+        { kind = "diff.file_ruled"; fields = [ field "diff" (Id "diff"); field "file" String; field "ruling" (Variant "file_ruling") ] };
         {
           kind = "decision.asked";
           fields =
@@ -1575,6 +1591,7 @@ let protocol =
         { kind = "diff.accept"; fields = [ field "diff" (Id "diff") ] };
         { kind = "diff.return"; fields = [ field "diff" (Id "diff"); field "note" String ] };
         { kind = "diff.reject"; fields = [ field "diff" (Id "diff") ] };
+        { kind = "diff.file_rule"; fields = [ field "diff" (Id "diff"); field "file" String; field "ruling" (Variant "file_ruling") ] };
         {
           kind = "decision.answer";
           fields = [ field "decision" (Id "decision"); field "choice" String ];

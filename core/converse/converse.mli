@@ -56,6 +56,9 @@ val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 val destination : t -> Protocol.conversation_id -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t
+
+(** What a chat's agents changed, file by file, each with how the person ruled it ([Protocol.chat_changes]). *)
+val changes : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
 val projects : t -> Yojson.Safe.t Lwt.t
 val window : t -> Yojson.Safe.t Lwt.t
 val folders : t -> string list

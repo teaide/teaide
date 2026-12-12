@@ -1,4 +1,4 @@
-module Unified exposing (Counts, counts, patch)
+module Unified exposing (Counts, Hunk, Line(..), counts, hunks, patch)
 
 {-| A file's change as a unified diff: Myers' line diff of the text before and after, grouped into hunks with three lines of context, in the text form `Patch.view` draws.
 -}
@@ -13,6 +13,12 @@ type Line
     = Same Int Int String
     | Gone Int String
     | Came Int String
+
+
+{-| A hunk of the change: where it starts in the old and the new file, how many lines it spans in each, and its lines with three lines of context around the changed ones.
+-}
+type alias Hunk =
+    { old : Int, oldCount : Int, new : Int, newCount : Int, lines : List Line }
 
 
 {-| How many lines a change adds and removes.
@@ -39,8 +45,8 @@ counts before after =
         (lines before after)
 
 
-patch : String -> String -> String
-patch before after =
+hunks : String -> String -> List Hunk
+hunks before after =
     let
         all =
             Array.fromList (lines before after)
@@ -48,34 +54,25 @@ patch before after =
         size =
             Array.length all
 
-        changed =
-            List.filterMap
-                (\( index, line ) ->
-                    case line of
-                        Same _ _ _ ->
-                            Nothing
-
-                        _ ->
-                            Just index
-                )
-                (Array.toIndexedList all)
-
         spans =
             List.foldl
-                (\index found ->
-                    case found of
-                        ( first, last ) :: rest ->
+                (\( index, line ) found ->
+                    case ( line, found ) of
+                        ( Same _ _ _, _ ) ->
+                            found
+
+                        ( _, ( first, last ) :: rest ) ->
                             if index - 3 <= last + 1 then
                                 ( first, min (size - 1) (index + 3) ) :: rest
 
                             else
                                 ( max 0 (index - 3), min (size - 1) (index + 3) ) :: found
 
-                        [] ->
+                        ( _, [] ) ->
                             [ ( max 0 (index - 3), min (size - 1) (index + 3) ) ]
                 )
                 []
-                changed
+                (Array.toIndexedList all)
                 |> List.reverse
 
         hunk ( first, last ) =
@@ -112,26 +109,34 @@ patch before after =
                                     Nothing
                         )
                         part
-
-                range numbers count =
-                    String.fromInt (Maybe.withDefault 0 (List.head numbers)) ++ "," ++ String.fromInt count
             in
-            ("@@ -" ++ range old (List.length old) ++ " +" ++ range new (List.length new) ++ " @@")
-                :: List.map
-                    (\line ->
-                        case line of
-                            Same _ _ text ->
-                                " " ++ text
-
-                            Gone _ text ->
-                                "-" ++ text
-
-                            Came _ text ->
-                                "+" ++ text
-                    )
-                    part
+            { old = Maybe.withDefault 0 (List.head old), oldCount = List.length old, new = Maybe.withDefault 0 (List.head new), newCount = List.length new, lines = part }
     in
-    String.join "\n" (List.concatMap hunk spans)
+    List.map hunk spans
+
+
+patch : String -> String -> String
+patch before after =
+    String.join "\n"
+        (List.concatMap
+            (\hunk ->
+                ("@@ -" ++ String.fromInt hunk.old ++ "," ++ String.fromInt hunk.oldCount ++ " +" ++ String.fromInt hunk.new ++ "," ++ String.fromInt hunk.newCount ++ " @@")
+                    :: List.map
+                        (\line ->
+                            case line of
+                                Same _ _ text ->
+                                    " " ++ text
+
+                                Gone _ text ->
+                                    "-" ++ text
+
+                                Came _ text ->
+                                    "+" ++ text
+                        )
+                        hunk.lines
+            )
+            (hunks before after)
+        )
 
 
 lines : String -> String -> List Line

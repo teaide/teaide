@@ -175,11 +175,6 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
 });
 
 let commandOrigin = null;
-let chatView = null;
-
-function chatDisclosureKey(detail) {
-  return JSON.stringify([detail.closest("[data-turn]")?.dataset.turn, detail.dataset.file]);
-}
 app.ports.browser.subscribe(async (order) => {
   if (order.action === "workspace") {
     try {
@@ -218,34 +213,6 @@ app.ports.browser.subscribe(async (order) => {
       const input = document.getElementById(id);
       if (input?.value === order.draft) input.value = "";
     }
-  } else if (order.action === "remember-chat-view") {
-    const scroll = document.querySelector(".ch-scroll");
-    const focused = document.activeElement?.closest(".ch-edit");
-    chatView = scroll && {
-      review: order.review,
-      top: scroll.scrollTop,
-      open: new Set([...scroll.querySelectorAll("details[open]")].map(chatDisclosureKey)),
-      focused: focused ? chatDisclosureKey(focused) : null,
-    };
-  } else if (order.action === "restore-chat-view" && chatView?.review === order.review) {
-    const saved = chatView;
-    chatView = null;
-    const apply = (tries) => {
-      const scroll = document.querySelector(".ch-scroll");
-      if (!scroll?.getBoundingClientRect().height || !scroll.querySelector("[data-turn]")) {
-        if (tries < 120) requestAnimationFrame(() => apply(tries + 1));
-        return;
-      }
-      for (const detail of scroll.querySelectorAll("details")) {
-        const key = chatDisclosureKey(detail);
-        detail.open = saved.open.has(key);
-        if (key === saved.focused) {
-          detail.querySelector("summary")?.focus({ preventScroll: true });
-        }
-      }
-      scroll.scrollTop = saved.top;
-    };
-    requestAnimationFrame(() => apply(0));
   } else if (order.action === "remember-command-origin") {
     const target = document.activeElement;
     if (target instanceof HTMLElement && target !== document.body && !target.closest(".wb-palette, .ms-quick-layer")) commandOrigin = target;

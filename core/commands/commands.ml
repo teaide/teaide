@@ -94,6 +94,29 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
     ignore (Log.append t.log ~session:t.session body);
     Lwt.return_unit
   in
+  let readable hunks =
+    List.map
+      (fun (hunk : Protocol.hunk) ->
+        Result.bind
+          (Result.map_error (fun (`Path _) -> hunk.file) (Workspace.Path.parse t.workspace hunk.file))
+          (fun path ->
+            match Workspace.read path with
+            | Workspace.Text { text; _ } when text = hunk.before -> Ok (path, hunk.after)
+            | _ -> Error hunk.file))
+      hunks
+  in
+  let outdated hunks = List.find_map (function Error file -> Some file | Ok _ -> None) (readable hunks) in
+  let kept discarded hunks = List.filter (fun (hunk : Protocol.hunk) -> not (List.mem hunk.file discarded)) hunks in
+  let accepted diff (author : Protocol.author) hunks discarded =
+    match author with
+    | By_agent _ | By_widget _ -> append (Diff_accepted { diff })
+    | By_person -> (
+        match outdated (kept discarded hunks) with
+        | Some file -> problem (Diff_outdated { diff; path = file })
+        | None ->
+            List.iter (function Ok (path, text) -> Workspace.write path text | Error _ -> ()) (readable (kept discarded hunks));
+            append (Diff_accepted { diff }))
+  in
   let path text found =
     match Workspace.Path.parse t.workspace text with
     | Ok path -> found path
@@ -140,25 +163,42 @@ let handle t elsewhere ~by ~reply (command : Protocol.command) =
            { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
   | Diff_accept { diff } -> (
       match diff_state diff with
-      | Open ((Protocol.By_agent _ | By_widget _), _) -> append (Diff_accepted { diff })
-      | Open (Protocol.By_person, hunks) -> (
-          let applied =
-            List.map
-              (fun (hunk : Protocol.hunk) ->
-                Result.bind
-                  (Result.map_error (fun (`Path _) -> hunk.file) (Workspace.Path.parse t.workspace hunk.file))
-                  (fun path ->
-                    match Workspace.read path with
-                    | Workspace.Text { text; _ } when text = hunk.before -> Ok (path, hunk.after)
-                    | _ -> Error hunk.file))
-              hunks
-          in
-          match List.find_map (function Error file -> Some file | Ok _ -> None) applied with
-          | Some file -> problem (Diff_outdated { diff; path = file })
-          | None ->
-              List.iter (function Ok (path, text) -> Workspace.write path text | Error _ -> ()) applied;
-              append (Diff_accepted { diff }))
+      | Open (author, hunks) ->
+          accepted diff author hunks
+            (match
+               Staging.Verdicts.outcome
+                 (Staging.Verdicts.settle File_accept
+                    (Option.value ~default:(Staging.Verdicts.staged hunks) (Staging.Verdicts.of_events diff (Log.since t.log 0))))
+             with
+            | Accepted { discarded } -> discarded
+            | Pending | Rejected -> [])
       | Closed closed -> diff_closed diff closed)
+  | Diff_file_rule { diff; file; ruling } -> (
+      match diff_state diff with
+      | Closed closed -> diff_closed diff closed
+      | Open (author, hunks) -> (
+          match
+            Staging.Verdicts.rule ~file ruling
+              (Option.value ~default:(Staging.Verdicts.staged hunks) (Staging.Verdicts.of_events diff (Log.since t.log 0)))
+          with
+          | Error `Unknown -> problem (Diff_file_unknown { diff; file })
+          | Error `Decided -> problem (Diff_file_decided { diff; file })
+          | Ok ruled -> (
+              let outcome = Staging.Verdicts.outcome ruled in
+              match
+                Option.bind
+                  (match (author, outcome) with Protocol.By_person, Staging.Verdicts.Accepted { discarded } -> Some (kept discarded hunks) | _ -> None)
+                  outdated
+              with
+              | Some path -> problem (Diff_outdated { diff; path })
+              | None ->
+                  Lwt.bind
+                    (append (Diff_file_ruled { diff; file; ruling }))
+                    (fun () ->
+                      match outcome with
+                      | Pending -> Lwt.return_unit
+                      | Rejected -> append (Diff_rejected { diff })
+                      | Accepted { discarded } -> accepted diff author hunks discarded))))
   | Diff_return { diff; note } -> (
       match diff_state diff with
       | Open _ -> append (Diff_returned { diff; note })

@@ -1,4 +1,4 @@
 (library
  (name commands)
  (public_name teaide.commands)
- (libraries protocol log workspace toolchain lwt unix))
+ (libraries protocol log workspace toolchain staging lwt unix))
