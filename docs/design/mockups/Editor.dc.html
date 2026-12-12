@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TeaIDE OS · H4 · Editor: which project it opens</title>
+<title>TeaIDE OS · H4 · Editor · v3 · 12 Dec</title>
 <link rel="stylesheet" href="./fonts.css">
 <link rel="stylesheet" href="./icons.css">
 <style>
@@ -860,7 +860,7 @@ const hl = (line, lang, p) => {
 
 const fresh = () => ({
   app: 'home', chat: 'cte', lastChat: 'cte', from: null, entry: null,
-  stage: { cte: 1, port: q.get('edit') === 'landed' ? 1 : 0, node: 1 }, working: { cte: false, port: q.get('edit') !== 'landed', node: false },
+  stage: { cte: 1, port: q.get('edit') === 'pending' ? 0 : 1, node: 1 }, working: { cte: false, port: q.get('edit') === 'pending', node: false },
   extra: { cte: [], port: [], gen: [], open: [], slow: [], node: [] }, draft: {}, freshChat: null, comments: [], decided: {},
   showDiff: false, tree: false, bottom: null, dialog: null, query: '', sel: 0, phoneList: false, unfold: {}, cursor: {},
   scrolls: {}, others: false,
@@ -1175,7 +1175,7 @@ const renderStrip = () => {
   const paras = [`<p class="${S.v === 'b' ? 'on' : ''}">${VARIANTS.b.text}</p>`, `<p class="${S.v === 'b' ? 'on' : ''}">${FLOW}</p>`,
     ...(S.others ? ['a', 'c'].map((v) => `<p class="other ${S.v === v ? 'on' : ''}">${VARIANTS[v].text}</p>`) : [])];
   return `<div class="strip">
-    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">Draft: B chosen; chat to changes awaiting maintainer</span><span class="grow"></span>
+    <div class="strip-head"><h1>H4 · Editor · which project does it open?</h1><span class="tag">Draft: B chosen; chat to changes awaiting maintainer</span><span class="tag">v3 · 12 Dec</span><span class="grow"></span>
       <div class="switch" role="group" aria-label="Width">
         <button data-act="device" data-arg="desktop" aria-pressed="${S.device === 'desktop'}">1440</button>
         <button data-act="device" data-arg="phone" aria-pressed="${S.device === 'phone'}">390</button></div></div>
@@ -1735,7 +1735,7 @@ const ACTIONS = {
     S.app = 'chats'; S.chat = S.from; S.phoneList = false; S.from = null; S.dialog = null;
   },
   'lens-chat': (arg) => { S.app = 'chats'; S.chat = arg; S.lastChat = arg; S.phoneList = false; S.from = null; S.b.shown = false; S.b.full = false; },
-  'open-read': (arg, el) => openFromChat(el.dataset.chat, el.dataset.p, el.dataset.c, el.dataset.path),
+  'open-read': (arg, el) => fromChat(el.dataset.chat, { p: el.dataset.p, c: el.dataset.c, path: el.dataset.path, view: 'file' }),
   'open-edited': (arg, el) => { const ch = chatById(el.dataset.chat); fromChat(ch.id, { p: ch.p, c: ch.c, path: el.dataset.path, view: 'diff' }); },
   'open-list': (arg, el) => openChangesList(el.dataset.chat),
   'toggle-changes': () => { S.dialog = null; if (chatById(S.chat).base) openChangesList(S.chat); },
