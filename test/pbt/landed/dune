@@ -1,0 +1,3 @@
+(test
+ (name pbt_landed)
+ (libraries pbt staging protocol teagent.tools lwt lwt.unix qcheck-core))

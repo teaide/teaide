@@ -442,7 +442,7 @@ update msg context model =
             )
 
         RuledAll ruling ->
-            ( Just model, List.map (\change -> Protocol.DiffFileRule { diff = change.diff, file = change.file, ruling = ruling }) (undecided context.changes) )
+            ( Just model, List.map (\change -> Protocol.DiffFileRule { diff = change.diff, file = change.file, ruling = ruling }) (List.reverse (undecided context.changes)) )
 
 
 answered : String -> Result String Decode.Value -> Model -> Model

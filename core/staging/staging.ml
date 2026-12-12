@@ -135,3 +135,125 @@ module Verdicts = struct
         })
       t
 end
+
+module Landed = struct
+  type entry = { diff : Protocol.diff_id; checkout : string; files : Protocol.applied_file list; verdicts : Verdicts.t }
+  type t = entry list
+  type step = Kept | Restored of { checkout : string; change : Tools.change; diffs : Protocol.diff_id list }
+
+  let written ~checkout changes =
+    let open Lwt.Syntax in
+    let place = Tools.at checkout in
+    let text side = Option.fold ~none:true ~some:(fun text -> String.is_valid_utf_8 text && not (String.contains text '\000')) side in
+    let merged ~ours ~base ~theirs =
+      let files =
+        List.map
+          (fun content ->
+            let file = Filename.temp_file "teaide-merge" "" in
+            Out_channel.with_open_bin file (fun channel -> output_string channel content);
+            file)
+          [ ours; base; theirs ]
+      in
+      Lwt.finalize
+        (fun () ->
+          Lwt.catch
+            (fun () ->
+              Lwt_process.with_process_in ~stderr:`Dev_null
+                ("git", Array.of_list ("git" :: "merge-file" :: "-p" :: files))
+                (fun process ->
+                  let* merged = Lwt_io.read process#stdout in
+                  let+ status = process#status in
+                  match status with Unix.WEXITED 0 -> Some merged | WEXITED _ | WSIGNALED _ | WSTOPPED _ -> None))
+            (fun _ -> Lwt.return_none))
+        (fun () ->
+          List.iter (fun file -> try Sys.remove file with Sys_error _ -> ()) files;
+          Lwt.return_unit)
+    in
+    let* taken =
+      Lwt_list.map_s
+        (fun (change : Tools.change) ->
+          let* now = Tools.read place change.path in
+          let refused = Lwt.return (Error (change.path :> string)) in
+          match now with
+          | Error (`Tools (Tools.Denied _ | Conflict _ | Unavailable _)) -> refused
+          | Ok _ | Error (`Tools (Tools.Not_found _)) -> (
+              let now = Result.to_option now in
+              match (now, change.before, change.after) with
+              | now, _, after when Option.equal String.equal now after -> Lwt.return (Ok None)
+              | now, before, _ when Option.equal String.equal now before -> Lwt.return (Ok (Some change))
+              | Some ours, Some base, Some theirs when List.for_all text [ now; change.before; change.after ] ->
+                  Lwt.map
+                    (Option.fold ~none:(Error (change.path :> string)) ~some:(fun merged ->
+                         Ok (Some { change with before = Some ours; after = Some merged })))
+                    (merged ~ours ~base ~theirs)
+              | _ -> refused))
+        (List.filter (fun (change : Tools.change) -> Tools.place (change.path :> string) = `Project) changes)
+    in
+    match List.filter_map (function Error path -> Some path | Ok _ -> None) taken with
+    | _ :: _ as clashing -> Lwt.return (Error ("the person's checkout has other changes in " ^ String.concat ", " clashing ^ " that do not merge with yours"))
+    | [] ->
+        let kept = List.filter_map (function Ok kept -> kept | Error _ -> None) taken in
+        Lwt.map
+          (Result.fold ~ok:(fun () -> Ok kept) ~error:(fun (`Tools (Tools.Not_found reason | Denied reason | Conflict reason | Unavailable reason)) -> Error reason))
+          (Tools.commit place kept)
+
+  let files changes =
+    List.map
+      (fun (change : Tools.change) : Protocol.applied_file ->
+        {
+          file = (change.path :> string);
+          status = (match (change.before, change.after) with None, _ -> Change_added | _, None -> Change_deleted | Some _, Some _ -> Change_modified);
+        })
+      changes
+
+  let of_events events =
+    List.filter_map
+      (fun (event : Protocol.event) ->
+        match event.body with
+        | Diff_applied { diff; checkout; files } ->
+            Some { diff; checkout; files; verdicts = Option.value ~default:(Verdicts.staged []) (Verdicts.of_events diff events) }
+        | _ -> None)
+      events
+
+  let ruled diff ~file ruling t =
+    let rec from = function [] -> None | entry :: later when entry.diff = diff -> Some (entry, later) | _ :: rest -> from rest in
+    Option.fold ~none:(Error `Not_applied)
+      ~some:(fun (entry, later) ->
+        Result.bind (Verdicts.rule ~file ruling entry.verdicts) (fun _ ->
+            match ruling with
+            | Protocol.File_accept -> Ok Kept
+            | File_discard ->
+                let rec chained = function
+                  | [] -> Ok []
+                  | next :: rest -> (
+                      match List.find_opt (fun ((hunk : Protocol.hunk), _) -> String.equal hunk.file file) next.verdicts with
+                      | None -> chained rest
+                      | Some (_, None) -> Result.map (fun more -> next :: more) (chained rest)
+                      | Some (_, Some Protocol.File_discard) -> Ok []
+                      | Some (_, Some File_accept) -> Error `Kept_later)
+                in
+                let side (found : entry) =
+                  let status =
+                    Option.value ~default:Protocol.Change_modified
+                      (List.find_map (fun (applied : Protocol.applied_file) -> if String.equal applied.file file then Some applied.status else None) found.files)
+                  in
+                  let hunk = List.find_map (fun ((hunk : Protocol.hunk), _) -> if String.equal hunk.file file then Some hunk else None) found.verdicts in
+                  ( Option.bind hunk (fun (hunk : Protocol.hunk) -> match status with Change_added -> None | Change_modified | Change_deleted -> Some hunk.before),
+                    Option.bind hunk (fun (hunk : Protocol.hunk) -> match status with Change_deleted -> None | Change_modified | Change_added -> Some hunk.after) )
+                in
+                Result.bind (chained (List.filter (fun (next : entry) -> String.equal next.checkout entry.checkout) later)) (fun chain ->
+                    Result.map
+                      (fun path ->
+                        Restored
+                          {
+                            checkout = entry.checkout;
+                            change = { path; before = snd (side (List.fold_left (fun _ next -> next) entry chain)); after = fst (side entry) };
+                            diffs = entry.diff :: List.map (fun (next : entry) -> next.diff) chain;
+                          })
+                      (Result.map_error (fun (`Tools _) -> `Unknown) (Tools.Path.of_string file)))))
+      (from t)
+
+  let carried = function
+    | Kept -> Lwt.return_ok ()
+    | Restored { checkout; change; _ } -> Lwt.map (Result.map_error (fun (`Tools _) -> `Moved)) (Tools.commit (Tools.at checkout) [ change ])
+end

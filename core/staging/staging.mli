@@ -43,3 +43,27 @@ module Verdicts : sig
   (** Each shown file of the diff, with what it changes and how it stands. *)
   val changes : Protocol.diff_id -> t -> Protocol.chat_change list
 end
+
+(** An agent's changes written straight into a chat's checkout, and a file of them put back as it was. *)
+module Landed : sig
+  (** The checkout's applied diffs as the log tells them, with the person's rulings. *)
+  type t
+
+  (** What ruling one file does on disk: nothing, or the file put back as it was before the chat's change, which rules
+      the later undecided changes of the same file too. *)
+  type step = Kept | Restored of { checkout : string; change : Tools.change; diffs : Protocol.diff_id list }
+
+  (** Writes the project's changes into [checkout] over what it holds now, merged where the person changed a file too;
+      all or nothing. The changes as the checkout took them, or why none were written. *)
+  val written : checkout:string -> Tools.change list -> (Tools.change list, string) result Lwt.t
+
+  val files : Tools.change list -> Protocol.applied_file list
+  val of_events : Protocol.event list -> t
+
+  (** Refused for a diff never applied, a file it does not show or already ruled, and a discard under a later kept change. *)
+  val ruled :
+    Protocol.diff_id -> file:string -> Protocol.file_ruling -> t -> (step, [ `Not_applied | `Unknown | `Decided | `Kept_later ]) result
+
+  (** Refused, writing nothing, when the file changed on disk since. *)
+  val carried : step -> (unit, [ `Moved ]) result Lwt.t
+end

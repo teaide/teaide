@@ -202,6 +202,8 @@ type Resolution
     | Granted Grant
     | Resolved Side
     | Withdrawn
+      -- An agent's diff already written into the chat's checkout; Changes rules its files.
+    | Applied
 
 
 type alias Consent =
@@ -1158,6 +1160,9 @@ settle ts body board =
 
         DiffFileRuled _ ->
             board
+
+        DiffApplied applied ->
+            resolveDiff applied.diff Applied
 
         DecisionAsked asked ->
             let

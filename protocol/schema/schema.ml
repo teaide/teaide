@@ -124,6 +124,7 @@ let protocol =
               field "standing" (Variant "change_standing") ];
         };
         { name = "chat_changes"; fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")) ] };
+        { name = "applied_file"; fields = [ field "file" String; field "status" (Variant "change_status") ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
         { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
         {
@@ -743,6 +744,8 @@ let protocol =
               case "diff_outdated" [ field "diff" (Id "diff"); field "path" String ];
               case "diff_file_unknown" [ field "diff" (Id "diff"); field "file" String ];
               case "diff_file_decided" [ field "diff" (Id "diff"); field "file" String ];
+              case "diff_on_disk" [ field "diff" (Id "diff") ];
+              case "discard_outdated" [ field "diff" (Id "diff"); field "path" String ];
               case "decision_not_found" [ field "decision" (Id "decision") ];
               case "decision_settled" [ field "decision" (Id "decision") ];
               case "path_outside" [ field "path" String ];
@@ -1227,6 +1230,7 @@ let protocol =
         { kind = "diff.returned"; fields = [ field "diff" (Id "diff"); field "note" String ] };
         { kind = "diff.rejected"; fields = [ field "diff" (Id "diff") ] };
         { kind = "diff.file_ruled"; fields = [ field "diff" (Id "diff"); field "file" String; field "ruling" (Variant "file_ruling") ] };
+        { kind = "diff.applied"; fields = [ field "diff" (Id "diff"); field "checkout" String; field "files" (List (Record "applied_file")) ] };
         {
           kind = "decision.asked";
           fields =
