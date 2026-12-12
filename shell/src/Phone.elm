@@ -254,7 +254,7 @@ view wrap form =
                     ]
 
                 _ ->
-                    []
+                    [ Html.text "" ]
 
         sending =
             case form.step of

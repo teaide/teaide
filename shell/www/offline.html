@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161616">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<title>TeaIDE</title>
+<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="home.css">
+</head>
+<body>
+<main class="hs-offline" role="status" aria-live="polite">
+<h1 class="hs-offline-title">Can't reach your Mac.</h1>
+<p class="hs-offline-note">TeaIDE comes back when it can.</p>
+</main>
+<script>
+const back = () =>
+  fetch("/device", { cache: "no-store", credentials: "same-origin" }).then(
+    () => location.reload(),
+    () => setTimeout(back, 3000),
+  );
+setTimeout(back, 3000);
+</script>
+</body>
+</html>

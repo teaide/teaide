@@ -238,6 +238,15 @@ TEAIDE_LAN=192.168.1.20:7777 ──► second listener: pairing and paired devic
 | `device.revoke {device}` | the owner, or the device itself → `device.revoked {device, by}`; the device's sockets close |
 | `push.subscribe {subscription}`, `push.unsubscribe {endpoint}`, `push.test {device}` | Web Push for a paired device (`docs/decisions.md`, 2026-11-21) |
 
+### Installing TeaIDE
+
+A paired phone installs TeaIDE from Safari: Share (in iOS 26 under ⋯), **Add to Home Screen**, with Open as Web App on. The manifest starts at `/`, which a paired device opens on the new Home; it is standalone, any orientation, `#161616`, with icons at 192, 512 and a maskable 512 and Apple's touch icon. The page is edge to edge (`viewport-fit=cover`, status bar `black-translucent`), and the OS layer (`home.css`) keeps out of the safe areas: D's 54 px band with the agents pill sits under the status bar, the tray, the dots and the sheets stay above the home indicator, and installed, iOS draws the home indicator itself, so the drawn one keeps only its tap target. iOS 26 lays fixed boxes out on a viewport short by the status bar when the page is no taller than it, so installed, the app box is the whole screen (`100lvh`) and holds the fixed layers. In landscape, Home and its system layer keep out of the side insets by the camera, and the pairing form, when an installed app has to pair again, moves below the status bar.
+
+- **The credential.** In the iOS 26 Simulator, Add to Home Screen carries Safari's `teaide_device` cookie into the installed app, which opens paired; both hold the same device credential, so revoking that device on the computer unpairs the installed app too. On an iOS that does not carry it, and after a revocation, the installed app shows the pairing form and needs a new code from the computer.
+- **Offline.** `sw.js` keeps the shell's files and `offline.html`, never the page or the core's answers. A start the core does not answer within 4 s shows "Can't reach your Mac. TeaIDE comes back when it can." and reloads by itself once `/device` answers.
+- **What needs HTTPS.** A service worker, the offline screen and Web Push need a secure context: `http://127.0.0.1` and `localhost` are one (the Simulator shares the Mac's loopback), the LAN address (`TEAIDE_LAN`, plain HTTP) is not, so a phone on Wi-Fi gets neither offline start nor push until TeaIDE has an HTTPS origin (`TEAIDE_ORIGIN`: Tailscale Serve, later Cloud). In the Simulator, push permission is granted in the installed app but `pushManager.subscribe` is refused (`NotAllowedError`), so push is proven on a device or in `mobile.mjs`.
+- **Proof.** `test/e2e/pwa.mjs` (Chrome, iPhone 15 descriptor, the safe areas emulated); the installed layout itself only in the Simulator, since Chrome cannot take `display-mode: standalone`.
+
 ### Threat model
 
 | Threat | What stops it |
@@ -303,4 +312,5 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 - `cd test/e2e && node machines.mjs`: with `fixtures/fake-ssh.mjs` and a scratch HOME, "подключи меня по ssh" asks with the fixture's aliases, `work` is picked and allowed, `/work` is mounted, an agent's grep is one Search there, the link is cut, and the card and the next agent's step line say offline.
 - `cd test/e2e && node threads.mjs`: Ask threads, two people in one thread with presence and a live turn, a sheet from another machine, the folder moved.
 - `cd test/e2e && node mobile.mjs`: pairing a phone by the QR link and by a typed code, the refusals, the device cookie and the fingerprint file, push to the phone, the review loop on the phone, revocation closing its socket. `dune test`: `test/pbt/devices` (pairing) and `test/pbt/push` (Web Push).
+- `cd test/e2e && node pwa.mjs`: the manifest and its start on the new Home, the service worker on the loopback address, the offline screen and its return, nothing under an iPhone's safe areas on Home and in Chats.
 - `cd test/e2e && node collab.mjs`: two browser contexts on a real core. Presence for both, an invite link, follow mode, typing seen in the other editor within 500 ms, a remote caret, per-person undo, file, node and thread comments, who-is-looking in the queue, first answer wins, replay after a reload and after a core restart, a wrong token refused.

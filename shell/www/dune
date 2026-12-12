@@ -35,6 +35,7 @@
  (name default)
  (deps
   index.html
+  offline.html
   shell.css
   workbench.css
   start.css
