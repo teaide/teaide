@@ -103,6 +103,7 @@ const turns = {
 };
 writeFileSync(join(project, ".teaide/turns.json"), JSON.stringify(turns));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
 const store = join(project, ".teaide/store");
 cpSync(join(root, "examples/store"), store, { recursive: true });
 mkdirSync(join(process.env.TEAIDE_CONFIG, "workspace"), { recursive: true });

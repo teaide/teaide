@@ -65,6 +65,7 @@ mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".git/info/exclude"), ".teaide/\n", { flag: "a" });
 writeFileSync(join(project, ".teaide/turns.json"), JSON.stringify(script));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
 
 const logFile = join(project, ".teaide/log/events.jsonl");
 const events = () => (existsSync(logFile) ? readFileSync(logFile, "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)) : []);

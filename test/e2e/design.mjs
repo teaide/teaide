@@ -63,7 +63,7 @@ writeFileSync(join(project, ".teaide/skills/impeccable/SKILL.md"), "---\nname: i
 mkdirSync(join(project, ".teaide/skills/Broken"), { recursive: true });
 writeFileSync(join(project, ".teaide/skills/Broken/SKILL.md"), "no front matter\n");
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/design.json") }));
-writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ budget: 400000, edits: "ask_before_changes" }));
 
 const child = spawn(join(build, "core/bin/main.exe"), [project, "--shell", join(build, "shell/www")], { stdio: ["ignore", "pipe", "inherit"] });
 process.on("exit", () => child.kill());

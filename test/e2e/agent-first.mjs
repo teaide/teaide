@@ -52,7 +52,7 @@ symlinkSync(join(modules, "node_modules"), join(taxonomy, "node_modules"));
 writeFileSync(join(taxonomy, ".git/info/exclude"), ".teaide/\nwidgets/\nnode_modules\n", { flag: "a" });
 mkdirSync(join(taxonomy, ".teaide"));
 writeFileSync(join(taxonomy, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(root, "demo/agents/taxonomy.json") }));
-writeFileSync(join(taxonomy, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+writeFileSync(join(taxonomy, ".teaide/agents.json"), JSON.stringify({ budget: 400000, edits: "ask_before_changes" }));
 
 // A plain OCaml repository the test writes itself, with no widgets/ (never a working copy on this machine, D57): a dune
 // library whose prelude has unique_by with a labelled key; its goal adds a helper to lib/prelude.ml that calls it
@@ -144,7 +144,7 @@ const ocaml = mkdtempSync(join(tmpdir(), "teaide-agent-first-ocaml-"));
   mkdirSync(join(ocaml, ".teaide"));
   writeFileSync(join(ocaml, ".teaide/turns.json"), JSON.stringify(script));
   writeFileSync(join(ocaml, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(ocaml, ".teaide/turns.json") }));
-  writeFileSync(join(ocaml, ".teaide/agents.json"), JSON.stringify({ budget: 400000 }));
+  writeFileSync(join(ocaml, ".teaide/agents.json"), JSON.stringify({ budget: 400000, edits: "ask_before_changes" }));
 }
 // The OCaml repository builds in an opam switch that has ocamllsp, named in its .teaide/toolchain.json as a person
 // would after D93's offer (test54 first, else the first such switch); with none on this machine its journey is skipped.

@@ -141,6 +141,7 @@ const script = {
 mkdirSync(join(project, ".teaide"));
 writeFileSync(join(project, ".teaide/turns.json"), JSON.stringify(script));
 writeFileSync(join(project, ".teaide/model.json"), JSON.stringify({ provider: "replay", script: join(project, ".teaide/turns.json") }));
+writeFileSync(join(project, ".teaide/agents.json"), JSON.stringify({ edits: "ask_before_changes" }));
 
 const env = { ...process.env, TEAIDE_CONFIG: config, TEAIDE_NAME: "Dev" };
 const core = async () => {
