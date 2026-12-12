@@ -1,5 +1,5 @@
 (** An app's replay test, [tests/replay.json]: what a person does to its entry and what it shows after each step, run
-    in teagent with no integration and no person, every view checked as the display channel checks it (a canvas's
+    in teagent with no integration and no person (a call answers only what an [answer] step says), every view checked as the display channel checks it (a canvas's
     shaders compiled). *)
 
 type step =
@@ -10,6 +10,8 @@ type step =
   | Submit of { field : string; text : string }  (** The field with this placeholder, given this text. *)
   | Pointer of { press : Canvas.press; x : float; y : float }  (** On the first canvas with a pointer handler. *)
   | Feed of { source : string; data : Yojson.Safe.t }  (** A source the program listens to answers this. *)
+  | Answer of { call : string; answer : (Yojson.Safe.t, string) result }
+      (** From now on the call of this name, such as [people.invite], answers this data, or fails with these words. *)
 
 type t = private { entry : string; steps : step * step list }
 

@@ -1,0 +1,42 @@
+{
+  "entry": "PeopleCount",
+  "steps": [
+    { "shows": "Nobody here yet." },
+    {
+      "feed": {
+        "source": "people.here",
+        "data": [
+          { "person": "p1", "name": "Gleb", "colour": "purple", "role": "approver", "owner": true, "here": { "screen": "code", "file": "src/lexer.ml" } },
+          { "person": "p2", "name": "Ana", "colour": "teal", "role": "member", "owner": false, "here": null }
+        ]
+      }
+    },
+    { "shows": "2 people here." },
+    { "shows": "runs and approves, in code, src/lexer.ml" },
+    { "shows": "comments, away" },
+    {
+      "answer": {
+        "call": "people.invite",
+        "data": [
+          {
+            "kind": "invite.minted",
+            "payload": {
+              "person": "guest",
+              "name": "Guest",
+              "link": "http://127.0.0.1:7777/?token=0123456789abcdef.secret",
+              "invite": "0123456789abcdef",
+              "role": { "tag": "member" },
+              "expires": 1800086400,
+              "scope": { "tag": "project" }
+            }
+          }
+        ]
+      }
+    },
+    { "press": "Invite a guest to comment for a day" },
+    { "shows": "Send this link to Guest: http://127.0.0.1:7777/?token=0123456789abcdef.secret" },
+    { "answer": { "call": "people.invite", "error": "not_permitted" } },
+    { "press": "Invite a guest to comment for a day" },
+    { "shows": "Only an owner or an approver makes invite links." }
+  ]
+}

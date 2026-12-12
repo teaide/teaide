@@ -21,9 +21,15 @@ type team = {
 }
 
 (** What the core does with a command other than [log.since]; [reply] reaches only the sender. Every command is
-    checked against the sender's role first ([not_permitted]). *)
+    checked against the sender's role first ([not_permitted]). [runs] carries out a command as the sender, with the
+    sender's own rights, and answers what their socket would get: how a widget they press acts for them. *)
 type commands = {
-  handle : by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  handle :
+    by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    Protocol.command ->
+    unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Runs until the sender's next [source.watch] or until its socket closes. *)
   display : Display.t;  (** Each socket attaches to it as one compositor. *)

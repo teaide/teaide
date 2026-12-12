@@ -1,5 +1,5 @@
 type chat = Not_in_chats | In_chats of Apps.App.Chat.t
-type t = { grants : Handler.Ceiling.grant list; chat : chat }
+type t = { grants : Handler.Ceiling.grant list; chat : chat; people : Apps.App.people; devices : Apps.App.devices }
 type standing = Granted | Withheld
 type missing = { imported : string; right : string }
 
@@ -20,7 +20,16 @@ let needed devices sources =
       | Device.Hosted _ | Api _ | Fetch | Model | Held_model | Person | Held_person | Held_fetch | Catalog -> None)
     devices
 
-let declared devices sources = { grants = Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd (needed devices sources); chat = Not_in_chats }
+let declared devices sources =
+  let sectioned = Apps.App.sectioned Invite_people Pair_devices in
+  {
+    grants =
+      Handler.Ceiling.Module { name = "listen"; access = Reads }
+      :: List.filter (fun grant -> not (List.mem grant sectioned)) (List.concat_map snd (needed devices sources));
+    chat = Not_in_chats;
+    people = No_people;
+    devices = No_devices;
+  }
 
 let within rights standing devices sources =
   let pure call = Handler.class_of devices (Value.Call { name = call; argument = V_unit }) = Value.Pure in
@@ -54,8 +63,29 @@ let within rights standing devices sources =
   in
   let met wanted granted = List.concat_map (fun want -> List.filter_map (meet want) granted) wanted in
   let imports = needed devices sources in
+  let people : Apps.App.people =
+    match (standing, rights.people) with Withheld, Invite_people -> See_people | (Granted | Withheld), people -> people
+  in
+  let devices : Apps.App.devices =
+    match (standing, rights.devices) with Withheld, Pair_devices -> See_devices | (Granted | Withheld), devices -> devices
+  in
+  let sectioned module_name =
+    match (module_name, people, devices) with
+    | "People", (See_people | Invite_people), _ | "Phone", _, (See_devices | Pair_devices) -> `Granted
+    | _ -> `Ungranted
+  in
   Option.fold
-    ~none:(Ok { grants = Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened" :: met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held; chat = Not_in_chats })
+    ~none:
+      (Ok
+         {
+           grants =
+             Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened"
+             :: List.filter (fun grant -> List.mem grant held) (Apps.App.sectioned people devices)
+             @ met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held;
+           chat = Not_in_chats;
+           people;
+           devices;
+         })
     ~some:(fun (imported, wanted) ->
       Error
         (`Manifest
@@ -63,15 +93,19 @@ let within rights standing devices sources =
             imported;
             right =
               (match wanted with
+              | _ when imported = "People" -> "\"people\": \"see\" (or \"invite\") in rights"
+              | _ when imported = "Phone" -> "\"devices\": \"see\" (or \"pair\") in rights"
               | Handler.Ceiling.Call call :: _ -> Printf.sprintf "\"%s\": \"reads\" (or \"acts\") in rights.modules" (List.hd (String.split_on_char '.' call))
               | Module { name; _ } :: _ -> Printf.sprintf "\"%s\": \"acts\" in rights.modules" name
               | Hosts _ :: _ -> "\"network\": { \"hosts\": [ ... ] } in rights"
               | (Files _ | Commands) :: _ | [] -> "rights.modules");
           }))
-    (List.find_opt (fun (_, wanted) -> wanted <> [] && met wanted asked = []) imports)
+    (List.find_opt (fun (imported, wanted) -> wanted <> [] && met wanted asked = [] && sectioned imported = `Ungranted) imports)
 
 let into_chats section t = { t with chat = In_chats section }
 let chat t = t.chat
+let people t = t.people
+let devices t = t.devices
 
 type feeds = Follows_feeds | No_feeds
 

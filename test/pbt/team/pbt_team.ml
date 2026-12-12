@@ -61,7 +61,7 @@ let commands : (Protocol.command * Team.Right.t) list =
     (Access_answer { access = Access_id "a1"; answer = Allow_access; note = "" }, Rule);
     (Pull_rule { pull = Pull_id "o/r#1"; ruling = Approve_pull }, Rule);
     (Consent_answer { consent = Consent_id "c1"; grant = "once" }, Answer_consent);
-    (Person_invite { name = "Ada"; role = None; hours = None }, Invite);
+    (Person_invite { name = "Ada"; role = None; hours = None; scope = None }, Invite);
     (Invite_revoke { invite = "0123456789abcdef" }, Invite);
   ]
 
@@ -164,7 +164,7 @@ let invites =
     (fun (entropy, lifetime, after, fate) ->
       let now = 1_800_000_000. in
       let book, invite, code =
-        Team.Invite.mint Team.Invite.empty ~now ~lifetime ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Approver ~entropy
+        Team.Invite.mint Team.Invite.empty ~now ~lifetime ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Approver ~scope:Project ~entropy
       in
       let book = match fate with `Kept -> book | `Revoked -> fst (Result.get_ok (Team.Invite.revoke book ~now ~by:(handle "ravi-patel") invite.id)) in
       let read = Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)) in
@@ -289,7 +289,7 @@ let claims =
               let fresh handle = not (List.mem (Team.Handle.to_string handle) held) in
               match way with
               | `Invite -> (
-                  match Team.Door.invite door (Result.get_ok (Team.Permit.grant (Team.Door.owner door) Invite)) ~name ~role:Approver ~hours:1 with
+                  match Team.Door.invite door (Result.get_ok (Team.Permit.grant (Team.Door.owner door) Invite)) ~name ~role:Approver ~hours:1 ~scope:Project with
                   | Ok (invite, code) ->
                       fresh invite.handle
                       && Option.fold ~none:false ~some:(fun ((member : Team.Member.t), _) -> fresh member.profile.handle && member.profile.github = None) (Team.Door.enter door (Team.Invite.Code.to_string code))
@@ -339,4 +339,51 @@ let isolation =
       ignore (Sys.command ("rm -rf " ^ Filename.quote project));
       isolated && counted && own_roles = ([ "Lead" ], [ "Backend" ]) && List.length surfaces = 3)
 
-let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation ]
+let scope = Gen.(oneof [ return Team.Invite.Scope.Project; map (fun chat -> Team.Invite.Scope.Chat chat) (oneof_list [ "goal:g1"; "thread:t9"; "goal:g1:x"; "a" ]) ])
+
+let scopes =
+  Test.make ~name:"an invite's scope reads back from its words, the protocol and the book, and nothing else reads as one"
+    ~count:(Pbt.count 300)
+    Gen.(triple scope (string_size ~gen:printable (int_range 0 12)) entropy)
+    (fun (scope, noise, entropy) ->
+      let book, _, _ =
+        Team.Invite.mint Team.Invite.empty ~now:1_800_000_000. ~lifetime:60. ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Member ~scope ~entropy
+      in
+      Team.Invite.Scope.of_string (Team.Invite.Scope.to_string scope) = Ok scope
+      && Team.Invite.Scope.of_protocol (Team.Invite.Scope.to_protocol scope) = scope
+      && Result.map Team.Invite.Scope.of_protocol (Protocol.invite_scope_of_json (Protocol.invite_scope_to_json (Team.Invite.Scope.to_protocol scope))) = Ok scope
+      && List.map (fun (invite : Team.Invite.t) -> invite.scope) (Team.Invite.invites (Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)))) = [ scope ]
+      && (match Team.Invite.Scope.of_string noise with
+         | Ok Project -> noise = "project"
+         | Ok (Chat chat) -> noise = "chat:" ^ chat && chat <> ""
+         | Error _ -> noise <> "project" && not (String.starts_with ~prefix:"chat:" noise && String.length noise > 5)))
+
+let ceiling =
+  Test.make
+    ~name:"an invite never brings in a role above its inviter's nor opens one chat alone, only an approver mints one, and a revoked one never admits"
+    ~count:(Pbt.count 40)
+    Gen.(quad role role scope (oneof_list [ `Kept; `Revoked ]))
+    (fun (runner, asked, scope, fate) ->
+      let project = Filename.temp_dir "teaide-pbt-ceiling" "" in
+      Fun.protect ~finally:(fun () -> ignore (Sys.command ("rm -rf " ^ Filename.quote project))) (fun () ->
+          match Log.open_ ~dir:project with
+          | Error _ -> false
+          | Ok log -> (
+              let door = Team.Door.create log ~session:(Protocol.Session_id "s") ~project ~org:(Filename.concat project "org") ~owner:(profile "ravi-patel") in
+              match Team.Permit.grant (Team.Member.seated (profile "lena-fischer") runner) Invite with
+              | Error _ -> Team.Role.rank runner < Team.Role.rank Approver
+              | Ok permit -> (
+                  match (Team.Door.invite door permit ~name:"Sam Okafor" ~role:asked ~hours:1 ~scope, scope) with
+                  | Error (`Door (Team.Door.Above_inviter _)), _ -> Team.Role.rank asked > Team.Role.rank runner
+                  | Error (`Door (Team.Door.Unenforced_scope _)), Chat _ -> Team.Role.rank asked <= Team.Role.rank runner
+                  | Ok (invite, code), Project -> (
+                      Team.Role.rank invite.role <= Team.Role.rank runner
+                      && invite.scope = Project
+                      &&
+                      let token = Team.Invite.Code.to_string code in
+                      match fate with
+                      | `Kept -> Option.is_some (Team.Door.enter door token)
+                      | `Revoked -> Result.is_ok (Team.Door.revoke door permit invite.id) && Option.is_none (Team.Door.enter door token))
+                  | (Ok _ | Error _), _ -> false))))
+
+let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling ]

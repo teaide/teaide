@@ -683,6 +683,7 @@ Decided 2026-12-05: "there must be design laws". These hold for the shell, packs
    - Carbon's own checkers are ratchets too, whose counts may only fall: `stylelint-plugin-carbon-tokens` (MIT, its recommended preset) over `shell/www/*.css` (`test/e2e/carbon-tokens.mjs`, `carbon-tokens.baseline`), and IBM's Equal Access accessibility checker (`accessibility-checker-engine`, Apache-2.0, the `IBM_Accessibility` ruleset) over every surface of the sweep (`accessibility.baseline`; its violations, while a potential one is listed in the sweep's JSON and not counted).
    - A new component is a design decision with its guideline written in §7 before it is used.
    - Widgets already speak only the widget library. Each of its constructors renders exactly one guideline pattern (`widgets.md`).
+   - **No private API:** whatever a built-in app does, a widget can do with the same rights. `shell/apiparity` holds the ratchet (`docs/dev.md`).
 1. **Grid.** Every inset and gap is a step of Carbon's spacing scale (§4). Every row is a Carbon component size: 24, 32 or 40 px (48 on touch). C-GRID-1, C-SPACE-1, C-SPACE-3, C-SPACE-8, C-SPACE-9.
 2. **One owner of space.** A container sets the gaps between its children (a Stack) and the host sets a surface's inset. A child never sets its own outer margin. C-SPACE-5, C-SPACE-14, C-GRID-11, C-GRID-12.
 3. **Alignment.** C-COMP-2, C-SPACE-10, C-GRID-10, C-TABLE.

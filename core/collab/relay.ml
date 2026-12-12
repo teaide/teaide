@@ -19,7 +19,7 @@ type settings = { owner : Person.Name.t; remote : Origin.t option }
 
 type door = {
   may : Protocol.command -> (unit, Protocol.problem) result;
-  invite : name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> (Protocol.reply, Protocol.problem) result;
+  invite : name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> scope:Protocol.invite_scope option -> (Protocol.reply, Protocol.problem) result;
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
 }
@@ -85,9 +85,9 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
       | Error (`Thread Threads.Resolved_thread) -> problem (Thread_closed { thread })
     in
     let execute = function
-      | Feed.Invite { name; role; hours } when Option.is_some door ->
+      | Feed.Invite { name; role; hours; scope } when Option.is_some door ->
           Option.fold ~none:Lwt.return_unit
-            ~some:(fun door -> Result.fold ~ok:(fun reply -> say (Protocol.Replied reply)) ~error:problem (door.invite ~name ~role ~hours))
+            ~some:(fun door -> Result.fold ~ok:(fun reply -> say (Protocol.Replied reply)) ~error:problem (door.invite ~name ~role ~hours ~scope))
             door
       | Feed.Revoke invite ->
           Option.fold ~none:(problem Owner_only) ~some:(fun door -> Result.fold ~ok:Lwt.return ~error:problem (door.revoke invite)) door
@@ -106,6 +106,7 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
                         invite = "";
                         role = Role_approver;
                         expires = 0;
+                        scope = None;
                       }))
           | Protocol.Guest -> problem Owner_only)
       | Feed.Start { target; text } ->

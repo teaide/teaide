@@ -268,6 +268,7 @@ let protocol =
         };
         { name = "access_answer"; cases = [ named "allow" "allow_access" []; named "deny" "deny_access" [] ] };
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
+        { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
         { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
         { name = "push_ending"; cases = [ case "turned_off" []; case "expired" []; case "revoked" [] ] };
         {
@@ -901,6 +902,8 @@ let protocol =
               case "secret_unsaved" [ field "report" String ];
               case "invite_unknown" [ field "invite" String ];
               case "invite_role_unknown" [ field "role" String ];
+              case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
+              case "invite_scope_unenforced" [ field "scope" (Variant "invite_scope") ];
               case "roster_unwritten" [ field "path" String; field "report" String ];
               case "evidence_unexported" [ field "report" String ];
               case "store_failed" [ field "report" String ];
@@ -1539,7 +1542,16 @@ let protocol =
         { kind = "goal.asked"; fields = [ field "goal" (Id "goal"); field "by" String; field "name" String ] };
         {
           kind = "invite.issued";
-          fields = [ field "invite" String; field "person" String; field "name" String; field "role" (Variant "team_role"); field "expires" Int; field "by" String ];
+          fields =
+            [
+              field "invite" String;
+              field "person" String;
+              field "name" String;
+              field "role" (Variant "team_role");
+              field "expires" Int;
+              field "by" String;
+              field "scope" (Option (Variant "invite_scope"));
+            ];
         };
         { kind = "invite.revoked"; fields = [ field "invite" String; field "by" String ] };
         { kind = "member.signed_in"; fields = [ field "person" String; field "name" String; field "role" (Variant "team_role"); field "entry" (Variant "entry") ] };
@@ -1713,7 +1725,10 @@ let protocol =
         { kind = "comment.on_node"; fields = [ field "node" String; field "text" String ] };
         { kind = "comment.reply"; fields = [ field "thread" (Id "comment"); field "text" String ] };
         { kind = "thread.resolve"; fields = [ field "thread" (Id "comment") ] };
-        { kind = "person.invite"; fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int) ] };
+        {
+          kind = "person.invite";
+          fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int); field "scope" (Option (Variant "invite_scope")) ];
+        };
         { kind = "invite.revoke"; fields = [ field "invite" String ] };
         { kind = "github.connect"; fields = [ field "token" String ] };
         { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
@@ -1822,7 +1837,15 @@ let protocol =
         {
           kind = "invite.minted";
           fields =
-            [ field "person" (Id "person"); field "name" String; field "link" String; field "invite" String; field "role" (Variant "team_role"); field "expires" Int ];
+            [
+              field "person" (Id "person");
+              field "name" String;
+              field "link" String;
+              field "invite" String;
+              field "role" (Variant "team_role");
+              field "expires" Int;
+              field "scope" (Option (Variant "invite_scope"));
+            ];
         };
         {
           kind = "member.admitted";

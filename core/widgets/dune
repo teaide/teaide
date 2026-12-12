@@ -43,7 +43,7 @@
 
 (rule
  (targets library.ml)
- (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm)
+ (deps lib/Widget.elm lib/Bus.elm lib/Feed.elm lib/Auto.elm lib/GitHubKit.elm lib/Action.elm lib/Desktop.elm lib/Schemes.elm lib/Chat.elm lib/People.elm lib/Phone.elm)
  (action
   (with-stdout-to
    library.ml
@@ -66,11 +66,15 @@
     (cat lib/Schemes.elm)
     (echo "|elm}\n\nlet chat = {elm|")
     (cat lib/Chat.elm)
+    (echo "|elm}\n\nlet people = {elm|")
+    (cat lib/People.elm)
+    (echo "|elm}\n\nlet phone = {elm|")
+    (cat lib/Phone.elm)
     (echo "|elm}\n")))))
 
 (rule
  (targets examples.ml)
- (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json ../../examples/apps/eye-break/app.json ../../examples/apps/eye-break/EyeBreak.elm ../../examples/apps/eye-break/tests/replay.json ../../examples/apps/tiny-editor/app.json ../../examples/apps/tiny-editor/TinyEditor.elm ../../examples/apps/tiny-editor/tests/replay.json)
+ (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json ../../examples/apps/eye-break/app.json ../../examples/apps/eye-break/EyeBreak.elm ../../examples/apps/eye-break/tests/replay.json ../../examples/apps/tiny-editor/app.json ../../examples/apps/tiny-editor/TinyEditor.elm ../../examples/apps/tiny-editor/tests/replay.json ../../examples/apps/people-count/app.json ../../examples/apps/people-count/PeopleCount.elm ../../examples/apps/people-count/tests/replay.json)
  (action
   (with-stdout-to
    examples.ml
@@ -124,6 +128,13 @@
     (cat ../../examples/apps/tiny-editor/TinyEditor.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/tiny-editor/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"people-count\"; kind = Apps.App.Kind.View; module_name = \"PeopleCount\"; heading = \"A widget for the people here (the People module): People here\"; app = {json|")
+    (cat ../../examples/apps/people-count/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/people-count/PeopleCount.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/people-count/tests/replay.json)
     (echo "|json} };\n")
     (echo "]\n")))))
 

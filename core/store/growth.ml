@@ -10,6 +10,8 @@ type right =
   | Reach_anywhere
   | Browser
   | Server_files
+  | People of Apps.App.people
+  | Devices of Apps.App.devices
 
 type t = Kept_or_narrowed | Grown of right * right list
 
@@ -21,6 +23,8 @@ let held (app : Apps.App.t) =
   @ (match app.rights.files with No_files -> [] | Files access -> List.map (fun access -> Files access) (reach access))
   @ (match app.rights.commands with No_commands -> [] | Commands -> [ Commands ])
   @ (match app.rights.network with No_network -> [] | Hosts (first, rest) -> List.map (fun host -> Host host) (first :: rest))
+  @ (match app.rights.people with No_people -> [] | See_people -> [ People See_people ] | Invite_people -> [ People See_people; People Invite_people ])
+  @ (match app.rights.devices with No_devices -> [] | See_devices -> [ Devices See_devices ] | Pair_devices -> [ Devices See_devices; Devices Pair_devices ])
   @ Option.fold ~none:[]
       ~some:(fun (server : Apps.App.Server.t) ->
         Program (Apps.App.Server.registry_name server.registry, server.package)
@@ -35,14 +39,18 @@ let shown rights =
       | Module (name, Reads) -> not (List.mem (Module (name, Acts)) rights)
       | Files Reads -> not (List.mem (Files Acts) rights)
       | Reach _ -> not (List.mem Reach_anywhere rights)
-      | Module (_, Acts) | Files Acts | Call _ | Commands | Host _ | Kind _ | Program _ | Reach_anywhere | Browser | Server_files -> true)
+      | People See_people -> not (List.mem (People Invite_people) rights)
+      | Devices See_devices -> not (List.mem (Devices Pair_devices) rights)
+      | Module (_, Acts) | Files Acts | Call _ | Commands | Host _ | Kind _ | Program _ | Reach_anywhere | Browser | Server_files | People _ | Devices _ -> true)
     rights
 
 let between ~before ~after =
   let had = held before in
   let covered right =
     List.mem right had
-    || match right with Reach _ -> List.mem Reach_anywhere had | Module _ | Call _ | Files _ | Commands | Host _ | Kind _ | Program _ | Reach_anywhere | Browser | Server_files -> false
+    || match right with
+       | Reach _ -> List.mem Reach_anywhere had
+       | Module _ | Call _ | Files _ | Commands | Host _ | Kind _ | Program _ | Reach_anywhere | Browser | Server_files | People _ | Devices _ -> false
   in
   match shown (List.filter (fun right -> not (covered right)) (held after)) with [] -> Kept_or_narrowed | first :: rest -> Grown (first, rest)
 
@@ -61,3 +69,7 @@ let line = function
   | Reach_anywhere -> "Its server's network: any site"
   | Browser -> "Its server drives a headless browser with a fresh profile"
   | Server_files -> "Its server keeps files in the app's own data folder"
+  | People (No_people | See_people) -> "See who is here in this project and where they are"
+  | People Invite_people -> "Make and revoke invite links to this project as you, never with a role above yours"
+  | Devices (No_devices | See_devices) -> "See the phones and tablets paired with this computer"
+  | Devices Pair_devices -> "Pair a phone or tablet with this computer and unpair one, when you are its owner"

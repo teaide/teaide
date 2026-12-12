@@ -184,6 +184,40 @@ Chats expose typed subjects and a widget's `app.json` claims what it does with t
 - **For the LLM.** `llms.txt` § Chat API holds the subjects, the app.json section, the Elm API and both examples whole. Two reading tools of the `agents` integration, the same for every model and over MCP: `agents.chat_subjects` (each subject's tag, fields and the line that carries it, from `Chat_api.Subject`) and `agents.chat_sample {subject}` (a real one from the person's chats, newest first, for a replay step). A widget is made by asking in a chat through the ordinary agent path, which reads llms.txt; nothing reads the person's words for keywords.
 - **Left for milestone 2:** previews (Figma) in the thread, the banner over the composer (drawn inline for now), `chat.say` and `changes.rule` from Elm, opening `file.read`, `link` and `command.ran` from their lines, "Make another widget open this…" and Terminal in the menu, the bar's always-on widgets (level 3).
 
+## People and Phone: the API base of Share (board L; built 2026-12-12)
+
+A built-in app has no private API: whatever it does, a widget can do with the same rights (DESIGN.md §14, the ratchet in `shell/apiparity`, `docs/dev.md`). Share's People and Your phone ([board L](design/mockups/People.dc.html)) become factory widgets on two public modules of the widget library. This milestone is the API only. The shell's own views are unchanged.
+
+- **`People`** (`core/widgets/lib/People.elm`):
+  - `here : (List Person -> msg) -> Sub msg`: who is in the project and where (screen, file, item), each with a role and `Owner` or `Joined`.
+  - `invites : (List Invited -> msg) -> Sub msg`: the links that still admit, never their secret.
+  - `invite : { name, role, hours, scope } -> Task Problem Invite`: the link, its id, the person, the role, when it stops admitting and its scope.
+  - `revoke : String -> Task Problem ()`.
+  - Roles are a closed variant: `Watch | Comment | Drive | RunAndApprove`, which is guest, member, builder and approver on the roster.
+  - Scope is `ThisProject | ThisChat String`.
+  - Problems are typed: `NotAllowed`, `AboveYourRole`, `ChatScopeNotYet`, `NameEmpty`, `NameTooLong`, `NameNotText`, `UnknownInvite`, `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
+- **`Phone`** (`core/widgets/lib/Phone.elm`):
+  - `paired : (List Device -> msg) -> Sub msg`.
+  - `pair : Task Problem Pairing`: the code, a QR data URI, the link, its lifetime in seconds, and its reach, `SameWifi | Tailscale | NotReachable`.
+  - `revoke : String -> Task Problem ()`.
+  - Problems: `OwnerOnly`, `UnknownDevice`, `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
+- **Rights in app.json.** `"people": "none" | "see" | "invite"` and `"devices": "none" | "see" | "pair"` sit in `rights` (`core/apps/app.ml`). `invite` and `pair` include seeing. The modules `People` and `Phone` cannot be granted through `modules` or `calls`, only through these sections. A widget with no app.json (a plain or pack widget) gets neither.
+- **The consent card's lines:**
+  - "See who is here in this project and where they are"
+  - "Make and revoke invite links to this project as you, never with a role above yours"
+  - "See the phones and tablets paired with this computer"
+  - "Pair a phone or tablet with this computer and unpair one, when you are its owner"
+  - Until the person allows an unknown author's app, it may only see. Each invite, revoke, pair and unpair still asks on its own card, which names the person, the role, the hours and what the link opens.
+- **As whom.** A widget acts for the person who pressed, through the same checks the person's own socket has (`runs` in `core/listener/listener.ml`):
+  - Only an owner or an approver may invite.
+  - An invite's role is never above the inviter's. The door refuses it (`invite_role_above`).
+  - Only the computer's owner pairs. A phone may unpair only itself.
+  - A call nobody pressed for (at start or on a feed) is refused as `NobodyPressed`.
+  - The widget never gets more rights than the person running it.
+- **Factory widgets.** A factory widget ships as an app folder with `"author": "teaide"` inside TeaIDE's pack. It gets these rights through that app.json, by the same mechanism, with no bypass.
+- **Scope.** An invite can carry a scope (`invite_scope` in the protocol, `"scope"` in the invite book). A one-chat scope is refused for now (`invite_scope_unenforced`): admission cannot yet keep a guest to one chat.
+- **The example** is `examples/apps/people-count`. It lists the people here and makes an invite link for a guest to comment for a day. Its replay feeds `people.here` and answers `people.invite` with an `answer` step (`{ "answer": { "call": "people.invite", "data": [...] } }`, or `"error": "<problem tag>"`).
+
 ## Distribution
 
 - **The IDE Store** (`docs/store.md`, built 2026-12-05). Signed `.teaapp` packages and signed, hash-chained indexes, read from any number of stores in settings. An organization can pin its private store and block the public one. Installs and updates go through the consent card, and each app has its own storage folder.

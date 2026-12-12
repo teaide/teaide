@@ -161,10 +161,34 @@ let () =
                      | Active _ | Departed _ -> None)
                    (Team.Roster.entries (Team.Door.roster door)))
           in
+          let pairing = Devices.Pairing.create ~log ~session ~dir:root_dir in
+          let invites () =
+            let now = Unix.gettimeofday () in
+            List.filter_map
+              (fun (invite : Team.Invite.t) ->
+                match invite.state with
+                | Live when invite.expires > now ->
+                    Some
+                      {
+                        Widgets.Host.invite = invite.id;
+                        name = invite.name;
+                        role = Team.Role.to_protocol invite.role;
+                        expires = int_of_float invite.expires;
+                        scope = Team.Invite.Scope.to_protocol invite.scope;
+                        by = Team.Handle.to_string invite.by;
+                      }
+                | Live | Revoked _ -> None)
+              (Team.Door.invites door)
+          in
+          let paired () =
+            List.map
+              (fun (device : Devices.Device.t) -> { Widgets.Host.device = device.id; name = Collab.Person.Name.to_string device.name })
+              (Devices.Pairing.devices pairing)
+          in
           let host =
             Widgets.Host.create log ~hub ~core ~project:root_dir ~session
               ~packs:[ packs; List.fold_left Filename.concat config [ "org"; "packs" ] ]
-              ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door; members }
+              ~display ~workspace:{ starters; config; mode; viewers = Organization.viewers ~door; members; invites; paired }
           in
           let seen = Seen.create ~project:root_dir ~config ~packs:starters in
           let arranged, arranging = Lwt.wait () in
@@ -236,7 +260,6 @@ let () =
                     (Sys.getenv_opt "TEAIDE_ORIGIN");
               }
           in
-          let pairing = Devices.Pairing.create ~log ~session ~dir:root_dir in
           let lan =
             Option.map
               (fun text ->
@@ -626,7 +649,7 @@ let () =
                     let refused = ref None in
                     Lwt.map
                       (fun () -> Option.fold ~none:(Ok ()) ~some:Result.error !refused)
-                      (Commands.handle kernel elsewhere command
+                      (Commands.handle kernel elsewhere command ~runs:(fun _ -> Lwt.return_error Protocol.Owner_only)
                          ~by:{ person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = (Team.Door.owner door).profile.name }
                          ~reply:(function
                         | Protocol.Problem { problem } ->

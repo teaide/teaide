@@ -11,7 +11,12 @@ type team = {
 }
 
 type commands = {
-  handle : by:Protocol.steerer -> reply:(Protocol.reply -> unit Lwt.t) -> Protocol.command -> unit Lwt.t;
+  handle :
+    by:Protocol.steerer ->
+    runs:(Protocol.command -> (Protocol.reply list, Protocol.problem) result Lwt.t) ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    Protocol.command ->
+    unit Lwt.t;
   watch : sources:string list -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   display : Display.t;
   layouts : Layout.Store.t;
@@ -364,7 +369,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
           admitted = admission member;
           may = (fun command -> Result.map (fun _ -> ()) (may member command));
           invite =
-            (fun ~name ~role ~hours ->
+            (fun ~name ~role ~hours ~scope ->
               Result.bind
                 (permit member Team.Right.Invite)
                 (fun permit ->
@@ -372,6 +377,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                     Team.Door.invite commands.team.door permit ~name:(Collab.Person.Name.to_string name)
                       ~role:(Option.fold ~none:Team.Role.Member ~some:Team.Role.of_protocol role)
                       ~hours:(Option.value ~default:72 hours)
+                      ~scope:(Option.fold ~none:Team.Invite.Scope.Project ~some:Team.Invite.Scope.of_protocol scope)
                   with
                   | Ok (invite, code) ->
                       let person = Option.fold collab ~none:(Protocol.Person_id (Team.Handle.to_string invite.handle)) ~some:(fun relay -> (Collab.Relay.welcome relay name).id) in
@@ -384,11 +390,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                              invite = invite.id;
                              role = Team.Role.to_protocol invite.role;
                              expires = int_of_float invite.expires;
+                             scope = Some (Team.Invite.Scope.to_protocol invite.scope);
                            })
                   | Error (`Door (Team.Door.Unwritable { path; report })) -> Error (Protocol.Roster_unwritten { path; report })
                   | Error (`Door (Team.Door.Unknown_invite invite)) -> Error (Protocol.Invite_unknown { invite })
                   | Error (`Door (Team.Door.Departed handle)) -> Error (Protocol.Invite_unknown { invite = Team.Handle.to_string handle })
-                  | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })));
+                  | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })
+                  | Error (`Door (Team.Door.Above_inviter { role; inviter })) ->
+                      Error (Protocol.Invite_role_above { role = Team.Role.to_protocol role; inviter = Team.Role.to_protocol inviter })
+                  | Error (`Door (Team.Door.Unenforced_scope scope)) -> Error (Protocol.Invite_scope_unenforced { scope = Team.Invite.Scope.to_protocol scope })));
           revoke =
             (fun invite ->
               Result.bind
@@ -397,7 +407,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                   Result.map_error
                     (function
                       | `Door (Team.Door.Unwritable { path; report }) -> Protocol.Roster_unwritten { path; report }
-                      | `Door (Team.Door.Unknown_invite _ | Team.Door.Departed _ | Team.Door.Not_permitted _) -> Protocol.Invite_unknown { invite })
+                      | `Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _ | Unenforced_scope _) -> Protocol.Invite_unknown { invite })
                     (Team.Door.revoke commands.team.door permit invite)));
         }
       in
@@ -502,7 +512,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
             | _ -> Lwt.bind (serve_file output request) (fun () -> Lwt_io.flush output))
           pairing ()
       in
-      let stream principal input output (upgrade : Upgrade.t) =
+      let stream ~local principal input output (upgrade : Upgrade.t) =
         let send text =
           Telemetry.Metric.add Ws_frames 1 [ ("teaide.direction", `String "out") ];
           Telemetry.Metric.add Ws_bytes (String.length text) [ ("teaide.direction", `String "out") ];
@@ -541,6 +551,43 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
               { person = owner; device = id; form }
         in
         let relaying = ref None in
+        let paired pairing replaces =
+          match principal with
+          | Launch ->
+              let reached, base = reach () in
+              let minted = Devices.Pairing.offer pairing ~base ~replaces in
+              Ok (Protocol.Pairing_minted { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
+          | Member _ | Phone _ -> Error Protocol.Owner_only
+        in
+        let unpaired pairing device =
+          let revoked by = Result.map ignore (Result.map_error (fun (`Registry _) -> Protocol.Device_unknown { device }) (Devices.Pairing.revoke pairing ~by device)) in
+          match principal with
+          | Launch -> revoked By_owner
+          | Phone own when own.id = device -> revoked By_device
+          | Member _ | Phone _ -> Error Protocol.Owner_only
+        in
+        let runs command =
+          let unrouted () =
+            Error (Protocol.Wrong_channel { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
+          in
+          Lwt.return
+            (Result.bind (may member command) (fun _ ->
+                 match (command, principal, pairing) with
+                 | Protocol.Person_invite { name; role; hours; scope }, (Launch | Member _), _ ->
+                     Result.bind
+                       (Result.map_error
+                          (function
+                            | `Name Collab.Person.Name.Empty -> Protocol.Name_empty
+                            | `Name Collab.Person.Name.Too_long -> Protocol.Name_too_long { name }
+                            | `Name Collab.Person.Name.Not_text -> Protocol.Name_not_text { name })
+                          (Collab.Person.Name.of_string name))
+                       (fun name -> Result.map (fun minted -> [ minted ]) ((door principal local).invite ~name ~role ~hours ~scope))
+                 | Protocol.Invite_revoke { invite }, (Launch | Member _), _ -> Result.map (fun () -> []) ((door principal local).revoke invite)
+                 | (Protocol.Person_invite _ | Invite_revoke _), Phone _, _ -> Error Protocol.Owner_only
+                 | Protocol.Device_pair { replaces }, _, Some pairing -> Result.map (fun minted -> [ minted ]) (paired pairing replaces)
+                 | Protocol.Device_revoke { device }, _, Some pairing -> Result.map (fun () -> []) (unpaired pairing device)
+                 | _ -> unrouted ()))
+        in
         let rec personal command =
           match (command, pairing, notifier) with
           | Protocol.Chat_relay { project; command = inner }, _, _ ->
@@ -549,23 +596,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                 | (Launch | Phone _), Some relayed -> Relay.send (relay ()) ~project relayed
                 | (Launch | Phone _), None -> problem (Relay_refused { project; report = "Only a chat's own commands go to the core of its project." })
                 | Member _, _ -> problem Owner_only)
-          | Protocol.Device_pair { replaces }, Some pairing, _ ->
-              Some
-                (match principal with
-                | Launch ->
-                    let reached, base = reach () in
-                    let minted = Devices.Pairing.offer pairing ~base ~replaces in
-                    say
-                      (Pairing_minted
-                         { pairing = minted.pairing; code = minted.code; link = minted.link; qr = minted.qr; lifetime = minted.lifetime; reach = reached })
-                | Member _ | Phone _ -> problem Owner_only)
-          | Protocol.Device_revoke { device }, Some pairing, _ ->
-              Some
-                (match principal with
-                | Launch -> Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_owner device)
-                | Phone own when own.id = device ->
-                    Result.fold ~ok:(fun _ -> Lwt.return_unit) ~error:(fun (`Registry _) -> problem (Device_unknown { device })) (Devices.Pairing.revoke pairing ~by:By_device device)
-                | Member _ | Phone _ -> problem Owner_only)
+          | Protocol.Device_pair { replaces }, Some pairing, _ -> Some (Result.fold ~ok:say ~error:problem (paired pairing replaces))
+          | Protocol.Device_revoke { device }, Some pairing, _ -> Some (Result.fold ~ok:Lwt.return ~error:problem (unpaired pairing device))
           | Protocol.Push_subscribe { subscription }, _, Some notifier ->
               Some
                 (match principal with
@@ -622,8 +654,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
           | Protocol.Run_answer { answer; _ }, _, _ ->
               Some
                 (match (principal, answer, commands.standing ()) with
-                | Launch, Run_allowed, Untrusted _ -> Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> commands.handle ~by:speaker ~reply:say command) ~error:problem)
-                | Launch, (Run_allowed | Run_not_now), _ -> commands.handle ~by:speaker ~reply:say command
+                | Launch, Run_allowed, Untrusted _ -> Lwt.bind (commands.trusted ()) (Result.fold ~ok:(fun () -> commands.handle ~by:speaker ~runs ~reply:say command) ~error:problem)
+                | Launch, (Run_allowed | Run_not_now), _ -> commands.handle ~by:speaker ~runs ~reply:say command
                 | (Phone _ | Member _), _, _ -> problem Owner_only)
           | Protocol.Layout_attach { device; form }, _, _ ->
               let viewer = viewing ~device ~form in
@@ -677,7 +709,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                 | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Tool_call ({ integration = "agents"; arguments = `Assoc fields; _ } as call), _, _ ->
               Some
-                (commands.handle ~by:speaker ~reply:say
+                (commands.handle ~by:speaker ~runs ~reply:say
                    (Tool_call
                       {
                         call with
@@ -688,7 +720,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                       }))
           | (Protocol.Input_submit _ | Chat_say _ | Chat_start _ | Chat_new _), _, _ ->
               Some
-                (commands.handle ~by:speaker command ~reply:(fun reply ->
+                (commands.handle ~by:speaker ~runs command ~reply:(fun reply ->
                      (match reply with
                      | Protocol.Info { info = Goal_started { goal } } | Chat_opened { session = Goal_session { goal } } ->
                          Team.Door.asked commands.team.door member goal
@@ -698,7 +730,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
         and dispatched command =
           match may member command with
           | Error refused -> problem refused
-          | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~reply:say command)
+          | Ok _ -> ( match personal command with Some handled -> handled | None -> commands.handle ~by:speaker ~runs ~reply:say command)
         and relay () =
           match !relaying with
           | Some relay -> relay
@@ -872,7 +904,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?lan ?notifier ?shots ?atta
                           match (side, permit (who upgrade.principal) Team.Right.Steer) with
                           | Loopback, Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
                           | Network, (Ok _ | Error _) | Loopback, Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
-                      | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream upgrade.principal input output upgrade)
+                      | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream ~local upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
                           match (request.path, callback, side) with

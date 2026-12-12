@@ -13,6 +13,17 @@ module Code : sig
   val make : id:string -> secret:string -> (t, [> `Code of error ]) result
 end
 
+(** What an invite opens: the whole project, or one chat of it by its key (such as [goal:g1]). *)
+module Scope : sig
+  type t = Project | Chat of string
+  type error = Malformed of string
+
+  val of_string : string -> (t, [> `Scope of error ]) result
+  val to_string : t -> string
+  val of_protocol : Protocol.invite_scope -> t
+  val to_protocol : t -> Protocol.invite_scope
+end
+
 type state = Live | Revoked of { by : Handle.t; at : float }
 
 type t = private {
@@ -20,6 +31,7 @@ type t = private {
   handle : Handle.t;  (** Who it admits. *)
   name : string;
   role : Role.t;
+  scope : Scope.t;
   expires : float;  (** Seconds since the epoch. *)
   by : Handle.t;  (** Who minted it. *)
   state : state;
@@ -33,7 +45,8 @@ type book
 
 val empty : book
 
-val mint : book -> now:float -> lifetime:float -> by:Handle.t -> handle:Handle.t -> name:string -> role:Role.t -> entropy:string -> book * t * Code.t
+val mint :
+  book -> now:float -> lifetime:float -> by:Handle.t -> handle:Handle.t -> name:string -> role:Role.t -> scope:Scope.t -> entropy:string -> book * t * Code.t
 
 val revoke : book -> now:float -> by:Handle.t -> string -> (book * t, [> `Invite of refusal ]) result
 

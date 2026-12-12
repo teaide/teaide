@@ -1,0 +1,25 @@
+; The API parity ratchet (docs/dev.md): protocol messages the shell's built-in apps use that no widget can reach through
+; core/widgets/lib, listed in baseline; @runtest fails when one is added or the baseline is stale
+(library
+ (name apiparity)
+ (modules apiparity)
+ (libraries protocol_schema))
+
+(executable
+ (name main)
+ (modules main)
+ (libraries apiparity protocol_schema))
+
+(test
+ (name test_apiparity)
+ (modules test_apiparity)
+ (libraries apiparity protocol_schema pbt qcheck-core))
+
+(rule
+ (alias runtest)
+ (deps
+  (source_tree ../src)
+  (glob_files ../../core/widgets/lib/*.elm)
+  baseline)
+ (action
+  (run %{exe:main.exe} check ../src ../../core/widgets/lib baseline)))

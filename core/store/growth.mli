@@ -14,6 +14,8 @@ type right =
   | Reach_anywhere
   | Browser
   | Server_files
+  | People of Apps.App.people  (** Seeing who is here, or also inviting them. *)
+  | Devices of Apps.App.devices  (** Seeing the paired devices, or also pairing them. *)
 
 type t = Kept_or_narrowed | Grown of right * right list
 
