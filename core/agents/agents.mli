@@ -11,6 +11,9 @@ type arranging = { layouts : Layout.Store.t; person : Protocol.person_id; first 
 
 val widest : project:string -> Integration.Hub.t -> Servers.Mounts.t -> Os.t
 
+(** teagent's prompt [system] with the signatures of the [unlisted] modules of [os] left out; they still compile. *)
+val listed : unlisted:string list -> Os.t -> string -> string
+
 val create :
   Log.t ->
   session:Protocol.session_id ->

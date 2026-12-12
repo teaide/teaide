@@ -57,6 +57,14 @@ type bound = {
   run : unit -> (Value.t, Value.t) result Lwt.t;
 }
 
+(** An integration the person has not connected for this project: its name, title, category and call module. *)
+type unconnected = { name : string; title : string; category : string; module_name : string; standing : standing }
+
+(** What a program gets from an unconnected integration. *)
+and standing =
+  | Demo_double  (** Its calls compile and answer made-up data. *)
+  | No_calls  (** Off, failed, or waiting for a login or secrets. *)
+
 (** A tool the core answers itself: what it offers, and how it answers arguments with a result or a coded error. *)
 type served = { tool : Client.tool; serve : Yojson.Safe.t -> (Yojson.Safe.t, Yojson.Safe.t) result Lwt.t }
 
@@ -81,6 +89,9 @@ val tool : t -> integration:string -> tool:string -> (reach, [> `Hub of missing 
 val changing : t -> string -> reach list
 val answer : t -> name:string -> Value.t -> (Value.t, Value.t) result Lwt.t option
 val apis : t -> Api.t list
+
+(** The integrations of others that are not connected for real: neither live nor brought by an app. *)
+val unconnected : t -> unconnected list
 
 (** The tools of every connected integration but the [skipped] ones, as each transport offers them to a model. *)
 val surface : t -> skipped:string list -> Surface.t

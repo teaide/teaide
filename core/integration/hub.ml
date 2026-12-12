@@ -87,6 +87,9 @@ type missing = No_integration of string | Not_connected of string | No_tool of {
 (** A tool as a widget reaches it: its integration's title, the module and function it is called through, and what MCP says of it. *)
 type reach = { title : string; module_name : string; call : string; tool : Client.tool }
 
+type unconnected = { name : string; title : string; category : string; module_name : string; standing : standing }
+and standing = Demo_double | No_calls
+
 type t = {
   project : string;
   path : string list;
@@ -974,13 +977,26 @@ let surface t ~skipped =
          | true, _ | false, (Ready { service = Rest _; _ } | Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _) -> None)
        t.entries)
 
+let own =
+  [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
+
+let unconnected t =
+  List.filter_map
+    (fun entry ->
+      let named standing =
+        Some { name = entry.config.name; title = entry.config.title; category = entry.config.category; module_name = module_name entry.config.name; standing }
+      in
+      match (List.mem entry.config.name own, entry.origin, entry.config.use, entry.link) with
+      | true, _, _, _ | false, Brought _, _, _ | false, Configured, _, Ready { service = Core _; _ } -> None
+      | false, Configured, Demo _, Ready { service = Mcp _ | Rest _; _ } -> named Demo_double
+      | false, Configured, (Live _ | Off), Ready { service = Mcp _ | Rest _; _ } -> None
+      | false, Configured, _, (Off | Starting | Needs_secrets _ | Needs_auth _ | Authorizing _ | Failed _ | Restarting _) -> named No_calls)
+    t.entries
+
 let untrusted t =
   List.concat_map
     (fun entry ->
-      match
-        List.mem entry.config.name
-          [ "workspace"; "files"; "git"; "lsp"; "terminal"; "tests"; "ocaml"; "http"; "debug"; "telemetry"; "agents"; "code"; "design"; "layout"; "os"; "node"; "onboarding"; "capabilities" ]
-      with
+      match List.mem entry.config.name own with
       | true -> []
       | false -> [ String.lowercase_ascii (module_name entry.config.name); "api." ^ module_name entry.config.name ])
     t.entries
