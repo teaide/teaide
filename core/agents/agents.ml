@@ -247,10 +247,45 @@ let guarded t budget (inner : Handler.Overlay.t Handler.t) =
             budget := left;
             match verdict with
             | Budget.Run ->
+                let noted performed =
+                  match (tool, performed) with
+                  | Call { name = "catalog.search"; argument = V_string asked }, Handler.Performed (Ok (Value.V_string found), after) ->
+                      let words text =
+                        List.filter
+                          (fun word -> String.length word > 2)
+                          (String.split_on_char ' ' (String.lowercase_ascii (String.map (function ('a' .. 'z' | 'A' .. 'Z' | '0' .. '9') as kept -> kept | _ -> ' ') text)))
+                      in
+                      let matching =
+                        List.filter
+                          (fun (unconnected : Integration.Hub.unconnected) ->
+                            let known = words (String.concat " " [ unconnected.name; unconnected.title; unconnected.category ]) in
+                            List.exists (fun word -> List.exists (fun token -> String.starts_with ~prefix:word token || String.starts_with ~prefix:token word) known) (words asked))
+                          (Integration.Hub.unconnected t.hub)
+                      in
+                      Handler.Performed
+                        ( Ok
+                            (Value.V_string
+                               (match matching with
+                               | [] -> found
+                               | _ :: _ ->
+                                   found ^ "\n\nNot connected for this project: "
+                                   ^ String.concat "; "
+                                       (List.map
+                                          (fun (unconnected : Integration.Hub.unconnected) ->
+                                            unconnected.title ^ " ("
+                                            ^ (match unconnected.standing with
+                                              | Demo_double -> "module " ^ unconnected.module_name ^ ", a demo double whose calls answer made-up data"
+                                              | No_calls -> "no calls")
+                                            ^ ")")
+                                          matching)
+                                   ^ ". The person connects one in TeaIDE's Integrations; say which one the task needs.")),
+                          after )
+                  | _, performed -> performed
+                in
                 Lwt.map
                   (fun performed ->
                     (match performed with Handler.Performed (result, _) -> budget := Budget.answered !budget call result | Blocked | Exhausted -> ());
-                    performed)
+                    noted performed)
                   (inner.perform tool sources state)
             | Repeated _ -> refused "You already called this; its result was above. Use it, or tell the person what is missing."
             | Searches_spent ->
@@ -811,6 +846,30 @@ let usable t (settings : Sessions.Settings.t) =
     (fun api -> not (List.mem (Api.name api) (List.map Integration.Hub.module_name settings.skipped)))
     (Integration.Hub.apis t.hub)
 
+let standing_rules =
+  "Shells run in a copy of the project's checkout: files changed in the project come back, and anything else a shell \
+   changes (git worktrees, branches, `.git`, other folders) is thrown away, so never report it as done; for those use \
+   TeaIDE's Node tools. When no tool does what is needed, stop looking and say so to the person in one sentence. \
+   Modules a turn seldom needs and integrations the person has not connected are left out of the list; \
+   `Catalog.search \"words\"` finds their calls and says how to connect an integration. \
+   Never narrate which calls you are about to use."
+
+let doubles hub =
+  List.filter_map
+    (fun (unconnected : Integration.Hub.unconnected) -> match unconnected.standing with Demo_double -> Some unconnected | No_calls -> None)
+    (Integration.Hub.unconnected hub)
+
+let unlisted hub =
+  [ "Ocaml"; "HttpTools"; "Design"; "Web"; "Machines"; "Machine"; "Layout"; "Apps"; "Store"; "Queue" ]
+  @ List.map (fun (double : Integration.Hub.unconnected) -> double.module_name) (doubles hub)
+
+let listed ~unlisted os system =
+  let table = Os.table os in
+  Str.substitute_first
+    (Str.regexp_string (Lang.Calls.source table))
+    (fun _ -> Lang.Calls.source (Lang.Calls.unplugged (List.map (fun api -> Device.Api api) (List.filter (fun api -> List.mem (Api.name api) unlisted) (Os.view os).apis)) table))
+    system
+
 let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~cue ~calls task =
   let (Protocol.Goal_id goal_key) = run.goal and (Protocol.Agent_id agent_key) = agent in
   Telemetry.Span.lwt Nested "agents.session"
@@ -839,7 +898,8 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   in
   let briefing () =
     let applied, briefing =
-      briefed t ~context:run.context ~task ~touching:(Assist.Context.paths run.context @ mentioned t task @ List.rev !seen) ~caps:run.settings.tuning.caps
+      let asked = match cue with Model.Planning { goal } -> goal | Doing _ | Widget _ | Arranging _ | Resolving _ | Asking _ | Critiquing _ -> task in
+      briefed t ~context:run.context ~task:asked ~touching:(Assist.Context.paths run.context @ mentioned t asked @ List.rev !seen) ~caps:run.settings.tuning.caps
     in
     let given = List.map Assist.Rules.to_protocol applied in
     (match given = !ruled with
@@ -1375,7 +1435,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                   (briefing ()) waiting (match waiting with 1 -> "" | _ -> "s") (match waiting with 1 -> "it waits" | _ -> "they wait")
           in
           Lwt.bind
-            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ~stable:(String.concat "\n\n" (Option.to_list map @ [ system ])) ~system:steered history))
+            (Lwt.bind (Lazy.force stable) (fun map -> Servers.Meter.turn meter ~cue ~stable:(String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) (Job.os own) system ])) ~system:steered history))
             (fun replied ->
               noticed t agent Heard;
               match replied with
@@ -2582,7 +2642,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                              ([
                                 "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief;
                                 told;
-                                "Never narrate which calls you are about to use; say what you found and what you changed. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask.";
+                                standing_rules;
                               ]
                              @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
                       in
@@ -2633,13 +2693,11 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                                     ~told:
                                       "Other agents may do other tasks of this goal, each in its own copy of the project; \
                                        your brief says all you share with them. Change only what your task needs. When a \
-                                       choice is the person's to make, ask them with Person.ask. Integrations are modules \
-                                       such as Sentry or Slack; a call that changes something outside waits for the \
-                                       person's yes. The project's own check (its build or test command, such as `dune \
-                                       runtest`) is the test of your change: its exit code says whether it passed. Once it \
-                                       exits 0 after your edits, finish with what you changed; do not check its output \
-                                       again by other means, and do not make the edits a second time. Write nothing outside \
-                                       your copy of the project.")
+                                       choice is the person's to make, ask them with Person.ask. A call that changes \
+                                       something outside the project waits for the person's yes. The project's own check \
+                                       (its build or test command, such as `dune runtest`) is the test of your change: once \
+                                       it exits 0 after your edits, finish with what you found and what you changed, \
+                                       without checking again or making the edits a second time.")
                             begun)
                         parts
                     in
@@ -2669,7 +2727,8 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            @ [
                                "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
                                "Before the plan, give one brief public update about the request in the person's terms. Keep the technical plan in its JSON block.";
-                               "You plan; the agents that do the tasks run commands, git and builds in their own copies of the project. Never say that a shell or a tool is unavailable, and never narrate which calls you are about to use or how you route the request. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask.";
+                               "You plan; the agents that do the tasks run commands and builds, so never say that a shell is unavailable or how you route the request.";
+                               standing_rules;
                                "A request for a fresh worktree or branch to work in: call Node.chatWorktree (base such as origin/master when they ask for a fresh one), which makes it and moves the chat there, then reply with no_work, one sentence of where the chat is now.";
                                "An explicit request to open a project or a repository is navigation, an IDE operation, not a change: find it yourself with the Node tools, open it with Node.openProject, or clone it with Node.cloneProject when it is only on a remote. When you find several, ask the person which with Person.ask; when you find none, ask where it is with Node.askPerson, which takes their written reply, and look again with what they say. Then reply with no_work, one sentence of what you opened. A request to open an existing worktree is navigation too: return the repository name or a path supplied by the person. Do not infer navigation from a question about a repository.";
                              ]
@@ -3536,7 +3595,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                          (Option.bind session (Model.turn_selection ~project:t.project))
                      in
                      progressed "Waiting for the model";
-                     let system = String.concat "\n\n" (Option.to_list map @ [ system ]) in
+                     let system = String.concat "\n\n" (Option.to_list map @ [ listed ~unlisted:(unlisted t.hub) os system ]) in
                      Servers.Meter.turn meter ?model ~cue:(Asking { question = text }) ~stable:system ~system:briefing (attaching history)))
                 (function
                 | Ok reply -> Lwt.return_ok reply
@@ -3608,9 +3667,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
              Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it. \
              A message that needs anything changed, a command run or a repository cloned here: call \
-             Node.startWork and let the work do it; this turn changes nothing itself. Never narrate which calls you are about to \
-             use. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask. If the answer needs what this turn \
-             cannot reach, such as the web, ask the person for it with Capabilities.request."
+             Node.startWork and let the work do it; this turn changes nothing itself. If the answer needs what this turn cannot reach, such \
+             as the web, ask the person for it with Capabilities.request. " ^ standing_rules
         in
         let reading () =
           let* () = Integration.Hub.connected t.hub in
@@ -3676,7 +3734,9 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                             prerr_endline ("teaide: this turn has no TeaIDE tools, its MCP server did not start: " ^ report);
                             None)
                       (Integration.Mcp_host.opened
-                         (Integration.Hub.surface t.hub ~skipped:settings.skipped)
+                         (Integration.Hub.surface t.hub
+                            ~skipped:
+(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)))
                          (fun (entry : Integration.Surface.entry) arguments ->
                            Lwt.map
                              (function

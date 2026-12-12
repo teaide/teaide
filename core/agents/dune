@@ -52,4 +52,6 @@
   teagent.llm
   teagent.value
   teagent.kernel
-  teagent.scheme))
+  teagent.scheme
+  teagent.lang
+  str))

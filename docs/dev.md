@@ -64,7 +64,7 @@ teaide evidence verify FILE [--project P]   # docs/evidence.md; both read the jo
 
 `teaide remote` uses the person's own `ssh` (keys, agent, `~/.ssh/config` with ProxyJump, `known_hosts`; never a password). It copies this build to `<remote home>/versions/<build>` when the remote has the same OS and processor (checked with `sha256sum`/`shasum` against the manifest), starts or reuses the daemon there, and gives each remote project a loopback port here. For another platform, build TeaIDE there and run `teaide bundle FILE.tar`, then put the file at `~/.teaide/bundles/<os>-<arch>.tar` on this machine. Remote test: `cd test/e2e && node remote.mjs` (a user-mode `/usr/sbin/sshd` on a loopback port when it can run, else the stdio fixture `fixtures/fake-ssh.mjs`; it prints which).
 
-The evaluation set (agent quality by numbers, on replay at no cost): `node test/eval/run.mjs`; see `docs/eval.md`.
+The evaluation set (agent quality by numbers, on replay at no cost): `node test/eval/run.mjs`; see `docs/eval.md`. The words an agent's prompt spends, by section, for a planner and a part on a fixture with the catalog's default integrations (a stand-in model, no tokens): `node test/eval/prompt-words.mjs [build] [scratch]`.
 
 End-to-end test (live events, reload, core restart):
 
