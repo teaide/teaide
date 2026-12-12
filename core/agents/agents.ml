@@ -85,9 +85,16 @@ type moving = { thread : Protocol.conversation_id; into : Projects.Lookup.destin
 
 type moved_chat = Moved_into of string | Already_in of string
 type working = { thread : Protocol.conversation_id; kind : Projects.Lookup.work; asked : Projects.Places.message }
+type branching = { thread : Protocol.conversation_id; worktree : Projects.Lookup.worktree }
 
-(** Whether a model's move of its chat, and work it starts, reach the chats yet. *)
-type chats = Unwired | Wired of { move : moving -> (moved_chat, string) result Lwt.t; work : working -> (unit, string) result Lwt.t }
+(** Whether a model's move of its chat, work it starts, and a worktree it makes for its chat reach the chats yet. *)
+type chats =
+  | Unwired
+  | Wired of {
+      move : moving -> (moved_chat, string) result Lwt.t;
+      work : working -> (unit, string) result Lwt.t;
+      branch : branching -> (Projects.Ownership.made, string) result Lwt.t;
+    }
 
 (** A goal's ask to run its agents' commands: open, with the commands it names and the answer to come, or put off. *)
 type held = Open_ask of { ask : Protocol.decision_id; commands : string list ref; answer : Protocol.run_reply Lwt.t } | Held_off
@@ -196,7 +203,72 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
   t
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
-let wire t ~move ~work = t.chats <- Wired { move; work }
+let wire t ~move ~work ~branch = t.chats <- Wired { move; work; branch }
+
+let branched t ~acted ~next branching =
+  match t.chats with
+  | Unwired -> Lwt.return_error "this core cannot make worktrees for chats"
+  | Wired { branch; _ } ->
+      Lwt.map
+        (Result.map (fun (made : Projects.Ownership.made) ->
+             acted (Protocol.Action_worktree_made { branch = made.branch; base = made.base; path = made.path });
+             "This chat is now in the new worktree " ^ made.path ^ ", on the branch " ^ made.branch ^ " made from " ^ made.base ^ ". " ^ next))
+        (branch branching)
+
+let guarded t budget (inner : Handler.Overlay.t Handler.t) =
+  {
+    Handler.perform =
+      (fun tool sources state ->
+        let reads = Budget.Reads (Yojson.Safe.to_string (Value.tool_to_json tool)) in
+        let counted =
+          match (tool : Value.tool) with
+          | Call { name = "catalog.search"; _ } -> Some (Budget.Search (Yojson.Safe.to_string (Value.tool_to_json tool)))
+          | Call { name; argument } ->
+              Some
+                (Option.fold ~none:Budget.Changes
+                   ~some:(fun (bound : Integration.Hub.bound) -> match bound.access with Reads -> reads | Changes -> Budget.Changes)
+                   (Integration.Hub.bound t.hub ~name argument))
+          | Read _ | Grep _ -> Some reads
+          | Shell _ | Write _ | Edit _ -> Some Budget.Changes
+          | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> None
+        in
+        let refused words = Lwt.return (Handler.Performed (Error (Value.V_string words), state)) in
+        Option.fold ~none:(inner.perform tool sources state)
+          ~some:(fun call ->
+            let left, verdict = Budget.asked !budget call in
+            budget := left;
+            match verdict with
+            | Budget.Run ->
+                Lwt.map
+                  (fun performed ->
+                    (match performed with Handler.Performed (result, _) -> budget := Budget.answered !budget call result | Blocked | Exhausted -> ());
+                    performed)
+                  (inner.perform tool sources state)
+            | Repeated _ -> refused "You already called this; its result was above. Use it, or tell the person what is missing."
+            | Searches_spent ->
+                refused "No more searching. Use the tools you found, or tell the person in one sentence what you cannot do here and ask how to go on."
+            | Spent -> refused "This turn's calls are spent: call nothing more. Say in one or two sentences what you did and what stopped you.")
+          counted);
+  }
+
+let closing budget ~asked ~otherwise ask ~system history =
+  match Budget.standing !budget with
+  | Going -> ask ~system history
+  | Ended ->
+      let rec unprogrammed text =
+        let opening = "```elm" in
+        let at = List.find_opt (fun at -> String.sub text at (String.length opening) = opening) (List.init (max 0 (String.length text - String.length opening + 1)) Fun.id) in
+        Option.fold ~none:text
+          ~some:(fun at ->
+            let rest = String.sub text (at + String.length opening) (String.length text - at - String.length opening) in
+            let closed = List.find_opt (fun close -> String.sub rest close 3 = "```") (List.init (max 0 (String.length rest - 2)) Fun.id) in
+            String.sub text 0 at ^ unprogrammed (Option.fold ~none:"" ~some:(fun close -> String.sub rest (close + 3) (String.length rest - close - 3)) closed))
+          at
+      in
+      Lwt.map
+        (Result.map (fun (reply : Llm.reply) ->
+             match String.trim (unprogrammed reply.text) with "" -> { reply with text = otherwise } | text -> { reply with text }))
+        (ask ~system (history @ [ { Llm.role = User; parts = [ Text asked ] } ]))
 
 let moved t moving =
   match t.chats with
@@ -649,7 +721,7 @@ let answering hub ~apis ~standing ~asked (question : Device.question) =
             Option.map
               (fun (bound : Integration.Hub.bound) ->
                 match (bound.answered_by, bound.integration, bound.tool) with
-                | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "ask_person")
+                | `Core, "node", ("find_project" | "folders" | "projects" | "open_project" | "move_chat" | "start_work" | "chat_worktree" | "ask_person")
                 | `Core, ("capabilities" | "ui" | "os" | "layout" | "code"), _ ->
                     `Stays_on_this_computer
                 | (`Core | `Server), _, _ -> `May_leave)
@@ -894,6 +966,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Agrees -> call ()
               | Declines -> Lwt.return_error (Device.refused ~name "the person did not allow this call")
             in
+            append t (Agent_acted { agent; action = Acted.called name result });
             Handler.Performed (result, state)
           in
           match tool with
@@ -1069,7 +1142,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
               | Some ({ integration = "node"; tool; arguments; run = call; _ } as bound) -> (
                   match Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool arguments with
                   | Error (Not_a_lookup _) -> integrated bound name
-                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_work _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                  | Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_work _ | Not_a_branch _) -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
                   | Ok lookup -> (
                       let answer = function
                         | Ok (Value.V_string text) -> (match Yojson.Safe.from_string text with json -> Some json | exception Yojson.Json_error _ -> None)
@@ -1135,6 +1208,19 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                       | Open place -> Lwt.map (performed (fun _ -> opened (Projects.Scope.path place))) (call ())
                       | Ask question -> Lwt.map (fun answer -> Handler.Performed (Ok (Value.V_string answer), state)) (asked question [])
                       | Work _ -> Lwt.return (Handler.Performed (Ok (Value.V_string "This is the work already: go on with it."), state))
+                      | Worktree worktree ->
+                          Option.fold
+                            ~none:(Lwt.return (Handler.Performed (Error (Value.V_string "this request is no chat's, so there is no chat to put in a worktree"), state)))
+                            ~some:(fun thread ->
+                              Lwt.map
+                                (fun result -> Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state))
+                                (branched t ~acted
+                                   ~next:
+                                     "The chat's next turns run there; this work stays in its own checkout. Stop here: finish with one sentence saying where the chat is now (a plan: no_work with that sentence)."
+                                   { thread; worktree }))
+                            (List.find_map
+                               (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
+                               (List.map Assist.Context.to_protocol run.context))
                       | Move into ->
                           let items = List.map Assist.Context.to_protocol run.context in
                           Option.fold
@@ -1231,8 +1317,20 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
   in
   let world own =
     let meter = run.meter agent own model and workspace = Os.workspace (Job.os own) in
+    let budget = ref Budget.start in
     {
       Driver.ask =
+        closing budget
+          ~asked:
+            (match cue with
+            | Model.Planning _ ->
+                "This turn's calls are spent. Reply with no program: one ```json block {\"target\": \"project\", \"no_work\": \"...\"} whose no_work says in one or two sentences what you did and what stopped you."
+            | Doing _ | Widget _ | Arranging _ | Resolving _ | Asking _ | Critiquing _ ->
+                "This turn's calls are spent. Reply with no program: say in one or two sentences what you did and what stopped you.")
+          ~otherwise:
+            (match cue with
+            | Model.Planning _ -> "```json\n{\"target\": \"project\", \"no_work\": \"I stopped: this request took more calls than one turn allows.\"}\n```"
+            | Doing _ | Widget _ | Arranging _ | Resolving _ | Asking _ | Critiquing _ -> "I stopped: this task took more calls than one turn allows.")
         (fun ~system history ->
           woken ();
           noticed t agent (Began Awaiting_model);
@@ -1299,7 +1397,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                    | Decision_answered { decision = answered; choice } when answered = decision -> Some choice
                    | _ -> None)
                  (Decision_asked { decision; agent; question; options = answers; elsewhere = None })))
-          (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained)));
+          (guarded t budget (bound own (Handler.channelled steer.channels (Handler.staged workspace Contained))));
       commit =
         (fun changes ->
           let open Lwt_result.Syntax in
@@ -2385,7 +2483,11 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                           ~cue:(Doing { goal = text; part = task.brief; round = number })
                           ~calls
                           (String.concat "\n\n"
-                             ([ "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief; told ]
+                             ([
+                                "Your task, part of the goal \"" ^ text ^ "\": " ^ task.title ^ "\n\n" ^ task.brief;
+                                told;
+                                "Never narrate which calls you are about to use; say what you found and what you changed. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask.";
+                              ]
                              @ List.map (fun note -> "The person returned your earlier diff with this note: " ^ note) notes))
                       in
                       match (outcome, !refused) with
@@ -2470,7 +2572,9 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
                            @ told
                            @ [
                                "Use the language of the person's request for anything they will read, including questions, answer choices, task titles and no-work reasons. When asking a question, offer two or three distinct, short answers that fit the question and the project, or leave the choices empty for a written reply.";
-                               "Before the plan, give one brief public update about what you are doing. Keep the technical plan in its JSON block.";
+                               "Before the plan, give one brief public update about the request in the person's terms. Keep the technical plan in its JSON block.";
+                               "You plan; the agents that do the tasks run commands, git and builds in their own copies of the project. Never say that a shell or a tool is unavailable, and never narrate which calls you are about to use or how you route the request. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask.";
+                               "A request for a fresh worktree or branch to work in: call Node.chatWorktree (base such as origin/master when they ask for a fresh one), which makes it and moves the chat there, then reply with no_work, one sentence of where the chat is now.";
                                "An explicit request to open a project or a repository is navigation, an IDE operation, not a change: find it yourself with the Node tools, open it with Node.openProject, or clone it with Node.cloneProject when it is only on a remote. When you find several, ask the person which with Person.ask; when you find none, ask where it is with Node.askPerson, which takes their written reply, and look again with what they say. Then reply with no_work, one sentence of what you opened. A request to open an existing worktree is navigation too: return the repository name or a path supplied by the person. Do not infer navigation from a question about a repository.";
                              ]
                            @ (match settings.tuning.guidance with
@@ -3226,7 +3330,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       match (thread, t.chats, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"start_work" arguments) with
                       | None, _, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so there is no chat to work in"), state))
                       | Some _, Unwired, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this core cannot start work from a chat"), state))
-                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _)) ->
+                      | Some _, Wired _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Worktree _)) ->
                           Lwt.return (Handler.Performed (Error (Value.V_string "give work as \"new\" or \"same\""), state))
                       | Some thread, Wired { work; _ }, Ok (Work kind) ->
                           Lwt.map
@@ -3243,7 +3347,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
                       match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"move_chat" arguments) with
                       | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to move"))
-                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _) | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _) ->
+                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _ | Not_a_branch _)
+                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Work _ | Worktree _) ->
                           Lwt.return (performed (Error "name a project TeaIDE lists, or its folder, as project"))
                       | Some thread, Ok (Move into) ->
                           Lwt.map performed
@@ -3254,6 +3359,23 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                  handed = { text; attachments = Assist.Context.attachments (List.map Assist.Context.to_protocol context) };
                                  taken = Some thread.turn;
                                }))
+                  | Some { integration = "node"; tool = "chat_worktree"; arguments; _ } -> (
+                      let performed result = Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state) in
+                      match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"chat_worktree" arguments) with
+                      | None, _ -> Lwt.return (performed (Error "this question is no chat's, so there is no chat to put in a worktree"))
+                      | Some _, Error (Not_a_branch name) -> Lwt.return (performed (Error ("git does not take " ^ name ^ " as a branch name")))
+                      | Some _, Error (Missing _ | Outside _ | Not_a_folder _ | Not_a_name _ | Not_a_lookup _ | Not_a_work _)
+                      | Some _, Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _) ->
+                          Lwt.return (performed (Error "give base and name as branches, or leave them out"))
+                      | Some thread, Ok (Worktree worktree) ->
+                          Lwt.map performed
+                            (branched t
+                               ~acted:(fun action -> append t (Question_acted { question; action }))
+                               ~next:
+                                 "Its next turns, and work started now, run there. If the person asked for more than the worktree, \
+                                  call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
+                                  saying where the chat is now."
+                               { thread = thread.conversation; worktree }))
                   | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
                       Lwt.return
                         (Handler.Performed
@@ -3267,7 +3389,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       | Some answered -> Lwt.map (fun result -> Handler.Performed (result, state)) answered
                       | None -> (
                           match bound with
-                          | { access = Reads; run = call; _ } -> Lwt.map (fun result -> Handler.Performed (result, state)) (call ())
+                          | { access = Reads; run = call; _ } ->
+                              Lwt.map
+                                (fun result ->
+                                  append t (Question_acted { question; action = Acted.called name result });
+                                  Handler.Performed (result, state))
+                                (call ())
                           | { access = Changes; integration; tool; _ } ->
                               Lwt.return
                                 (Handler.Performed
@@ -3284,10 +3411,13 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                     (inner.perform tool sources state));
         }
       in
-      let handler = reading (Handler.staged workspace Contained) in
+      let budget = ref Budget.start in
+      let handler = guarded t budget (reading (Handler.staged workspace Contained)) in
       let world =
         {
           Driver.ask =
+            closing budget ~asked:"This turn's calls are spent. Reply with no program: say in one or two sentences what you did and what stopped you."
+              ~otherwise:"I stopped: this question took more calls than one turn allows."
             (fun ~system history ->
               if not (Lazy.is_val stable) then progressed "Preparing project context";
               let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text @ List.rev !read) ~caps:settings.tuning.caps in
@@ -3367,9 +3497,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
              inside this chat's folder: to find one by name use Node.findProject (it looks through the projects TeaIDE knows and the \
              whole home folder) or Node.folders, never grep or Ui. To open a project, or for any message about a project other than \
              the one this chat is in: find it, then call Node.moveChat with its folder; that opens it and moves this chat there, \
-             and the request goes on there. A message that needs anything changed, a command run or a repository cloned here: call \
+             and the request goes on there. When the person asks for a fresh worktree or branch to work in, call \
+             Node.chatWorktree (base such as origin/master for a fresh one); it makes the worktree and moves this chat into it. \
+             A message that needs anything changed, a command run or a repository cloned here: call \
              Node.startWork and let the work do it; this turn changes nothing itself. Never narrate which calls you are about to \
-             use. If the answer needs what this turn \
+             use. If no tool does what is needed, do not keep looking: say in one sentence what is missing and ask. If the answer needs what this turn \
              cannot reach, such as the web, ask the person for it with Capabilities.request."
         in
         let reading () =

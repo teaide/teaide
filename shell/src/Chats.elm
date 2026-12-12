@@ -1677,6 +1677,26 @@ view event drawn =
                     , output = ""
                     }
 
+                Protocol.ActionWorktreeMade made ->
+                    { kind = Steps.MadeWorktree
+                    , target = made.branch
+                    , result = "from " ++ made.base
+                    , output = ""
+                    }
+
+                Protocol.ActionCalled called ->
+                    { kind = Steps.Used
+                    , target = called.call
+                    , result =
+                        case called.outcome of
+                            Protocol.CallAnswered ->
+                                "done"
+
+                            Protocol.CallFailed ->
+                                "failed"
+                    , output = called.output
+                    }
+
                 Protocol.ActionOpened opened ->
                     { kind = Steps.Opened
                     , target = projectNamed opened.folder

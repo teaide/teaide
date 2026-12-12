@@ -1,4 +1,4 @@
-(test
- (name test_agents)
+(tests
+ (names test_agents test_guard)
  (deps sqlgg-g71.jsonl)
- (libraries protocol trust log consent integration model worktree servers agents yojson lwt lwt.unix unix teagent.api teagent.value teagent.llm teagent.device teagent.os teagent.tools))
+ (libraries protocol trust log consent integration model worktree servers agents yojson lwt lwt.unix unix teagent.api teagent.value teagent.llm teagent.device teagent.os teagent.tools skills studio toolchain widgets machines))

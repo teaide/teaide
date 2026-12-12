@@ -6,6 +6,15 @@ type destination = Named of string | Folder of Scope.place
 (** Work a chat starts: new work, or more of the chat's last work. *)
 type work = New_work | Same_work
 
+(** The branch a new worktree starts from: the project's default branch, or one named; a remote's branch is fetched first. *)
+type base = Default_branch | From of Ownership.Branch.t
+
+(** A new worktree's branch: named after the chat, or as given. *)
+type branch_name = After_chat | Called of Ownership.Branch.t
+
+(** A new worktree a chat moves into. *)
+type worktree = { base : base; name : branch_name }
+
 type t =
   | Find of { name : string; under : Scope.place option }
       (** Projects whose folder, or whose git remote, is called [name] (a glob, any case): under [under], or where the scope starts. *)
@@ -16,6 +25,7 @@ type t =
   | Ask of string  (** A question only the person can answer, in their own words. *)
   | Move of destination  (** The chat of the call goes into this project, and its turn goes on there. *)
   | Work of work  (** The chat of the call starts work on its request, in a turn of its own. *)
+  | Worktree of worktree  (** The chat of the call moves into a new worktree of its project. *)
 
 (** Why a call is no lookup. *)
 type error =
@@ -25,6 +35,7 @@ type error =
   | Not_a_name of string  (** A project's name with a slash in it. *)
   | Not_a_lookup of string  (** A tool of the node integration that is none of these. *)
   | Not_a_work of string  (** A kind of work that is neither new nor the same. *)
+  | Not_a_branch of string  (** A base or a name git does not take as a branch. *)
 
 (** The call of [tool] with these arguments; [projects] is the folder clones go into. *)
 val read : Scope.t -> projects:string -> tool:string -> Yojson.Safe.t -> (t, error) result

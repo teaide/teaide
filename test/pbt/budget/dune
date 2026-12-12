@@ -1,0 +1,3 @@
+(test
+ (name pbt_budget)
+ (libraries pbt budget qcheck-core))

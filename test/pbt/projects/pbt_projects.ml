@@ -590,7 +590,7 @@ let confined =
                   match Projects.Lookup.read scope ~projects:(Filename.concat a "Work") ~tool (`Assoc [ ("name", `String "p"); (key, `String words) ]) with
                   | Ok (Find { under = Some place; _ } | Listing place | Open place | Move (Folder place)) -> [ place ]
                   | Ok (Clone { into; _ }) -> [ into ]
-                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _) | Error _ -> [])
+                  | Ok (Find { under = None; _ } | Run _ | Ask _ | Move (Named _) | Work _ | Worktree _) | Error _ -> [])
                 [ ("find_project", "under"); ("folders", "path"); ("open_project", "path"); ("clone_project", "url"); ("move_chat", "project") ]
           in
           List.for_all inside reached
@@ -603,7 +603,7 @@ let lookups =
   let given =
     oneof
       [
-        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list"; "new"; "same" ]);
+        map Option.some (oneof_list [ "sqlgg"; "sql*"; "Work/sqlgg"; "~"; "~/Work"; "~/missing"; "https://example.com/ygrek/sqlgg.git"; "gh repo list"; "new"; "same"; "origin/master"; "fix..cte" ]);
         blank;
       ]
   in
@@ -611,14 +611,14 @@ let lookups =
     ~count:(Pbt.count 500)
     ~print:(fun (tool, name, under, (path, url)) ->
       String.concat " | " (tool :: List.map (Option.fold ~none:"-" ~some:(Printf.sprintf "%S")) [ name; under; path; url ]))
-    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "start_work"; "open"; "projects" ]) given given (pair given given))
+    (tup4 (oneof_list [ "find_project"; "folders"; "command"; "ask_person"; "open_project"; "clone_project"; "move_chat"; "start_work"; "chat_worktree"; "open"; "projects" ]) given given (pair given given))
     (fun (tool, name, under, (path, url)) ->
       scratch "teaide-lookup-" (fun home ->
           Sys.mkdir (Filename.concat home "Work") 0o755;
           let scope = Projects.Scope.read ~home:(Some home) ~roots:None in
           let projects = Filename.concat home "Work" in
           let field key = Option.fold ~none:[] ~some:(fun value -> [ (key, `String value) ]) in
-          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "folder" path @ field "work" url) in
+          let arguments = `Assoc (field "name" name @ field "under" under @ field "path" path @ field "url" url @ field "line" name @ field "question" under @ field "project" path @ field "folder" path @ field "work" url @ field "base" under) in
           let foldered words = String.contains words '/' || String.starts_with ~prefix:"~" words in
           let present = function Some value when String.trim value <> "" -> Some (String.trim value) | Some _ | None -> None in
           let folder words =
@@ -654,6 +654,11 @@ let lookups =
           | "start_work", Ok (Work New_work) -> List.mem (present url) [ None; Some "new" ]
           | "start_work", Ok (Work Same_work) -> present url = Some "same"
           | "start_work", Error (Not_a_work work) -> present url = Some work && not (List.mem work [ "new"; "same" ])
+          | "chat_worktree", Ok (Worktree { base; name = named }) ->
+              present under = (match base with Default_branch -> None | From branch -> Some (Projects.Ownership.Branch.to_string branch))
+              && present name = (match named with After_chat -> None | Called branch -> Some (Projects.Ownership.Branch.to_string branch))
+          | "chat_worktree", Error (Not_a_branch words) ->
+              List.mem (Some words) [ present under; present name ] && Result.is_error (Projects.Ownership.Branch.of_string words)
           | _, (Ok _ | Error _) -> false))
 
 let scratch_clone =

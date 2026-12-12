@@ -1,5 +1,8 @@
 type destination = Named of string | Folder of Scope.place
 type work = New_work | Same_work
+type base = Default_branch | From of Ownership.Branch.t
+type branch_name = After_chat | Called of Ownership.Branch.t
+type worktree = { base : base; name : branch_name }
 
 type t =
   | Find of { name : string; under : Scope.place option }
@@ -10,8 +13,16 @@ type t =
   | Ask of string
   | Move of destination
   | Work of work
+  | Worktree of worktree
 
-type error = Missing of string | Outside of string | Not_a_folder of string | Not_a_name of string | Not_a_lookup of string | Not_a_work of string
+type error =
+  | Missing of string
+  | Outside of string
+  | Not_a_folder of string
+  | Not_a_name of string
+  | Not_a_lookup of string
+  | Not_a_work of string
+  | Not_a_branch of string
 
 let clone_folder ~projects url =
   let trimmed = List.fold_left (fun url suffix -> Option.value ~default:url (Filename.chop_suffix_opt ~suffix url)) (String.trim url) [ "/"; ".git"; "/" ] in
@@ -52,6 +63,15 @@ let read scope ~projects ~tool arguments =
       | None | Some "new" -> Ok (Work New_work)
       | Some "same" -> Ok (Work Same_work)
       | Some other -> Error (Not_a_work other))
+  | "chat_worktree" ->
+      let parsed key ~none ~some =
+        Option.fold ~none:(Ok none)
+          ~some:(fun words -> Result.map some (Result.map_error (fun (`Branch name) -> Not_a_branch name) (Ownership.Branch.of_string words)))
+          (text key)
+      in
+      Result.bind
+        (parsed "base" ~none:Default_branch ~some:(fun branch -> From branch))
+        (fun base -> Result.map (fun name -> Worktree { base; name }) (parsed "name" ~none:After_chat ~some:(fun branch -> Called branch)))
   | "open_project" -> Result.bind (needed "path") (fun path -> Result.map (fun place -> Open place) (folder path))
   | "open" ->
       Option.fold (text "host")
