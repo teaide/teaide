@@ -1245,7 +1245,10 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                             ~none:(Lwt.return (Handler.Performed (Error (Value.V_string "this request is no chat's, so TeaIDE cannot tell whose worktree to remove"), state)))
                             ~some:(fun thread ->
                               Lwt.map
-                                (fun result -> Handler.Performed (Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result), state))
+                                (fun result ->
+                                  let result = Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result) in
+                                  acted (Acted.called "Node.removeWorktree" result);
+                                  Handler.Performed (result, state))
                                 (unbranched t { thread; path }))
                             (List.find_map
                                (fun (item : Protocol.context_item) -> match item.source with Of_conversation { conversation } -> Some conversation | _ -> None)
@@ -3469,6 +3472,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                                   call Node.startWork now to go on with it there; otherwise end this turn with one short sentence \
                                   saying where the chat is now."
                                { thread = thread.conversation; worktree }))
+                  | Some { integration = "node"; tool = "remove_worktree"; arguments; _ } -> (
+                      match (thread, Projects.Lookup.read (Projects.Scope.of_environment ()) ~projects:(Projects.Lookup.projects ()) ~tool:"remove_worktree" arguments) with
+                      | None, _ -> Lwt.return (Handler.Performed (Error (Value.V_string "this question is no chat's, so TeaIDE cannot tell whose worktree to remove"), state))
+                      | Some _, (Error _ | Ok (Find _ | Listing _ | Run _ | Open _ | Clone _ | Ask _ | Move _ | Work _ | Worktree _)) ->
+                          Lwt.return (Handler.Performed (Error (Value.V_string "give path: the worktree's folder, as git worktree list shows it"), state))
+                      | Some thread, Ok (Unworktree path) ->
+                          Lwt.map
+                            (fun result ->
+                              let result = Result.map_error (fun why -> Value.V_string why) (Result.map (fun said -> Value.V_string said) result) in
+                              append t (Question_acted { question; action = Acted.called "Node.removeWorktree" result });
+                              Handler.Performed (result, state))
+                            (unbranched t { thread = thread.conversation; path }))
                   | Some { integration = "design"; arguments; tool; _ } when Yojson.Safe.Util.member "url" arguments <> `Null ->
                       Lwt.return
                         (Handler.Performed
