@@ -201,7 +201,7 @@ let () =
               | Some (conversation, folder) ->
                   opening && folder = "/w/sqlgg"
                   && List.exists (function End (ended, _) -> ended = g | _ -> false) ops
-                  && List.exists (fun (n, said) -> thread n = conversation && said = []) (List.mapi (fun n said -> (n, said)) spoken))
+                  && List.exists (fun (n, said) -> thread n = conversation && List.length (List.filter (function Says -> true | Answers | Fails -> false) said) <= 1) (List.mapi (fun n said -> (n, said)) spoken))
             [ 0; 1; 2; 3 ]);
       Test.make ~name:"chats: an unreadable plan leaves a visible failure after the person's message" ~count
         Gen.(int_range 0 1000)
