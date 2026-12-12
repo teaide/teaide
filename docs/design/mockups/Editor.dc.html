@@ -415,6 +415,84 @@ ul, ol { list-style: none; }
 .sym { border-radius: 0; }
 body.cmd .sym { text-decoration: underline; cursor: pointer; }
 
+/* The editor surface: a rail, an optional side panel, the editor; beside a chat or from the dock. */
+.chats.full { grid-template-columns: minmax(0, 1fr); }
+.surf { position: relative; display: grid; grid-template-columns: 48px auto minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); min-height: 0; min-width: 0; background: var(--bg); }
+.chats.split .surf { border-left: 1px solid var(--line); }
+.phone .surf { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+.phone .chats .surf { position: absolute; inset: 0; z-index: 4; }
+.surf-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 4px; height: 40px; padding: 0 4px; border-bottom: 1px solid var(--line); }
+.surf-head .grow { flex: 1; }
+.phone .surf-head { height: 52px; gap: 8px; }
+.place { display: inline-flex; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 8px; border: 0; background: transparent; color: var(--sec); }
+.place:hover, .place[aria-expanded="true"] { background: var(--chrome-hover); color: var(--text); }
+.place .ctx-ink { display: inline-flex; align-items: center; gap: 6px; color: var(--ink, var(--sec)); white-space: nowrap; }
+.place .branch { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.phone .place { height: 44px; }
+.rail { grid-column: 1; grid-row: 2; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
+.rail button { position: relative; display: grid; place-items: center; width: 47px; height: 48px; border: 0; background: transparent; color: var(--help); }
+.rail button:hover { color: var(--text); background: var(--chrome-hover); }
+.rail button[aria-pressed="true"] { color: var(--text); box-shadow: inset 2px 0 var(--text); }
+.rail .glyph, .rail .chat-icon { width: 20px; height: 20px; }
+.rail .badge { position: absolute; top: 6px; left: 26px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--primary); color: #fff; font: 600 11px/16px 'IBM Plex Sans', sans-serif; text-align: center; }
+.phone .rail { grid-row: 3; flex-direction: row; border-right: 0; border-top: 1px solid var(--line); }
+.phone .rail button { flex: 1; width: auto; height: 52px; }
+.phone .rail button[aria-pressed="true"] { box-shadow: inset 0 2px var(--text); }
+.phone .rail .badge { left: calc(50% + 4px); }
+.sbar { grid-column: 2; grid-row: 2; width: 280px; display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--line); background: var(--bg); }
+.edcol { grid-column: 3; grid-row: 2; position: relative; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+.edcol > .code, .edcol > .chg-body, .edcol > .start { flex: 1; min-height: 0; }
+.phone .sbar, .phone .edcol { grid-column: 1; }
+.phone .sbar { position: relative; z-index: 2; width: auto; border-right: 0; }
+.sbar-body { flex: 1; min-height: 0; overflow: auto; padding-bottom: 16px; }
+.psub { padding: 6px 16px; color: var(--sec); font-size: 12px; line-height: 16px; }
+.psub .ink { color: var(--text); }
+.lnk { min-height: 24px; padding: 0 4px; border: 0; background: transparent; color: var(--link); font: inherit; }
+.lnk:hover { background: var(--chrome-hover); }
+.trow .st { margin-left: auto; color: var(--sec); font: 12px/16px 'IBM Plex Mono', monospace; }
+.find { padding: 8px 16px 0; }
+.find input { width: 100%; height: 32px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--strong); background: var(--l1); color: var(--text); }
+.find input::placeholder { color: var(--help); }
+.phone .find input { height: 44px; }
+.hit-file { display: flex; align-items: baseline; gap: 8px; padding: 8px 16px 2px; white-space: nowrap; }
+.hit-file .glyph { align-self: center; color: var(--sec); }
+.hit-file .dir { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--sec); font: 12px/16px 'IBM Plex Mono', monospace; }
+.hit-file .n { margin-left: auto; color: var(--help); font-size: 12px; line-height: 16px; }
+.hit { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 8px; width: 100%; min-height: 24px; padding: 0 16px 0 4px; border: 0; background: transparent; color: var(--sec); text-align: left; font: 12px/24px 'IBM Plex Mono', monospace; }
+.hit:hover { background: var(--chrome-hover); color: var(--text); }
+.hit .no { text-align: right; color: var(--help); }
+.hit code { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; }
+.hit mark { background: transparent; color: var(--text); box-shadow: inset 0 -2px var(--warn); }
+.phone .hit { line-height: 44px; }
+.cf-row { position: relative; }
+.cf-row.on .cf, .cf-row:hover .cf { background: var(--l1); }
+.cf-acts { position: absolute; top: 4px; right: 8px; display: none; gap: 4px; }
+.cf-row:hover .cf-acts, .cf-row.on .cf-acts { display: flex; }
+.cf-row.acts:hover .cnt, .cf-row.acts.on .cnt { visibility: hidden; }
+.cf-acts button { min-height: 24px; padding: 0 8px; border: 1px solid var(--line1); background: var(--l2); color: var(--text); font-size: 12px; line-height: 16px; }
+.cf-acts button:hover { background: var(--strong); }
+.cf-acts button[data-arg="accepted"] { border-color: var(--primary); background: var(--primary); color: #fff; }
+.cf.done .nm, .cf.done .st { color: var(--sec); }
+.cf-group { padding: 12px 16px 4px; color: var(--help); font-size: 12px; line-height: 16px; }
+.rbar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 8px 4px 16px; border-bottom: 1px solid var(--line); background: var(--bg); font-size: 12px; line-height: 16px; }
+.rbar .txt { flex: 1; min-width: 0; color: var(--text); }
+.rbar .plus, .crumb .cnt .plus, .frow .sub .plus { color: var(--ok); font-family: 'IBM Plex Mono', monospace; }
+.rbar .minus, .crumb .cnt .minus, .frow .sub .minus { color: var(--err); font-family: 'IBM Plex Mono', monospace; }
+.btn1.sm, .btn2.sm { min-height: 24px; padding: 0 12px; font-size: 12px; line-height: 16px; white-space: nowrap; }
+.phone .btn1.sm, .phone .btn2.sm { min-height: 36px; }
+.phone .rbar { padding-left: 8px; }
+.sfbar { padding-left: 16px; }
+.phone .sfbar { padding-left: 8px; gap: 4px; }
+.sfbar .seg button { min-height: 24px; height: 24px; padding: 0 10px; font-size: 12px; line-height: 16px; }
+.phone .seg button { height: 36px; min-height: 36px; padding: 0 12px; }
+.crumb .cnt { align-self: center; font-size: 12px; line-height: 16px; }
+.tab .kind { color: var(--help); font-size: 12px; line-height: 16px; }
+.via { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; padding: 2px 16px; border-bottom: 1px solid var(--line); color: var(--sec); font-size: 12px; line-height: 20px; }
+.via b { color: var(--text); font-weight: 600; font-family: 'IBM Plex Mono', monospace; }
+.frow .sub .ink { color: var(--ink); }
+.dlg.place-menu { top: 40px; left: 4px; transform: none; width: min(480px, 100% - 8px); }
+.phone .dlg.place-menu { top: auto; left: 0; width: 100%; }
+
 /* ⌘P grouped by checkout. */
 .qgroup { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 4px 16px 0; border-top: 1px solid var(--line); color: var(--ink); font-size: 12px; line-height: 16px; }
 .qgroup b { color: var(--text); font-weight: 600; }
@@ -463,7 +541,8 @@ const PROJECTS = {
     'fix-cte': { branch: 'fix-cte', kind: 'worktree', path: '~/.teaide/worktrees/sqlgg/fix-cte' },
     'ts-gen': { branch: 'ts-gen', kind: 'worktree', path: '~/Work/sqlgg-ts' } } },
   puppetx: { ink: 'amber', path: '~/Work/puppetx', checkouts: {
-    main: { branch: 'main', kind: 'folder', path: '~/Work/puppetx' } } },
+    main: { branch: 'main', kind: 'folder', path: '~/Work/puppetx' },
+    'pin-node': { branch: 'pin-node', kind: 'worktree', path: '~/.teaide/worktrees/puppetx/pin-node' } } },
 };
 const ORDER = ['teaide', 'sqlgg', 'puppetx'];
 const firstCheckout = (p) => Object.keys(PROJECTS[p].checkouts)[0];
@@ -633,6 +712,10 @@ const OVER = {
     'lib/syntax.ml': [FILES.sqlgg['lib/syntax.ml'].text, SYN1, SYN2],
     'test/cte.sql': [FILES.sqlgg['test/cte.sql'].text, CTE1],
     'test/cte_all.sql': [null, null, CTE_ALL] } },
+  'puppetx/pin-node': { chat: 'node', files: { 'manifests/teaide.pp': [FILES.puppetx['manifests/teaide.pp'].text, FILES.puppetx['manifests/teaide.pp'].text.replace("  package { 'opam': ensure => installed }",
+`  package { 'opam': ensure => installed }
+  # The shell's build expects Node 22.
+  package { 'nodejs': ensure => '22.11.0' }`)] } },
   'teaide/port': { chat: 'port', files: { 'shell/src/Review.elm': [FILES.teaide['shell/src/Review.elm'].text, REVIEW1] } },
   'sqlgg/ts-gen': { chat: null, files: { 'src/gen_ts.ml': [
 `let generate out stmts =
@@ -662,11 +745,16 @@ const CHATS = [
     { you: 'Why is codegen slow on big schemas?' },
     { act: 'Read', path: 'src/gen_caml.ml' },
     { say: 'Most of the time goes to output_schema, which sorts the columns again for every statement.' }] },
+  { id: 'node', p: 'puppetx', c: 'pin-node', base: 'main', title: 'Pin Node on the build hosts', model: 'openai', feed: [
+    { you: 'Pin Node to 22 on the build hosts.' },
+    { act: 'Read', path: 'manifests/teaide.pp' },
+    { turn: 1 }] },
 ];
 const TURNS = {
   cte: { 1: { editing: 'lib/syntax.ml', say: 'infer_schema now combines both branches through Schema.compound, which checks that they have the same columns. dune test passes.' },
          2: { editing: 'lib/syntax.ml', say: 'UNION ALL goes through the same check, and test/cte_all.sql covers it.' } },
   port: { 1: { editing: 'shell/src/Review.elm', say: 'The review page now ends with the decision pair, secondary then primary.' } },
+  node: { 1: { editing: 'manifests/teaide.pp', say: 'Node is pinned to 22.11 on every build host.' } },
 };
 const chatById = (id) => CHATS.find((ch) => ch.id === id);
 const chatOfCheckout = (p, c) => { const o = OVER[keyOf(p, c)]; return o && o.chat ? chatById(o.chat) : null; };
@@ -691,10 +779,10 @@ const RECENT = [
 
 const VARIANTS = {
   a: { name: 'A · Follows the chat', text: '<b>A · Follows the chat.</b> The editor never asks where it is: it shows the checkout of the chat you came from, so you and the agent always look at the same files. It holds one project at a time, jumps when you switch chats, and after a General chat the dock has nothing to show.' },
-  b: { name: 'B · Files, not workspaces', text: '<b>B · Files, not workspaces.</b> One editor holds files from any project and checkout side by side and needs no current workspace. When two tabs or results could be confused, they name the project and the worktree; ⌘P groups results by checkout, this chat’s first. The terminal, problems and the tree follow the active tab.' },
+  b: { name: 'B · Files, not workspaces', text: '<b>B · Files, not workspaces.</b> One editor holds files from any project and checkout side by side and needs no current workspace. The open file sets the place: the rail’s Files, Search, Changes, Problems and Terminal follow it, and the switcher at the top names it (project · worktree) and jumps to another chat’s changes. When two tabs or results could be confused, they name the project and the worktree; ⌘P groups results by checkout. The dock’s Editor is the same surface without Back to chat.' },
   c: { name: 'C · One per project', text: '<b>C · One per project.</b> Each project keeps its own editor and open file, so switching back restores exactly where you were and the header always says which project you are in. Opening it from the dock costs a choice, and files from two projects never sit side by side.' },
 };
-const FLOW = '<b>From the chat to the changes in one move.</b> An edit line, the turn’s “Changed 3 files” line, ⌘D or “show the changes” opens Changes beside the chat: what the chat changed against its base, the diff below. Enter on a line opens that line in the editor in the same pane, ⌘-click goes to a definition, a comment goes into the chat, and Back retraces each step.';
+const FLOW = '<b>From the chat to the changes in one move.</b> “Edited X” opens X’s diff, “Read X” opens X, “Changed 3 files” opens Changes: one editor beside the chat, never a question. File | Diff (⌘D) flips the open file at the same line. Changes is also where the agent’s edits are accepted or discarded, all at once or file by file; there is no separate Review app. Back to chat stays in the app bar however far you go, and Esc walks back to it.';
 
 /* Text and diffs. */
 const stageOf = (chatId) => S.stage[chatId] || 0;
@@ -704,12 +792,10 @@ const textAt = (p, c, path, stage) => {
   if (v) return v[Math.min(stage, v.length - 1)];
   return FILES[p][path] ? FILES[p][path].text : null;
 };
-const textOf = (p, c, path) => { const o = OVER[keyOf(p, c)]; return textAt(p, c, path, o && o.chat ? stageOf(o.chat) : 0); };
 const filesAt = (p, c, stage) => {
   const o = OVER[keyOf(p, c)];
   return [...new Set([...Object.keys(FILES[p]), ...(o ? Object.keys(o.files) : [])])].filter((path) => textAt(p, c, path, stage) != null).sort();
 };
-const filesOf = (p, c) => { const o = OVER[keyOf(p, c)]; return filesAt(p, c, o && o.chat ? stageOf(o.chat) : 0); };
 const split = (t) => t == null ? [] : t.split('\n');
 const diffLines = (a, b) => {
   const n = a.length, m = b.length;
@@ -773,33 +859,38 @@ const hl = (line, lang, p) => {
 };
 
 const fresh = () => ({
-  app: 'home', chat: 'cte', lastChat: 'cte', from: null, entry: null, homeNote: '',
-  stage: { cte: 1, port: q.get('edit') === 'landed' ? 1 : 0 }, working: { cte: false, port: q.get('edit') !== 'landed' },
-  extra: { cte: [], port: [], gen: [], open: [], slow: [] }, draft: {}, freshChat: null, comments: [],
+  app: 'home', chat: 'cte', lastChat: 'cte', from: null, entry: null,
+  stage: { cte: 1, port: q.get('edit') === 'landed' ? 1 : 0, node: 1 }, working: { cte: false, port: q.get('edit') !== 'landed', node: false },
+  extra: { cte: [], port: [], gen: [], open: [], slow: [], node: [] }, draft: {}, freshChat: null, comments: [], decided: {},
   showDiff: false, tree: false, bottom: null, dialog: null, query: '', sel: 0, phoneList: false, unfold: {}, cursor: {},
-  chg: null, scrolls: {}, others: false,
+  scrolls: {}, others: false,
   a: { ctx: null, open: {} },
-  b: { tabs: [], active: -1, say: '' },
+  b: { tabs: [], active: -1, say: '', from: null, shown: false, full: false, rail: null, nav: [], place: null, split: false, comment: null, note: '', undo: null, find: '', jump: false },
   c: { cur: null, eds: {} },
 });
 const S = Object.assign(fresh(), { v: ['a', 'b', 'c'].includes(q.get('v')) ? q.get('v') : 'b', device: q.get('device') === 'phone' ? 'phone' : 'desktop' });
 S.others = S.v !== 'b';
 const phone = () => S.device === 'phone' || document.getElementById('frame').clientWidth < 720;
 
-/* The standalone editor: state per answer. */
-const ensureTab = (p, c, path) => {
-  const i = S.b.tabs.findIndex((t) => t.p === p && t.c === c && t.path === path);
-  if (i >= 0) { S.b.active = i; return; }
-  S.b.tabs.push({ p, c, path });
-  S.b.active = S.b.tabs.length - 1;
+/* Decisions on a chat's changes: accepted or discarded, until the agent edits that file again. */
+const decisionOf = (ch, path) => { const d = (S.decided[ch.id] || {})[path]; return d && d.stage === stageOf(ch.id) ? d.what : null; };
+const textOf = (p, c, path) => {
+  const ch = chatOfCheckout(p, c);
+  if (ch && ch.base && decisionOf(ch, path) === 'discarded') return textAt(p, ch.base, path, 0);
+  const o = OVER[keyOf(p, c)];
+  return textAt(p, c, path, o && o.chat ? stageOf(o.chat) : 0);
 };
+const filesOf = (p, c) => { const o = OVER[keyOf(p, c)]; return filesAt(p, c, o && o.chat ? stageOf(o.chat) : 0).filter((path) => textOf(p, c, path) != null); };
+
+/* The A and C editors: state per answer. */
 const openFile = (p, c, path) => {
   if (S.v === 'a') { S.a.ctx = { p, c }; S.a.open[keyOf(p, c)] = path; }
-  if (S.v === 'b') ensureTab(p, c, path);
+  if (S.v === 'b') go({ p, c, path, view: 'file' });
   if (S.v === 'c') { S.c.cur = p; S.c.eds[p] = { c, path }; }
   S.showDiff = false;
 };
 const openFromChat = (chatId, p, c, path) => {
+  if (S.v === 'b') { fromChat(chatId, { p, c, path, view: 'file' }); return; }
   S.from = chatId; S.lastChat = chatId; S.app = 'editor'; S.dialog = null;
   S.entry = { kind: 'chat', chatId, p, c, path };
   openFile(p, c, path);
@@ -808,6 +899,7 @@ const lastCtx = () => { const ch = chatById(S.lastChat); return ch.p ? { p: ch.p
 const openFromDock = () => {
   S.from = null; S.app = 'editor'; S.dialog = null; S.entry = { kind: 'dock' };
   if (S.v === 'a') S.a.ctx = lastCtx();
+  if (S.v === 'b') { S.b.from = null; S.b.shown = false; S.b.full = false; }
   if (S.v === 'c') { S.dialog = 'chooser'; S.sel = Math.max(0, ORDER.indexOf((lastCtx() || { p: 'sqlgg' }).p)); }
 };
 const replayEntry = () => {
@@ -816,22 +908,17 @@ const replayEntry = () => {
 };
 const current = () => {
   if (S.v === 'a') return S.a.ctx && S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] ? { ...S.a.ctx, path: S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] } : null;
-  if (S.v === 'b') return S.b.tabs[S.b.active] || null;
+  if (S.v === 'b') return tabNow();
   const ed = S.c.cur && S.c.eds[S.c.cur];
   return ed && ed.path ? { p: S.c.cur, c: ed.c, path: ed.path } : null;
 };
 const context = () => {
+  if (surfaceOn()) return place();
   if (S.v === 'a') return S.a.ctx;
-  if (S.v === 'b') return current();
   return S.c.cur ? { p: S.c.cur, c: S.c.eds[S.c.cur].c } : null;
-};
-const closeTab = (i) => {
-  S.b.tabs.splice(i, 1);
-  S.b.active = Math.min(S.b.active >= i && S.b.active > 0 ? S.b.active - 1 : S.b.active, S.b.tabs.length - 1);
 };
 const closeFile = () => {
   if (S.v === 'a' && S.a.ctx) S.a.open[keyOf(S.a.ctx.p, S.a.ctx.c)] = null;
-  if (S.v === 'b' && S.b.active >= 0) closeTab(S.b.active);
   if (S.v === 'c' && S.c.cur) S.c.eds[S.c.cur].path = null;
 };
 const checkoutForProject = (p) => {
@@ -849,9 +936,8 @@ const advance = (chatId) => {
 };
 const schedulePort = () => {
   if (!S.working.port || timers.port) return;
-  const f = S.app === 'editor' && current();
-  const looking = (f && f.p === 'teaide' && f.c === 'port') || (S.app === 'chats' && S.chg && S.chg.chat === 'port');
-  if (looking) timers.port = setTimeout(() => { delete timers.port; advance('port'); render(); }, 2500);
+  const pl = surfaceOn() ? place() : S.app === 'editor' ? current() : null;
+  if (pl && pl.p === 'teaide' && pl.c === 'port') timers.port = setTimeout(() => { delete timers.port; advance('port'); render(); }, 2500);
 };
 const startLive = () => {
   if (stageOf('cte') >= 2 || S.working.cte) return;
@@ -873,22 +959,27 @@ const postToChat = (chatId, item, reply) => {
   }, 1200);
 };
 
-/* Changes beside the chat. */
-const chgFiles = () => S.chg ? chatChanges(chatById(S.chg.chat)) : [];
-const chgFile = () => chgFiles().find((f) => f.path === S.chg.path) || chgFiles()[0];
+/* The editor surface: one rail, one place, tabs; beside a chat or from the dock. */
+const surfaceOn = () => (S.app === 'chats' && S.b.shown && !!S.b.from) || (S.app === 'editor' && S.v === 'b');
+const tabNow = () => S.b.tabs[S.b.active] || null;
+const place = () => S.b.place;
+const placeChat = (pl) => pl ? chatOfCheckout(pl.p, pl.c) : null;
+const allChanges = (pl) => { const ch = placeChat(pl); return ch && ch.base ? chatChanges(ch).map((f) => ({ ...f, decision: decisionOf(ch, f.path) })) : []; };
+const placeChanges = (pl) => allChanges(pl).filter((f) => f.decision !== 'discarded');
+const changeOf = (t) => t ? placeChanges(t).find((f) => f.path === t.path) || null : null;
 const lineKey = (o) => o.t === '-' ? `a${o.a}` : `b${o.b}`;
 const firstChangeKey = (f, hunk = 0) => { const h = hunksOf(f.ops)[hunk]; return h ? lineKey(f.ops[h.first]) : null; };
-const openChanges = (chatId, path) => {
-  const ch = chatById(chatId);
-  S.app = 'chats'; S.chat = chatId; S.lastChat = chatId; S.phoneList = false;
-  const files = chatChanges(ch);
-  const f = files.find((x) => x.path === path) || files[0];
-  S.chg = { chat: chatId, path: f ? f.path : null, sel: f ? firstChangeKey(f) : null, split: false, trail: [{ kind: 'diff' }], comment: null, note: '', jump: true };
+const keyAtLine = (f, line) => {
+  const i = f.ops.findIndex((o) => o.b === line);
+  const hs = hunksOf(f.ops);
+  if (i >= 0 && hs.some((h) => i >= h.from && i <= h.to)) return lineKey(f.ops[i]);
+  const near = hs.reduce((best, h) => (best && Math.abs(best.first - i) <= Math.abs(h.first - i) ? best : h), null);
+  return near ? lineKey(f.ops[near.first]) : null;
 };
-const selectFile = (path) => {
-  const f = chgFiles().find((x) => x.path === path);
-  if (!f) return;
-  S.chg.path = path; S.chg.sel = firstChangeKey(f); S.chg.comment = null; S.chg.jump = true;
+const lineInNew = (f, key) => {
+  const i = f.ops.findIndex((o) => lineKey(o) === key);
+  const after = f.ops.slice(Math.max(0, i)).find((o) => o.b) || [...f.ops.slice(0, Math.max(0, i))].reverse().find((o) => o.b);
+  return after ? after.b : 1;
 };
 const hunkIndexOf = (f, key) => {
   const hs = hunksOf(f.ops);
@@ -896,72 +987,148 @@ const hunkIndexOf = (f, key) => {
   const at = hs.findIndex((h) => i >= h.from && i <= h.to);
   return at < 0 ? 0 : at;
 };
-const moveHunk = (dir) => {
-  const files = chgFiles(); const f = chgFile(); if (!f) return;
-  const hs = hunksOf(f.ops); const at = hunkIndexOf(f, S.chg.sel) + dir;
-  if (at >= 0 && at < hs.length) { S.chg.sel = firstChangeKey(f, at); S.chg.jump = true; return; }
-  const fi = files.findIndex((x) => x.path === f.path) + dir;
+const snapshot = () => { const t = tabNow(); return t && { p: t.p, c: t.c, path: t.path, view: t.view, line: t.line, sel: t.sel, via: t.via }; };
+const syncTop = () => { const s = snapshot(); if (s && S.b.nav.length) S.b.nav[S.b.nav.length - 1] = s; };
+const show = (loc) => {
+  let i = S.b.tabs.findIndex((t) => t.p === loc.p && t.c === loc.c && t.path === loc.path);
+  if (i < 0) { S.b.tabs.push({ p: loc.p, c: loc.c, path: loc.path, line: CURSOR[loc.path] || 1 }); i = S.b.tabs.length - 1; }
+  const t = S.b.tabs[i];
+  const f = changeOf(loc);
+  t.view = loc.view === 'diff' && f ? 'diff' : 'file';
+  if (loc.line) t.line = loc.line;
+  if (t.view === 'diff') t.sel = loc.sel || (loc.line ? keyAtLine(f, loc.line) : firstChangeKey(f));
+  t.via = loc.via || null;
+  S.b.active = i; S.b.place = { p: loc.p, c: loc.c }; S.b.comment = null; S.b.note = ''; S.b.jump = true;
+};
+const go = (loc) => {
+  syncTop(); show(loc);
+  const s = snapshot(); const top = S.b.nav[S.b.nav.length - 1];
+  if (top && top.p === s.p && top.c === s.c && top.path === s.path && top.view === s.view && top.line === s.line) S.b.nav[S.b.nav.length - 1] = s; else S.b.nav.push(s);
+  if (phone()) S.b.rail = null;
+};
+const fromChat = (chatId, loc, rail) => {
+  S.app = 'chats'; S.chat = chatId; S.lastChat = chatId; S.phoneList = false; S.dialog = null;
+  if (!S.b.shown) S.b.nav = [];
+  S.b.from = chatId; S.b.shown = true;
+  go(loc);
+  if (rail !== undefined) S.b.rail = rail;
+};
+const openChangesList = (chatId) => {
+  const ch = chatById(chatId);
+  const files = placeChanges(ch);
+  if (files.length) { fromChat(chatId, { p: ch.p, c: ch.c, path: files[0].path, view: 'diff' }, 'changes'); return; }
+  S.app = 'chats'; S.chat = chatId; S.lastChat = chatId; S.phoneList = false; S.dialog = null;
+  if (!S.b.shown) S.b.nav = [];
+  S.b.from = chatId; S.b.shown = true; S.b.place = { p: ch.p, c: ch.c }; S.b.active = -1; S.b.rail = 'changes';
+};
+const jumpTo = (chatId) => {
+  const ch = chatById(chatId);
+  S.dialog = null;
+  if (S.b.from) { S.b.from = chatId; if (S.app === 'chats') { S.chat = chatId; S.lastChat = chatId; } }
+  const files = placeChanges(ch);
+  S.b.nav = [];
+  if (files.length) go({ p: ch.p, c: ch.c, path: files[0].path, view: 'diff' });
+  else { syncTop(); S.b.place = { p: ch.p, c: ch.c }; S.b.active = -1; }
+  S.b.rail = phone() ? null : 'changes';
+};
+const backToChat = () => {
+  S.dialog = null;
+  if (S.b.full && !phone()) { S.b.full = false; return; }
+  S.app = 'chats'; S.chat = S.b.from; S.lastChat = S.b.from; S.b.shown = false; S.b.full = false; S.phoneList = false;
+};
+const closeSurface = () => { const from = S.b.from; S.b = fresh().b; S.bottom = null; S.dialog = null; if (from) { S.app = 'chats'; S.chat = from; } };
+const railAct = (id) => {
+  S.dialog = null;
+  if (id === 'problems' || id === 'terminal') { S.bottom = S.bottom === id ? null : id; if (phone()) S.b.rail = null; return; }
+  S.b.rail = S.b.rail === id ? null : id;
+  if (phone()) S.bottom = null;
+};
+const toggleView = (to) => {
+  const t = tabNow(); const f = changeOf(t);
+  if (!t || !f) return;
+  const next = to || (t.view === 'diff' ? 'file' : 'diff');
+  if (next === t.view) return;
+  if (next === 'file') t.line = lineInNew(f, t.sel); else t.sel = keyAtLine(f, t.line);
+  t.view = next; S.b.comment = null; S.b.jump = true;
+  syncTop();
+};
+const openLine = (key) => {
+  const t = tabNow(); const f = changeOf(t);
+  if (!t || !f) return;
+  t.sel = key;
+  go({ p: t.p, c: t.c, path: t.path, view: 'file', line: lineInNew(f, key) });
+};
+const moveFile = (dir, last) => {
+  const t = tabNow(); const files = placeChanges(t);
+  const fi = files.findIndex((x) => x.path === t.path) + dir;
   if (fi < 0 || fi >= files.length) return;
-  const g = files[fi]; S.chg.path = g.path;
-  S.chg.sel = firstChangeKey(g, dir > 0 ? 0 : hunksOf(g.ops).length - 1); S.chg.jump = true;
+  const g = files[fi];
+  const open = S.b.tabs.findIndex((x) => x.p === t.p && x.c === t.c && x.path === g.path);
+  if (open >= 0) S.b.active = open; else t.path = g.path;
+  const u = tabNow();
+  u.view = 'diff'; u.via = null; u.sel = firstChangeKey(g, last ? hunksOf(g.ops).length - 1 : 0);
+  S.b.comment = null; S.b.jump = true; syncTop();
 };
-const moveFile = (dir) => {
-  const files = chgFiles(); const fi = files.findIndex((f) => f.path === S.chg.path) + dir;
-  if (fi >= 0 && fi < files.length) selectFile(files[fi].path);
+const moveHunk = (dir) => {
+  const t = tabNow(); const f = changeOf(t);
+  if (!f) return;
+  const hs = hunksOf(f.ops); const at = hunkIndexOf(f, t.sel) + dir;
+  if (at >= 0 && at < hs.length) { t.sel = firstChangeKey(f, at); S.b.jump = true; syncTop(); return; }
+  moveFile(dir, dir < 0);
 };
-const selectedOp = () => { const f = chgFile(); return f && f.ops.find((o) => lineKey(o) === S.chg.sel); };
-const lineInNew = (f, key) => {
-  const i = f.ops.findIndex((o) => lineKey(o) === key);
-  const after = f.ops.slice(i).find((o) => o.b) || [...f.ops.slice(0, i)].reverse().find((o) => o.b);
-  return after ? after.b : 1;
-};
-const openInPane = () => {
-  const f = chgFile(); if (!f) return;
-  const ch = chatById(S.chg.chat);
-  const line = lineInNew(f, S.chg.sel);
-  S.chg.trail.push({ kind: 'code', p: ch.p, c: ch.c, path: f.path, line });
-  S.chg.comment = null; S.chg.jumpLine = true;
-};
-const top = () => S.chg.trail[S.chg.trail.length - 1];
 const goDef = (name) => {
-  const ch = chatById(S.chg ? S.chg.chat : S.chat);
-  const where = S.chg && top().kind === 'code' ? top() : { p: ch.p, c: ch.c };
-  const def = (DEFS[where.p] || {})[name];
-  const text = def && textOf(where.p, where.c, def.path);
+  const t = tabNow();
+  if (!t) return;
+  const def = (DEFS[t.p] || {})[name];
+  const text = def && textOf(t.p, t.c, def.path);
   const idx = text ? split(text).findIndex((l) => l.startsWith(def.find)) : -1;
-  if (idx < 0) { S.chg.note = `No definition of ${name} in ${ctxText(where.p, where.c)}.`; return; }
-  S.chg.trail.push({ kind: 'code', p: where.p, c: where.c, path: def.path, line: idx + 1, via: 'search' });
-  S.chg.note = ''; S.chg.jumpLine = true;
+  if (idx < 0) { S.b.note = `No definition of ${name} in ${ctxText(t.p, t.c)}.`; return; }
+  if (t.view === 'diff') t.line = lineInNew(changeOf(t), t.sel);
+  go({ p: t.p, c: t.c, path: def.path, view: 'file', line: idx + 1, via: name });
 };
-const goDefInEditor = (name) => {
-  const f = current(); if (!f) return;
-  const def = (DEFS[f.p] || {})[name];
-  const text = def && textOf(f.p, f.c, def.path);
-  const idx = text ? split(text).findIndex((l) => l.startsWith(def.find)) : -1;
-  if (idx < 0) return;
-  openFile(f.p, f.c, def.path); S.cursor[`${keyOf(f.p, f.c)}:${def.path}`] = idx + 1; S.jumpEditor = true;
-};
-const back = () => {
-  if (S.chg.comment) { S.chg.comment = null; return; }
-  if (S.chg.trail.length > 1) { S.chg.trail.pop(); S.chg.note = ''; return; }
-  if (phone()) S.chg = null;
+const stepBack = () => {
+  if (S.dialog) { S.dialog = null; return; }
+  if (S.b.comment) { S.b.comment = null; return; }
+  if (S.bottom) { S.bottom = null; return; }
+  if (phone() && S.b.rail) { S.b.rail = null; return; }
+  if (S.b.nav.length > 1) { S.b.nav.pop(); show(S.b.nav[S.b.nav.length - 1]); return; }
+  if (S.b.from && S.app === 'chats') backToChat();
 };
 const sendComment = () => {
-  const op = selectedOp(); const f = chgFile();
-  const text = (S.chg.comment.text || '').trim();
+  const t = tabNow(); const f = changeOf(t);
+  const op = f && f.ops.find((o) => lineKey(o) === t.sel);
+  const text = (S.b.comment.text || '').trim();
   if (!op || !text) return;
+  const ch = placeChat(t);
   const n = op.t === '-' ? op.a : op.b;
-  S.comments.push({ chat: S.chg.chat, path: f.path, key: S.chg.sel });
-  postToChat(S.chg.chat, { you: text, quote: `${f.path}:${n}\n${op.text.trim()}` }, answerFor(op.text));
-  S.chg.comment = null;
-  S.chg.note = phone() ? `Added to the chat, quoting ${baseName(f.path)}:${n}. The answer is in the chat: tap Chat.` : '';
+  S.comments.push({ chat: ch.id, path: f.path, key: t.sel });
+  postToChat(ch.id, { you: text, quote: `${f.path}:${n}\n${op.text.trim()}` }, answerFor(op.text));
+  S.b.comment = null;
+  const beside = S.app === 'chats' && !phone() && !S.b.full && S.chat === ch.id;
+  S.b.note = beside ? '' : `Added to “${ch.title}”, quoting ${baseName(f.path)}:${n}. The answer is in the chat.`;
+};
+const decide = (paths, what) => {
+  const ch = placeChat(place());
+  if (!ch || !paths.length) return;
+  S.decided[ch.id] = S.decided[ch.id] || {};
+  paths.forEach((path) => { S.decided[ch.id][path] = { what, stage: stageOf(ch.id) }; });
+  S.b.tabs.forEach((t) => { if (t.p === ch.p && t.c === ch.c && paths.includes(t.path) && what === 'discarded') t.view = 'file'; });
+  const n = paths.length;
+  S.b.undo = { chat: ch.id, paths, text: `${what === 'accepted' ? 'Accepted' : 'Discarded'} ${n === 1 ? baseName(paths[0]) : `${n} files`}.` };
+  S.b.jump = true;
+};
+const undoDecision = () => {
+  const u = S.b.undo;
+  if (!u) return;
+  u.paths.forEach((path) => { delete (S.decided[u.chat] || {})[path]; });
+  S.b.undo = null;
 };
 
 /* Candidates for quick open. */
 const candidates = () => {
   const ctx = context();
-  if (S.v === 'a') return ctx ? filesOf(ctx.p, ctx.c).map((path) => ({ ...ctx, path })) : [];
-  if (S.v === 'c') return S.c.cur ? filesOf(S.c.cur, S.c.eds[S.c.cur].c).map((path) => ({ p: S.c.cur, c: S.c.eds[S.c.cur].c, path })) : [];
+  if (S.v === 'a' && !surfaceOn()) return ctx ? filesOf(ctx.p, ctx.c).map((path) => ({ ...ctx, path })) : [];
+  if (S.v === 'c' && !surfaceOn()) return S.c.cur ? filesOf(S.c.cur, S.c.eds[S.c.cur].c).map((path) => ({ p: S.c.cur, c: S.c.eds[S.c.cur].c, path })) : [];
   return ORDER.flatMap((p) => Object.keys(PROJECTS[p].checkouts).flatMap((c) => filesOf(p, c).map((path) => ({ p, c, path }))));
 };
 const normal = (raw) => raw.trim().toLowerCase().replace(/^open\s+/, '');
@@ -981,12 +1148,24 @@ const COMMANDS = () => [
   { id: 'terminal', label: S.bottom === 'terminal' ? 'Hide terminal' : 'Open terminal', key: '⌃`', words: 'shell console' },
   ...(S.v === 'c' ? [{ id: 'switcher', label: 'Switch project…', key: '', words: 'teaide sqlgg puppetx' }] : []),
 ].filter((cmd) => { const t = S.query.trim().toLowerCase(); return !t || `${cmd.label} ${cmd.words || ''}`.toLowerCase().includes(t); });
+const SURF_COMMANDS = () => [
+  { id: 'quick', label: 'Go to file…', key: '⌘P', words: 'open' },
+  { id: 'rail', arg: 'files', label: 'Files', key: '⌘⇧E', words: 'tree folder explorer' },
+  { id: 'rail', arg: 'search', label: 'Search in this checkout', key: '⌘⇧F', words: 'find grep' },
+  { id: 'rail', arg: 'changes', label: 'Changes', key: '⌘⇧G', words: 'diff changed show the changes accept discard review' },
+  { id: 'view', arg: '', label: 'File ↔ diff', key: '⌘D', words: 'diff file toggle' },
+  { id: 'rail', arg: 'problems', label: 'Problems', key: '⌘⇧M', words: 'errors warnings' },
+  { id: 'rail', arg: 'terminal', label: 'Terminal', key: '⌃`', words: 'shell console' },
+  { id: 'places', arg: '', label: 'Another chat’s changes…', key: '', words: 'switch project checkout worktree place' },
+  ...(S.b.from && !phone() ? [{ id: 'full', arg: '', label: S.b.full ? 'Show the chat beside' : 'Full width', key: '', words: 'hide chat wide' }] : []),
+].filter((cmd) => { const t = S.query.trim().toLowerCase(); return !t || `${cmd.label} ${cmd.words || ''}`.toLowerCase().includes(t); });
 
 /* The board's strip. */
 const TRY_B = [
-  ['try-changes', 'Open changes from the chat'], ['try-editor', 'Open in editor from a diff line'], ['try-def', 'Go to definition'],
-  ['try-comment', 'Comment on a line'], ['try-live', 'Agent edits while you look'], ['sep'],
-  ['try-quick', '⌘P: README.md in 3 projects, 6 checkouts'], ['try-twins', 'Same file in two worktrees'], ['dock', 'Editor from the dock'], ['reset', 'Reset']];
+  ['try-edited', 'Edited syntax.ml → its diff'], ['try-read', 'Read cte.sql → the file'], ['try-changes', 'Changed 3 files → Changes'],
+  ['try-toggle', 'File ↔ Diff, ⌘D'], ['try-hops', 'Tree → search → definition: Back to chat stays'], ['try-decide', 'Accept one file, discard another'],
+  ['try-comment', 'Comment on a line'], ['try-live', 'Agent edits while you look'], ['try-jump', 'Jump to another chat’s changes'], ['try-full', 'Full width'], ['sep'],
+  ['try-quick', '⌘P: README.md in 3 projects, 7 checkouts'], ['try-twins', 'Same file in two worktrees'], ['try-dock', 'Editor from the dock'], ['reset', 'Reset']];
 const TRY_AC = [
   ['go-home', 'Home'], ['dock', 'Editor from the dock'], ['from:cte', 'syntax.ml from the sqlgg chat'], ['from:port', 'Review.elm from the teaide chat'],
   ['from:open', 'teaide.pp from a teaide chat'], ['general', 'Last chat in General, then the dock'], ['try-live', 'Agent edits while you look'], ['reset', 'Reset']];
@@ -1013,7 +1192,8 @@ const renderStrip = () => {
 /* The app bar. */
 const appBar = (title) => {
   const ph = phone();
-  const back = S.from && S.app === 'editor' ? `<button class="gb" data-act="back-chat" aria-label="Back to chat">${icon('back')}${ph ? 'Chat' : 'Back to chat'}</button>` : '';
+  const backOn = (S.app === 'editor' && S.from && S.v !== 'b') || (S.app === 'chats' && S.b.shown && S.b.from);
+  const back = backOn ? `<button class="gb" data-act="back-chat" aria-label="Back to chat">${icon('back')}${ph ? 'Chat' : 'Back to chat'}</button>` : '';
   const left = ph
     ? (back || (S.app === 'home' ? '' : `<button class="gb" data-act="go-home" aria-label="Home">${icon('home')}Home</button>`))
     : `${back}<button class="gb" data-act="go-home">${icon('home')}Home</button><button class="gb" aria-label="Switch apps">${icon('switcher')}<span class="key">⌥Tab</span></button>`;
@@ -1026,35 +1206,31 @@ const editorTitle = () => {
     const ctx = S.a.ctx;
     return `<div class="title ${inkOf(ctx && ctx.p)}"><strong>Editor</strong>${ctx ? `<span class="ctx">${ctxLabel(ctx.p, ctx.c)}</span>` : ''}</div>`;
   }
-  if (S.v === 'b') return '<div class="title"><strong>Editor</strong></div>';
   const ctx = context();
   return ctx
     ? `<div class="title ${inkOf(ctx.p)}"><button class="picker" data-act="switcher" aria-haspopup="menu" aria-label="Project: ${esc(ctxText(ctx.p, ctx.c))}. Switch project"><span class="ctx-ink">${ctxGlyph(ctx.p, ctx.c)}<span>${esc(ctx.p)}</span></span><span class="branch">${esc(branchOf(ctx.p, ctx.c))}</span>${SVG.down}</button></div>`
     : '<div class="title"><strong>Editor</strong></div>';
 };
 
-/* Home. */
+/* Home: no Review app; agent edits are accepted or discarded in Changes. */
 const renderHome = () => `<div class="app">${appBar('<div class="title"><strong>Home</strong></div>')}
   <div class="home"><div class="prompt">Tell an agent what to do…</div>
     <nav class="dock" aria-label="Dock">
       <button class="tile" data-act="chats"><i>${icon('chat')}</i><b>Chats</b></button>
       <button class="tile" data-act="dock"><i>${icon('editor')}</i><b>Editor</b></button>
-      <button class="tile" disabled><i>${icon('review')}</i><b>Review</b></button>
       <button class="tile" disabled><i>${icon('terminal')}</i><b>Terminal</b></button>
-      ${phone() ? '' : `<button class="tile" disabled><i>${icon('store')}</i><b>Store</b></button>`}
+      <button class="tile" disabled><i>${icon('store')}</i><b>Store</b></button>
     </nav></div></div>`;
 
 /* Chats. */
 const counts = (plus, minus) => `<span class="plus">+${plus}</span> <span class="minus">−${minus}</span>`;
+const looking = (ch, path, view) => { const t = tabNow(); return S.b.shown && S.b.from === ch.id && t && t.p === ch.p && t.c === ch.c && t.path === path && t.view === view; };
 const renderTurn = (ch, k) => {
   const t = TURNS[ch.id][k];
   if (stageOf(ch.id) < k) return S.working[ch.id] ? `<p class="live-line"><span class="spin" aria-hidden="true"></span>Editing ${esc(t.editing)}…</p>` : '';
-  const edits = turnChanges(ch, k).map((f) => {
-    const on = S.chg && S.chg.chat === ch.id && S.chg.path === f.path;
-    return `<div class="act edited"><button class="${on ? 'on' : ''}" data-act="open-changes" data-chat="${ch.id}" data-path="${esc(f.path)}"><span><span class="verb">${f.status === 'A' ? 'Created' : 'Edited'}</span> ${esc(f.path)}</span><span>${counts(f.plus, f.minus)}</span></button></div>`;
-  }).join('');
+  const edits = turnChanges(ch, k).map((f) => `<div class="act edited"><button class="${looking(ch, f.path, 'diff') ? 'on' : ''}" data-act="open-edited" data-chat="${ch.id}" data-path="${esc(f.path)}"><span><span class="verb">${f.status === 'A' ? 'Created' : 'Edited'}</span> ${esc(f.path)}</span><span>${counts(f.plus, f.minus)}</span></button></div>`).join('');
   const all = totals(chatChanges(ch, k));
-  return `${edits}<p class="say">${esc(t.say)}</p><button class="summary" data-act="open-changes" data-chat="${ch.id}"><span>Changed ${all.files} file${all.files === 1 ? '' : 's'} · ${counts(all.plus, all.minus)}</span><span class="keys">${phone() ? '' : '⌘D'}</span></button>`;
+  return `${edits}<p class="say">${esc(t.say)}</p><button class="summary" data-act="open-list" data-chat="${ch.id}"><span>Changed ${all.files} file${all.files === 1 ? '' : 's'} · ${counts(all.plus, all.minus)}</span><span class="keys">${phone() ? '' : '⌘⇧G'}</span></button>`;
 };
 const renderFeedItem = (ch, it) => {
   if (it.quote) return `<p class="you"><span class="quote">${esc(it.quote)}</span>${esc(it.you)}</p>`;
@@ -1064,7 +1240,7 @@ const renderFeedItem = (ch, it) => {
   if (it.turn) return renderTurn(ch, it.turn);
   if (it.act) {
     const p = it.fp || ch.p, c = it.fc || ch.c;
-    return `<div class="act"><span><span class="verb">${it.act}</span> ${esc(it.path)}${it.fp ? ` <span class="quiet">in ${esc(it.fp)}</span>` : ''}</span><button class="open" data-act="open-chat-file" data-chat="${ch.id}" data-p="${p}" data-c="${c}" data-path="${esc(it.path)}">${icon('editor')}Open</button></div>`;
+    return `<div class="act edited"><button class="${looking({ ...ch, p, c }, it.path, 'file') ? 'on' : ''}" data-act="open-read" data-chat="${ch.id}" data-p="${p}" data-c="${c}" data-path="${esc(it.path)}"><span><span class="verb">${it.act}</span> ${esc(it.path)}${it.fp ? ` <span class="quiet">in ${esc(it.fp)}</span>` : ''}</span><span class="open">${icon('editor')}Open</span></button></div>`;
   }
   return '';
 };
@@ -1084,42 +1260,44 @@ const renderChats = () => {
   const conv = `<main class="conv"><div class="conv-head ${inkOf(ch.p)}">${ph ? `<button class="gb" data-act="chat-list" style="margin-left:-10px;align-self:flex-start">${icon('back')}All chats</button>` : ''}<h2>${esc(ch.title)}</h2><p>${ch.p ? ctxLabel(ch.p, ch.c) : `${icon('chat')}<span>General</span>`}</p></div>
     <div class="feed" data-scroll="feed:${ch.id}"><div class="col">${[...ch.feed, ...S.extra[ch.id]].map((it) => renderFeedItem(ch, it)).join('')}</div></div>
     <div class="compose"><div class="col"><div class="box"><input id="composer" data-input="draft" value="${esc(S.draft[ch.id] || '')}" placeholder="Message ${esc(ch.p || 'General')}, or say “show the changes”" aria-label="Message"><button class="send ${working ? 'stop' : ''}" data-act="send" aria-label="${working ? 'Stop' : 'Send'}">${working ? SVG.stop : icon('send')}</button></div></div></div></main>`;
-  const pane = S.chg && S.chg.chat === ch.id ? renderChanges() : '';
-  const body = ph ? (S.phoneList ? side : conv + pane) : (pane ? conv + pane : side + conv);
-  return `<div class="app">${appBar('<div class="title"><strong>Chats</strong></div>')}<div class="chats ${pane && !ph ? 'split' : ''}">${body}</div></div>`;
+  const surf = surfaceOn() ? renderSurface() : '';
+  const body = ph ? (S.phoneList ? side : conv + surf) : (surf ? (S.b.full ? surf : conv + surf) : side + conv);
+  const title = surf && (ph || S.b.full) ? '<div class="title"><strong>Editor</strong></div>' : '<div class="title"><strong>Chats</strong></div>';
+  const dialog = !surf && S.dialog ? `<div style="position:absolute;inset:0">${renderDialog()}</div>` : '';
+  return `<div class="app">${appBar(title)}<div class="chats ${surf && !ph ? (S.b.full ? 'full' : 'split') : ''}">${body}</div></div>${dialog}`;
 };
 
-/* The Changes pane. */
-const renderDiffLine = (o, f, opts) => {
+/* The diff, inside the surface. */
+const lineActs = (key) => `<span class="acts"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open file<span class="keys">↵</span></button></span>`;
+const commentBox = () => `<div class="cbox"><textarea id="comment" data-input="comment" aria-label="Comment on this line">${esc(S.b.comment.text)}</textarea><div class="row"><span class="helper">Goes into the chat as a message that quotes this line.</span><button class="btn2" data-act="comment-cancel">Cancel</button><button class="btn1" data-act="comment-send">Add to chat</button></div></div>`;
+const renderDiffLine = (o, f, t, ch, freshB) => {
   const ph = phone();
   const key = lineKey(o);
-  const sel = key === S.chg.sel;
+  const sel = key === t.sel;
   const cls = o.t === '+' ? 'add' : o.t === '-' ? 'del' : '';
-  const freshLine = opts.freshB && o.t === '+' && opts.freshB.has(o.b) ? 'fresh' : '';
-  const noted = S.comments.some((c) => c.chat === S.chg.chat && c.path === f.path && c.key === key);
+  const freshLine = freshB && o.t === '+' && freshB.has(o.b) ? 'fresh' : '';
+  const noted = S.comments.some((c) => c.chat === ch.id && c.path === f.path && c.key === key);
   const sign = o.t === ' ' ? '' : o.t === '+' ? '+' : '−';
   const nums = ph ? `<span class="no">${o.t === '-' ? o.a : o.b}</span>` : `<span class="no">${o.a || ''}</span><span class="no">${o.b || ''}</span>`;
-  const acts = ph ? '' : `<span class="acts"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open in editor<span class="keys">↵</span></button></span>`;
-  const firstSym = (o.text.match(/[A-Za-z_][\w']*/g) || []).find((w) => (DEFS[chatById(S.chg.chat).p] || {})[w] && w !== 'Schema');
-  let out = `<div class="dl ${cls} ${freshLine} ${sel ? 'sel' : ''}" data-act="select-line" data-key="${key}" data-line="${key}">${nums}<span class="bar"></span><span class="sg">${sign}</span><code>${hl(o.text, langOf(f.path), chatById(S.chg.chat).p)}</code>${noted ? `<span class="note-ic">${icon('chat')}</span>` : ''}${acts}</div>`;
-  if (sel && ph && !S.chg.comment) out += `<div class="acts-row"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open in editor</button>${firstSym ? `<button data-act="def" data-arg="${firstSym}">Definition of ${esc(firstSym)}</button>` : ''}</div>`;
-  if (sel && S.chg.comment) out += commentBox();
+  const firstSym = (o.text.match(/[A-Za-z_][\w']*/g) || []).find((w) => (DEFS[ch.p] || {})[w] && w !== 'Schema');
+  let out = `<div class="dl ${cls} ${freshLine} ${sel ? 'sel' : ''}" data-act="select-line" data-key="${key}" data-line="${key}">${nums}<span class="bar"></span><span class="sg">${sign}</span><code>${hl(o.text, langOf(f.path), ch.p)}</code>${noted ? `<span class="note-ic">${icon('chat')}</span>` : ''}${ph ? '' : lineActs(key)}</div>`;
+  if (sel && ph && !S.b.comment) out += `<div class="acts-row"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open file</button>${firstSym ? `<button data-act="def" data-arg="${firstSym}">Definition of ${esc(firstSym)}</button>` : ''}</div>`;
+  if (sel && S.b.comment) out += commentBox();
   return out;
 };
-const commentBox = () => `<div class="cbox"><textarea id="comment" data-input="comment" aria-label="Comment on this line">${esc(S.chg.comment.text)}</textarea><div class="row"><span class="helper">Goes into the chat as a message that quotes this line.</span><button class="btn2" data-act="comment-cancel">Cancel</button><button class="btn1" data-act="comment-send">Add to chat</button></div></div>`;
-const renderDiff = (f) => {
-  const ch = chatById(S.chg.chat);
+const renderDiff = (t, f) => {
+  const ch = placeChat(t);
   const freshSet = S.freshChat === ch.id ? turnChanges(ch, stageOf(ch.id)).find((x) => x.path === f.path) : null;
   const freshB = freshSet ? new Set(freshSet.ops.filter((o) => o.t === '+').map((o) => o.b)) : null;
   const hs = hunksOf(f.ops);
-  const on = hunkIndexOf(f, S.chg.sel);
+  const on = hunkIndexOf(f, t.sel);
   return hs.map((h, hi) => {
     const ops = f.ops.slice(h.from, h.to + 1);
     const a0 = (ops.find((o) => o.a) || {}).a || 0, b0 = (ops.find((o) => o.b) || {}).b || 0;
     const aN = ops.filter((o) => o.t !== '+').length, bN = ops.filter((o) => o.t !== '-').length;
     const fn = [...f.ops.slice(0, h.first)].reverse().find((o) => /^(let|and|module|view|class|WITH|--)/.test(o.text));
     const head = `<div class="hunk-head ${hi === on ? 'on' : ''}"><span>@@ −${a0},${aN} +${b0},${bN} @@</span>${fn ? `<span class="fn">${esc(fn.text.trim())}</span>` : ''}</div>`;
-    if (!S.chg.split || phone()) return head + ops.map((o) => renderDiffLine(o, f, { freshB })).join('');
+    if (!S.b.split || phone()) return head + ops.map((o) => renderDiffLine(o, f, t, ch, freshB)).join('');
     const rows = []; let i = 0;
     while (i < ops.length) {
       if (ops[i].t === ' ') { rows.push([ops[i], ops[i]]); i++; continue; }
@@ -1133,64 +1311,146 @@ const renderDiff = (f) => {
       const key = lineKey(o);
       const cls = o.t === '+' ? 'add' : o.t === '-' ? 'del' : '';
       const fr = freshB && o.t === '+' && freshB.has(o.b) ? 'fresh' : '';
-      return `<div class="dl ${cls} ${fr} ${key === S.chg.sel ? 'sel' : ''}" data-act="select-line" data-key="${key}" data-line="${key}"><span class="no">${side === 'a' ? o.a : o.b}</span><span class="bar"></span><span class="sg">${o.t === ' ' ? '' : o.t === '+' ? '+' : '−'}</span><code>${hl(o.text, langOf(f.path), ch.p)}</code>${key === S.chg.sel ? `<span class="acts"><button data-act="comment-line" data-key="${key}">Comment</button><button data-act="open-line" data-key="${key}">Open in editor<span class="keys">↵</span></button></span>` : ''}</div>`;
+      return `<div class="dl ${cls} ${fr} ${key === t.sel ? 'sel' : ''}" data-act="select-line" data-key="${key}" data-line="${key}"><span class="no">${side === 'a' ? o.a : o.b}</span><span class="bar"></span><span class="sg">${o.t === ' ' ? '' : o.t === '+' ? '+' : '−'}</span><code>${hl(o.text, langOf(f.path), ch.p)}</code>${key === t.sel ? lineActs(key) : ''}</div>`;
     };
     return head + rows.map(([l, r]) => {
-      const hit = (r && lineKey(r) === S.chg.sel) || (l && lineKey(l) === S.chg.sel);
-      return `<div class="split-row">${cell(l && l.t !== '+' ? l : null, 'a')}${cell(r && r.t !== '-' ? r : null, 'b')}</div>${hit && S.chg.comment ? commentBox() : ''}`;
+      const hit = (r && lineKey(r) === t.sel) || (l && lineKey(l) === t.sel);
+      return `<div class="split-row">${cell(l && l.t !== '+' ? l : null, 'a')}${cell(r && r.t !== '-' ? r : null, 'b')}</div>${hit && S.b.comment ? commentBox() : ''}`;
     }).join('');
   }).join('');
 };
-const renderPaneCode = (entry) => {
-  return renderCode({ p: entry.p, c: entry.c, path: entry.path }, { line: entry.line, scroll: `pane:${entry.p}/${entry.c}/${entry.path}` });
-};
-const renderChanges = () => {
-  const ph = phone();
-  const ch = chatById(S.chg.chat);
-  const files = chgFiles();
-  const f = chgFile();
-  const t = totals(files);
-  const entry = top();
-  const crumbs = S.chg.trail.map((e, i) => {
-    const label = e.kind === 'diff' ? 'Changes' : `${baseName(e.path)}:${e.line}`;
-    return i === S.chg.trail.length - 1 ? `<span class="now">${esc(label)}</span>` : `<button data-act="crumb" data-arg="${i}">${esc(label)}</button><span class="gt">›</span>`;
-  });
-  const shown = ph && crumbs.length > 2 ? crumbs.slice(-2) : crumbs;
-  const backBtn = ph
-    ? `<button class="gb" data-act="${S.chg.trail.length > 1 ? 'pane-back' : 'close-changes'}" aria-label="Back">${icon('back')}${S.chg.trail.length > 1 ? 'Back' : 'Chat'}</button>`
-    : (S.chg.trail.length > 1 ? `<button class="sq icon" data-act="pane-back" aria-label="Back">${icon('back')}</button>` : '');
-  const sub = entry.kind === 'diff'
-    ? `<span class="where ${inkOf(ch.p)}">${ctxLabel(ch.p, ch.c)}</span><span>against ${esc(ch.base)}</span>${files.length ? `<span>${t.files} file${t.files === 1 ? '' : 's'} · ${counts(t.plus, t.minus)}</span>` : ''}`
-    : `<span class="where ${inkOf(entry.p)}">${ctxLabel(entry.p, entry.c)}</span><span class="mono">${esc(entry.path)}</span>${entry.via ? '<span>Found by code search · no language server</span>' : ''}`;
-  const right = entry.kind === 'diff' && !ph
-    ? `<div class="seg" role="group" aria-label="Diff layout"><button data-act="layout" data-arg="unified" aria-pressed="${!S.chg.split}">Unified</button><button data-act="layout" data-arg="split" aria-pressed="${S.chg.split}">Split</button></div>`
-    : '';
-  const head = `<header class="chg-head">${backBtn}<div class="chg-title"><div class="crumbs">${shown.join('')}</div><p>${sub}</p></div>${right}${ph ? '' : `<button class="sq icon" data-act="close-changes" aria-label="Close changes">${icon('close')}</button>`}</header>`;
-  if (entry.kind === 'code') {
-    return `<section class="chg" aria-label="Changes">${head}<div></div>${renderPaneCode(entry)}<footer class="chg-foot"><span>Esc back</span><span>⌘-click a name: go to definition</span>${S.chg.note ? `<span>${esc(S.chg.note)}</span>` : ''}</footer></section>`;
-  }
-  const list = files.length ? `<div class="chg-files" role="listbox" aria-label="Changed files">${files.map((x) => {
-    const freshFile = S.freshChat === ch.id && turnChanges(ch, stageOf(ch.id)).some((y) => y.path === x.path);
-    return `<button class="cf ${f && x.path === f.path ? 'on' : ''}" role="option" aria-selected="${f && x.path === f.path}" data-act="pick-file" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${freshFile ? '<span class="dot" aria-label="Just changed"></span>' : ''}<span class="plus">+${x.plus}</span><span class="minus">−${x.minus}</span></span></button>`;
-  }).join('')}</div>` : '<div></div>';
-  const body = f ? `<div class="chg-body" data-scroll="diff:${ch.id}:${f.path}" role="grid" aria-label="Diff of ${esc(f.path)}">${renderDiff(f)}${S.chg.note ? `<p class="chg-note">${esc(S.chg.note)}</p>` : ''}</div>`
-    : `<div class="chg-body"><p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : 'This chat has not changed any files.'}</p></div>`;
-  return `<section class="chg" aria-label="Changes">${head}${list}${body}<footer class="chg-foot"><span>j k hunks</span><span>← → files</span><span>↵ open in editor</span><span>c comment</span><span>⌘-click go to definition</span><span>Esc close</span></footer></section>`;
-};
 
-/* The standalone editor. */
+/* The surface. */
+const RAIL = [
+  { id: 'files', label: 'Files', key: '⌘⇧E', glyph: () => icon('folder') },
+  { id: 'search', label: 'Search', key: '⌘⇧F', glyph: () => SVG.search },
+  { id: 'changes', label: 'Changes', key: '⌘⇧G', glyph: () => icon('worktree') },
+  { id: 'problems', label: 'Problems', key: '⌘⇧M', glyph: () => SVG.warn },
+  { id: 'terminal', label: 'Terminal', key: '⌃`', glyph: () => icon('terminal') },
+];
+const navLabel = (loc) => {
+  const t = tabNow();
+  const elsewhere = t && (t.p !== loc.p || t.c !== loc.c) ? ` in ${ctxText(loc.p, loc.c)}` : '';
+  return `${baseName(loc.path)}${loc.view === 'diff' ? ' diff' : `:${loc.line}`}${elsewhere}`;
+};
 const tabWhere = (t) => {
   const many = new Set(S.b.tabs.map((x) => x.p)).size > 1;
   const twin = S.b.tabs.some((x) => x !== t && baseName(x.path) === baseName(t.path));
   if (!many && !twin) return '';
   return `<span class="where ${inkOf(t.p)}">${esc(twin ? ctxText(t.p, t.c) : t.p)}</span>`;
 };
-const renderTabs = () => S.v !== 'b' || !S.b.tabs.length ? '' : `<div class="tabs" role="tablist" aria-label="Open files">${S.b.tabs.map((t, i) =>
-  `<div class="tab ${i === S.b.active ? 'on' : ''}" role="tab" aria-selected="${i === S.b.active}" tabindex="0" data-act="tab" data-arg="${i}">${SVG.doc}<span class="name">${esc(baseName(t.path))}</span>${tabWhere(t)}<span class="x" role="button" aria-label="Close ${esc(baseName(t.path))}" data-act="close-tab" data-arg="${i}">${icon('close')}</span></div>`).join('')}</div>`;
+const renderTabs = () => !S.b.tabs.length || (phone() && S.b.tabs.length < 2) ? '' : `<div class="tabs" role="tablist" aria-label="Open files">${S.b.tabs.map((t, i) =>
+  `<div class="tab ${i === S.b.active ? 'on' : ''}" role="tab" aria-selected="${i === S.b.active}" tabindex="0" data-act="tab" data-arg="${i}">${SVG.doc}<span class="name">${esc(baseName(t.path))}</span>${t.view === 'diff' ? '<span class="kind">Diff</span>' : ''}${tabWhere(t)}<span class="x" role="button" aria-label="Close ${esc(baseName(t.path))}" data-act="close-tab" data-arg="${i}">${icon('close')}</span></div>`).join('')}</div>`;
+const viewSeg = (t) => `<div class="seg" role="group" aria-label="File or diff, ⌘D"><button data-act="view" data-arg="file" aria-pressed="${t.view === 'file'}">File</button><button data-act="view" data-arg="diff" aria-pressed="${t.view === 'diff'}">Diff</button></div>`;
+const renderSurfBar = (t, f) => {
+  const ph = phone();
+  const many = new Set(S.b.tabs.map((x) => keyOf(x.p, x.c))).size > 1;
+  const where = many && !ph ? `<span class="where ${inkOf(t.p)}">${ctxLabel(t.p, t.c)}</span>` : '';
+  const layout = t.view === 'diff' && !ph ? `<div class="seg" role="group" aria-label="Diff layout"><button data-act="layout" data-arg="unified" aria-pressed="${!S.b.split}">Unified</button><button data-act="layout" data-arg="split" aria-pressed="${S.b.split}">Split</button></div>` : '';
+  const fileActs = ph && f ? (f.decision === 'accepted'
+    ? '<span class="tag">Accepted</span><button class="sq" data-act="undecide" data-path="' + esc(f.path) + '">Undo</button>'
+    : `<button class="btn2 sm" data-act="decide" data-arg="discarded" data-path="${esc(f.path)}">Discard</button><button class="btn1 sm" data-act="decide" data-arg="accepted" data-path="${esc(f.path)}">Accept</button>`) : '';
+  return `<nav class="fbar sfbar" aria-label="File"><span class="crumb"><span class="path"><span class="dir">${esc(dirName(t.path))}</span><b>${esc(baseName(t.path))}</b></span>${where}${f && !ph ? `<span class="cnt">${counts(f.plus, f.minus)}</span>` : ''}</span>${layout}${f && !ph ? viewSeg(t) : ''}${f && !ph ? '<span class="keys">⌘D</span>' : ''}${fileActs}</nav>`;
+};
+const reviewBar = (pl) => {
+  const ch = placeChat(pl);
+  const all = allChanges(pl);
+  const open = all.filter((f) => !f.decision);
+  const acc = all.filter((f) => f.decision === 'accepted').length;
+  const dis = all.filter((f) => f.decision === 'discarded').length;
+  const t = totals(open);
+  const done = [acc ? `${acc} accepted` : '', dis ? `${dis} discarded` : ''].filter(Boolean).join(' · ');
+  const text = open.length ? `All changes · ${t.files} file${t.files === 1 ? '' : 's'} · ${counts(t.plus, t.minus)}<span class="quiet"> against ${esc(ch.base)}${done ? ` · ${done}` : ''}</span>` : `Nothing left to decide${done ? ` · ${done}` : ''}`;
+  const btns = open.length ? `<button class="btn2 sm" data-act="decide-all" data-arg="discarded">Discard all</button><button class="btn1 sm" data-act="decide-all" data-arg="accepted">Accept all</button>` : '';
+  return `<div class="rbar"><span class="txt">${text}</span>${btns}</div>`;
+};
+const panelHead = (id, title) => `<div class="panel-head"><h2>${title}</h2><span class="ctxl"></span>${phone() ? `<button class="sq icon" data-act="rail" data-arg="${id}" aria-label="Hide ${title}">${icon('close')}</button>` : ''}</div>`;
+const renderPanel = (pl, t) => {
+  const id = S.b.rail;
+  const label = RAIL.find((r) => r.id === id).label;
+  if (!pl) return `${panelHead(id, label)}<div class="sbar-body"><p class="chg-empty">Open a file first: Files, Search and Changes follow its checkout.</p></div>`;
+  if (id === 'files') {
+    const dirs = {};
+    filesOf(pl.p, pl.c).forEach((path) => { (dirs[dirName(path)] = dirs[dirName(path)] || []).push(path); });
+    const mark = new Map(placeChanges(pl).map((f) => [f.path, f.status]));
+    const rows = Object.entries(dirs).map(([dir, paths]) => (dir ? `<div class="trow dir">${icon('folder')}${esc(dir.slice(0, -1))}</div>` : '') + paths.map((path) => {
+      const on = t && t.p === pl.p && t.c === pl.c && t.path === path;
+      return `<button class="trow file ${on ? 'on' : ''}" ${dir ? '' : 'style="padding-left:16px"'} data-act="open-tree" data-path="${esc(path)}">${SVG.doc}<span>${esc(baseName(path))}</span>${mark.has(path) ? `<span class="st">${mark.get(path)}</span>` : ''}</button>`;
+    }).join('')).join('');
+    return `${panelHead(id, 'Files')}<div class="sbar-body">${rows}</div>`;
+  }
+  if (id === 'search') {
+    const said = S.b.find.trim().toLowerCase();
+    let total = 0;
+    const groups = said ? filesOf(pl.p, pl.c).map((path) => {
+      const hits = split(textOf(pl.p, pl.c, path)).map((l, i) => [l, i + 1]).filter(([l]) => l.toLowerCase().includes(said));
+      total += hits.length;
+      if (!hits.length) return '';
+      return `<div class="hit-file">${SVG.doc}<b>${esc(baseName(path))}</b><span class="dir">${esc(dirName(path))}</span><span class="n">${hits.length}</span></div>` + hits.map(([l, n]) => {
+        const at = l.toLowerCase().indexOf(said);
+        const lead = l.trimStart();
+        const cut = l.length - lead.length;
+        return `<button class="hit" data-act="open-hit" data-path="${esc(path)}" data-line="${n}"><span class="no">${n}</span><code>${esc(l.slice(cut, at))}<mark>${esc(l.slice(at, at + said.length))}</mark>${esc(l.slice(at + said.length))}</code></button>`;
+      }).join('');
+    }).join('') : '';
+    const sum = said ? `<p class="psub">${total ? `${total} result${total === 1 ? '' : 's'}` : 'No results'} in ${esc(ctxText(pl.p, pl.c))}</p>` : `<p class="psub">Searches every file of ${esc(ctxText(pl.p, pl.c))}.</p>`;
+    return `${panelHead(id, 'Search')}<div class="find"><input id="find" data-input="find" value="${esc(S.b.find)}" placeholder="Search" aria-label="Search in ${esc(ctxText(pl.p, pl.c))}" autocomplete="off"></div>${sum}<div class="sbar-body">${groups}</div>`;
+  }
+  const ch = placeChat(pl);
+  if (!ch || !ch.base) return `${panelHead(id, 'Changes')}<div class="sbar-body"><p class="chg-empty">${esc(ctxText(pl.p, pl.c))} has no chat’s changes. The place switcher above lists the ones that do.</p></div>`;
+  const all = allChanges(pl);
+  const justNow = S.freshChat === ch.id ? new Set(turnChanges(ch, stageOf(ch.id)).map((y) => y.path)) : new Set();
+  const row = (x) => {
+    const on = t && t.view === 'diff' && t.p === pl.p && t.c === pl.c && t.path === x.path;
+    const acts = x.decision === 'accepted'
+      ? `<span class="cf-acts"><button data-act="undecide" data-path="${esc(x.path)}">Undo</button></span>`
+      : `<span class="cf-acts"><button data-act="decide" data-arg="discarded" data-path="${esc(x.path)}" aria-label="Discard ${esc(baseName(x.path))}">Discard</button><button data-act="decide" data-arg="accepted" data-path="${esc(x.path)}" aria-label="Accept ${esc(baseName(x.path))}">Accept</button></span>`;
+    return `<div class="cf-row ${on ? 'on' : ''} ${phone() ? '' : 'acts'}"><button class="cf ${on ? 'on' : ''} ${x.decision ? 'done' : ''}" role="option" aria-selected="${!!on}" data-act="open-change" data-arg="${esc(x.path)}"><span class="st" aria-label="${x.status === 'A' ? 'Added' : 'Modified'}">${x.status}</span><span class="nm"><span>${esc(baseName(x.path))}</span><span class="dir">${esc(dirName(x.path))}</span></span><span class="cnt">${justNow.has(x.path) ? '<span class="dot" aria-label="Just changed"></span>' : ''}<span class="plus">+${x.plus}</span><span class="minus">−${x.minus}</span></span></button>${phone() ? '' : acts}</div>`;
+  };
+  const open = all.filter((x) => !x.decision);
+  const acc = all.filter((x) => x.decision === 'accepted');
+  const undo = S.b.undo && S.b.undo.chat === ch.id ? `<p class="psub">${esc(S.b.undo.text)} <button class="lnk" data-act="undo">Undo</button></p>` : '';
+  const list = (open.length ? open.map(row).join('') : `<p class="chg-empty">${S.working[ch.id] ? 'The agent is still working. Its changes appear here as it makes them.' : all.length ? 'Nothing left to decide.' : `No changes against ${esc(ch.base)} yet.`}</p>`)
+    + (acc.length ? `<div class="cf-group">Accepted · ${acc.length}</div>${acc.map(row).join('')}` : '');
+  return `${panelHead(id, 'Changes')}<p class="psub"><span class="ink">${esc(ch.title)}</span> · against ${esc(ch.base)}</p>${undo}${phone() && all.length ? reviewBar(pl) : ''}<div class="sbar-body" role="listbox" aria-label="Changed files">${list}</div>`;
+};
+const renderSurfEmpty = (pl) => {
+  if (!pl) return renderEmpty();
+  const ch = placeChat(pl);
+  return `<div class="start"><div class="start-col"><h2>Nothing open in ${esc(ctxText(pl.p, pl.c))}</h2><p>${ch && S.working[ch.id] ? 'The agent is still working here. Its changes appear in Changes as it makes them.' : 'Pick a file in Files or Changes, or press ⌘P.'}</p></div></div>`;
+};
+const renderSurface = () => {
+  const ph = phone();
+  const pl = place();
+  const t = tabNow();
+  const f = t ? changeOf(t) : null;
+  const pending = allChanges(pl).filter((x) => !x.decision).length;
+  const switcher = `<button class="place ${pl ? inkOf(pl.p) : ''}" data-act="places" aria-haspopup="menu" aria-expanded="${S.dialog === 'places'}" aria-label="${pl ? `Place: ${esc(ctxText(pl.p, pl.c))}. ` : ''}Switch to another chat’s changes">${pl ? `<span class="ctx-ink">${ctxGlyph(pl.p, pl.c)}<span>${esc(pl.p)}</span></span><span class="branch">${esc(branchOf(pl.p, pl.c))}</span>` : '<span class="branch">Choose a checkout</span>'}${SVG.down}</button>`;
+  const head = `<header class="surf-head">${switcher}<span class="grow"></span>${ph && t && f ? viewSeg(t) : ''}${S.b.from && !ph ? `<button class="sq" data-act="full" aria-pressed="${S.b.full}">${icon(S.b.full ? 'collapse' : 'expand')}Full width</button>` : ''}${S.b.from ? `<button class="sq icon" data-act="close-surface" aria-label="Close the editor">${icon('close')}</button>` : ''}</header>`;
+  const rail = `<nav class="rail" aria-label="Editor views">${RAIL.map((r) => {
+    const on = r.id === 'problems' || r.id === 'terminal' ? S.bottom === r.id : S.b.rail === r.id;
+    const badge = r.id === 'changes' && pending ? `<span class="badge" aria-hidden="true">${pending}</span>` : '';
+    return `<button data-act="rail" data-arg="${r.id}" aria-pressed="${on}" aria-label="${r.label}${r.id === 'changes' && pending ? `, ${pending} to decide` : ''} (${r.key})" title="${r.label} ${r.key}">${r.glyph()}${badge}</button>`;
+  }).join('')}</nav>`;
+  const side = S.b.rail ? `<aside class="sbar" aria-label="${RAIL.find((r) => r.id === S.b.rail).label}">${renderPanel(pl, t)}</aside>` : '';
+  const prev = S.b.nav[S.b.nav.length - 2];
+  const via = t && t.via ? `<p class="via"><span>Definition of <b>${esc(t.via)}</b>, found by code search: no language server</span>${prev ? `<button class="lnk" data-act="step-back">Back to ${esc(navLabel(prev))}</button>` : ''}</p>` : '';
+  const note = S.b.note ? `<p class="chg-note">${esc(S.b.note)}</p>` : '';
+  const content = !t ? renderSurfEmpty(pl)
+    : t.view === 'diff' && f ? `${ph ? '' : reviewBar(t)}<div class="chg-body" data-scroll="diff:${keyOf(t.p, t.c)}:${esc(t.path)}" role="grid" aria-label="Diff of ${esc(t.path)}">${renderDiff(t, f)}${note}</div>`
+      : `${renderCode(t, { line: t.line, surface: true })}${note}`;
+  const escHint = S.b.nav.length > 1 && prev ? `Esc back to ${navLabel(prev)}` : S.b.from ? 'Esc back to chat' : '';
+  const hints = !t ? [] : t.view === 'diff' && f
+    ? ['j k hunks', '← → files', '↵ open file at this line', '⌘D file', 'c comment', '⌘-click a name: definition', escHint]
+    : [f ? '⌘D diff' : '', '⌘P go to file', '⌘-click a name: definition', escHint];
+  const foot = ph || !t ? '' : `<footer class="chg-foot">${hints.filter(Boolean).map((s) => `<span>${esc(s)}</span>`).join('')}</footer>`;
+  return `<section class="surf" aria-label="Editor">${head}${rail}${side}<div class="edcol">${renderTabs()}${t ? renderSurfBar(t, f) : ''}${via}${content}${renderBottom()}${foot}</div>${renderDialog()}</section>`;
+};
+
+/* The A and C editors. */
 const renderFileBar = (f) => {
   const ph = phone();
-  const where = S.v === 'b' && f && (new Set(S.b.tabs.map((x) => keyOf(x.p, x.c))).size > 1) ? `<span class="where ${inkOf(f.p)}">${ctxLabel(f.p, f.c)}</span>` : '';
-  const crumb = f ? `<span class="crumb"><span class="path"><span class="dir">${esc(dirName(f.path))}</span><b>${esc(baseName(f.path))}</b></span>${ph ? '' : where}</span>` : '<span class="crumb"></span>';
+  const crumb = f ? `<span class="crumb"><span class="path"><span class="dir">${esc(dirName(f.path))}</span><b>${esc(baseName(f.path))}</b></span></span>` : '<span class="crumb"></span>';
   return `<nav class="fbar" aria-label="File">
     <button class="sq" data-act="tree" aria-pressed="${!!S.tree}" aria-keyshortcuts="Meta+Shift+E">${icon('folder')}Files</button>
     ${crumb}
@@ -1206,23 +1466,28 @@ const renderCode = (f, opts = {}) => {
   const lang = langOf(f.path);
   const ch = chatOfCheckout(f.p, f.c);
   const st = ch ? stageOf(ch.id) : 0;
-  const prev = ch && st >= 1 ? textAt(f.p, f.c, f.path, st - 1) : text;
+  const kept = !ch || !ch.base || decisionOf(ch, f.path) !== 'discarded';
+  const prev = ch && st >= 1 && kept ? textAt(f.p, f.c, f.path, st - 1) : text;
   const ops = prev !== text ? diffLines(split(prev), lines) : lines.map((l, i) => ({ t: ' ', b: i + 1, text: l }));
   const added = ops.filter((o) => o.t === '+').length;
   const cursor = opts.line || S.cursor[`${keyOf(f.p, f.c)}:${f.path}`] || CURSOR[f.path] || 1;
-  const lens = () => `<div class="lens"><span></span><span></span><div><span class="ai" aria-label="AI">AI</span><span class="who">${model(ch.model).replace('class="model"', 'class=""')}${esc(MODELS[ch.model])} ${prev == null ? 'created this file' : `edited ${added === 1 ? 'this line' : `${added} lines`}`}</span><span class="dot-sep"></span><button data-act="lens-chat" data-arg="${ch.id}">${esc(ch.title)}</button><span class="dot-sep"></span><span>just now</span><span class="dot-sep"></span><button data-act="diff" aria-pressed="${S.showDiff}">${S.showDiff ? 'Hide change' : 'Show change'}</button></div></div>`;
+  const change = opts.surface
+    ? '<button data-act="view" data-arg="diff">Show diff</button>'
+    : `<button data-act="diff" aria-pressed="${S.showDiff}">${S.showDiff ? 'Hide change' : 'Show change'}</button>`;
+  const lens = () => `<div class="lens"><span></span><span></span><div><span class="ai" aria-label="AI">AI</span><span class="who">${model(ch.model).replace('class="model"', 'class=""')}${esc(MODELS[ch.model])} ${prev == null ? 'created this file' : `edited ${added === 1 ? 'this line' : `${added} lines`}`}</span><span class="dot-sep"></span><button data-act="lens-chat" data-arg="${ch.id}">${esc(ch.title)}</button><span class="dot-sep"></span><span>just now</span><span class="dot-sep"></span>${change}</div></div>`;
+  const inline = !opts.surface && S.showDiff;
   let out = ''; let lensDone = false;
   ops.forEach((o) => {
     if (o.t !== ' ' && !lensDone) { out += lens(); lensDone = true; }
-    if (o.t === '-') { if (S.showDiff) out += `<div class="ln removed"><span class="no"></span><span class="bar"></span><code>${hl(o.text, lang, f.p)}</code></div>`; return; }
+    if (o.t === '-') { if (inline) out += `<div class="ln removed"><span class="no"></span><span class="bar"></span><code>${hl(o.text, lang, f.p)}</code></div>`; return; }
     const cur = o.b === cursor;
-    out += `<div class="ln ${cur ? 'cur' : ''} ${cur && opts.line ? 'target' : ''} ${o.t === '+' ? (S.showDiff ? 'added-show' : 'changed') : ''}" ${cur ? 'data-cursor="1"' : ''}><span class="no">${o.b}</span><span class="bar"></span><code>${hl(o.text, lang, f.p)}${cur ? '<span class="caret" aria-hidden="true"></span>' : ''}</code></div>`;
+    out += `<div class="ln ${cur ? 'cur' : ''} ${cur && opts.line ? 'target' : ''} ${o.t === '+' ? (inline ? 'added-show' : 'changed') : ''}" ${cur ? 'data-cursor="1"' : ''}><span class="no">${o.b}</span><span class="bar"></span><code>${hl(o.text, lang, f.p)}${cur ? '<span class="caret" aria-hidden="true"></span>' : ''}</code></div>`;
   });
   return `<div class="code" role="textbox" aria-multiline="true" aria-label="${esc(f.path)}" tabindex="0" data-scroll="${opts.scroll || `code:${keyOf(f.p, f.c)}:${f.path}`}">${out}</div>`;
 };
 const fileRow = (f, opts = {}) => opts.sub
   ? `<button class="frow sub ${inkOf(f.p)} ${opts.sel ? 'sel' : ''}" data-act="open" data-p="${f.p}" data-c="${f.c}" data-path="${esc(f.path)}" data-dlg="1">${ctxGlyph(f.p, f.c)}<span class="nm"><span class="where">${esc(ctxText(f.p, f.c))}</span><span class="dir">${esc(f.path)}</span></span><span class="meta"></span></button>`
-  : `<button class="frow ${opts.sub ? 'sub' : ''} ${opts.sel ? 'sel' : ''}" data-act="open" data-p="${f.p}" data-c="${f.c}" data-path="${esc(f.path)}" ${opts.dlg ? 'data-dlg="1"' : ''}>${opts.sub ? '<span></span>' : SVG.doc}<span class="nm"><span>${esc(opts.sub ? '' : baseName(f.path))}</span>${opts.sub ? '' : `<span class="dir">${esc(dirName(f.path))}</span>`}</span><span class="meta">${opts.where ? `<span class="where ${inkOf(f.p)}">${ctxLabel(f.p, f.c)}</span>` : ''}${f.when ? `<span class="when">${esc(f.when)}</span>` : ''}</span></button>`;
+  : `<button class="frow ${opts.sel ? 'sel' : ''}" data-act="open" data-p="${f.p}" data-c="${f.c}" data-path="${esc(f.path)}" ${opts.dlg ? 'data-dlg="1"' : ''}>${SVG.doc}<span class="nm"><span>${esc(baseName(f.path))}</span><span class="dir">${esc(dirName(f.path))}</span></span><span class="meta">${opts.where ? `<span class="where ${inkOf(f.p)}">${ctxLabel(f.p, f.c)}</span>` : ''}${f.when ? `<span class="when">${esc(f.when)}</span>` : ''}</span></button>`;
 const renderEmpty = () => {
   if (S.v === 'b') {
     const results = S.b.say.trim() ? match(candidates(), S.b.say).filter((f, i, all) => all.findIndex((g) => g.p === f.p && g.path === f.path) === i).slice(0, 8) : RECENT;
@@ -1250,26 +1515,22 @@ const renderEmpty = () => {
 const renderTree = () => {
   if (!S.tree) return '';
   const f = current();
-  const sections = S.v === 'b'
-    ? (S.b.tabs.length ? [...new Map(S.b.tabs.map((t) => [keyOf(t.p, t.c), { p: t.p, c: t.c }])).values()] : ORDER.map((p) => ({ p, c: firstCheckout(p) })))
-    : (context() ? [context()] : []);
-  const body = sections.map((s) => {
+  const ctx = context();
+  const body = (ctx ? [ctx] : []).map((s) => {
     const dirs = {};
     filesOf(s.p, s.c).forEach((path) => { (dirs[dirName(path)] = dirs[dirName(path)] || []).push(path); });
-    const head = S.v === 'b' ? `<div class="tree-sec ${inkOf(s.p)}">${ctxGlyph(s.p, s.c)}<b>${s.p}</b><span>${esc(branchOf(s.p, s.c))}</span></div>` : '';
-    return head + Object.entries(dirs).map(([dir, paths]) => (dir ? `<div class="trow dir">${icon('folder')}${esc(dir.slice(0, -1))}</div>` : '') + paths.map((path) => {
+    return Object.entries(dirs).map(([dir, paths]) => (dir ? `<div class="trow dir">${icon('folder')}${esc(dir.slice(0, -1))}</div>` : '') + paths.map((path) => {
       const on = f && f.p === s.p && f.c === s.c && f.path === path;
       return `<button class="trow file ${on ? 'on' : ''}" ${dir ? '' : 'style="padding-left:16px"'} data-act="open" data-p="${s.p}" data-c="${s.c}" data-path="${esc(path)}" data-tree="1">${SVG.doc}${esc(baseName(path))}</button>`;
     }).join('')).join('');
   }).join('') || '<p class="quiet" style="padding:8px 16px">No project here yet.</p>';
-  const ctx = context();
-  const label = S.v === 'b' ? '' : (ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}</span>` : '');
-  return `<aside class="tree" aria-label="Files"><div class="panel-head"><h2>Files</h2>${label || '<span class="ctxl"></span>'}<button class="sq icon" data-act="tree" aria-label="Hide files">${icon('close')}</button></div><div class="tree-body">${body}</div></aside>`;
+  const label = ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}</span>` : '<span class="ctxl"></span>';
+  return `<aside class="tree" aria-label="Files"><div class="panel-head"><h2>Files</h2>${label}<button class="sq icon" data-act="tree" aria-label="Hide files">${icon('close')}</button></div><div class="tree-body">${body}</div></aside>`;
 };
 const renderBottom = () => {
   if (!S.bottom) return '';
   const ctx = context();
-  const label = ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}${S.v === 'b' ? '<span class="quiet">&nbsp;· the open file’s checkout</span>' : ''}</span>` : '<span class="ctxl"></span>';
+  const label = ctx ? `<span class="ctxl ${inkOf(ctx.p)}">${ctxLabel(ctx.p, ctx.c)}</span>` : '<span class="ctxl"></span>';
   const close = `<button class="sq icon" data-act="${S.bottom}" aria-label="Hide ${S.bottom}">${icon('close')}</button>`;
   if (S.bottom === 'terminal') {
     const where = ctx ? PROJECTS[ctx.p].checkouts[ctx.c] : null;
@@ -1283,7 +1544,7 @@ const renderBottom = () => {
 
 const renderQuickB = (said) => {
   if (!said) return { rows: RECENT.map((f) => ({ f, where: true })), hint: 'Recent files · type to search every checkout' };
-  const here = (() => { const ch = chatById(S.from || S.lastChat); return ch.p ? { p: ch.p, c: ch.c } : null; })();
+  const here = place() || (() => { const ch = chatById(S.b.from || S.lastChat); return ch.p ? { p: ch.p, c: ch.c } : null; })();
   const byFile = {};
   candidates().filter((f) => scoreOf(f, said) < 9).forEach((f) => { (byFile[`${f.p}|${f.path}`] = byFile[`${f.p}|${f.path}`] || []).push(f); });
   const entries = Object.values(byFile).map((list) => {
@@ -1312,15 +1573,37 @@ const renderQuickB = (said) => {
       }
     });
   });
-  return { rows, hint: 'Grouped by checkout · this chat’s checkout first' };
+  return { rows, hint: 'Grouped by checkout · this checkout first' };
 };
 const renderDialog = () => {
   if (!S.dialog) return '';
   const scrim = '<div class="scrim" data-act="dismiss"></div>';
+  if (S.dialog === 'places') {
+    const here = place();
+    const isHere = (c) => !!here && here.p === c.p && here.c === c.c;
+    const rows = CHATS.filter((c) => c.base).sort((x, y) => Number(isHere(y)) - Number(isHere(x))).map((c, i) => {
+      const open = placeChanges(c).filter((x) => !x.decision);
+      const t = totals(open);
+      const on = isHere(c);
+      const state = t.files ? `${t.files} file${t.files === 1 ? '' : 's'} · ${counts(t.plus, t.minus)}` : S.working[c.id] ? 'working, no changes yet' : 'nothing to decide';
+      return `<button class="frow two ${inkOf(c.p)} ${i === S.sel ? 'sel' : ''}" data-act="jump" data-arg="${c.id}">${icon(PROJECTS[c.p].checkouts[c.c].kind)}<span class="nm"><span>${esc(c.title)}<span class="sub"><span class="ink">${esc(ctxText(c.p, c.c))}</span> · ${state}</span></span></span><span class="meta">${on ? 'Here' : ''}</span></button>`;
+    }).join('');
+    const n = CHATS.filter((c) => c.base).length;
+    return `${scrim}<div class="dlg menu place-menu" role="menu" aria-label="Chats with changes"><header><h2>Chats with changes</h2></header><div class="list">${rows}<button class="frow ${S.sel === n ? 'sel' : ''}" data-act="all-checkouts"><span></span><span class="nm"><span>All checkouts…</span></span><span class="meta"></span></button></div><p class="hints">↑↓ choose · ↵ switch · Esc close · Back to chat follows the chat you pick</p></div>`;
+  }
+  if (S.dialog === 'checkouts') {
+    let i = -1;
+    const rows = ORDER.map((p) => `<div class="qgroup ${inkOf(p)}">${icon('folder')}<b>${p}</b></div>${Object.keys(PROJECTS[p].checkouts).map((c) => {
+      i++;
+      const ch = chatOfCheckout(p, c);
+      return `<button class="frow two ${inkOf(p)} ${i === S.sel ? 'sel' : ''}" data-act="pick-checkout" data-arg="${p}/${c}">${ctxGlyph(p, c)}<span class="nm"><span>${esc(branchOf(p, c))}<span class="sub">${ch ? esc(ch.title) : esc(PROJECTS[p].checkouts[c].path)}</span></span></span><span class="meta"></span></button>`;
+    }).join('')}`).join('');
+    return `${scrim}<div class="dlg menu place-menu" role="menu" aria-label="All checkouts"><header><h2>All checkouts</h2></header><div class="list">${rows}</div><p class="hints">↑↓ choose · ↵ open its files · Esc close</p></div>`;
+  }
   if (S.dialog === 'quick') {
     const said = normal(S.query);
     let rows, hint;
-    if (S.v === 'b') ({ rows, hint } = renderQuickB(said));
+    if (S.v === 'b' || surfaceOn()) ({ rows, hint } = renderQuickB(said));
     else {
       const others = said ? ORDER.filter((p) => p !== (context() || {}).p && p.startsWith(said)) : [];
       rows = [...match(candidates(), S.query).slice(0, 8).map((f) => ({ f })), ...(S.v === 'c' ? others.map((p) => ({ proj: p })) : [])];
@@ -1331,7 +1614,7 @@ const renderDialog = () => {
     let n = -1;
     const sel = S.sel;
     const html = rows.map((r) => {
-      if (r.group) return `<div class="qgroup ${inkOf(r.group.p)}">${ctxGlyph(r.group.p, r.group.c)}<b>${r.group.p}</b><span>${esc(branchOf(r.group.p, r.group.c))}</span>${r.group.here ? '<span class="quiet">This chat’s checkout</span>' : ''}</div>`;
+      if (r.group) return `<div class="qgroup ${inkOf(r.group.p)}">${ctxGlyph(r.group.p, r.group.c)}<b>${r.group.p}</b><span>${esc(branchOf(r.group.p, r.group.c))}</span>${r.group.here ? '<span class="quiet">Here</span>' : ''}</div>`;
       if (r.fold) return `<button class="fold" data-act="unfold" data-arg="${esc(r.fold.id)}" aria-expanded="${r.fold.open}">${SVG.down}Also in ${r.fold.n} other checkout${r.fold.n === 1 ? '' : 's'}</button>`;
       if (r.note) return `<p class="empty">${esc(r.note)}</p>`;
       n++;
@@ -1343,11 +1626,12 @@ const renderDialog = () => {
       <p class="hints">↑↓ choose · ↵ open · Esc close · ${esc(hint)}</p></div>`;
   }
   if (S.dialog === 'commands') {
-    const list = S.app === 'chats' ? [{ id: 'toggle-changes', label: S.chg ? 'Hide changes' : 'Show changes', key: '⌘D' }].filter((c) => !S.query.trim() || /chang|diff/i.test(S.query)) : COMMANDS();
+    const list = surfaceOn() ? SURF_COMMANDS()
+      : S.app === 'chats' ? [{ id: 'toggle-changes', arg: '', label: 'Show the changes', key: '⌘⇧G' }].filter((c) => !S.query.trim() || /chang|diff|review/i.test(S.query)) : COMMANDS();
     const sel = Math.min(S.sel, Math.max(0, list.length - 1));
     return `${scrim}<div class="dlg" role="dialog" aria-label="Commands"><input id="cmd" data-input="query" placeholder="Say what to show…" value="${esc(S.query)}" autocomplete="off" aria-label="Commands">
-      <div class="list">${list.map((c, i) => `<button class="frow ${i === sel ? 'sel' : ''}" data-act="${c.id}" data-dlg="1"><span></span><span class="nm"><span>${esc(c.label)}</span></span><span class="meta"><span class="keys">${c.key}</span></span></button>`).join('') || '<p class="empty">No matching commands.</p>'}</div>
-      <p class="hints">Words work too: “show the tree”, “terminal”, “errors”, “show the changes”.</p></div>`;
+      <div class="list">${list.map((c, i) => `<button class="frow ${i === sel ? 'sel' : ''}" data-act="${c.id}" data-arg="${c.arg || ''}" data-dlg="1"><span></span><span class="nm"><span>${esc(c.label)}</span></span><span class="meta"><span class="keys">${c.key}</span></span></button>`).join('') || '<p class="empty">No matching commands.</p>'}</div>
+      <p class="hints">Words work too: “show the tree”, “search”, “terminal”, “show the changes”.</p></div>`;
   }
   const rows = ORDER.map((p, i) => {
     const ed = S.c.eds[p];
@@ -1360,13 +1644,14 @@ const renderDialog = () => {
   return `${S.dialog === 'chooser' && !S.c.cur ? '<div class="scrim"></div>' : scrim}<div class="dlg ${S.dialog === 'switcher' ? 'menu' : ''}" role="${S.dialog === 'switcher' ? 'menu' : 'dialog'}" aria-label="${S.dialog === 'switcher' ? 'Switch project' : 'Open the editor for'}">${head}<div class="list">${rows}</div><p class="hints">↑↓ choose · ↵ open${S.dialog === 'switcher' ? ' · Esc close' : ''}</p></div>`;
 };
 const renderEditor = () => {
+  if (S.v === 'b') return `<div class="app">${appBar('<div class="title"><strong>Editor</strong></div>')}${renderSurface()}</div>`;
   const f = current();
   const center = f ? renderCode(f) : renderEmpty();
   const main = phone()
     ? `<div class="main" style="grid-template-columns:minmax(0,1fr);position:relative">${center}${S.tree ? renderTree() : ''}</div>`
     : `<div class="main" style="grid-template-columns:${S.tree ? '280px ' : ''}minmax(0,1fr)">${S.tree ? renderTree() : ''}${center}</div>`;
-  const bar = S.v === 'b' || context() ? renderFileBar(f) : '<div></div>';
-  return `<div class="app">${appBar(editorTitle())}<div class="ed">${renderTabs() || '<div></div>'}${bar}${main}${renderBottom() || '<div></div>'}${renderDialog()}</div></div>`;
+  const bar = context() ? renderFileBar(f) : '<div></div>';
+  return `<div class="app">${appBar(editorTitle())}<div class="ed"><div></div>${bar}${main}${renderBottom() || '<div></div>'}${renderDialog()}</div></div>`;
 };
 
 /* Render loop. */
@@ -1380,20 +1665,27 @@ const render = () => {
   frame.className = `frame ${S.device === 'phone' ? 'phone' : ''}`;
   if (phone()) frame.classList.add('phone');
   strip.innerHTML = renderStrip();
-  frame.innerHTML = S.app === 'home' ? renderHome() : S.app === 'chats' ? renderChats() + (S.dialog ? `<div style="position:absolute;inset:0">${renderDialog()}</div>` : '') : renderEditor();
+  frame.innerHTML = S.app === 'home' ? renderHome() : S.app === 'chats' ? renderChats() : renderEditor();
   document.querySelectorAll('[data-scroll]').forEach((el) => {
     const v = S.scrolls[el.dataset.scroll];
     if (v != null) el.scrollTop = v === 1e9 ? el.scrollHeight : v;
     if (v === 1e9) S.scrolls[el.dataset.scroll] = el.scrollTop;
   });
   const center = (box, el) => { if (box && el) box.scrollTop = Math.max(0, el.offsetTop - box.offsetTop - box.clientHeight / 3); };
-  if (S.chg && S.chg.jump) { const box = frame.querySelector('.chg-body'); const el = box && box.querySelector('.dl.sel'); if (box && el && (el.offsetTop - box.offsetTop < box.scrollTop || el.offsetTop - box.offsetTop > box.scrollTop + box.clientHeight - 40)) center(box, el); S.chg.jump = false; }
-  if ((S.chg && S.chg.jumpLine) || S.jumpEditor) { const box = frame.querySelector('.code'); center(box, box && box.querySelector('[data-cursor]')); if (S.chg) S.chg.jumpLine = false; S.jumpEditor = false; }
-  const focus = document.getElementById(S.dialog === 'quick' ? 'qo' : S.dialog === 'commands' ? 'cmd' : S.chg && S.chg.comment && S.chg.comment.focus ? 'comment' : id);
-  if (focus && (id === focus.id || S.dialog || (S.chg && S.chg.comment && S.chg.comment.focus))) {
+  if (S.b.jump && surfaceOn()) {
+    const t = tabNow();
+    const box = frame.querySelector(t && t.view === 'diff' ? '.surf .chg-body' : '.surf .code');
+    const el = box && box.querySelector(t && t.view === 'diff' ? '.dl.sel' : '[data-cursor]');
+    if (box && el && (el.offsetTop - box.offsetTop < box.scrollTop || el.offsetTop - box.offsetTop > box.scrollTop + box.clientHeight - 40)) center(box, el);
+    S.b.jump = false;
+  }
+  if (S.jumpEditor) { const box = frame.querySelector('.code'); center(box, box && box.querySelector('[data-cursor]')); S.jumpEditor = false; }
+  const want = S.dialog === 'quick' ? 'qo' : S.dialog === 'commands' ? 'cmd' : S.b.comment && S.b.comment.focus ? 'comment' : id;
+  const focus = want && document.getElementById(want);
+  if (focus && (id === want || S.dialog === 'quick' || S.dialog === 'commands' || (S.b.comment && S.b.comment.focus))) {
     focus.focus({ preventScroll: true });
-    if (focus.setSelectionRange) { const at = id === focus.id && caret != null ? caret : focus.value.length; focus.setSelectionRange(at, at); }
-    if (S.chg && S.chg.comment) S.chg.comment.focus = false;
+    if (focus.setSelectionRange) { const at = id === want && caret != null ? caret : focus.value.length; focus.setSelectionRange(at, at); }
+    if (S.b.comment) S.b.comment.focus = false;
   }
   schedulePort();
 };
@@ -1408,27 +1700,26 @@ const send = () => {
   if (/chang|diff|изменени/i.test(text) && ch.base) {
     S.extra[ch.id].push({ you: text }, { say: 'Here are the changes, beside the chat.' });
     S.scrolls[`feed:${ch.id}`] = 1e9;
-    openChanges(ch.id);
+    openChangesList(ch.id);
     return;
   }
   postToChat(ch.id, { you: text }, 'Noted. I will take it into the next step.');
 };
-const ensureChanges = () => { if (!S.chg || S.app !== 'chats' || S.chg.chat !== 'cte') openChanges('cte', 'lib/syntax.ml'); };
-const selectUnion = () => {
-  ensureChanges();
-  S.chg.trail = [{ kind: 'diff' }]; S.chg.path = 'lib/syntax.ml';
-  const f = chgFile();
+const clean = () => { S.b = fresh().b; S.dialog = null; S.bottom = null; S.query = ''; S.unfold = {}; S.b.undo = null; };
+const CTE = { p: 'sqlgg', c: 'fix-cte' };
+const unionLoc = () => {
+  const f = chatChanges(chatById('cte')).find((x) => x.path === 'lib/syntax.ml');
   const o = f.ops.find((x) => x.t === '+' && x.text.includes('~op:"UNION" sa sb'));
-  S.chg.sel = lineKey(o); S.chg.jump = true;
+  return { ...CTE, path: 'lib/syntax.ml', view: 'diff', sel: lineKey(o) };
 };
 const ACTIONS = {
   device: (arg) => { S.device = arg; },
   variant: (arg) => { S.v = arg; S.dialog = null; if (arg !== 'b') S.others = true; replayEntry(); },
   others: () => { S.others = !S.others; },
-  'go-home': () => { S.app = 'home'; S.from = null; S.dialog = null; },
+  'go-home': () => { S.app = 'home'; S.from = null; S.dialog = null; S.b.from = null; S.b.shown = false; S.b.full = false; },
   chats: () => { S.app = 'chats'; S.phoneList = true; },
-  'chat-list': () => { S.phoneList = true; S.chg = null; },
-  'pick-chat': (arg) => { S.chat = arg; S.lastChat = arg; S.phoneList = false; if (S.chg && S.chg.chat !== arg) S.chg = null; },
+  'chat-list': () => { S.phoneList = true; S.b.shown = false; },
+  'pick-chat': (arg) => { S.chat = arg; S.lastChat = arg; S.phoneList = false; if (S.b.shown && S.b.from !== arg) { S.b.shown = false; S.b.full = false; } },
   dock: () => openFromDock(),
   from: (arg) => {
     const ch = chatById(arg);
@@ -1436,44 +1727,91 @@ const ACTIONS = {
     if (arg === 'cte') openFromChat(arg, 'sqlgg', 'fix-cte', 'lib/syntax.ml');
     else openFromChat(arg, act.fp || ch.p, act.fc || ch.c, act.path);
   },
-  general: () => { S.lastChat = 'gen'; S.chat = 'gen'; openFromDock(); },
+  general: () => { S.lastChat = 'gen'; S.chat = 'gen'; clean(); openFromDock(); },
   'from-dock-prev': () => { S.lastChat = 'cte'; openFromDock(); },
   reset: () => { const keep = { v: S.v, device: S.device, others: S.others }; Object.keys(timers).forEach((k) => { clearTimeout(timers[k]); delete timers[k]; }); Object.assign(S, fresh(), keep); ACTIONS['try-changes'](); },
-  'back-chat': () => { S.app = 'chats'; S.chat = S.from; S.phoneList = false; S.from = null; S.dialog = null; },
-  'lens-chat': (arg) => { S.app = 'chats'; S.chat = arg; S.phoneList = false; S.from = null; },
-  'open-chat-file': (arg, el) => {
-    const ch = chatById(el.dataset.chat);
-    if (!ch.base || el.dataset.p !== ch.p) { openFromChat(el.dataset.chat, el.dataset.p, el.dataset.c, el.dataset.path); return; }
-    openChanges(ch.id); S.chg.trail.push({ kind: 'code', p: el.dataset.p, c: el.dataset.c, path: el.dataset.path, line: CURSOR[el.dataset.path] || 1 }); S.chg.jumpLine = true;
+  'back-chat': () => {
+    if (S.app === 'chats') { backToChat(); return; }
+    S.app = 'chats'; S.chat = S.from; S.phoneList = false; S.from = null; S.dialog = null;
   },
-  'open-changes': (arg, el) => openChanges(el.dataset.chat, el.dataset.path),
-  'toggle-changes': () => { S.dialog = null; if (S.chg) S.chg = null; else if (chatById(S.chat).base) openChanges(S.chat); },
-  'close-changes': () => { S.chg = null; },
-  'pick-file': (arg) => selectFile(arg),
-  'select-line': (arg, el) => { if (S.chg.sel !== el.dataset.key) S.chg.comment = null; S.chg.sel = el.dataset.key; },
-  'open-line': (arg, el) => { S.chg.sel = el.dataset.key; openInPane(); },
-  'comment-line': (arg, el) => { S.chg.sel = el.dataset.key; S.chg.comment = { text: '', focus: true }; },
-  'comment-cancel': () => { S.chg.comment = null; },
+  'lens-chat': (arg) => { S.app = 'chats'; S.chat = arg; S.lastChat = arg; S.phoneList = false; S.from = null; S.b.shown = false; S.b.full = false; },
+  'open-read': (arg, el) => openFromChat(el.dataset.chat, el.dataset.p, el.dataset.c, el.dataset.path),
+  'open-edited': (arg, el) => { const ch = chatById(el.dataset.chat); fromChat(ch.id, { p: ch.p, c: ch.c, path: el.dataset.path, view: 'diff' }); },
+  'open-list': (arg, el) => openChangesList(el.dataset.chat),
+  'toggle-changes': () => { S.dialog = null; if (chatById(S.chat).base) openChangesList(S.chat); },
+  'close-surface': () => closeSurface(),
+  full: () => { S.b.full = !S.b.full; S.dialog = null; },
+  rail: (arg) => railAct(arg),
+  'open-change': (arg) => go({ ...place(), path: arg, view: 'diff' }),
+  'open-tree': (arg, el) => go({ ...place(), path: el.dataset.path, view: 'file' }),
+  'open-hit': (arg, el) => go({ ...place(), path: el.dataset.path, view: 'file', line: Number(el.dataset.line) }),
+  view: (arg) => { S.dialog = null; toggleView(arg || undefined); },
+  layout: (arg) => { S.b.split = arg === 'split'; },
+  'select-line': (arg, el) => { const t = tabNow(); if (t.sel !== el.dataset.key) S.b.comment = null; t.sel = el.dataset.key; syncTop(); },
+  'open-line': (arg, el) => openLine(el.dataset.key),
+  'comment-line': (arg, el) => { tabNow().sel = el.dataset.key; syncTop(); S.b.comment = { text: '', focus: true }; },
+  'comment-cancel': () => { S.b.comment = null; },
   'comment-send': () => sendComment(),
-  layout: (arg) => { S.chg.split = arg === 'split'; },
-  crumb: (arg) => { S.chg.trail = S.chg.trail.slice(0, Number(arg) + 1); S.chg.note = ''; },
-  'pane-back': () => back(),
+  'step-back': () => stepBack(),
   def: (arg) => goDef(arg),
-  send: () => send(),
-  'try-changes': () => openChanges('cte', 'lib/syntax.ml'),
-  'try-editor': () => { selectUnion(); openInPane(); },
-  'try-def': () => { selectUnion(); openInPane(); goDef('compound'); },
-  'try-comment': () => { selectUnion(); S.chg.comment = { text: 'Why UNION here?', focus: true }; },
-  'try-live': () => {
-    if (S.app === 'editor') { if (S.working.port && current() && current().c === 'port') { clearTimeout(timers.port); delete timers.port; advance('port'); } else startLive(); return; }
-    ensureChanges(); S.chg.trail = [{ kind: 'diff' }]; selectFile('lib/syntax.ml'); startLive();
+  decide: (arg, el) => decide([el.dataset.path], arg),
+  'decide-all': (arg) => decide(allChanges(place()).filter((f) => !f.decision).map((f) => f.path), arg),
+  undecide: (arg, el) => { const ch = placeChat(place()); delete (S.decided[ch.id] || {})[el.dataset.path]; S.b.undo = null; },
+  undo: () => undoDecision(),
+  places: () => { S.dialog = S.dialog === 'places' ? null : 'places'; S.sel = 0; },
+  jump: (arg) => jumpTo(arg),
+  'all-checkouts': () => { S.dialog = 'checkouts'; S.sel = 0; },
+  'pick-checkout': (arg) => {
+    const [p, c] = arg.split('/');
+    const ch = chatOfCheckout(p, c);
+    if (ch && ch.base) { jumpTo(ch.id); return; }
+    syncTop(); S.b.place = { p, c }; S.b.active = -1; S.b.rail = 'files'; S.dialog = null;
   },
-  'try-quick': () => { S.v = 'b'; S.lastChat = 'cte'; S.from = 'cte'; S.app = 'editor'; S.entry = { kind: 'chat', chatId: 'cte', p: 'sqlgg', c: 'fix-cte', path: 'lib/syntax.ml' }; ensureTab('sqlgg', 'fix-cte', 'lib/syntax.ml'); S.dialog = 'quick'; S.query = 'readme'; S.sel = 0; S.unfold = { 'sqlgg|README.md': true }; },
-  'try-twins': () => { S.v = 'b'; openFromChat('cte', 'sqlgg', 'fix-cte', 'lib/syntax.ml'); ensureTab('sqlgg', 'master', 'lib/syntax.ml'); },
+  send: () => send(),
+  'try-edited': () => { clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'diff' }); },
+  'try-read': () => { clean(); fromChat('cte', { ...CTE, path: 'test/cte.sql', view: 'file' }); },
+  'try-changes': () => { clean(); fromChat('cte', unionLoc(), 'changes'); },
+  'try-toggle': () => { clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'file', line: 24 }); toggleView('diff'); },
+  'try-hops': () => {
+    clean();
+    fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'file' });
+    railAct('files'); go({ ...CTE, path: 'lib/schema.ml', view: 'file' });
+    railAct('search'); S.b.find = 'compound';
+    const line = split(textOf('sqlgg', 'fix-cte', 'lib/syntax.ml')).findIndex((l) => l.includes('Schema.compound')) + 1;
+    go({ ...CTE, path: 'lib/syntax.ml', view: 'file', line });
+    goDef('compound');
+    if (!phone()) S.b.rail = 'search';
+  },
+  'try-decide': () => {
+    clean(); openChangesList('cte');
+    decide(['test/cte.sql'], 'discarded'); decide(['lib/syntax.ml'], 'accepted');
+    go({ ...CTE, path: 'lib/schema.ml', view: 'diff' });
+    S.b.rail = 'changes';
+  },
+  'try-comment': () => { clean(); fromChat('cte', unionLoc()); S.b.comment = { text: 'Why UNION here?', focus: true }; },
+  'try-live': () => {
+    if (S.app === 'editor' && S.v !== 'b') { if (S.working.port && current() && current().c === 'port') { clearTimeout(timers.port); delete timers.port; advance('port'); } else startLive(); return; }
+    clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'diff' }, phone() ? null : 'changes');
+    startLive();
+  },
+  'try-jump': () => { clean(); openChangesList('cte'); if (!phone()) S.b.rail = 'changes'; S.dialog = 'places'; S.sel = 0; },
+  'try-full': () => { clean(); openChangesList('cte'); if (!phone()) S.b.full = true; },
+  'try-quick': () => { S.v = 'b'; clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'file' }); S.dialog = 'quick'; S.query = 'readme'; S.sel = 0; S.unfold = { 'sqlgg|README.md': true }; },
+  'try-twins': () => { S.v = 'b'; clean(); fromChat('cte', { ...CTE, path: 'lib/syntax.ml', view: 'file' }); go({ p: 'sqlgg', c: 'master', path: 'lib/syntax.ml', view: 'file' }); },
+  'try-dock': () => { S.v = 'b'; clean(); openFromDock(); go({ ...CTE, path: 'lib/syntax.ml', view: 'file' }); if (!phone()) S.b.rail = 'files'; },
   unfold: (arg) => { S.unfold[arg] = !S.unfold[arg]; },
-  open: (arg, el) => { openFile(el.dataset.p, el.dataset.c, el.dataset.path); S.dialog = null; S.query = ''; S.b.say = ''; if (phone() && el.dataset.tree) S.tree = false; },
-  tab: (arg) => { S.b.active = Number(arg); S.showDiff = false; },
-  'close-tab': (arg) => closeTab(Number(arg)),
+  open: (arg, el) => {
+    if (surfaceOn()) go({ p: el.dataset.p, c: el.dataset.c, path: el.dataset.path, view: 'file' });
+    else openFile(el.dataset.p, el.dataset.c, el.dataset.path);
+    S.dialog = null; S.query = ''; S.b.say = ''; if (phone() && el.dataset.tree) S.tree = false;
+  },
+  tab: (arg) => { S.b.active = Number(arg); const t = tabNow(); S.b.place = { p: t.p, c: t.c }; S.b.comment = null; S.b.jump = true; },
+  'close-tab': (arg) => {
+    const i = Number(arg);
+    S.b.tabs.splice(i, 1);
+    S.b.active = Math.min(S.b.active >= i && S.b.active > 0 ? S.b.active - 1 : S.b.active, S.b.tabs.length - 1);
+    const t = tabNow(); if (t) S.b.place = { p: t.p, c: t.c };
+  },
   'close-file': () => closeFile(),
   tree: () => { S.tree = !S.tree; S.dialog = null; },
   problems: () => toggleBottom('problems'),
@@ -1489,13 +1827,19 @@ document.addEventListener('click', (ev) => {
   const sym = ev.target.closest('[data-sym]');
   if (sym && (ev.metaKey || ev.ctrlKey)) {
     ev.preventDefault();
-    if (S.app === 'chats' && S.chg) goDef(sym.dataset.sym); else if (S.app === 'editor') goDefInEditor(sym.dataset.sym);
+    if (surfaceOn()) goDef(sym.dataset.sym);
+    else if (S.app === 'editor') {
+      const f = current(); const def = f && (DEFS[f.p] || {})[sym.dataset.sym];
+      const text = def && textOf(f.p, f.c, def.path);
+      const idx = text ? split(text).findIndex((l) => l.startsWith(def.find)) : -1;
+      if (idx >= 0) { openFile(f.p, f.c, def.path); S.cursor[`${keyOf(f.p, f.c)}:${def.path}`] = idx + 1; S.jumpEditor = true; }
+    }
     render(); return;
   }
   const el = ev.target.closest('[data-act]');
   if (!el || el.disabled) return;
-  if (el.dataset.act === 'select-line' && !S.chg.comment && !phone()) {
-    S.chg.sel = el.dataset.key;
+  if (el.dataset.act === 'select-line' && !S.b.comment && !phone()) {
+    tabNow().sel = el.dataset.key; syncTop();
     document.querySelectorAll('.dl.sel').forEach((d) => d.classList.remove('sel'));
     document.querySelectorAll(`.dl[data-key="${el.dataset.key}"]`).forEach((d) => d.classList.add('sel'));
     return;
@@ -1507,15 +1851,16 @@ document.addEventListener('click', (ev) => {
 });
 document.addEventListener('dblclick', (ev) => {
   const line = ev.target.closest('[data-line]');
-  if (!line || !S.chg) return;
-  S.chg.sel = line.dataset.line; openInPane(); render();
+  if (!line || !surfaceOn()) return;
+  openLine(line.dataset.line); render();
 });
 document.addEventListener('input', (ev) => {
   const which = ev.target.dataset.input;
   if (which === 'say') { S.b.say = ev.target.value; render(); }
   if (which === 'query') { S.query = ev.target.value; S.sel = 0; render(); }
+  if (which === 'find') { S.b.find = ev.target.value; render(); }
   if (which === 'draft') S.draft[S.chat] = ev.target.value;
-  if (which === 'comment') S.chg.comment.text = ev.target.value;
+  if (which === 'comment') S.b.comment.text = ev.target.value;
 });
 const typing = (el) => el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA');
 document.addEventListener('keyup', (ev) => { if (ev.key === 'Meta' || ev.key === 'Control') document.body.classList.remove('cmd'); });
@@ -1524,25 +1869,41 @@ document.addEventListener('keydown', (ev) => {
   const mod = ev.metaKey || ev.ctrlKey;
   const k = ev.key.toLowerCase();
   const run = (fn) => { ev.preventDefault(); fn(); render(); };
-  if (S.app === 'chats') {
-    if (mod && k === 'd') return run(ACTIONS['toggle-changes']);
-    if (mod && k === 'k') return run(ACTIONS.commands);
-    if (ev.target.id === 'composer' && ev.key === 'Enter') return run(send);
-    if (ev.target.id === 'comment' && ev.key === 'Enter' && mod) return run(sendComment);
-    if (S.dialog) {
-      if (ev.key === 'Escape') return run(() => { S.dialog = null; });
-      if (ev.key === 'Enter') { const pick = document.querySelector('.dlg .frow.sel') || document.querySelector('.dlg .frow'); if (pick) { ev.preventDefault(); pick.click(); } }
-      return;
+  if (S.dialog) {
+    if (ev.key === 'Escape') { if (!(S.dialog === 'chooser' && !S.c.cur)) run(() => { S.dialog = null; }); return; }
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const n = document.querySelectorAll('.dlg .frow:not(:disabled)').length;
+      S.sel = (S.sel + (ev.key === 'ArrowDown' ? 1 : n - 1)) % Math.max(1, n);
+      return render();
     }
-    if (!S.chg || typing(ev.target) && ev.key !== 'Escape') return;
-    if (ev.key === 'Escape') return run(() => { if (S.chg.comment || S.chg.trail.length > 1) back(); else S.chg = null; });
-    if (top().kind !== 'diff') return;
+    if (ev.key === 'Enter') { const pick = document.querySelector('.dlg .frow.sel') || document.querySelector('.dlg .frow:not(:disabled)'); if (pick) { ev.preventDefault(); pick.click(); } }
+    return;
+  }
+  if (ev.target.id === 'composer' && ev.key === 'Enter') return run(send);
+  if (ev.target.id === 'comment' && ev.key === 'Enter' && mod) return run(sendComment);
+  if (ev.target.id === 'say' && ev.key === 'Enter') { const pick = document.querySelector('.start .frow'); if (pick) { ev.preventDefault(); pick.click(); } return; }
+  if (surfaceOn()) {
+    if (mod && !ev.shiftKey && k === 'p') return run(ACTIONS.quick);
+    if (mod && !ev.shiftKey && k === 'k') return run(ACTIONS.commands);
+    if (mod && !ev.shiftKey && k === 'd') return run(() => toggleView());
+    if (mod && ev.shiftKey && ['e', 'f', 'g', 'm'].includes(k)) return run(() => railAct({ e: 'files', f: 'search', g: 'changes', m: 'problems' }[k]));
+    if (ev.ctrlKey && ev.key === '`') return run(() => railAct('terminal'));
+    if (ev.key === 'Escape') return run(stepBack);
+    if (typing(ev.target) || mod) return;
+    const t = tabNow();
+    if (!t || t.view !== 'diff') return;
     if (k === 'j' || ev.key === 'ArrowDown') return run(() => moveHunk(1));
     if (k === 'k' || ev.key === 'ArrowUp') return run(() => moveHunk(-1));
     if (ev.key === 'ArrowRight' || k === 'l') return run(() => moveFile(1));
     if (ev.key === 'ArrowLeft' || k === 'h') return run(() => moveFile(-1));
-    if (ev.key === 'Enter') return run(openInPane);
-    if (k === 'c' && !mod) return run(() => { S.chg.comment = { text: '', focus: true }; });
+    if (ev.key === 'Enter') return run(() => openLine(t.sel));
+    if (k === 'c') return run(() => { S.b.comment = { text: '', focus: true }; });
+    return;
+  }
+  if (S.app === 'chats') {
+    if (mod && (k === 'd' || (ev.shiftKey && k === 'g'))) return run(ACTIONS['toggle-changes']);
+    if (mod && k === 'k') return run(ACTIONS.commands);
     return;
   }
   if (S.app !== 'editor') return;
@@ -1551,32 +1912,18 @@ document.addEventListener('keydown', (ev) => {
   if (mod && ev.shiftKey && k === 'e') return run(ACTIONS.tree);
   if (mod && ev.shiftKey && k === 'm') return run(ACTIONS.problems);
   if (ev.ctrlKey && ev.key === '`') return run(ACTIONS.terminal);
-  if (ev.key === 'Escape') {
-    ev.preventDefault();
-    if (S.dialog && !(S.dialog === 'chooser' && !S.c.cur)) S.dialog = null;
-    else if (S.bottom) S.bottom = null;
-    else if (S.tree) S.tree = false;
-    return render();
-  }
-  if (S.dialog && (ev.key === 'ArrowDown' || ev.key === 'ArrowUp')) {
-    ev.preventDefault();
-    const n = document.querySelectorAll('.dlg .frow:not(:disabled)').length;
-    S.sel = (S.sel + (ev.key === 'ArrowDown' ? 1 : n - 1)) % Math.max(1, n);
-    return render();
-  }
-  if (ev.key === 'Enter' && (S.dialog || ev.target.id === 'say')) {
-    const pick = S.dialog ? document.querySelector('.dlg .frow.sel') || document.querySelector('.dlg .frow:not(:disabled)') : document.querySelector('.start .frow');
-    if (pick) { ev.preventDefault(); pick.click(); }
-  }
+  if (ev.key === 'Escape') return run(() => { if (S.bottom) S.bottom = null; else if (S.tree) S.tree = false; });
 });
 window.addEventListener('resize', render);
 
 const start = q.get('start') || 'changes';
 const STARTS = {
-  changes: 'try-changes', editor: 'try-editor', def: 'try-def', comment: 'try-comment', live: 'try-live', quick: 'try-quick', twins: 'try-twins',
+  changes: 'try-changes', edited: 'try-edited', read: 'try-read', toggle: 'try-toggle', hops: 'try-hops', def: 'try-hops', decide: 'try-decide',
+  comment: 'try-comment', live: 'try-live', jump: 'try-jump', full: 'try-full', quick: 'try-quick', twins: 'try-twins', dockfile: 'try-dock',
   dock: 'dock', general: 'general', home: 'go-home',
 };
 if (start === 'chats') { S.app = 'chats'; S.chat = q.get('chat') || 'cte'; }
+else if (start === 'jumped') { ACTIONS['try-jump'](); jumpTo('node'); }
 else if (['cte', 'port', 'open', 'slow'].includes(start)) ACTIONS.from(start);
 else if (start === 'multi') { ACTIONS.from('cte'); ACTIONS.from('port'); ACTIONS.from('open'); ACTIONS.from('cte'); }
 else if (STARTS[start]) ACTIONS[STARTS[start]]();
@@ -1585,9 +1932,9 @@ if (['terminal', 'problems'].includes(q.get('panel'))) S.bottom = q.get('panel')
 if (q.get('dialog') === 'quick') { ACTIONS.quick(); S.query = q.get('q') || ''; }
 if (q.get('dialog') === 'switcher') ACTIONS.switcher();
 if (q.get('diff') === '1') S.showDiff = true;
-if (q.get('split') === '1' && S.chg) S.chg.split = true;
+if (q.get('split') === '1') S.b.split = true;
 render();
-if (q.get('sent') === '1' && S.chg && S.chg.comment) { sendComment(); render(); }
+if (q.get('sent') === '1' && S.b.comment) { sendComment(); render(); }
 })();
 </script>
 </body>
