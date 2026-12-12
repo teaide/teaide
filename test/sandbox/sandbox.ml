@@ -198,7 +198,7 @@ let () =
                ~owner:(Converse.person converse (Person_id "p1") ~name:"Sandbox" ~colour:"purple")
                ~members:(fun () -> []) hub))
         (Converse.create log ~session ~project
-           ~machine:{ data = Filename.concat project ".teaide-machine"; general = Filename.concat project ".teaide-general"; registered = (fun () -> []) }
+           ~machine:{ data = Filename.concat project ".teaide-machine"; config = Filename.concat project ".teaide-person"; general = Filename.concat project ".teaide-general"; registered = (fun () -> []) }
            ~agents ~hub);
       let layouts = Layout.Store.open_ log ~session ~owner:(Person_id "owner") ~dir:project in
       ignore (Layout.Store.host layouts ~owner:(Person_id "owner") hub);
@@ -227,6 +227,7 @@ let () =
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
           chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));
           chat_place = (fun ~session:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.place" } }));
+          chat_edits = (fun ~session:_ ~choice:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.edits_choose" } }));
           worktree_retire = (fun ~path:_ ~work:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "worktree.retire" } }));
           widget_create =
             (fun ~name ~integration ~tool ~arguments ->

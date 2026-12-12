@@ -8948,6 +8948,9 @@ problemText problem =
         Protocol.ThreadsUnwritable p ->
             "Threads could not be written to " ++ p.path ++ ": " ++ p.report
 
+        Protocol.SettingsUnwritable p ->
+            "Trust all chats was not kept: " ++ p.path ++ " could not be written (" ++ p.report ++ ")."
+
         Protocol.LayoutUnreadable p ->
             "The layout was not saved: the frame did not read (" ++ p.report ++ ")."
 

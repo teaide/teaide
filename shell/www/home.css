@@ -792,6 +792,10 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ed-sub > span { color: var(--ed-text); }
 .ed-note { padding: 16px; color: var(--ed-sec); }
 .ed-group { padding: 12px 16px 4px; color: var(--ed-help); font-size: 12px; line-height: 16px; }
+.ed-trust { display: grid; gap: 8px; flex: none; margin: 0 8px 8px; padding: 12px; background: var(--ed-l1); border-inline-start: 3px solid #4589ff; color: var(--ed-sec); font-size: 12px; line-height: 16px; }
+.ed-trust p { font: inherit; letter-spacing: inherit; }
+.ed-trust strong { color: var(--ed-text); font-weight: 600; }
+.ed-trust-acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .ed-tree { box-sizing: border-box; display: flex; align-items: center; gap: 8px; inline-size: 100%; block-size: 24px; margin: 0; padding: 0 16px 0 calc(16px + var(--ed-depth, 0) * 24px); border: 0; background: transparent; color: var(--ed-sec); text-align: start; white-space: nowrap; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
 .ed-tree-dir { color: var(--ed-help); }
 .ed-tree-file:hover { background: var(--ed-hover); color: var(--ed-text); }

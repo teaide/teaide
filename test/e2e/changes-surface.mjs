@@ -4,7 +4,9 @@
 // Back to chat stays through every hop, Files and Search work, and files are accepted or discarded one by one. Edits
 // are autonomous: they are in the checkout before any click, the turn ends without Accept, and Discard puts a file back.
 // A chat of another project (beta) opens its diff from this window, and Files and Search read beta's checkout through
-// its core.
+// its core. Changes asks once whether to review a chat's edits file by file or trust them (board H4 v4): Trust this
+// chat takes Accept away and Review each brings it back; Trust all chats is the person's, kept across a reload and
+// applied to another chat, and every window sees it. A File view's pinned module lines never hide a line of code.
 // Pass a folder as the second argument for screenshots at 1440 and 390.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -40,6 +42,8 @@ for (const [path, text] of Object.entries(board.files)) {
   mkdirSync(join(repo, path, ".."), { recursive: true });
   writeFileSync(join(repo, path), text + "\n");
 }
+const cache = ["module Stmt_cache = struct", "  module Entry = struct", ...Array.from({ length: 80 }, (_, at) => `    let a${at + 1} = ${at + 1}`), "  end", "end"];
+writeFileSync(join(repo, "lib/stmt_cache.ml"), cache.join("\n") + "\n");
 git("add", ".");
 git("commit", "-m", "Fixture");
 mkdirSync(join(repo, ".teaide"));
@@ -82,6 +86,8 @@ betaGit("commit", "-m", "Fixture");
 mkdirSync(join(beta, ".teaide"));
 const betaRequest = "Raise the beta marker";
 const betaBrief = "Raise beta_marker to 42";
+const betaNote = "Note the beta marker";
+const betaNoteBrief = "Write beta_marker into the notes";
 const betaReplay = join(beta, ".teaide", "replay.json");
 writeFileSync(betaReplay, JSON.stringify({
   goals: [{
@@ -95,6 +101,19 @@ writeFileSync(betaReplay, JSON.stringify({
       turns: [
         { reply: elm("Writing the marker.", [`    write "src/beta.ml" ${JSON.stringify("let beta_marker = 42\n")}`, '        |> mapErr (\\_ -> "not written")', '        |> map (\\_ -> "written")']) },
         { reply: ["beta_marker is 42 now."] },
+      ],
+    }],
+  }, {
+    goal: betaNote,
+    planner: [
+      { reply: elm("Reading the notes.", ['    read "docs/notes.md"', '        |> mapErr (\\_ -> "unreadable")']) },
+      { reply: ["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Note the marker", brief: betaNoteBrief }] }), "```"] },
+    ],
+    parts: [{
+      part: betaNoteBrief,
+      turns: [
+        { reply: elm("Writing the note.", [`    write "docs/notes.md" ${JSON.stringify("Notes kept only in beta.\nbeta_marker is 42.\n")}`, '        |> mapErr (\\_ -> "not written")', '        |> map (\\_ -> "written")']) },
+        { reply: ["The notes say beta_marker is 42."] },
       ],
     }],
   }],
@@ -162,8 +181,35 @@ try {
   await shot(page, "changes-beside-chat-1440.png");
   await page.locator('.ed-rail [data-rail="Changes"]').click();
   assert.equal(await page.locator(".ed-cf-row").count(), 3);
-  await page.locator('.ed-rail [data-rail="Changes"]').click();
   console.log("Edited lib/syntax.ml opens its diff beside the chat, narrowed to 440px; Changes lists the three files.");
+
+  const strip = page.locator(".ed-trust");
+  const subtitle = page.locator(".ed-side .ed-sub").first();
+  const accepts = page.locator('.ed-cf-row [data-rule="accept"]');
+  await strip.waitFor();
+  assert.match(await strip.innerText(), /^These edits are on disk already\. The agent did not wait for you\. Review them file by file, or trust its edits\?/);
+  assert.deepEqual(await strip.locator("button").allInnerTexts(), ["Review each", "Trust this chat", "Trust all chats"]);
+  assert.equal(await strip.locator(".ed-btn1").innerText(), "Trust all chats");
+  assert.equal(await accepts.count(), 3);
+  await shot(page, "trust-ask-1440.png");
+  await strip.locator('[data-trust="trust_chat"]').click();
+  await subtitle.filter({ hasText: /· against master · trusted$/ }).waitFor();
+  assert.equal(await strip.count(), 0);
+  assert.equal(await accepts.count(), 0);
+  assert.equal(await page.locator('.ed-cf-row [data-rule="discard"]').count(), 3);
+  assert.equal(await page.locator(".ed-group").count(), 0);
+  const bar = page.locator(".ed-col .ed-review");
+  assert.match(await bar.innerText(), /^All changes · 3 files · \+\d+ −\d+ against master · trusted for this chat/);
+  assert.equal(await bar.locator("[data-rule-all]").count(), 0);
+  await page.locator('.ed-cf-row[data-file="lib/schema.ml"]').hover();
+  await shot(page, "trust-chat-1440.png");
+  await bar.locator('[data-trust="review_each"]').click();
+  await bar.locator('[data-rule-all="accept"]').waitFor();
+  assert.equal(await accepts.count(), 3);
+  assert.equal(await strip.count(), 0);
+  assert.doesNotMatch(await subtitle.innerText(), /trusted/);
+  await page.locator('.ed-rail [data-rail="Changes"]').click();
+  console.log("Changes asks once: Trust this chat leaves Discard alone and a trusted review bar, and Review each brings Accept back for this chat.");
 
   const hunks = page.locator(".ed-hunk");
   const looked = () => hunks.evaluateAll((all) => all.findIndex((hunk) => hunk.dataset.looked === "true"));
@@ -193,6 +239,26 @@ try {
   await page.locator('.ed-rail [data-rail="Files"]').click();
   await page.locator('.ed-tree-file[data-path="lib/schema.ml"]').click();
   await page.locator('.ed-path strong').filter({ hasText: /^schema\.ml$/ }).waitFor();
+  await page.locator('.ed-tree-file[data-path="lib/stmt_cache.ml"]').click();
+  await page.locator(".ed-code .cm-content").getByText("let a80 = 80").waitFor({ state: "attached", timeout: 15000 });
+  const pinned = await page.evaluate(async () => {
+    const scroller = document.querySelector(".ed-code .cm-scroller");
+    scroller.scrollTop = 50;
+    for (let frames = 0; frames < 6; frames += 1) await new Promise((done) => requestAnimationFrame(done));
+    const sticky = document.querySelector(".ed-code .cm-teaide-sticky");
+    const box = scroller.getBoundingClientRect();
+    const content = document.querySelector(".ed-code .cm-content").getBoundingClientRect();
+    return {
+      lines: [...sticky.querySelectorAll(".cm-teaide-sticky-line")].map((row) => Number(row.dataset.line)),
+      overlap: sticky.getBoundingClientRect().bottom - box.top,
+      top: document.elementFromPoint(content.left + 12, box.top + 4)?.closest(".cm-line")?.textContent,
+    };
+  });
+  assert.deepEqual(pinned.lines, [1, 2]);
+  assert.ok(pinned.overlap <= 0, `the pinned lines reach ${pinned.overlap}px into the code`);
+  assert.equal(pinned.top, "    let a1 = 1");
+  await shot(page, "sticky-lines-1440.png");
+  console.log("Pinned module lines sit above the code: line 3 shows right under them, nothing hidden.");
   await page.locator('.ed-rail [data-rail="Search"]').click();
   await page.locator("#ed-find").fill("infer_schema");
   const hit = page.locator(".ed-hit").first();
@@ -288,6 +354,43 @@ try {
   await betaEdited.click();
   await page.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
   assert.equal(await page.locator(".ed-head").getByText("beta", { exact: true }).count(), 1);
+  await page.locator('.ed-rail [data-rail="Changes"]').click();
+  await strip.waitFor();
+  let trustPhone;
+  if (screenshots) {
+    trustPhone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
+    const phoneUrl = new URL(url.href);
+    phoneUrl.searchParams.set("form", "phone");
+    await trustPhone.goto(phoneUrl.href);
+    await trustPhone.locator('[data-dock="view:threads"]:visible').click();
+    await trustPhone.locator("[data-chat]").filter({ hasText: betaRequest }).click();
+    const phoneBeta = trustPhone.locator('.ch-open[data-opens="diff"][data-file="src/beta.ml"]');
+    await reveal(phoneBeta);
+    await phoneBeta.click();
+    await trustPhone.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
+    assert.equal(await trustPhone.locator('.ed-fbar [data-rule="accept"]').count(), 1);
+    await trustPhone.locator('.ed-rail [data-rail="Changes"]').click();
+    await trustPhone.locator(".ed-trust").waitFor();
+    await shot(trustPhone, "trust-ask-390.png");
+  }
+  await strip.locator('[data-trust="trust_all"]').click();
+  await subtitle.filter({ hasText: /· trusted in all chats$/ }).waitFor();
+  assert.equal(await strip.count(), 0);
+  assert.equal(await accepts.count(), 0);
+  assert.match(await bar.innerText(), /^All changes · 1 file · \+1 −1 against main · trusted in all chats/);
+  assert.match(readFileSync(join(scratch, "config", "agents.json"), "utf8"), /"edits_trust": "all_chats"/);
+  await shot(page, "trust-all-1440.png");
+  if (trustPhone) {
+    await trustPhone.locator(".ed-side .ed-sub").filter({ hasText: /· trusted in all chats$/ }).waitFor({ timeout: 15000 });
+    assert.match(await trustPhone.locator(".ed-side .ed-review").innerText(), /trusted in all chats/);
+    await shot(trustPhone, "trust-all-390.png");
+    await trustPhone.getByRole("button", { name: "Hide Changes", exact: true }).click();
+    assert.equal(await trustPhone.locator('.ed-fbar [data-rule="accept"]').count(), 0);
+    assert.equal(await trustPhone.locator('.ed-fbar [data-rule="discard"]').count(), 1);
+    await shot(trustPhone, "trust-all-file-390.png");
+    await trustPhone.close();
+  }
+  console.log("Trust all chats in beta's chat takes Accept away there, writes the person's agents.json, and a second window sees it.");
   await page.locator('.ed-rail [data-rail="Files"]').click();
   const betaTree = (path) => page.locator(`.ed-tree-file[data-path="${path}"]`);
   await betaTree("docs/notes.md").waitFor({ timeout: 30000 });
@@ -326,6 +429,36 @@ try {
     await shot(betaPhone, "files-other-project-390.png");
     await betaPhone.close();
   }
+
+  await page.goto(url.href);
+  const betaRow = page.locator("[data-chat]").filter({ hasText: betaRequest });
+  await betaRow.waitFor({ timeout: 5000 }).catch(() => page.locator('.hs-dock [data-dock="view:threads"]').click());
+  await betaRow.click();
+  await reveal(betaEdited);
+  await betaEdited.click();
+  await page.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
+  if (!(await page.locator('.ed-side[aria-label="Changes"]').count())) await page.locator('.ed-rail [data-rail="Changes"]').click();
+  await subtitle.filter({ hasText: /· trusted in all chats$/ }).waitFor();
+  assert.equal(await strip.count(), 0);
+  console.log("Trust all chats survives a reload.");
+
+  await back.click();
+  await surface.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "New chat in beta", exact: true }).click();
+  await message.fill(betaNote);
+  await message.press("Enter");
+  const noted = thread.locator('.ch-open[data-opens="diff"][data-file="docs/notes.md"]');
+  await reveal(noted);
+  await page.locator(".ch-composer [data-stop]").waitFor({ state: "detached", timeout: 60000 });
+  await noted.click();
+  await page.locator('.ed-body[aria-label="Diff of docs/notes.md"]').waitFor();
+  if (!(await page.locator('.ed-side[aria-label="Changes"]').count())) await page.locator('.ed-rail [data-rail="Changes"]').click();
+  await subtitle.filter({ hasText: /· trusted in all chats$/ }).waitFor();
+  assert.equal(await strip.count(), 0);
+  assert.equal(await accepts.count(), 0);
+  assert.equal(await page.locator('.ed-cf-row [data-rule="discard"]').count(), 1);
+  assert.match(await bar.innerText(), /trusted in all chats/);
+  console.log("Another chat with no choice of its own is trusted too: no question, no Accept.");
 
 } catch (error) {
   if (page) await shot(page, "failed-1440.png");

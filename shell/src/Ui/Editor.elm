@@ -1,6 +1,6 @@
-module Ui.Editor exposing (Acts(..), Cell, Kind(..), Looking(..), Option, Place, Rail, Width(..), change, diff, diffLine, empty, fileBar, fileView, group, head, hints, hit, hitFile, hunkHead, note, panel, rail, review, search, seg, splitRow, sub, surface, tab, treeFile, treeFolder)
+module Ui.Editor exposing (Acts(..), Bar(..), Cell, Kind(..), Looking(..), Option, Place, Rail, Width(..), change, diff, diffLine, empty, fileBar, fileView, group, head, hints, hit, hitFile, hunkHead, note, panel, rail, review, search, seg, splitRow, sub, surface, tab, treeFile, treeFolder, trust)
 
-{-| The editor surface's components (board H4, `Editor.dc.html`): the surface beside a chat or full width with its header (the place, Full width, close), the rail (Files, Search, Changes), the side panel with the tree, the search and the changed files with Accept and Discard, the review bar, the file bar with File | Diff, the unified or split diff with its hunks, the file at a line, and the key hints. Styled by the OS layer's sheet, `home.css`.
+{-| The editor surface's components (board H4, `Editor.dc.html`): the surface beside a chat or full width with its header (the place, Full width, close), the rail (Files, Search, Changes), the side panel with the tree, the search and the changed files with Accept and Discard, the question whether to review a chat's edits or trust them, the review bar, the file bar with File | Diff, the unified or split diff with its hunks, the file at a line, and the key hints. Styled by the OS layer's sheet, `home.css`.
 -}
 
 import Html exposing (Html)
@@ -43,12 +43,21 @@ type alias Option msg =
     { label : String, looking : Looking, onPress : msg }
 
 
-{-| What a changed file offers here: Accept and Discard while undecided, nothing while undecided with its buttons in the file bar (a phone), or nothing once decided.
+{-| What a changed file offers here: Accept and Discard while undecided, Discard alone while the chat's edits are trusted, nothing while undecided with its buttons in the file bar (a phone), or nothing once decided.
 -}
 type Acts msg
     = Deciding { accept : msg, discard : msg }
+    | Discarding msg
     | Elsewhere
     | Decided
+
+
+{-| What the review bar offers: Discard all and Accept all while files wait, nothing once every file is decided, or Review each while the chat's edits are trusted.
+-}
+type Bar msg
+    = Ruling { accept : msg, discard : msg }
+    | Ruled
+    | Trusting msg
 
 
 {-| What a line of a diff is.
@@ -265,45 +274,35 @@ change shown =
                     , Html.button [ attribute "type" "button", attribute "data-rule" "accept", attribute "aria-label" ("Accept " ++ shown.name), Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
                     ]
 
+            Discarding discard ->
+                Html.span [ class "ed-cf-acts" ]
+                    [ Html.button [ attribute "type" "button", attribute "data-rule" "discard", attribute "aria-label" ("Discard " ++ shown.name), Html.Events.onClick discard ] [ Html.text "Discard" ] ]
+
             _ ->
                 Html.text ""
         ]
 
 
-review : { files : Int, added : Int, removed : Int, base : String, done : String, acts : Acts msg } -> Html msg
+trust : { review : msg, trustChat : msg, trustAll : msg } -> Html msg
+trust shown =
+    Html.div [ class "ed-trust", attribute "role" "group", attribute "aria-label" "Review or trust" ]
+        [ Html.p [] [ Html.strong [] [ Html.text "These edits are on disk already." ], Html.text " The agent did not wait for you. Review them file by file, or trust its edits?" ]
+        , Html.div [ class "ed-trust-acts" ]
+            [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "review_each", Html.Events.onClick shown.review ] [ Html.text "Review each" ]
+            , Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "trust_chat", Html.Events.onClick shown.trustChat ] [ Html.text "Trust this chat" ]
+            , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-trust" "trust_all", Html.Events.onClick shown.trustAll ] [ Html.text "Trust all chats" ]
+            ]
+        ]
+
+
+review : { files : Int, added : Int, removed : Int, base : String, done : String, acts : Bar msg } -> Html msg
 review shown =
     Html.div [ class "ed-review" ]
         (Html.span [ class "ed-review-text" ]
-            (if shown.files == 0 then
-                [ Html.text
-                    ("Nothing left to decide"
-                        ++ (if String.isEmpty shown.done then
-                                ""
-
-                            else
-                                " · " ++ shown.done
-                           )
-                    )
-                ]
-
-             else
-                [ Html.text
-                    ("All changes · "
-                        ++ String.fromInt shown.files
-                        ++ (if shown.files == 1 then
-                                " file · "
-
-                            else
-                                " files · "
-                           )
-                    )
-                , Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ]
-                , Html.text " "
-                , Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ]
-                , Html.span [ class "ed-quiet" ]
+            (case ( shown.acts, shown.files ) of
+                ( Ruled, 0 ) ->
                     [ Html.text
-                        (" against "
-                            ++ shown.base
+                        ("Nothing left to decide"
                             ++ (if String.isEmpty shown.done then
                                     ""
 
@@ -312,15 +311,45 @@ review shown =
                                )
                         )
                     ]
-                ]
+
+                _ ->
+                    [ Html.text
+                        ("All changes · "
+                            ++ String.fromInt shown.files
+                            ++ (if shown.files == 1 then
+                                    " file · "
+
+                                else
+                                    " files · "
+                               )
+                        )
+                    , Html.span [ class "ed-plus" ] [ Html.text ("+" ++ String.fromInt shown.added) ]
+                    , Html.text " "
+                    , Html.span [ class "ed-minus" ] [ Html.text ("−" ++ String.fromInt shown.removed) ]
+                    , Html.span [ class "ed-quiet" ]
+                        [ Html.text
+                            (" against "
+                                ++ shown.base
+                                ++ (if String.isEmpty shown.done then
+                                        ""
+
+                                    else
+                                        " · " ++ shown.done
+                                   )
+                            )
+                        ]
+                    ]
             )
             :: (case shown.acts of
-                    Deciding deciding ->
+                    Ruling deciding ->
                         [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule-all" "discard", Html.Events.onClick deciding.discard ] [ Html.text "Discard all" ]
                         , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-rule-all" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept all" ]
                         ]
 
-                    _ ->
+                    Trusting onReview ->
+                        [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-trust" "review_each", Html.Events.onClick onReview ] [ Html.text "Review each" ] ]
+
+                    Ruled ->
                         []
                )
         )
@@ -360,6 +389,9 @@ fileBar shown =
                             , Html.button [ class "ed-btn1", attribute "type" "button", attribute "data-rule" "accept", Html.Events.onClick deciding.accept ] [ Html.text "Accept" ]
                             ]
                         ]
+
+                    Discarding discard ->
+                        [ Html.span [ class "ed-fbar-acts" ] [ Html.button [ class "ed-btn2", attribute "type" "button", attribute "data-rule" "discard", Html.Events.onClick discard ] [ Html.text "Discard" ] ] ]
 
                     _ ->
                         []

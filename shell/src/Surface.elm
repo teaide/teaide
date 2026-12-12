@@ -99,13 +99,13 @@ type Chord
     | CommandedShifted
 
 
-{-| What the surface is drawn for: the chat, its changes, its place, its title and base branch, the screen, and whether it has a checkout to read.
+{-| What the surface is drawn for: the chat, its changes and whether they are looked at file by file or trusted, its place, its title and base branch, the screen, and whether it has a checkout to read.
 -}
 type alias Context =
-    { session : Protocol.SessionRef, changes : List Protocol.ChatChange, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
+    { session : Protocol.SessionRef, changes : List Protocol.ChatChange, review : Protocol.EditsReview, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
 
 
-{-| What the person did on the surface: a rail item, hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, or ruled a file or every file still open.
+{-| What the person did on the surface: a rail item, hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, ruled a file or every file still open, or chose to review the chat's edits or trust them.
 -}
 type Msg
     = Railed Panel
@@ -124,6 +124,7 @@ type Msg
     | Searched String
     | Ruled Protocol.ChatChange Protocol.FileRuling
     | RuledAll Protocol.FileRuling
+    | Chose Protocol.EditsChoice
 
 
 shown : Model -> Shown
@@ -139,6 +140,19 @@ width model =
 undecided : List Protocol.ChatChange -> List Protocol.ChatChange
 undecided changes =
     List.filter (\change -> change.standing == Protocol.ChangeUndecided) changes
+
+
+listed : Protocol.EditsReview -> List Protocol.ChatChange -> List Protocol.ChatChange
+listed review changes =
+    case review of
+        Protocol.EditsTrustedChat ->
+            List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) changes
+
+        Protocol.EditsTrustedAll ->
+            List.filter (\change -> change.standing /= Protocol.ChangeDiscarded) changes
+
+        _ ->
+            undecided changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) changes
 
 
 changeOf : List Protocol.ChatChange -> Shown -> Maybe Protocol.ChatChange
@@ -276,8 +290,8 @@ update msg context model =
         hunks =
             Maybe.withDefault [] (Maybe.map (\change -> Unified.hunks change.before change.after) (changeOf context.changes (Trail.now model.trail)))
 
-        listed =
-            undecided context.changes ++ List.filter (\change -> change.standing == Protocol.ChangeAccepted) context.changes
+        walked =
+            listed context.review context.changes
 
         nextAfter change =
             List.head (List.filter (\other -> other /= change) (undecided context.changes))
@@ -346,7 +360,7 @@ update msg context model =
             let
                 next =
                     Maybe.withDefault 0
-                        (Maybe.map (Trail.step direction (List.length listed))
+                        (Maybe.map (Trail.step direction (List.length walked))
                             (List.head
                                 (List.filterMap
                                     (\( index, change ) ->
@@ -356,13 +370,13 @@ update msg context model =
                                         else
                                             Nothing
                                     )
-                                    (List.indexedMap Tuple.pair listed)
+                                    (List.indexedMap Tuple.pair walked)
                                 )
                             )
                         )
             in
             Maybe.withDefault ( Just model, [] )
-                (Maybe.map (\change -> kept { model | trail = Trail.swap (diffOf change) model.trail, hunk = 0, picked = Nothing }) (List.head (List.drop next listed)))
+                (Maybe.map (\change -> kept { model | trail = Trail.swap (diffOf change) model.trail, hunk = 0, picked = Nothing }) (List.head (List.drop next walked)))
 
         Went next ->
             kept (went hidden next)
@@ -445,6 +459,9 @@ update msg context model =
         RuledAll ruling ->
             ( Just model, List.map (\change -> Protocol.DiffFileRule { diff = change.diff, file = change.file, ruling = ruling }) (List.reverse (undecided context.changes)) )
 
+        Chose choice ->
+            ( Just model, [ Protocol.ChatEditsChoose { session = context.session, choice = choice } ] )
+
 
 answered : String -> Result String Decode.Value -> Model -> Model
 answered call result model =
@@ -503,8 +520,14 @@ view context model =
                     ( path, "" )
 
         acts change =
-            case change.standing of
-                Protocol.ChangeUndecided ->
+            case ( change.standing, context.review ) of
+                ( Protocol.ChangeUndecided, Protocol.EditsTrustedChat ) ->
+                    Ui.Editor.Discarding (Ruled change Protocol.FileDiscard)
+
+                ( Protocol.ChangeUndecided, Protocol.EditsTrustedAll ) ->
+                    Ui.Editor.Discarding (Ruled change Protocol.FileDiscard)
+
+                ( Protocol.ChangeUndecided, _ ) ->
                     Ui.Editor.Deciding { accept = Ruled change Protocol.FileAccept, discard = Ruled change Protocol.FileDiscard }
 
                 _ ->
@@ -530,45 +553,55 @@ view context model =
 
         reviewBar =
             let
-                sum =
-                    List.foldl
-                        (\change total ->
-                            let
-                                counted =
-                                    Unified.counts change.before change.after
-                            in
-                            { added = total.added + counted.added, removed = total.removed + counted.removed }
-                        )
-                        { added = 0, removed = 0 }
-                        open_
+                bar files done offered =
+                    let
+                        sum =
+                            List.foldl
+                                (\change total ->
+                                    let
+                                        counted =
+                                            Unified.counts change.before change.after
+                                    in
+                                    { added = total.added + counted.added, removed = total.removed + counted.removed }
+                                )
+                                { added = 0, removed = 0 }
+                                files
+                    in
+                    Ui.Editor.review { files = List.length files, added = sum.added, removed = sum.removed, base = context.base, done = done, acts = offered }
+
+                trustedBar scope =
+                    bar (listed context.review context.changes) ("trusted " ++ scope) (Ui.Editor.Trusting (Chose Protocol.EditsReviewEach))
             in
-            Ui.Editor.review
-                { files = List.length open_
-                , added = sum.added
-                , removed = sum.removed
-                , base = context.base
-                , done =
-                    String.join " · "
-                        (List.filterMap identity
-                            [ if List.isEmpty accepted then
-                                Nothing
+            case context.review of
+                Protocol.EditsTrustedChat ->
+                    trustedBar "for this chat"
 
-                              else
-                                Just (String.fromInt (List.length accepted) ++ " accepted")
-                            , if List.isEmpty discarded then
-                                Nothing
+                Protocol.EditsTrustedAll ->
+                    trustedBar "in all chats"
 
-                              else
-                                Just (String.fromInt (List.length discarded) ++ " discarded")
-                            ]
+                _ ->
+                    bar open_
+                        (String.join " · "
+                            (List.filterMap identity
+                                [ if List.isEmpty accepted then
+                                    Nothing
+
+                                  else
+                                    Just (String.fromInt (List.length accepted) ++ " accepted")
+                                , if List.isEmpty discarded then
+                                    Nothing
+
+                                  else
+                                    Just (String.fromInt (List.length discarded) ++ " discarded")
+                                ]
+                            )
                         )
-                , acts =
-                    if List.isEmpty open_ then
-                        Ui.Editor.Decided
+                        (if List.isEmpty open_ then
+                            Ui.Editor.Ruled
 
-                    else
-                        Ui.Editor.Deciding { accept = RuledAll Protocol.FileAccept, discard = RuledAll Protocol.FileDiscard }
-                }
+                         else
+                            Ui.Editor.Ruling { accept = RuledAll Protocol.FileAccept, discard = RuledAll Protocol.FileDiscard }
+                        )
 
         toggle =
             Maybe.map
@@ -742,19 +775,8 @@ view context model =
                         }
 
                 ChangesPanel ->
-                    Ui.Editor.panel
-                        { title = "Changes"
-                        , onHide = Hid
-                        , sub =
-                            Ui.Editor.sub { lead = Just context.title, text = " · against " ++ context.base }
-                                :: (case ( context.device, context.changes ) of
-                                        ( Phone, _ :: _ ) ->
-                                            [ reviewBar ]
-
-                                        _ ->
-                                            []
-                                   )
-                        , body =
+                    let
+                        reviewed =
                             (if List.isEmpty open_ then
                                 [ Ui.Editor.note
                                     (if List.isEmpty context.changes then
@@ -774,6 +796,59 @@ view context model =
                                     else
                                         Ui.Editor.group ("Accepted · " ++ String.fromInt (List.length accepted)) :: List.map changeRow accepted
                                    )
+
+                        trusted =
+                            case listed context.review context.changes of
+                                [] ->
+                                    [ Ui.Editor.note ("No changes against " ++ context.base ++ " yet.") ]
+
+                                kept ->
+                                    List.map changeRow kept
+                    in
+                    Ui.Editor.panel
+                        { title = "Changes"
+                        , onHide = Hid
+                        , sub =
+                            Ui.Editor.sub
+                                { lead = Just context.title
+                                , text =
+                                    " · against "
+                                        ++ context.base
+                                        ++ (case context.review of
+                                                Protocol.EditsTrustedChat ->
+                                                    " · trusted"
+
+                                                Protocol.EditsTrustedAll ->
+                                                    " · trusted in all chats"
+
+                                                _ ->
+                                                    ""
+                                           )
+                                }
+                                :: (case ( context.review, context.changes ) of
+                                        ( Protocol.EditsAsked, _ :: _ ) ->
+                                            [ Ui.Editor.trust { review = Chose Protocol.EditsReviewEach, trustChat = Chose Protocol.EditsTrustChat, trustAll = Chose Protocol.EditsTrustAll } ]
+
+                                        _ ->
+                                            []
+                                   )
+                                ++ (case ( context.device, context.changes ) of
+                                        ( Phone, _ :: _ ) ->
+                                            [ reviewBar ]
+
+                                        _ ->
+                                            []
+                                   )
+                        , body =
+                            case context.review of
+                                Protocol.EditsTrustedChat ->
+                                    trusted
+
+                                Protocol.EditsTrustedAll ->
+                                    trusted
+
+                                _ ->
+                                    reviewed
                         }
 
         ( fileName, fileDir ) =
