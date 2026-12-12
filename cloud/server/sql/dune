@@ -1,0 +1,16 @@
+; sqlgg (GPL-2.0) runs here at build time only and is not shipped; the generated module links the public-domain runtime
+; bindings (sqlgg.traits, sqlgg.sqlite3). Every SQL statement of the server lives in these two files.
+
+(library
+ (name cloud_sql)
+ (flags
+  (:standard -w -a))
+ (libraries sqlgg.traits sqlgg.sqlite3 sqlite3))
+
+(rule
+ (targets cloud_sql.ml)
+ (deps schema.sql queries.sql)
+ (action
+  (with-stdout-to
+   %{targets}
+   (run sqlgg -no-header -gen caml -name make -dialect sqlite %{deps}))))

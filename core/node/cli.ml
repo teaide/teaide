@@ -17,6 +17,14 @@ type remote = {
 }
 
 type consent = Ask_person | Assume_yes
+type route = Direct_first | Relay_only
+
+type cloud =
+  | Login of { name : Cloud_wire.Name.t; server : Cloud_wire.Origin.t; device : Cloud_wire.Name.t option }
+  | Devices of output
+  | Revoke of { device : Cloud_wire.Name.t }
+  | Connect of { device : Cloud_wire.Name.t; route : route }
+
 type keeping = Keep_data | Delete_data | Ask_about_data
 
 type app =
@@ -56,6 +64,7 @@ type t =
   | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
   | Evidence_verify of { pack : string; project : string option }
   | App of app
+  | Cloud of cloud
   | Help
 
 type error =
@@ -101,13 +110,17 @@ let usage =
       "  teaide app remove NAME --keep-data|--delete-data";
       "  teaide app publish FILE.teaapp --store DIR [--title T] [--key FILE]   add a signed package to a store";
       "  teaide app list                                     the apps installed for you";
+      "  teaide cloud login --name NAME --server URL [--device D]   pseudo sign-in for local testing: the server's one account";
+      "  teaide cloud devices                              the account's devices";
+      "  teaide cloud revoke DEVICE                        take a device off the account";
+      "  teaide cloud connect DEVICE [--relay]             a loopback port to that device's core, direct or through the relay";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "app"; "help" ] in
-  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "app"; "cloud"; "help" ] in
+  let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
   let rec split verb (values, on, positional) = function
@@ -404,6 +417,39 @@ let parse arguments =
           Ok (App Listed)
       | [] -> fail (Missing_argument { verb; argument = "pack, keygen, sign, install, update, remove, publish or list" })
       | _ :: _ -> fail (Bad_value { flag = "app"; value = String.concat " " positional; expected = "pack FOLDER, keygen, sign FILE, install TARGET, update [NAME], remove NAME, publish FILE or list" }))
+  | "cloud" -> (
+      let named flag given =
+        Option.fold ~none:(fail (Bad_value { flag; value = given; expected = "a name of 1 to 64 bytes, no control characters" })) ~some:(fun name -> Ok name)
+          (Cloud_wire.Name.of_string given)
+      in
+      match positional with
+      | [ "login" ] -> (
+          let* () = allowed [ "name"; "server"; "device" ] in
+          match (value "name", value "server") with
+          | None, _ -> fail (Missing_value "name")
+          | _, None -> fail (Missing_value "server")
+          | Some name, Some server ->
+              let* name = named "name" name in
+              let* server =
+                Option.fold
+                  ~none:(fail (Bad_value { flag = "server"; value = server; expected = "an origin such as http://127.0.0.1:8790" }))
+                  ~some:(fun server -> Ok server) (Cloud_wire.Origin.of_string server)
+              in
+              let* device = Option.fold ~none:(Ok None) ~some:(fun given -> Result.map Option.some (named "device" given)) (value "device") in
+              Ok (Cloud (Login { name; server; device })))
+      | [ "devices" ] ->
+          let* () = allowed [ "json" ] in
+          Ok (Cloud (Devices output))
+      | [ "revoke"; device ] ->
+          let* () = allowed [] in
+          let* device = named "device" device in
+          Ok (Cloud (Revoke { device }))
+      | [ "connect"; device ] ->
+          let* () = allowed [ "relay" ] in
+          let* device = named "device" device in
+          Ok (Cloud (Connect { device; route = (match List.mem "relay" on with true -> Relay_only | false -> Direct_first) }))
+      | [] -> fail (Missing_argument { verb; argument = "login, devices, revoke or connect" })
+      | _ :: _ -> fail (Bad_value { flag = "cloud"; value = String.concat " " positional; expected = "login, devices, revoke DEVICE or connect DEVICE" }))
   | other -> fail (Unknown_verb other)
 
 let arguments t =
@@ -483,6 +529,15 @@ let arguments t =
           line "app" (match data with Keep_data -> [ "--keep-data" ] | Delete_data -> [ "--delete-data" ] | Ask_about_data -> []) [ "remove"; Apps.App.Name.to_string name ]
       | Publish { package; store; title; key } -> line "app" ([ "--store"; store ] @ given "title" title @ given "key" key) [ "publish"; package ]
       | Listed -> line "app" [] [ "list" ])
+  | Cloud verb -> (
+      match verb with
+      | Login { name; server; device } ->
+          line "cloud"
+            ([ "--name"; Cloud_wire.Name.to_string name; "--server"; Cloud_wire.Origin.to_string server ] @ given "device" (Option.map Cloud_wire.Name.to_string device))
+            [ "login" ]
+      | Devices output -> line "cloud" (json output) [ "devices" ]
+      | Revoke { device } -> line "cloud" [] [ "revoke"; Cloud_wire.Name.to_string device ]
+      | Connect { device; route } -> line "cloud" (match route with Relay_only -> [ "--relay" ] | Direct_first -> []) [ "connect"; Cloud_wire.Name.to_string device ])
 
 let json_of_error error =
   let coded code fields = `Assoc (("code", `String code) :: fields) in

@@ -1,0 +1,22 @@
+(library
+ (name cloud_server)
+ (modules member store limit hub service)
+ (libraries
+  cloud_wire
+  cloud_seal
+  cloud_sql
+  sqlgg.sqlite3
+  sqlite3
+  dream
+  digestif
+  base64
+  yojson
+  lwt
+  unix))
+
+(executable
+ (name main)
+ (public_name teaide-cloud)
+ (package teaide)
+ (modules main)
+ (libraries cloud_server cloud_wire dream unix))

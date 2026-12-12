@@ -38,6 +38,17 @@ type remote = {
 (** Whether a command asks the person in the terminal, or takes their yes as given ([--yes]). *)
 type consent = Ask_person | Assume_yes
 
+(** How [teaide cloud connect] reaches the other core. *)
+type route = Direct_first  (** Its direct candidates, then the relay. *) | Relay_only
+
+(** [teaide cloud …]: the pseudo sign-in for local testing, the account's devices, and a loopback port to another core. *)
+type cloud =
+  | Login of { name : Cloud_wire.Name.t; server : Cloud_wire.Origin.t; device : Cloud_wire.Name.t option }
+      (** [device] names this core on the account; the host's name by default. *)
+  | Devices of output
+  | Revoke of { device : Cloud_wire.Name.t }
+  | Connect of { device : Cloud_wire.Name.t; route : route }
+
 (** What [teaide app remove] does with the app's data: keep it, delete it, or ask. *)
 type keeping = Keep_data | Delete_data | Ask_about_data
 
@@ -84,6 +95,7 @@ type t =
   | Evidence_verify of { pack : string; project : string option }
       (** Checks a pack against the journal it cites: the project it names, or [project]. *)
   | App of app
+  | Cloud of cloud
   | Help
 
 type error =

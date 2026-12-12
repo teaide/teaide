@@ -1,0 +1,28 @@
+(test
+ (name pbt_cloud_wire)
+ (modules pbt_cloud_wire)
+ (libraries pbt cloud_wire cloud_seal unix yojson qcheck-core))
+
+(test
+ (name pbt_cloud_store)
+ (modules pbt_cloud_store)
+ (libraries pbt cloud_wire cloud_seal cloud_server unix qcheck-core))
+
+(test
+ (name pbt_cloud_relay)
+ (modules pbt_cloud_relay)
+ (libraries pbt cloud_wire cloud_seal cloud_server qcheck-core))
+
+; The server's SQL lives only in cloud/server/sql/*.sql: no hand-written module calls SQLite's query API or holds SQL text.
+
+(test
+ (name no_raw_sql)
+ (modules no_raw_sql)
+ (libraries re)
+ (deps
+  (glob_files %{project_root}/cloud/server/*.ml)
+  (glob_files %{project_root}/cloud/server/*.mli))
+ (action
+  (run
+   %{test}
+   %{deps})))
