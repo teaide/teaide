@@ -80,6 +80,9 @@ val wire :
 val start :
   t -> where:where -> context:Assist.Context.resolved list -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result
 
+(** A code search of any folder, with the index the agents keep for it, the staged changes read in place of its files. *)
+val found : t -> root:string -> staged:Code.Search.staged list -> Code.Tool.asked -> Code.Search.t Lwt.t
+
 val summon : t -> by:Protocol.steerer option -> string -> (Protocol.goal_id, Protocol.problem) result option
 val steer_question : t -> Protocol.conversation_id -> (string -> (unit, string) result Lwt.t) option
 val stop_question : t -> Protocol.question_id -> (unit, Protocol.problem) result

@@ -315,6 +315,19 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
 
   let schedule_id = ("schedule", Text, "A schedule id, such as s40.") in
   let thread_id = ("thread", Text, "A thread id, a ULID such as 01JDA1B2C3D4E5F6G7H8J9K0MN.") in
+  let chat_goal = ("goal", Text, "A goal id, such as g12, for a goal's chat.") in
+  let chatted arguments found =
+    Option.fold
+      ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
+      ~some:found
+      (match (text "goal" arguments, text "thread" arguments) with
+      | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
+      | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
+      | None, None -> None)
+  in
+  let checked arguments found =
+    chatted arguments (fun session -> Lwt.bind (Converse.checkout converse session) (Result.fold ~ok:found ~error:(fun refused -> Lwt.return_error (problem refused))))
+  in
   let answered posting =
     Lwt.bind posting (function
       | Error refused -> Lwt.return_error (problem refused)
@@ -536,29 +549,39 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
       tool "window" "Every project's chats on this machine for one window, as [chats] lists them: this project's, the other projects' as their cores last listed them, each chat once, in the project it was last filed into."
         Integration.Client.Reads [] [] (fun _ -> Lwt.map Result.ok (Converse.window converse));
       tool "chat" "One chat's thread: where it stands and, in order, the person's words, the finished steps, the answers, the widgets made."
-        Integration.Client.Reads
-        [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]
-        []
-        (fun arguments ->
-          Option.fold
-            ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
-            ~some:(fun session -> Lwt.map (Result.map_error problem) (Converse.chat converse session))
-            (match (text "goal" arguments, text "thread" arguments) with
-            | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
-            | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
-            | None, None -> None));
+        Integration.Client.Reads [ chat_goal; thread_id ] []
+        (fun arguments -> chatted arguments (fun session -> Lwt.map (Result.map_error problem) (Converse.chat converse session)));
       tool "changes" "What one chat's agents changed, file by file: each file's diff, whether it was added, modified or deleted, its text before and after, and whether the person accepted it, discarded it or has not decided yet."
+        Integration.Client.Reads [ chat_goal; thread_id ] []
+        (fun arguments -> chatted arguments (fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session))));
+      tool "chat_tree" "Every file of the checkout one chat works in, as git sees it, with the files its agents added, and their folders: each with its path, name, depth and kind, a folder right before what it holds."
+        Integration.Client.Reads [ chat_goal; thread_id ] []
+        (fun arguments -> checked arguments (fun files -> Lwt.return_ok (Protocol.chat_tree_to_json (Chat_files.tree files))));
+      tool "chat_file" "The text of one file of the checkout one chat works in, as it is on disk."
         Integration.Client.Reads
-        [ ("goal", Text, "A goal id, such as g12, for a goal's chat."); thread_id ]
-        []
+        [ chat_goal; thread_id; ("path", Text, "The file's path inside the checkout.") ]
+        [ "path" ]
         (fun arguments ->
-          Option.fold
-            ~none:(Lwt.return_error (failed "missing_argument" [ ("argument", `String "goal or thread") ]))
-            ~some:(fun session -> Lwt.return (Result.map_error problem (Converse.changes converse session)))
-            (match (text "goal" arguments, text "thread" arguments) with
-            | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
-            | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
-            | None, None -> None));
+          needed "path" arguments (fun path ->
+              checked arguments (fun files -> Lwt.return (Result.fold ~ok:(fun file -> Ok (Protocol.chat_file_to_json file)) ~error:(fun refused -> Error (problem refused)) (Chat_files.read files path)))));
+      tool "chat_search" "Searches the files of the checkout one chat works in, with the changes its agents made and the person has not discarded read in place of the files on disk: the lines found with their file and line, at most the limit, and how many more."
+        Integration.Client.Reads
+        [ chat_goal; thread_id; ("query", Text, "The text or name to find."); ("limit", Whole, "How many lines at most, 1 to 200; 40 by default.") ]
+        [ "query" ]
+        (fun arguments ->
+          Result.fold ~error:Lwt.return_error
+            ~ok:(fun asked ->
+              checked arguments (fun files ->
+                  Lwt.map
+                    (fun (searched : Code.Search.t) ->
+                      Ok
+                        (Protocol.chat_hits_to_json
+                           {
+                             hits = List.map (fun (hit : Code.Search.hit) : Protocol.chat_hit -> { file = hit.path; line = hit.line; snippet = hit.snippet }) searched.hits;
+                             more = searched.more;
+                           }))
+                    (Agents.found agents ~root:(Chat_files.root files) ~staged:(Chat_files.staged files) asked)))
+            (Code.Tool.asked arguments));
       tool "thread" "One thread: every turn with its author, the answers with their sources, what is being answered now, and its settings; or the threads a commit names in its TeaIDE-Thread trailers."
         Integration.Client.Reads
         [ thread_id; ("commit", Text, "A commit whose TeaIDE-Thread trailers name threads.") ]

@@ -27,7 +27,8 @@ module Command = struct
     match command with
     | Chat_say _ | Chat_new _ | Chat_start _ | Chat_place _ | Chat_model _ | Model_settings _ | Model_configure _ | Run_answer _ | Capability_answer _ | Goal_stop _ | Goal_continue _
     | Question_stop _ | Agent_stop _ | Agent_retry _ | Decision_answer _ | Consent_answer _ | Trust_review _ | Trust_grant _ | Diff_accept _ | Diff_reject _
-    | Diff_file_rule _ ->
+    | Diff_file_rule _
+    | Tool_call { integration = "agents"; tool = "chat_tree" | "chat_file" | "chat_search"; _ } ->
         Some command
     | _ -> None
 
@@ -73,9 +74,10 @@ let rec linked t project =
         Option.map
           (fun (watched : Source.t) -> Protocol.Source_changed { source = Source.to_string watched; value })
           (List.find_opt (fun (watched : Source.t) -> watched.project = project && watched.source = source) t.watched)
+    | Ok (Tool_answered { call; _ } | Tool_refused { call; _ }) when call = ready -> None
     | Ok
         (( Problem _ | Info _ | Trust_asked _ | Chat_opened _ | Model_settings_read _ | Model_configured _ | Chat_model_changed _
-         | Model_settings_refused _ ) as reply) ->
+         | Model_settings_refused _ | Tool_answered _ | Tool_refused _ ) as reply) ->
         Some reply
     | Ok _ -> None
   in

@@ -3,6 +3,8 @@
 // j k walk hunks, ← → walk files, ⌘D flips File | Diff, a line opens the file there, Esc walks back to the chat,
 // Back to chat stays through every hop, Files and Search work, and files are accepted or discarded one by one. Edits
 // are autonomous: they are in the checkout before any click, the turn ends without Accept, and Discard puts a file back.
+// A chat of another project (beta) opens its diff from this window, and Files and Search read beta's checkout through
+// its core.
 // Pass a folder as the second argument for screenshots at 1440 and 390.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -66,6 +68,39 @@ writeFileSync(replay, JSON.stringify({
 }));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
+const beta = join(scratch, "beta");
+const betaFiles = { "README.md": "hello from beta\n", "src/beta.ml": "let beta_marker = 41\n", "docs/notes.md": "Notes kept only in beta.\n" };
+mkdirSync(join(beta, "src"), { recursive: true });
+mkdirSync(join(beta, "docs"));
+const betaGit = (...args) => execFileSync("git", ["-C", beta, ...args], { encoding: "utf8" });
+betaGit("init", "-b", "main");
+betaGit("config", "user.name", "Fixture");
+betaGit("config", "user.email", "fixture@example.invalid");
+for (const [path, text] of Object.entries(betaFiles)) writeFileSync(join(beta, path), text);
+betaGit("add", ".");
+betaGit("commit", "-m", "Fixture");
+mkdirSync(join(beta, ".teaide"));
+const betaRequest = "Raise the beta marker";
+const betaBrief = "Raise beta_marker to 42";
+const betaReplay = join(beta, ".teaide", "replay.json");
+writeFileSync(betaReplay, JSON.stringify({
+  goals: [{
+    goal: betaRequest,
+    planner: [
+      { reply: elm("Reading the marker.", ['    read "src/beta.ml"', '        |> mapErr (\\_ -> "unreadable")']) },
+      { reply: ["One task.", "```json", JSON.stringify({ target: "project", tasks: [{ title: "Raise the marker", brief: betaBrief }] }), "```"] },
+    ],
+    parts: [{
+      part: betaBrief,
+      turns: [
+        { reply: elm("Writing the marker.", [`    write "src/beta.ml" ${JSON.stringify("let beta_marker = 42\n")}`, '        |> mapErr (\\_ -> "not written")', '        |> map (\\_ -> "written")']) },
+        { reply: ["beta_marker is 42 now."] },
+      ],
+    }],
+  }],
+}));
+writeFileSync(join(beta, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: betaReplay }));
+
 const shot = async (page, name) => { if (screenshots) await page.screenshot({ path: join(screenshots, name), animations: "disabled" }); };
 const reveal = async (line) => {
   await line.waitFor({ state: "attached", timeout: 30000 });
@@ -78,6 +113,7 @@ let browser;
 let page;
 let phone;
 try {
+  invoke(["open", beta, "--json"]);
   const url = new URL(JSON.parse(invoke(["open", repo, "--json"])).project.url);
   url.searchParams.set("workspace", "home");
   browser = await chromium.launch({ channel: "chrome", headless: true });
@@ -237,6 +273,55 @@ try {
   assert.equal(onDisk("lib/schema.ml"), written["lib/schema.ml"]);
   assert.equal(onDisk("test/cte.sql"), board.files["test/cte.sql"] + "\n");
   console.log("Changes accepts one file and discards another, which goes back on disk; Accept all keeps the rest as written.");
+
+  await back.click();
+  await surface.waitFor({ state: "detached" });
+  await page.getByRole("button", { name: "New chat in beta", exact: true }).click();
+  await message.fill(betaRequest);
+  await message.press("Enter");
+  const betaEdited = thread.locator('.ch-open[data-opens="diff"][data-file="src/beta.ml"]');
+  await reveal(betaEdited);
+  await betaEdited.click();
+  await page.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
+  assert.equal(await page.locator(".ed-head").getByText("beta", { exact: true }).count(), 1);
+  await page.locator('.ed-rail [data-rail="Files"]').click();
+  const betaTree = (path) => page.locator(`.ed-tree-file[data-path="${path}"]`);
+  await betaTree("docs/notes.md").waitFor({ timeout: 30000 });
+  assert.doesNotMatch(await page.locator(".ed-side").innerText(), /another one|this window's/);
+  assert.equal(await betaTree("src/beta.ml").locator(".ed-tree-mark").innerText(), "M");
+  assert.equal(await betaTree("src/beta.ml").getAttribute("aria-current"), "true");
+  assert.equal(await betaTree("README.md").count(), 1);
+  assert.equal(await page.locator(".ed-tree-file").filter({ hasText: "cte.sql" }).count(), 0);
+  await shot(page, "files-other-project-1440.png");
+  await betaTree("docs/notes.md").click();
+  await page.locator(".ed-code .cm-content").getByText("Notes kept only in beta.").waitFor({ timeout: 15000 });
+  assert.equal(await betaTree("docs/notes.md").getAttribute("aria-current"), "true");
+  await page.locator('.ed-rail [data-rail="Search"]').click();
+  await page.locator("#ed-find").fill("beta_marker");
+  const betaHit = page.locator(".ed-hit").first();
+  await betaHit.waitFor({ timeout: 15000 });
+  assert.match(await betaHit.innerText(), /beta_marker = 42/);
+  assert.match(await page.locator(".ed-hit-file").first().innerText(), /beta\.ml/);
+  await betaHit.click();
+  await page.locator(".ed-code .cm-content").getByText("beta_marker = 42").waitFor({ timeout: 15000 });
+  console.log("A chat of beta opens its diff from this window; Files lists beta's checkout with src/beta.ml marked M, opens docs/notes.md, and Search finds beta_marker in it.");
+
+  if (screenshots) {
+    const betaPhone = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: "dark" });
+    const phoneUrl = new URL(url.href);
+    phoneUrl.searchParams.set("form", "phone");
+    await betaPhone.goto(phoneUrl.href);
+    await betaPhone.locator('[data-dock="view:threads"]:visible').click();
+    await betaPhone.locator("[data-chat]").filter({ hasText: betaRequest }).click();
+    const phoneBeta = betaPhone.locator('.ch-open[data-opens="diff"][data-file="src/beta.ml"]');
+    await reveal(phoneBeta);
+    await phoneBeta.click();
+    await betaPhone.locator('.ed-body[aria-label="Diff of src/beta.ml"]').waitFor();
+    await betaPhone.locator('.ed-rail [data-rail="Files"]').click();
+    await betaPhone.locator('.ed-tree-file[data-path="docs/notes.md"]').waitFor({ timeout: 30000 });
+    await shot(betaPhone, "files-other-project-390.png");
+    await betaPhone.close();
+  }
 
 } catch (error) {
   if (page) await shot(page, "failed-1440.png");

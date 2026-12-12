@@ -310,6 +310,13 @@ routed model command =
                 Protocol.DiffFileRule _ ->
                     relayed
 
+                Protocol.ToolCall called ->
+                    if called.integration == "agents" && List.member called.tool [ "chat_tree", "chat_file", "chat_search" ] then
+                        relayed
+
+                    else
+                        command
+
                 _ ->
                     command
 
@@ -1182,23 +1189,15 @@ surfaceContext device model shown =
                     }
 
         reach =
-            case ( routeOf model shown.project, Maybe.map (\found -> ( found.kind, found.checkout.kind )) location ) of
-                ( InWindow, Just ( Protocol.GeneralProject, _ ) ) ->
+            case Maybe.map .kind location of
+                Just Protocol.GeneralProject ->
                     Surface.Unserved "This chat is in General: it has no project files to list or search."
 
-                ( InWindow, Just ( _, Protocol.MainFolder ) ) ->
+                _ ->
                     Surface.Served
-
-                ( InWindow, Nothing ) ->
-                    Surface.Served
-
-                ( InWindow, Just ( _, Protocol.LinkedWorktree ) ) ->
-                    Surface.Unserved "Files and Search read this window's main folder; this chat works in a worktree. Its changes are in Changes."
-
-                ( InProject _, _ ) ->
-                    Surface.Unserved "Files and Search read this window's project; this chat is in another one. Its changes are in Changes."
     in
-    { changes = Maybe.withDefault [] shown.changes
+    { session = shown.session
+    , changes = Maybe.withDefault [] shown.changes
     , place = Maybe.withDefault { project = "General", branch = "no project", tone = "neutral" } (Maybe.map label location)
     , title = Maybe.withDefault "Chat" (Maybe.map .title shown.thread)
     , base = Maybe.withDefault "the checkout" (Maybe.map (\found -> branchOf found.checkout) location)

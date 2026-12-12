@@ -1,4 +1,4 @@
 (library
  (name converse)
  (public_name teaide.converse)
- (libraries chat chats protocol log assist agents attachments integration worktree projects model staging teagent.llm lwt lwt.unix unix yojson))
+ (libraries chat chats protocol log assist agents attachments integration worktree projects model staging chat_files teagent.llm lwt lwt.unix unix yojson))
