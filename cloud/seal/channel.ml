@@ -1,0 +1,51 @@
+type error = Bad_point | Forged | Exhausted
+type role = Opener | Answerer
+
+module Hello = struct
+  type t = string
+
+  let of_octets octets = match String.length octets with 32 -> Some octets | _ -> None
+  let to_octets t = t
+end
+
+type pending = { secret : Mirage_crypto_ec.X25519.secret; hello : Hello.t }
+type t = { outgoing : Mirage_crypto.Chacha20.key; incoming : Mirage_crypto.Chacha20.key; sent : int64; received : int64 }
+
+module Derive = Hkdf.Make (Digestif.SHA256)
+
+let start () =
+  let secret, hello = Mirage_crypto_ec.X25519.gen_key ~g:(Entropy.generator ()) () in
+  ({ secret; hello }, hello)
+
+let agree keys pending role ~peer hello =
+  match (Mirage_crypto_ec.X25519.key_exchange pending.secret hello, Keys.agree keys peer) with
+  | Ok fresh, Some lasting ->
+      let mine = Cloud_wire.Public_key.Box.to_octets (Keys.box_key keys) and theirs = Cloud_wire.Public_key.Box.to_octets peer in
+      let transcript = match role with Opener -> [ pending.hello; hello; mine; theirs ] | Answerer -> [ hello; pending.hello; theirs; mine ] in
+      let okm =
+        Derive.expand ~prk:(Derive.extract ~salt:"teaide cloud v0 channel" (fresh ^ lasting)) ~info:(String.concat "" ("teaide cloud v0 keys" :: transcript)) 64
+      in
+      let forward = Mirage_crypto.Chacha20.of_secret (String.sub okm 0 32) and backward = Mirage_crypto.Chacha20.of_secret (String.sub okm 32 32) in
+      let outgoing, incoming = match role with Opener -> (forward, backward) | Answerer -> (backward, forward) in
+      Ok { outgoing; incoming; sent = 0L; received = 0L }
+  | Error _, _ | _, None -> Error (`Seal Bad_point)
+
+let nonce counter =
+  let bytes = Bytes.make 12 '\000' in
+  Bytes.set_int64_be bytes 4 counter;
+  Bytes.to_string bytes
+
+let seal t plain =
+  match t.sent with
+  | sent when sent = Int64.max_int -> Error (`Seal Exhausted)
+  | sent -> Ok ({ t with sent = Int64.succ sent }, Mirage_crypto.Chacha20.authenticate_encrypt ~key:t.outgoing ~nonce:(nonce sent) plain)
+
+let unseal t sealed =
+  match t.received with
+  | received when received = Int64.max_int -> Error (`Seal Exhausted)
+  | received ->
+      Option.fold ~none:(Error (`Seal Forged))
+        ~some:(fun plain -> Ok ({ t with received = Int64.succ received }, plain))
+        (match String.length sealed >= Mirage_crypto.Chacha20.tag_size with
+        | true -> Mirage_crypto.Chacha20.authenticate_decrypt ~key:t.incoming ~nonce:(nonce received) sealed
+        | false -> None)

@@ -25,4 +25,8 @@
   mirage-crypto-ec
   mirage-crypto-rng
   qrc
-  melange))
+  melange
+  dream
+  sqlite3
+  sqlgg
+  kdf))

@@ -1,0 +1,7 @@
+; The cloud server's machine as Puppet, written with puppetx. Built on its own (docs/dev.md), not by the teaide build.
+
+(executable
+ (name site)
+ (libraries puppetx)
+ (preprocess
+  (pps puppetx.ppx)))

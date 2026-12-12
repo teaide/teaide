@@ -758,6 +758,7 @@ let () =
                  Node.Lock.serving lock address;
                  Printf.printf "TeaIDE: %s\nlog: %d events\n%!" address (Log.last log);
                  Integration.Hub.serving hub ~origin:started.origin;
+                 Cloud_verbs.serve ~config:(Layers.Stack.config ()) ~origin:started.origin;
                  Lwt.wakeup_later located started.url;
                  Lwt.async (fun () -> Widgets.Host.run host);
                  Lwt.async run_delivery;
@@ -791,4 +792,5 @@ let () =
       let config = Layers.Stack.config () in
       let author = Team.Handle.to_string (owner_handle (Result.to_option (Onboarding.Profile.read ~config)) (owner_name ())) in
       exit (Verbs.code (Lwt_main.run (App_verbs.run ~config ~author verb)))
+  | Ok (Cloud verb) -> exit (Verbs.code (Lwt_main.run (Cloud_verbs.run ~config:(Layers.Stack.config ()) verb)))
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

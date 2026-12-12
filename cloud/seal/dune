@@ -1,0 +1,11 @@
+(library
+ (name cloud_seal)
+ (libraries
+  cloud_wire
+  yojson
+  digestif
+  kdf.hkdf
+  mirage-crypto
+  mirage-crypto-ec
+  mirage-crypto-rng
+  mirage-crypto-rng.unix))

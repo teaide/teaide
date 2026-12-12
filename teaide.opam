@@ -16,6 +16,10 @@ depends: [
   "mirage-crypto-rng"
   "qrc"
   "melange"
+  "dream"
+  "sqlite3"
+  "sqlgg"
+  "kdf"
   "odoc" {with-doc}
 ]
 build: [

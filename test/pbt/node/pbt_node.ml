@@ -91,13 +91,22 @@ let cli =
         (fun words starter within -> Node.Cli.New_app { name = Option.get (Apps.App.Name.of_string (String.concat "-" words)); starter; within })
         (list_size (int_range 1 3) (string_size ~gen:(char_range 'a' 'z') (int_range 1 6)))
         (oneof_list Apps.Starter.all) (option text);
+      (let cloud_name = map (fun text -> Option.get (Cloud_wire.Name.of_string text)) (map2 (fun first rest -> first ^ rest) name (oneof_list [ ""; " Mac"; "’s iPhone" ])) in
+       let server = map (fun port -> Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port))) (int_range 1 65535) in
+       oneof
+         [
+           map3 (fun name server device -> Node.Cli.Cloud (Login { name; server; device })) cloud_name server (option cloud_name);
+           map (fun output -> Node.Cli.Cloud (Devices output)) output;
+           map (fun device -> Node.Cli.Cloud (Revoke { device })) cloud_name;
+           map2 (fun device route -> Node.Cli.Cloud (Connect { device; route })) cloud_name (oneof_list Node.Cli.[ Direct_first; Relay_only ]);
+         ]);
     ]
 
 let printed t = String.concat " " (List.map (Printf.sprintf "%S") (Node.Cli.arguments t))
 let parsed arguments = match Node.Cli.parse arguments with Ok t -> Some t | Error _ -> None
 
 let shuffled =
-  let switches = [ "--json"; "--accept-new"; "--keep-cores"; "--wait-person"; "--safe" ] in
+  let switches = [ "--json"; "--accept-new"; "--keep-cores"; "--wait-person"; "--safe"; "--relay" ] in
   fun seed arguments ->
     let random = Random.State.make [| seed |] in
     let rec groups = function

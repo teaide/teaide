@@ -218,6 +218,35 @@ It prints an address. The sandbox scenario test: `cd test/e2e && node sandbox.mj
 
 Widgets: put `WidgetName.elm` into `PROJECT/widgets/`. The core builds it and shows it on the canvas, and rebuilds it on every edit of the file. Needs `node` and `$DARTEA`. A widget example is `core/widgets/lib/` (`Widget.elm`, `Bus.elm`) and section 8 of the spec.
 
+### The cloud, locally
+[`cloud.md`](cloud.md) says what cloud v0 is. To play one person with two devices on one machine, give each "device" its own `TEAIDE_CONFIG` and `TEAIDE_HOME` in a scratch folder. The server needs `dream`, `sqlite3`, `sqlgg` and `kdf` from opam; `sqlgg` is only a build tool here (see `decisions.md`).
+```
+dune build --root . ./cloud/server/main.exe ./core/bin/main.exe
+_build/default/cloud/server/main.exe --port 8790 --db $S/cloud.sqlite        # teaide-cloud once installed
+
+export A="env TEAIDE_CONFIG=$S/mac/config TEAIDE_HOME=$S/mac/home"
+export B="env TEAIDE_CONFIG=$S/iphone/config TEAIDE_HOME=$S/iphone/home"
+$A teaide cloud login --name Gleb --server http://127.0.0.1:8790 --device Mac
+$B teaide cloud login --name Gleb --server http://127.0.0.1:8790 --device iPhone
+$B teaide cloud devices
+$A teaide core $S/project               # prints its token; once signed in, a core keeps its link open
+$B teaide cloud connect Mac [--relay]   # prints http://127.0.0.1:PORT: the Mac's core; add ?token=… from A
+```
+`TEAIDE_CLOUD_LAN=<ip>` makes a core also offer its LAN address for direct connections; loopback is always offered. The SQL lives only in `cloud/server/sql/*.sql`. A dune rule runs `sqlgg` to generate `cloud_sql.ml`, and `test/pbt/cloud/no_raw_sql` fails if hand-written server code calls SQLite or holds SQL text. Tests: `dune build --root . @test/pbt/cloud/runtest` (codecs, the one-account store, the hub, the channel), and `cd test/e2e && node cloud.mjs` (a server and two cores, relay then direct, a working `/ws`).
+
+The machine for the server is Puppet written with puppetx, in `infra/cloud/` (its own dune project, outside the teaide build). It sets up a `teaide-cloud` system user, a `/var/lib/teaide-cloud` directory (0700), ufw with only 8790/tcp open, and a sandboxed systemd unit with `ReadWritePaths=/var/lib/teaide-cloud`. Render it with puppetx's switch (puppetx needs Rocq):
+```
+cd infra/cloud
+eval $(opam env --switch=4.14.0 --set-switch)
+OCAMLPATH=$HOME/Home/puppetx/_build/install/default/lib dune build --root . ./site.exe
+./_build/default/site.exe out/       # writes out/manifests/site.pp
+```
+To run it on OrbStack (not automated yet):
+1. `orb create ubuntu teaide-cloud`.
+2. In the machine, install opam and the switch, then build `cloud/server/main.exe` and copy it to `/usr/local/bin/teaide-cloud`.
+3. `apt install puppet-agent` (or `puppet`), then `puppet apply --modulepath out/modules out/manifests/site.pp`.
+4. From the Mac: `teaide cloud login --name … --server http://teaide-cloud.orb.local:8790`.
+
 ## Demo
 The demo comes in steps, each a real open-source project on a scratch copy with its own widgets and a recorded goal
 (the replay provider: agents run for real, their model turns come from a script, no tokens are spent).

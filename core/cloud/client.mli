@@ -1,0 +1,20 @@
+(** The cloud server's HTTP API, as this device uses it. *)
+
+type error =
+  | Refused of Cloud_wire.Problem.t
+  | Unreachable of string
+  | Garbled of string  (** The server's answer did not read as the API's. *)
+
+val sign_in : Cloud_wire.Origin.t -> Cloud_wire.Name.t -> (Cloud_wire.Sign_in.answer, [> `Client of error ]) result Lwt.t
+val devices : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> (Cloud_wire.Device.t list, [> `Client of error ]) result Lwt.t
+val revoke : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> Cloud_wire.Device.Id.t -> (Cloud_wire.Device.Id.t, [> `Client of error ]) result Lwt.t
+val session : Credentials.t -> (Cloud_wire.Proof.answer, [> `Client of error ]) result Lwt.t
+
+val login :
+  config:string ->
+  server:Cloud_wire.Origin.t ->
+  name:Cloud_wire.Name.t ->
+  device:Cloud_wire.Name.t ->
+  (Credentials.t, [> `Client of error | `Credentials of Credentials.error ]) result Lwt.t
+
+val json_of_error : error -> Yojson.Safe.t
