@@ -118,6 +118,8 @@ The same model on a phone, at full parity:
 - apps open full screen;
 - the switcher is a swipe up.
 
+**Draft: phone and people ([board L](design/mockups/People.dc.html)).** One Share button beside the avatars, in the app bar and on Home, opens a sheet with People and Your phone. A phone pairs by QR code or an XXXX-XXXX code and becomes a decision inbox: pushes open exactly the card, answers work by tap or voice, and diffs come as per-file cards. An invite goes to one chat by default (all of a project is the one wider choice), with a role in plain words and a secrets check before the link exists. In the shared chat every message, edit and approval names who did it; approvals go to a named person, and the wheel is handed over with a written summary. [Play the scene](design/mockups/People.dc.html?s=scene) or [open it on a phone](design/mockups/People.dc.html?device=phone).
+
 ## 7. How it maps to today
 
 | Today | In this model |
