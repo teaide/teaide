@@ -910,7 +910,6 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
     (match event.touched with
     | { read = []; changed = [] } -> ()
     | { read; changed } -> (
-        (match changed with [] -> () | _ :: _ -> wrote := `Written);
         let paths = List.map (fun (path : Tools.Path.t) -> (path :> string)) in
         seen := List.fold_left (fun known path -> match List.mem path known with true -> known | false -> path :: known) !seen (paths read @ paths changed);
         match !replay with
@@ -1388,7 +1387,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
                            parts =
                              [
                                Text
-                                 "Before you finish: no file has changed in this task yet. No write, edit or command of yours changed a file, and no build or check of yours ran unless the harness showed its result. If the task asks for changes, make them now with a program. If it does not, answer again and say plainly that you changed no file. Never say a file changed, a build ran or a check passed unless a program of yours did it.";
+                                 "Before you finish: no file has changed in this task yet. A program that fails writes nothing it changed, so no write, edit or command of yours changed a file, and no build or check of yours ran unless the harness showed its result. If the task asks for changes, make them now with a program. If it does not, answer again and say plainly that you changed no file. Never say a file changed, a build ran or a check passed unless a program of yours did it.";
                              ];
                          };
                        ])
@@ -1399,6 +1398,7 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           match (configured t run.goal).edits with
           | Autonomous ->
               landing := `Written;
+              wrote := `Written;
               Lwt.return Driver.Apply
           | Ask_before_changes ->
           landing := `Asked;
@@ -1406,7 +1406,9 @@ let solved t (run : run) { agent; tree; cancelled; steps; refused; recorded } ~c
           staged := Some diff;
           awaited
             (function
-              | Diff_accepted { diff = settled } when settled = diff -> Some Driver.Apply
+              | Diff_accepted { diff = settled } when settled = diff ->
+                  wrote := `Written;
+                  Some Driver.Apply
               | Diff_returned { diff = settled; note } when settled = diff ->
                   refused := Some (Returned_with note);
                   Some Driver.Discard
