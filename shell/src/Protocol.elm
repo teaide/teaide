@@ -466,6 +466,59 @@ appliedFileDecoder =
         (Decode.field "file" Decode.string)
         (Decode.field "status" changeStatusDecoder)
 
+type alias ChatTreeEntry =
+    { path : String, name : String, depth : Int, kind : TreeEntryKind }
+
+chatTreeEntryDecoder : Decode.Decoder ChatTreeEntry
+chatTreeEntryDecoder =
+    Decode.map4
+        (\path name depth kind ->  { path = path, name = name, depth = depth, kind = kind })
+        (Decode.field "path" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "depth" Decode.int)
+        (Decode.field "kind" treeEntryKindDecoder)
+
+type alias ChatTree =
+    { entries : List ChatTreeEntry, more : Int }
+
+chatTreeDecoder : Decode.Decoder ChatTree
+chatTreeDecoder =
+    Decode.map2
+        (\entries more ->  { entries = entries, more = more })
+        (Decode.field "entries" (Decode.list chatTreeEntryDecoder))
+        (Decode.field "more" Decode.int)
+
+type alias ChatFile =
+    { path : String, text : String }
+
+chatFileDecoder : Decode.Decoder ChatFile
+chatFileDecoder =
+    Decode.map2
+        (\path text ->  { path = path, text = text })
+        (Decode.field "path" Decode.string)
+        (Decode.field "text" Decode.string)
+
+type alias ChatHit =
+    { file : String, line : Int, snippet : String }
+
+chatHitDecoder : Decode.Decoder ChatHit
+chatHitDecoder =
+    Decode.map3
+        (\file line snippet ->  { file = file, line = line, snippet = snippet })
+        (Decode.field "file" Decode.string)
+        (Decode.field "line" Decode.int)
+        (Decode.field "snippet" Decode.string)
+
+type alias ChatHits =
+    { hits : List ChatHit, more : Int }
+
+chatHitsDecoder : Decode.Decoder ChatHits
+chatHitsDecoder =
+    Decode.map2
+        (\hits more ->  { hits = hits, more = more })
+        (Decode.field "hits" (Decode.list chatHitDecoder))
+        (Decode.field "more" Decode.int)
+
 type alias ChatUpload =
     { name : String, media : String, data : String }
 
@@ -3391,6 +3444,7 @@ type Problem
     | FileBinary { path : String }
     | FileTooLarge { path : String, size : Int }
     | FileChanged { path : String }
+    | CheckoutGone { path : String }
     | NoChanges { path : String }
     | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
     | WidgetPathUnreadable { widget : WidgetId }
@@ -3603,6 +3657,11 @@ problemDecoder =
                     "file_changed" ->
                         Decode.map
                             (\path -> FileChanged { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "checkout_gone" ->
+                        Decode.map
+                            (\path -> CheckoutGone { path = path })
                             (Decode.field "path" Decode.string)
 
                     "no_changes" ->
@@ -4955,6 +5014,26 @@ fileRulingDecoder =
 
                     _ ->
                         Decode.fail ("unknown file_ruling " ++ tag)
+            )
+
+type TreeEntryKind
+    = TreeFile
+    | TreeFolder
+
+treeEntryKindDecoder : Decode.Decoder TreeEntryKind
+treeEntryKindDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "file" ->
+                        Decode.succeed TreeFile
+
+                    "folder" ->
+                        Decode.succeed TreeFolder
+
+                    _ ->
+                        Decode.fail ("unknown tree_entry_kind " ++ tag)
             )
 
 type ChangeStatus

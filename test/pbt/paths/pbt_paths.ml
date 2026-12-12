@@ -47,4 +47,57 @@ let shared =
       let workspace, _ = Lazy.force tree in
       List.for_all (fun text -> Result.is_ok (Workspace.Path.parse workspace text)) [ "a.ml"; "src/b.ml"; "s/b.ml"; ".teaide/agents.json"; ".teaide/threads/t.jsonl" ])
 
-let () = Pbt.run [ paths; shared ]
+let checkout_reads =
+  Test.make ~name:"a chat's checkout answers only regular files under its folder, never absolute, through .. or out by a link"
+    ~count:(Pbt.count 3000) ~print:Fun.id
+    Gen.(map (String.concat "/") (list_size (int_range 1 5) (oneof [ part; return "/"; return "/etc" ])))
+    (fun text ->
+      let _, root = Lazy.force tree in
+      match Chat_files.opened root [] with
+      | Error (`Chat_files (Chat_files.Gone _)) -> false
+      | Ok files -> (
+          match Chat_files.read files text with
+          | Error (Protocol.Path_outside _ | File_missing _ | File_binary _ | File_too_large _) -> true
+          | Error _ -> false
+          | Ok file ->
+              let real = Unix.realpath (Filename.concat root file.path) in
+              Filename.is_relative text
+              && (not (List.mem ".." (String.split_on_char '/' text)))
+              && String.starts_with ~prefix:(root ^ "/") real
+              && (Unix.stat real).st_kind = Unix.S_REG
+              && file.text = In_channel.with_open_bin real In_channel.input_all))
+
+let checkout_tree =
+  Test.make ~name:"a checkout's tree lists every added file once, each right under the folders it sits in"
+    ~count:(Pbt.count 500) ~print:(String.concat ", ")
+    Gen.(list_size (int_range 0 30) (map (String.concat "/") (list_size (int_range 1 4) (oneof_list [ "a"; "b"; "lib"; "x.ml"; "y.ml" ]))))
+    (fun added ->
+      let empty = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-tree-%d" (Unix.getpid ())) in
+      (try Unix.mkdir empty 0o755 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
+      let files = List.sort_uniq compare added in
+      let clean =
+        List.filter (fun path -> not (List.exists (fun other -> String.starts_with ~prefix:(path ^ "/") other) files)) files
+      in
+      let changes =
+        List.map
+          (fun file : Protocol.chat_change ->
+            { diff = Diff_id "d1"; file; status = Change_added; before = ""; after = "text"; standing = Change_undecided })
+          clean
+      in
+      match Chat_files.opened empty changes with
+      | Error _ -> false
+      | Ok checkout ->
+          let tree = Chat_files.tree checkout in
+          let listed = List.filter_map (fun (entry : Protocol.chat_tree_entry) -> match entry.kind with Tree_file -> Some entry.path | Tree_folder -> None) tree.entries in
+          let rec placed above = function
+            | [] -> true
+            | (entry : Protocol.chat_tree_entry) :: rest ->
+                let folder = String.concat "/" (List.filteri (fun index _ -> index < entry.depth) (String.split_on_char '/' entry.path)) in
+                let above = List.filteri (fun index _ -> index < entry.depth) above in
+                List.length above = entry.depth
+                && String.concat "/" above = folder
+                && placed (match entry.kind with Tree_folder -> above @ [ entry.name ] | Tree_file -> above) rest
+          in
+          listed = List.sort_uniq compare clean && tree.more = 0 && placed [] tree.entries)
+
+let () = Pbt.run [ paths; shared; checkout_reads; checkout_tree ]

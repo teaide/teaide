@@ -8593,6 +8593,9 @@ problemText problem =
         Protocol.FileChanged _ ->
             "The file changed while you were editing it. Open it again."
 
+        Protocol.CheckoutGone p ->
+            "The chat's checkout is not there any more: " ++ p.path
+
         Protocol.NoChanges _ ->
             "No changes."
 

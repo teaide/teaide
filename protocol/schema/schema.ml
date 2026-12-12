@@ -125,6 +125,11 @@ let protocol =
         };
         { name = "chat_changes"; fields = [ field "session" (Variant "session_ref"); field "files" (List (Record "chat_change")) ] };
         { name = "applied_file"; fields = [ field "file" String; field "status" (Variant "change_status") ] };
+        { name = "chat_tree_entry"; fields = [ field "path" String; field "name" String; field "depth" Int; field "kind" (Variant "tree_entry_kind") ] };
+        { name = "chat_tree"; fields = [ field "entries" (List (Record "chat_tree_entry")); field "more" Int ] };
+        { name = "chat_file"; fields = [ field "path" String; field "text" String ] };
+        { name = "chat_hit"; fields = [ field "file" String; field "line" Int; field "snippet" String ] };
+        { name = "chat_hits"; fields = [ field "hits" (List (Record "chat_hit")); field "more" Int ] };
         { name = "chat_upload"; fields = [ field "name" String; field "media" String; field "data" String ] };
         { name = "chat_attachment"; fields = [ field "file" String; field "name" String; field "media" String ] };
         {
@@ -753,6 +758,7 @@ let protocol =
               case "file_binary" [ field "path" String ];
               case "file_too_large" [ field "path" String; field "size" Int ];
               case "file_changed" [ field "path" String ];
+              case "checkout_gone" [ field "path" String ];
               case "no_changes" [ field "path" String ];
               case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
               case "widget_path_unreadable" [ field "widget" (Id "widget") ];
@@ -998,6 +1004,7 @@ let protocol =
           cases = [ named "small" "tile_small" []; named "medium" "tile_medium" []; named "wide" "tile_wide" []; named "large" "tile_large" [] ];
         };
         { name = "file_ruling"; cases = [ named "accept" "file_accept" []; named "discard" "file_discard" [] ] };
+        { name = "tree_entry_kind"; cases = [ named "file" "tree_file" []; named "folder" "tree_folder" [] ] };
         { name = "change_status"; cases = [ named "added" "change_added" []; named "modified" "change_modified" []; named "deleted" "change_deleted" [] ] };
         {
           name = "change_standing";

@@ -59,6 +59,9 @@ val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
 
 (** What a chat's agents changed, file by file, each with how the person ruled it ([Protocol.chat_changes]). *)
 val changes : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result
+
+(** The checkout a chat works in, as the editor beside it reads it. *)
+val checkout : t -> Protocol.session_ref -> (Chat_files.t, Protocol.problem) result Lwt.t
 val projects : t -> Yojson.Safe.t Lwt.t
 val window : t -> Yojson.Safe.t Lwt.t
 val folders : t -> string list

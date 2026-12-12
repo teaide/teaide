@@ -1,6 +1,6 @@
 module Surface exposing (Context, Device(..), Model, Msg, Opening(..), Reach(..), answered, open, shown, update, view, width)
 
-{-| The editor surface a chat opens beside it (board H4): Edited X opens X's diff, Read X opens X, Changed N files opens Changes with the first file's diff. A rail holds Files (the chat's checkout), Search (the core's code search) and Changes (what the chat's agents changed, accepted or discarded here, all at once or file by file). The trail of views is `Trail`: Esc walks back one view, and the first view's step back is the chat.
+{-| The editor surface a chat opens beside it (board H4): Edited X opens X's diff, Read X opens X, Changed N files opens Changes with the first file's diff. A rail holds Files and Search (the checkout the chat works in, read by the core of the chat's project, whichever project the window is on) and Changes (what the chat's agents changed, accepted or discarded here, all at once or file by file). The trail of views is `Trail`: Esc walks back one view, and the first view's step back is the chat.
 -}
 
 import Dict exposing (Dict)
@@ -36,25 +36,6 @@ type Answer a
     | Unanswered String
 
 
-{-| A file or folder of the checkout's tree, with how deep it sits.
--}
-type alias Entry =
-    { path : String, name : String, depth : Int, kind : EntryKind }
-
-
-{-| Whether a tree entry is a file or a folder.
--}
-type EntryKind
-    = FileEntry
-    | FolderEntry
-
-
-{-| A line the code search found.
--}
-type alias Hit =
-    { path : String, line : Int, snippet : String }
-
-
 {-| The diff row picked by a click: its place in the diff and the file line it opens.
 -}
 type alias Picked =
@@ -64,7 +45,7 @@ type alias Picked =
 {-| The views and panels shown, the diff's layout, the hunk j and k stand on, the picked row, what the checkout's tree, the latest search (by its number) and the files read answered, and the stamp that scrolls the file to its line.
 -}
 type alias Model =
-    { trail : Trail, panel : Maybe Panel, width : Ui.Editor.Width, layout : Layout, hunk : Int, picked : Maybe Picked, tree : Maybe (Answer (List Entry)), query : String, searches : Int, hits : Maybe (Answer (List Hit)), texts : Dict String (Answer String), stamp : Int }
+    { trail : Trail, panel : Maybe Panel, width : Ui.Editor.Width, layout : Layout, hunk : Int, picked : Maybe Picked, tree : Maybe (Answer Protocol.ChatTree), query : String, searches : Int, hits : Maybe (Answer (List Protocol.ChatHit)), texts : Dict String (Answer String), stamp : Int }
 
 
 {-| What the chat asks the surface to show: an edited file's diff, a file read, or the chat's changes.
@@ -82,7 +63,7 @@ type Device
     | Desk
 
 
-{-| Whether this window's core reads the chat's checkout (Files, Search and files read), or why not.
+{-| Whether the chat has a checkout to read (Files, Search and files read), or why not.
 -}
 type Reach
     = Served
@@ -118,10 +99,10 @@ type Chord
     | CommandedShifted
 
 
-{-| What the surface is drawn for: the chat's changes, its place, its title and base branch, the screen, and whether its checkout is read here.
+{-| What the surface is drawn for: the chat, its changes, its place, its title and base branch, the screen, and whether it has a checkout to read.
 -}
 type alias Context =
-    { changes : List Protocol.ChatChange, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
+    { session : Protocol.SessionRef, changes : List Protocol.ChatChange, place : Ui.Editor.Place, title : String, base : String, device : Device, reach : Reach }
 
 
 {-| What the person did on the surface: a rail item, hid the panel, Full width, closed it, Esc, j or k, ← or →, opened a view, File | Diff, picked a diff row, opened the file at a line or at the picked row, the diff's layout, searched, or ruled a file or every file still open.
@@ -175,6 +156,26 @@ diffOf change =
     DiffOf { diff = Protocol.diffIdToString change.diff, path = change.file }
 
 
+checkoutCall : String -> String -> List ( String, Encode.Value ) -> Context -> Protocol.Command
+checkoutCall call tool arguments context =
+    Protocol.ToolCall
+        { call = call
+        , integration = "agents"
+        , tool = tool
+        , arguments =
+            Encode.object
+                ((case context.session of
+                    Protocol.GoalSession goal ->
+                        ( "goal", Encode.string (Protocol.goalIdToString goal.goal) )
+
+                    Protocol.ThreadSession thread ->
+                        ( "thread", Encode.string (Protocol.conversationIdToString thread.conversation) )
+                 )
+                    :: arguments
+                )
+        }
+
+
 fetched : Context -> Model -> ( Model, List Protocol.Command )
 fetched context model =
     case context.reach of
@@ -186,7 +187,7 @@ fetched context model =
                 ( withTree, treeCalls ) =
                     case ( model.panel, model.tree ) of
                         ( Just FilesPanel, Nothing ) ->
-                            ( { model | tree = Just Asked }, [ Protocol.ToolCall { call = "surface:tree", integration = "workspace", tool = "directory_tree", arguments = Encode.object [] } ] )
+                            ( { model | tree = Just Asked }, [ checkoutCall "surface:tree" "chat_tree" [] context ] )
 
                         _ ->
                             ( model, [] )
@@ -196,7 +197,7 @@ fetched context model =
                     case ( changeOf context.changes (FileAt at), Dict.get at.path withTree.texts ) of
                         ( Nothing, Nothing ) ->
                             ( { withTree | texts = Dict.insert at.path Asked withTree.texts }
-                            , Protocol.ToolCall { call = "surface:read:" ++ at.path, integration = "workspace", tool = "read_file", arguments = Encode.object [ ( "path", Encode.string at.path ) ] } :: treeCalls
+                            , checkoutCall ("surface:read:" ++ at.path) "chat_file" [ ( "path", Encode.string at.path ) ] context :: treeCalls
                             )
 
                         _ ->
@@ -424,7 +425,7 @@ update msg context model =
                 case context.reach of
                     Served ->
                         ( Just { model | query = query, hits = Just Asked, searches = model.searches + 1 }
-                        , [ Protocol.ToolCall { call = "surface:search:" ++ String.fromInt (model.searches + 1), integration = "code", tool = "search", arguments = Encode.object [ ( "query", Encode.string query ), ( "limit", Encode.int 200 ) ] } ]
+                        , [ checkoutCall ("surface:search:" ++ String.fromInt (model.searches + 1)) "chat_search" [ ( "query", Encode.string query ), ( "limit", Encode.int 200 ) ] context ]
                         )
 
                     Unserved _ ->
@@ -457,37 +458,13 @@ answered call result model =
                     Unanswered why
     in
     if call == "surface:tree" then
-        { model
-            | tree =
-                Just
-                    (read
-                        (Decode.field "entries"
-                            (Decode.list
-                                (Decode.map4 Entry
-                                    (Decode.field "path" Decode.string)
-                                    (Decode.field "name" Decode.string)
-                                    (Decode.field "depth" Decode.int)
-                                    (Decode.map
-                                        (\kind ->
-                                            if kind == "directory" then
-                                                FolderEntry
-
-                                            else
-                                                FileEntry
-                                        )
-                                        (Decode.field "kind" Decode.string)
-                                    )
-                                )
-                            )
-                        )
-                    )
-        }
+        { model | tree = Just (read Protocol.chatTreeDecoder) }
 
     else if String.startsWith "surface:read:" call then
-        { model | texts = Dict.insert (String.dropLeft 13 call) (read (Decode.field "text" Decode.string)) model.texts }
+        { model | texts = Dict.insert (String.dropLeft 13 call) (read (Decode.map .text Protocol.chatFileDecoder)) model.texts }
 
     else if call == "surface:search:" ++ String.fromInt model.searches then
-        { model | hits = Just (read (Decode.field "hits" (Decode.list (Decode.map3 Hit (Decode.field "file" Decode.string) (Decode.field "line" Decode.int) (Decode.field "snippet" Decode.string))))) }
+        { model | hits = Just (read (Decode.map .hits Protocol.chatHitsDecoder)) }
 
     else
         model
@@ -657,19 +634,19 @@ view context model =
                                 ( Unserved why, _ ) ->
                                     [ Ui.Editor.note why ]
 
-                                ( Served, Just (Answered entries) ) ->
+                                ( Served, Just (Answered tree) ) ->
                                     List.map
                                         (\entry ->
                                             case entry.kind of
-                                                FolderEntry ->
+                                                Protocol.TreeFolder ->
                                                     Ui.Editor.treeFolder { name = entry.name, depth = entry.depth }
 
-                                                FileEntry ->
+                                                Protocol.TreeFile ->
                                                     Ui.Editor.treeFile
                                                         { path = entry.path
                                                         , name = entry.name
                                                         , depth = entry.depth
-                                                        , mark = Maybe.map statusLetter (List.head (List.filter (\change -> change.file == entry.path) open_))
+                                                        , mark = Maybe.map statusLetter (List.head (List.filter (\change -> change.file == entry.path) (open_ ++ accepted)))
                                                         , looking =
                                                             lookedIf
                                                                 (case now of
@@ -682,7 +659,13 @@ view context model =
                                                         , onOpen = Went (FileAt { path = entry.path, line = 1 })
                                                         }
                                         )
-                                        entries
+                                        tree.entries
+                                        ++ (if tree.more > 0 then
+                                                [ Ui.Editor.note (String.fromInt tree.more ++ " more files are not listed. Search finds them.") ]
+
+                                            else
+                                                []
+                                           )
 
                                 ( Served, Just (Unanswered why) ) ->
                                     [ Ui.Editor.note ("The files could not be listed: " ++ why) ]
@@ -734,21 +717,21 @@ view context model =
                                         (\path ->
                                             let
                                                 inFile =
-                                                    List.filter (\each -> each.path == path) found
+                                                    List.filter (\each -> each.file == path) found
 
                                                 ( name, dir ) =
                                                     split path
                                             in
                                             Ui.Editor.hitFile { name = name, dir = dir, count = List.length inFile }
-                                                :: List.map (\each -> Ui.Editor.hit { line = each.line, text = each.snippet, query = model.query, onOpen = Went (FileAt { path = each.path, line = each.line }) }) inFile
+                                                :: List.map (\each -> Ui.Editor.hit { line = each.line, text = each.snippet, query = model.query, onOpen = Went (FileAt { path = each.file, line = each.line }) }) inFile
                                         )
                                         (List.foldr
                                             (\each paths ->
-                                                if List.member each.path paths then
+                                                if List.member each.file paths then
                                                     paths
 
                                                 else
-                                                    each.path :: paths
+                                                    each.file :: paths
                                             )
                                             []
                                             found

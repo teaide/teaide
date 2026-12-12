@@ -588,39 +588,38 @@ let destination t conversation = Chats.destination (chats t) conversation
 
 let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 
+let thread_of t (session : Protocol.session_ref) =
+  Option.to_result
+    ~none:
+      (match session with
+      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
+      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
+    (Chats.shown (chats t) session)
+
+let changed t (thread : Protocol.chat_thread) =
+  let events = Log.since t.log 0 in
+  List.concat_map
+    (function
+      | Protocol.Chat_edited { diff } -> Option.fold ~none:[] ~some:(Staging.Verdicts.changes diff) (Staging.Verdicts.of_events diff events)
+      | _ -> [])
+    thread.entries
+
 let chat t (session : Protocol.session_ref) =
   let+ _, place = placing t in
-  Option.to_result
-    ~none:
-      (match session with
-      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
-      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
-    (Option.map
-       (fun (thread : Protocol.chat_thread) ->
-         let where, filing, _ = place session in
-         Protocol.chat_thread_to_json { thread with place = Some where; filing })
-       (Chats.shown (chats t) session))
+  Result.map
+    (fun (thread : Protocol.chat_thread) ->
+      let where, filing, _ = place session in
+      Protocol.chat_thread_to_json { thread with place = Some where; filing })
+    (thread_of t session)
 
 let changes t (session : Protocol.session_ref) =
-  let events = Log.since t.log 0 in
-  Option.to_result
-    ~none:
-      (match session with
-      | Goal_session { goal } -> Protocol.Goal_not_found { goal }
-      | Thread_session { conversation } -> Protocol.Conversation_not_found { conversation })
-    (Option.map
-       (fun (thread : Protocol.chat_thread) ->
-         Protocol.chat_changes_to_json
-           {
-             session;
-             files =
-               List.concat_map
-                 (function
-                   | Protocol.Chat_edited { diff } -> Option.fold ~none:[] ~some:(Staging.Verdicts.changes diff) (Staging.Verdicts.of_events diff events)
-                   | _ -> [])
-                 thread.entries;
-           })
-       (Chats.shown (chats t) session))
+  Result.map (fun thread -> Protocol.chat_changes_to_json { session; files = changed t thread }) (thread_of t session)
+
+let checkout t (session : Protocol.session_ref) =
+  let+ _, place = placing t in
+  Result.bind (thread_of t session) (fun thread ->
+      let _, _, (checkout : Projects.Checkout.t) = place session in
+      Result.map_error (fun (`Chat_files (Chat_files.Gone path)) -> Protocol.Checkout_gone { path }) (Chat_files.opened checkout.path (changed t thread)))
 
 let started t ~by ~context (Protocol.Conversation_id key as conversation) text =
   match found t conversation with
