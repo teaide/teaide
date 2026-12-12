@@ -8,8 +8,7 @@ type t
 (** Whether the person granted an app the rights its [app.json] asks for, or everything but reading is withheld. *)
 type standing = Granted | Withheld
 
-(** Whether a widget is in the person's chats: never by default, and only with the chat section of an app the person
-    let in (board K, level 2). *)
+(** Whether the person let a widget's app into their chats; never by default. *)
 type chat = Not_in_chats | In_chats of Apps.App.Chat.t
 
 (** A module an app imports and its [app.json] grants nothing of, with the right that would. *)
@@ -18,13 +17,11 @@ type missing = { imported : string; right : string }
 val declared : Device.t list -> string list -> t
 val within : Apps.App.rights -> standing -> Device.t list -> string list -> (t, [> `Manifest of missing ]) result
 
-(** The same ceiling, for an app the person let into their chats. *)
 val into_chats : Apps.App.Chat.t -> t -> t
 
 val chat : t -> chat
 
-(** Whether a widget may follow TeaIDE's feeds (Bus): a plain widget may, an app only with ["listen"] in
-    [rights.modules]. The chats' own feed is apart, under {!chat}. *)
+(** Whether a widget may follow TeaIDE's feeds (Bus); the chats' own feed is apart. *)
 type feeds = Follows_feeds | No_feeds
 
 val feeds : t -> feeds

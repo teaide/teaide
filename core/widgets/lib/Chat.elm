@@ -1,4 +1,4 @@
-module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Turn, activeFor, appear, listen)
+module Chat exposing (Activity, Appearance(..), Minutes(..), Phase(..), Subject(..), Turn, activeFor, appear, listen, opened)
 
 {-| The person's chats, for a widget they let in (board K, level 2). It needs a `chat` section in app.json and the
 person's Allow on the app's consent card; nothing gets it by default.
@@ -11,6 +11,8 @@ person's Allow on the app's consent card; nothing gets it by default.
 
 `Chat.listen` tells whether the person is in a chat now (`chat`, its key such as "goal:g1"), their whole minutes in
 chats, and the newest turn of any chat as it started or finished; a turn's `words` come only with `"reads": "words"`.
+`Chat.opened` gives what the person opened with this widget from a chat line (Open with ▾ on an Edited line, for
+`"opens": [ { "subject": "file.changed" } ]`), or `Nothing` before they do.
 `Chat.appear` is the root of the view: `Inline` draws the view as a card in the chat thread, `Banner` over the
 composer, `Cover { seconds, skipped }` over the whole screen for at most the seconds app.json grants, always with a
 Skip that sends `skipped`. The agents keep working underneath. A view without `Chat.appear` does not show in chats.
@@ -20,6 +22,17 @@ Skip that sends `skipped`. The agents keep working underneath. A view without `C
 import Json.Decode as Decode
 import Live
 import Widget exposing (Widget)
+
+
+{-| What a chat line is about: a file the chat changed (its checkout, path, text before and after, and whether it is
+undecided, accepted or discarded), a file it read, a chat's changes, a link, a command it ran.
+-}
+type Subject
+    = FileChanged { checkout : String, path : String, before : String, after : String, standing : String }
+    | FileRead { checkout : String, path : String, line : Maybe Int }
+    | Changes
+    | Link { url : String }
+    | CommandRan { command : String, outcome : String }
 
 
 {-| Whether a turn started (the person's words went out) or finished (the reply came back).
@@ -79,6 +92,47 @@ listen toMsg =
                 (Decode.oneOf [ Decode.map Just (Decode.field "turn" turn), Decode.succeed Nothing ])
     in
     Live.listen "chat" (\value -> toMsg (Result.withDefault { chat = Nothing, minutes = 0, turn = Nothing } (Decode.decodeValue activity value)))
+
+
+opened : (Maybe Subject -> msg) -> Sub msg
+opened toMsg =
+    let
+        text name =
+            Decode.field name Decode.string
+
+        subject =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        case kind of
+                            "file.changed" ->
+                                Decode.map5 (\checkout path before after standing -> FileChanged { checkout = checkout, path = path, before = before, after = after, standing = standing })
+                                    (text "checkout")
+                                    (text "path")
+                                    (text "before")
+                                    (text "after")
+                                    (Decode.at [ "standing", "tag" ] Decode.string)
+
+                            "file.read" ->
+                                Decode.map3 (\checkout path line -> FileRead { checkout = checkout, path = path, line = line })
+                                    (text "checkout")
+                                    (text "path")
+                                    (Decode.field "line" (Decode.nullable Decode.int))
+
+                            "changes" ->
+                                Decode.succeed Changes
+
+                            "link" ->
+                                Decode.map (\url -> Link { url = url }) (text "url")
+
+                            "command.ran" ->
+                                Decode.map2 (\command outcome -> CommandRan { command = command, outcome = outcome }) (text "command") (Decode.at [ "outcome", "tag" ] Decode.string)
+
+                            _ ->
+                                Decode.fail ("not a subject: " ++ kind)
+                    )
+    in
+    Live.listen "chat.opened" (\value -> toMsg (Result.toMaybe (Decode.decodeValue subject value)))
 
 
 {-| How many whole periods of so many minutes the person has spent in chats: `Chat.activeFor (Chat.Minutes 20) TimeToRest`

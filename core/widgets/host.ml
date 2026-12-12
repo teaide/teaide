@@ -119,6 +119,7 @@ type t = {
   minute : float;  (** Seconds of the core's clock in a minute of chats: 60, or what [TEAIDE_CHAT_MINUTE] says for tests. *)
   turned : (int * Chat_api.Activity.turn option) ref;  (** The newest turn of any chat, by the log's length it was found at. *)
   appearing : (string, appearing) Hashtbl.t;  (** Each widget that appears in chats, by its name. *)
+  handed : (string, Protocol.chat_subject) Hashtbl.t;  (** What the person last opened with each widget from a chat line, by its name. *)
 }
 
 (** Who a widget's calls answer to: the person whose own input event they follow, at the control of that path, or
@@ -174,6 +175,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     minute = Option.value ~default:60. (Option.bind (Sys.getenv_opt "TEAIDE_CHAT_MINUTE") float_of_string_opt);
     turned = ref (-1, None);
     appearing = Hashtbl.create 2;
+    handed = Hashtbl.create 2;
     log;
     hub;
     project;
@@ -347,7 +349,7 @@ let role_word : Protocol.team_role -> string = function
 
 let data bus source =
   match List.assoc_opt source bus.rows with
-  | _ when Manifest.feeds bus.manifest = No_feeds && source <> "chat" && not (String.starts_with ~prefix:"mcp:" source) ->
+  | _ when Manifest.feeds bus.manifest = No_feeds && source <> "chat" && source <> "chat.opened" && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
   | _ when source = "people" ->
@@ -398,6 +400,15 @@ let data bus source =
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { listening = Deaf; _ } | Not_in_chats ->
             `Assoc [ ("error", `String "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)") ])
+  | _ when source = "chat.opened" ->
+      let (Protocol.Widget_id name) = bus.widget in
+      Some
+        (Option.value ~default:`Null
+           (Option.bind (Hashtbl.find_opt bus.host.handed name) (fun subject ->
+                match Manifest.chat bus.manifest with
+                | In_chats section when List.exists (fun (opener : Apps.App.Chat.opener) -> opener.subject = Chat_api.Subject.kind subject) section.opens ->
+                    Some (Protocol.chat_subject_to_json subject)
+                | In_chats _ | Not_in_chats -> None)))
   | _ when source = "workspace.context" ->
       let (Protocol.Widget_id name) = bus.widget in
       Option.map
@@ -1060,7 +1071,7 @@ let run (t : t) =
       let named = Apps.App.Name.to_string app.name in
       match (app.chat, Hashtbl.find_opt chats named) with
       | _, Some found -> found
-      | { listening = Deaf; appears = []; _ }, None -> Not_in_chats
+      | { listening = Deaf; appears = []; opens = []; previews = []; _ }, None -> Not_in_chats
       | section, None ->
           let rights = Apps.App.lines app in
           let events = Lazy.force events in
@@ -1097,7 +1108,10 @@ let run (t : t) =
           in
           (match (found, told) with
           | In_chats _, Some told when told = rights -> ()
-          | In_chats _, (Some _ | None) -> append t (Chat_access_granted { app = named; widget = Widget_id (fst app.entries); title = app.title; rights })
+          | In_chats _, (Some _ | None) ->
+              append t
+                (Chat_access_granted
+                   { app = named; widget = Widget_id (fst app.entries); title = app.title; rights; opens = List.map (fun (opener : Apps.App.Chat.opener) -> opener.subject) section.opens })
           | Not_in_chats, _ -> ());
           Hashtbl.replace chats named found;
           found
@@ -1637,6 +1651,13 @@ let present t people =
 
 let entered t ~session =
   t.presence <- Chat_api.Presence.entered t.presence session ~at:(Unix.gettimeofday ());
+  Lwt_condition.broadcast t.focused ();
+  Lwt.return_unit
+
+let handed t ~widget ~subject =
+  let (Protocol.Widget_id name) = widget in
+  Hashtbl.replace t.handed name subject;
+  append t (Chat_handed { widget; subject });
   Lwt_condition.broadcast t.focused ();
   Lwt.return_unit
 

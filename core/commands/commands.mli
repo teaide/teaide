@@ -59,6 +59,7 @@ type elsewhere = {
   editor_focused : path:string option -> unit Lwt.t;  (** The active file of the Code screen changed. *)
   ref_focused : ref:string option -> unit Lwt.t;  (** The person put the focus on an object a view presents, or off it. *)
   chat_present : session:Protocol.session_ref option -> unit Lwt.t;  (** The person opened a chat, or left the chats. *)
+  chat_open : widget:Protocol.widget_id -> subject:Protocol.chat_subject -> unit Lwt.t;  (** The person opened a chat line with a widget. *)
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** Writes the evidence pack of the scope beside the journal. *)
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;  (** Takes a widget out of this config folder's Widgets list. *)

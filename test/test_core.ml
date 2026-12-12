@@ -200,6 +200,7 @@ let () =
           widget_drop = (fun ~widget:_ -> Lwt.return_unit);
           widget_restore = (fun ~widget:_ -> unrouted);
           chat_present = (fun ~session:_ -> Lwt.return_unit);
+          chat_open = (fun ~widget:_ ~subject:_ -> Lwt.return_unit);
         }
       in
       let answered command =

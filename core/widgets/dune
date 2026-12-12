@@ -70,7 +70,7 @@
 
 (rule
  (targets examples.ml)
- (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json ../../examples/apps/eye-break/app.json ../../examples/apps/eye-break/EyeBreak.elm ../../examples/apps/eye-break/tests/replay.json)
+ (deps ../../examples/apps/panel/app.json ../../examples/apps/panel/AgentsAtWork.elm ../../examples/apps/panel/tests/replay.json ../../examples/apps/canvas/app.json ../../examples/apps/canvas/Plasma.elm ../../examples/apps/canvas/tests/replay.json ../../examples/apps/server/app.json ../../examples/apps/server/Recipes.elm ../../examples/apps/server/tests/replay.json ../../examples/apps/filesystem/app.json ../../examples/apps/filesystem/ScratchFolder.elm ../../examples/apps/filesystem/tests/replay.json ../../examples/apps/game/app.json ../../examples/apps/game/Catch.elm ../../examples/apps/game/tests/replay.json ../../examples/apps/eye-break/app.json ../../examples/apps/eye-break/EyeBreak.elm ../../examples/apps/eye-break/tests/replay.json ../../examples/apps/tiny-editor/app.json ../../examples/apps/tiny-editor/TinyEditor.elm ../../examples/apps/tiny-editor/tests/replay.json)
  (action
   (with-stdout-to
    examples.ml
@@ -117,6 +117,13 @@
     (cat ../../examples/apps/eye-break/EyeBreak.elm)
     (echo "|elm}; replay = {json|")
     (cat ../../examples/apps/eye-break/tests/replay.json)
+    (echo "|json} };\n")
+    (echo "  { folder = \"tiny-editor\"; kind = Apps.App.Kind.View; module_name = \"TinyEditor\"; heading = \"A widget that opens what a chat changed (the Chat API, level 1): Tiny Editor\"; app = {json|")
+    (cat ../../examples/apps/tiny-editor/app.json)
+    (echo "|json}; source = {elm|")
+    (cat ../../examples/apps/tiny-editor/TinyEditor.elm)
+    (echo "|elm}; replay = {json|")
+    (cat ../../examples/apps/tiny-editor/tests/replay.json)
     (echo "|json} };\n")
     (echo "]\n")))))
 

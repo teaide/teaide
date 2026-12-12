@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, composer, cover, list, thread, tone, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -177,10 +177,29 @@ type alias Action =
 {-| A file an agent changed, as a line that opens its diff: Created or Edited, its path, the lines added and removed, whether the editor shows it now, and what pressing it does.
 -}
 type alias Touched msg =
-    { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg }
+    { verb : String, path : String, added : Int, removed : Int, looking : Ui.Editor.Looking, open : msg, with : Maybe (OpenWith msg) }
 
 
-{-| An app the person let into their chats, as the list's Apps with access to chats shows it: its title, the rights they allowed, and what Remove access does.
+{-| Whether an Edited line's Open with menu is open.
+-}
+type Openers
+    = OpenersShut
+    | OpenersShown
+
+
+{-| Open with ▾ on an Edited line (board K).
+-}
+type alias OpenWith msg =
+    { via : Maybe String, openers : Openers, toggle : msg, choices : List { title : String, mark : String, note : String, open : msg }, always : List { label : String, set : msg } }
+
+
+{-| A widget opened beside the chat with what a line shows.
+-}
+type alias Beside msg =
+    { title : String, about : String, body : Html msg, close : msg }
+
+
+{-| An app in Apps with access to chats.
 -}
 type alias Access msg =
     { title : String, rights : List String, remove : msg }
@@ -426,8 +445,18 @@ list shown =
         )
 
 
-{-| A widget with access to chats covering the screen (board K): its view over a dim layer, the agents working underneath, and Skip, which takes a hold of a second so a stray tap does not end the break.
--}
+beside : Beside msg -> Html msg
+beside shown =
+    Html.section [ class "ch-beside", attribute "aria-label" shown.title ]
+        [ Html.div [ class "ch-beside-head" ]
+            [ Html.strong [] [ Html.text ("◆ " ++ shown.title) ]
+            , Html.span [] [ Html.text shown.about ]
+            , Html.button [ class "ch-beside-close", attribute "type" "button", attribute "aria-label" ("Close " ++ shown.title), Html.Events.onClick shown.close ] [ Html.text "✕" ]
+            ]
+        , Html.div [ class "ch-beside-body" ] [ shown.body ]
+        ]
+
+
 cover : { widget : String, title : String, body : Html msg, skip : msg } -> Html msg
 cover shown =
     Html.div [ class "ch-cover", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.title, attribute "data-cover" shown.widget ]
@@ -547,17 +576,71 @@ thread shown =
                     Html.div [ class "ch-edits", placed ]
                         (List.map
                             (\file ->
-                                Html.button
-                                    [ class "ch-act ch-open"
-                                    , attribute "type" "button"
-                                    , attribute "data-file" file.path
-                                    , attribute "data-opens" "diff"
-                                    , attribute "aria-current" (looking file.looking)
-                                    , Html.Events.onClick file.open
-                                    ]
-                                    [ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
-                                    , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
-                                    ]
+                                let
+                                    edited =
+                                        Html.button
+                                            [ class "ch-act ch-open"
+                                            , attribute "type" "button"
+                                            , attribute "data-file" file.path
+                                            , attribute "data-opens" "diff"
+                                            , attribute "aria-current" (looking file.looking)
+                                            , Html.Events.onClick file.open
+                                            ]
+                                            ([ Html.span [] [ Html.span [ class "ch-act-verb" ] [ Html.text file.verb ], Html.text (" " ++ file.path) ]
+                                             , Html.span [] [ Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt file.added) ], Html.text " ", Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt file.removed) ] ]
+                                             ]
+                                                ++ Maybe.withDefault [] (Maybe.andThen (\with -> Maybe.map (\via -> [ Html.span [ class "ch-via" ] [ Html.text "opens in ", Html.span [] [ Html.text via ] ] ]) with.via) file.with)
+                                            )
+                                in
+                                Maybe.withDefault edited
+                                    (Maybe.map
+                                        (\with ->
+                                            Html.div [ class "ch-edit" ]
+                                                (edited
+                                                    :: Html.button
+                                                        [ class "ch-more"
+                                                        , attribute "type" "button"
+                                                        , attribute "aria-label" ("Open " ++ file.path ++ " with")
+                                                        , attribute "aria-haspopup" "menu"
+                                                        , attribute "aria-expanded"
+                                                            (case with.openers of
+                                                                OpenersShown ->
+                                                                    "true"
+
+                                                                OpenersShut ->
+                                                                    "false"
+                                                            )
+                                                        , Html.Events.onClick with.toggle
+                                                        ]
+                                                        [ Html.text "▾" ]
+                                                    :: (case with.openers of
+                                                            OpenersShut ->
+                                                                []
+
+                                                            OpenersShown ->
+                                                                [ Html.div [ class "ch-with", attribute "role" "menu", attribute "aria-label" ("Open " ++ file.path ++ "'s change with") ]
+                                                                    (Html.p [ class "ch-with-head" ] [ Html.text ("Open " ++ file.path ++ "'s change with") ]
+                                                                        :: List.map
+                                                                            (\choice ->
+                                                                                Html.button [ class "ch-with-row", attribute "type" "button", attribute "role" "menuitem", Html.Events.onClick choice.open ]
+                                                                                    [ Html.text choice.title, Html.span [ class "ch-with-mark" ] [ Html.text choice.mark ], Html.span [ class "ch-with-note" ] [ Html.text choice.note ] ]
+                                                                            )
+                                                                            with.choices
+                                                                        ++ (case with.always of
+                                                                                [] ->
+                                                                                    []
+
+                                                                                kept ->
+                                                                                    Html.hr [] []
+                                                                                        :: List.map (\choice -> Html.button [ class "ch-with-row", attribute "type" "button", attribute "role" "menuitem", Html.Events.onClick choice.set ] [ Html.text choice.label ]) kept
+                                                                           )
+                                                                    )
+                                                                ]
+                                                       )
+                                                )
+                                        )
+                                        file.with
+                                    )
                             )
                             files
                         )

@@ -55,7 +55,7 @@ let within rights standing devices sources =
   let met wanted granted = List.concat_map (fun want -> List.filter_map (meet want) granted) wanted in
   let imports = needed devices sources in
   Option.fold
-    ~none:(Ok { grants = Handler.Ceiling.Call "listen.chat" :: met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held; chat = Not_in_chats })
+    ~none:(Ok { grants = Handler.Ceiling.Call "listen.chat" :: Handler.Ceiling.Call "listen.chat.opened" :: met (Handler.Ceiling.Module { name = "listen"; access = Reads } :: List.concat_map snd imports) held; chat = Not_in_chats })
     ~some:(fun (imported, wanted) ->
       Error
         (`Manifest

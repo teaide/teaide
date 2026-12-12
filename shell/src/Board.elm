@@ -359,16 +359,16 @@ type alias Board =
     }
 
 
-{-| A widget that appears in the person's chats now: where, and since when (seconds of the core's clock).
+{-| A widget showing in the person's chats: where, and since when.
 -}
 type alias Appearing =
     { widget : WidgetId, place : Protocol.ChatPlace, since : Float }
 
 
-{-| An app the person let into their chats: its first widget, its title and the rights they allowed.
+{-| An app the person let into their chats.
 -}
 type alias InChats =
-    { app : String, widget : WidgetId, title : String, rights : List String }
+    { app : String, widget : WidgetId, title : String, rights : List String, opens : List Protocol.SubjectKind }
 
 
 empty : Board
@@ -1294,7 +1294,7 @@ settle ts body board =
             { board | appearing = Dict.remove (widgetIdToString vanished.widget) board.appearing }
 
         ChatAccessGranted granted ->
-            { board | inChats = Dict.insert granted.app { app = granted.app, widget = granted.widget, title = granted.title, rights = granted.rights } board.inChats }
+            { board | inChats = Dict.insert granted.app { app = granted.app, widget = granted.widget, title = granted.title, rights = granted.rights, opens = granted.opens } board.inChats }
 
         ChatAccessRemoved removed ->
             { board
@@ -1303,6 +1303,9 @@ settle ts body board =
                     Maybe.withDefault board.appearing
                         (Maybe.map (\found -> Dict.remove (widgetIdToString found.widget) board.appearing) (Dict.get removed.app board.inChats))
             }
+
+        ChatHanded _ ->
+            board
 
         ChatOpenerSet set ->
             { board | openers = List.map (\widget -> ( set.subject, widget )) (Maybe.withDefault [] (Maybe.map List.singleton set.widget)) ++ List.filter (\( subject, _ ) -> subject /= set.subject) board.openers }

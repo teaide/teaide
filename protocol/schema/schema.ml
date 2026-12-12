@@ -1579,10 +1579,12 @@ let protocol =
         { kind = "chat.vanished"; fields = [ field "widget" (Id "widget") ] };
         {
           kind = "chat.access_granted";
-          fields = [ field "app" String; field "widget" (Id "widget"); field "title" String; field "rights" (List String) ];
+          fields =
+            [ field "app" String; field "widget" (Id "widget"); field "title" String; field "rights" (List String); field "opens" (List (Variant "subject_kind")) ];
         };
         { kind = "chat.access_removed"; fields = [ field "app" String ] };
         { kind = "chat.opener_set"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
+        { kind = "chat.handed"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "worktree.retired"; fields = [ field "path" String; field "work" (Variant "worktree_work") ] };
         { kind = "run.asked"; fields = [ field "ask" (Id "decision"); field "agent" (Id "agent"); field "commands" (List String); field "folder" String ] };
         { kind = "run.answered"; fields = [ field "ask" (Id "decision"); field "answer" (Variant "run_reply") ] };
@@ -1741,6 +1743,7 @@ let protocol =
         { kind = "chat.present"; fields = [ field "session" (Option (Variant "session_ref")) ] };
         { kind = "chat.access_remove"; fields = [ field "app" String ] };
         { kind = "chat.opener"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
+        { kind = "chat.open"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };
         { kind = "dictation.prepare"; fields = [] };
         { kind = "dictation.configure"; fields = [ field "base_url" String; field "model" String; field "key" (Option String) ] };
         { kind = "dictation.audio"; fields = [ field "take" String; field "step" (Variant "dictation_step") ] };

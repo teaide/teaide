@@ -6072,6 +6072,25 @@ encodeSubjectKind value =
             Encode.object [ ( "tag", Encode.string "command.ran" ) ]
 
 
+encodeChatSubject : ChatSubject -> Encode.Value
+encodeChatSubject value =
+    case value of
+        FileChangedSubject fields ->
+            Encode.object [ ( "tag", Encode.string "file.changed" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "before", Encode.string fields.before ), ( "after", Encode.string fields.after ), ( "standing", (encodeChangeStanding fields.standing) ) ]
+
+        FileReadSubject fields ->
+            Encode.object [ ( "tag", Encode.string "file.read" ), ( "checkout", Encode.string fields.checkout ), ( "path", Encode.string fields.path ), ( "line", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.line)) ) ]
+
+        ChangesSubject fields ->
+            Encode.object [ ( "tag", Encode.string "changes" ), ( "chat", (encodeSessionRef fields.chat) ) ]
+
+        LinkSubject fields ->
+            Encode.object [ ( "tag", Encode.string "link" ), ( "url", Encode.string fields.url ) ]
+
+        CommandRanSubject fields ->
+            Encode.object [ ( "tag", Encode.string "command.ran" ), ( "command", Encode.string fields.command ), ( "outcome", (encodeRanOutcome fields.outcome) ) ]
+
+
 encodeRunReply : RunReply -> Encode.Value
 encodeRunReply value =
     case value of
@@ -6145,6 +6164,16 @@ encodeDictationStep value =
 
         TakeCancel ->
             Encode.object [ ( "tag", Encode.string "cancel" ) ]
+
+
+encodeRanOutcome : RanOutcome -> Encode.Value
+encodeRanOutcome value =
+    case value of
+        RanDone fields ->
+            Encode.object [ ( "tag", Encode.string "done" ), ( "seconds", Encode.float fields.seconds ) ]
+
+        RanFailed fields ->
+            Encode.object [ ( "tag", Encode.string "failed" ), ( "code", Encode.int fields.code ) ]
 
 
 encodeLayoutFold : LayoutFold -> Encode.Value
@@ -6276,6 +6305,19 @@ encodeFileRuling value =
 
         FileDiscard ->
             Encode.object [ ( "tag", Encode.string "discard" ) ]
+
+
+encodeChangeStanding : ChangeStanding -> Encode.Value
+encodeChangeStanding value =
+    case value of
+        ChangeUndecided ->
+            Encode.object [ ( "tag", Encode.string "undecided" ) ]
+
+        ChangeAccepted ->
+            Encode.object [ ( "tag", Encode.string "accepted" ) ]
+
+        ChangeDiscarded ->
+            Encode.object [ ( "tag", Encode.string "discarded" ) ]
 
 
 encodeViewedMark : ViewedMark -> Encode.Value
@@ -6522,9 +6564,10 @@ type Body
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
     | ChatAppeared { widget : WidgetId, place : ChatPlace }
     | ChatVanished { widget : WidgetId }
-    | ChatAccessGranted { app : String, widget : WidgetId, title : String, rights : List String }
+    | ChatAccessGranted { app : String, widget : WidgetId, title : String, rights : List String, opens : List SubjectKind }
     | ChatAccessRemoved { app : String }
     | ChatOpenerSet { subject : SubjectKind, widget : Maybe WidgetId }
+    | ChatHanded { widget : WidgetId, subject : ChatSubject }
     | WorktreeRetired { path : String, work : WorktreeWork }
     | RunAsked { ask : DecisionId, agent : AgentId, commands : List String, folder : String }
     | RunAnswered { ask : DecisionId, answer : RunReply }
@@ -6603,6 +6646,7 @@ type Command
     | ChatPresent { session : Maybe SessionRef }
     | ChatAccessRemove { app : String }
     | ChatOpener { subject : SubjectKind, widget : Maybe WidgetId }
+    | ChatOpen { widget : WidgetId, subject : ChatSubject }
     | DictationPrepare {}
     | DictationConfigure { baseUrl : String, model : String, key : Maybe String }
     | DictationAudio { take : String, step : DictationStep }
@@ -7347,12 +7391,13 @@ bodyDecoder kind =
                 (\widget -> ChatVanished { widget = widget })
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
         "chat.access_granted" ->
-            Decode.map4
-                (\app widget title rights -> ChatAccessGranted { app = app, widget = widget, title = title, rights = rights })
+            Decode.map5
+                (\app widget title rights opens -> ChatAccessGranted { app = app, widget = widget, title = title, rights = rights, opens = opens })
                 (Decode.field "app" Decode.string)
                 (Decode.field "widget" (Decode.map WidgetId Decode.string))
                 (Decode.field "title" Decode.string)
                 (Decode.field "rights" (Decode.list Decode.string))
+                (Decode.field "opens" (Decode.list subjectKindDecoder))
         "chat.access_removed" ->
             Decode.map
                 (\app -> ChatAccessRemoved { app = app })
@@ -7362,6 +7407,11 @@ bodyDecoder kind =
                 (\subject widget -> ChatOpenerSet { subject = subject, widget = widget })
                 (Decode.field "subject" subjectKindDecoder)
                 (Decode.oneOf [ Decode.field "widget" (Decode.nullable (Decode.map WidgetId Decode.string)), Decode.succeed Nothing ])
+        "chat.handed" ->
+            Decode.map2
+                (\widget subject -> ChatHanded { widget = widget, subject = subject })
+                (Decode.field "widget" (Decode.map WidgetId Decode.string))
+                (Decode.field "subject" chatSubjectDecoder)
         "worktree.retired" ->
             Decode.map2
                 (\path work -> WorktreeRetired { path = path, work = work })
@@ -7913,6 +7963,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.opener" )
                 , ( "payload", Encode.object [ ( "subject", (encodeSubjectKind payload.subject) ), ( "widget", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string (widgetIdToString present)) payload.widget)) ) ] )
+                ]
+        ChatOpen payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.open" )
+                , ( "payload", Encode.object [ ( "widget", Encode.string (widgetIdToString payload.widget) ), ( "subject", (encodeChatSubject payload.subject) ) ] )
                 ]
         DictationPrepare payload ->
             Encode.object

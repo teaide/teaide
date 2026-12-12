@@ -1402,6 +1402,18 @@ update msg model =
                 Chats.TogglePanel ->
                     ( { model | chats = Chats.togglePanel model.chats }, Cmd.none )
 
+                Chats.OpenWith path ->
+                    ( { model | chats = Chats.openWithToggled path model.chats }, Cmd.none )
+
+                Chats.OpenedWith opened ->
+                    ( { model | chats = Chats.besideShown (Just opened.widget) model.chats }, send (Protocol.ChatOpen { widget = Protocol.WidgetId opened.widget, subject = opened.subject }) )
+
+                Chats.AlwaysWith widget ->
+                    ( { model | chats = Chats.besideShown model.chats.beside model.chats }, send (Protocol.ChatOpener { subject = Protocol.SubjectFileChanged, widget = Maybe.map Protocol.WidgetId widget }) )
+
+                Chats.BesideClosed ->
+                    ( { model | chats = Chats.besideShown Nothing model.chats }, Cmd.none )
+
                 Chats.Surfaced opening ->
                     Maybe.withDefault ( model, Cmd.none )
                         (Maybe.map
@@ -7107,6 +7119,22 @@ packView model name toasting =
                                                                         )
                                                                         (Dict.values model.board.consents)
                                                             , access = List.map (\app -> { title = app.title, rights = app.rights, remove = Commanded (Protocol.ChatAccessRemove { app = app.app }) }) (Dict.values model.board.inChats)
+                                                            , openers =
+                                                                List.filterMap
+                                                                    (\app ->
+                                                                        if List.member Protocol.SubjectFileChanged app.opens then
+                                                                            Just { widget = widgetIdToString app.widget, title = app.title }
+
+                                                                        else
+                                                                            Nothing
+                                                                    )
+                                                                    (Dict.values model.board.inChats)
+                                                            , always = List.head (List.filterMap (\( subject, widget ) -> if subject == Protocol.SubjectFileChanged then Just (widgetIdToString widget) else Nothing) model.board.openers)
+                                                            , draw =
+                                                                \widget ->
+                                                                    Maybe.map
+                                                                        (\hosted -> Html.node "x-surface" [ attribute "surface" widget ] [ Widget.view (drawn { local = model.local, all = model.board.hosted, compositor = Nothing, hooks = roomyHooks, catalog = model.catalog, asks = BesideTheControl } ("w-" ++ widget) hosted) ])
+                                                                        (Dict.get widget model.board.hosted)
                                                             }
                                                         }
 

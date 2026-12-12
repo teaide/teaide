@@ -14,6 +14,27 @@ let kind_to_string : Protocol.subject_kind -> string = function
   | Subject_link -> "link"
   | Subject_command_ran -> "command.ran"
 
+let fields : Protocol.subject_kind -> (string * string) list = function
+  | Subject_file_changed ->
+      [
+        ("checkout", "the folder of the checkout the chat works in");
+        ("path", "the file's path inside it");
+        ("before", "the file's text before the chat changed it");
+        ("after", "its text now");
+        ("standing", "{ tag: undecided | accepted | discarded }, the person's ruling");
+      ]
+  | Subject_file_read -> [ ("checkout", "the folder of the checkout the chat works in"); ("path", "the file's path inside it"); ("line", "the line it points at, or null") ]
+  | Subject_changes -> [ ("chat", "the chat: { tag: goal, goal } or { tag: thread, conversation }") ]
+  | Subject_link -> [ ("url", "the address, http or https") ]
+  | Subject_command_ran -> [ ("command", "the command line"); ("outcome", "{ tag: done, seconds } or { tag: failed, code }") ]
+
+let line : Protocol.subject_kind -> string = function
+  | Subject_file_changed -> "an Edited line"
+  | Subject_file_read -> "a Read line"
+  | Subject_changes -> "Changed N files"
+  | Subject_link -> "a link in the words"
+  | Subject_command_ran -> "a Ran line"
+
 let kind_of_string text = List.find_opt (fun kind -> kind_to_string kind = text) kinds
 
 let links text =
