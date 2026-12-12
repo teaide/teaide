@@ -440,7 +440,7 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .scr-tile .wt b { color: var(--text); font-weight: 600; }
 .scr-tile .acts { display: flex; flex-wrap: wrap; gap: 8px; }
 .scr-tile small { color: var(--help); font-size: 12px; line-height: 16px; overflow-wrap: anywhere; }
-.rec { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
+.rec-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
 .scr { border: 1px solid var(--line1); background: #f4f4f4; color: #161616; }
 .scr .bar { padding: 4px 8px; background: #e0e0e0; color: #525252; font: 11px/16px 'IBM Plex Mono', monospace; }
 .scr .pg { position: relative; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 16px 16px 24px; align-items: start; }
@@ -998,7 +998,7 @@ const items = (st) => {
 
 const screenTile = (st, full) => {
   const mine = st.as === 'gleb';
-  return `<section class="scr-tile ${full ? 'full' : ''}" aria-label="Gleb’s screen"><div class="wt"><span class="rec"></span><b>${mine ? 'You’re showing' : 'Gleb is showing'}:</b> Safari — localhost:3000</div>
+  return `<section class="scr-tile ${full ? 'full' : ''}" aria-label="Gleb’s screen"><div class="wt"><span class="rec-dot"></span><b>${mine ? 'You’re showing' : 'Gleb is showing'}:</b> Safari — localhost:3000</div>
     <div class="scr" role="img" aria-label="A form whose Run button sits lower than Save"><div class="bar">localhost:3000</div><div class="pg"><span class="f"></span><span class="f s"></span><span class="b">Save</span><span class="b low">Run</span><i class="ping"></i></div></div>
     <div class="acts">${mine ? `${btnAct('gho sm', 'Pause', 'noop')}${btnAct('gho sm', 'Stop showing', 'step', 'driving')}` : full ? '' : btnAct('gho sm', 'Full screen', 'step', 'screen-full')}</div>
     <small>${mine ? 'Anna points at Run. ' : full ? 'Tap the screen to point; Gleb sees a ping. ' : ''}Agents get screen (Gleb’s): screen.frame, screen.describe, screen.pointer, read only when Gleb allows.</small></section>`;
@@ -1201,7 +1201,7 @@ const appBar = (st, title) => {
   const left = guest ? `<span class="host">Gleb’s TeaIDE · ${st.scope === 'c' ? 'one chat' : st.scope === 'b' ? 'sqlgg' : 'everything'}</span>`
     : `<button class="gb" data-act="step" data-arg="home">${icon('home')}Home</button><button class="gb">${icon('switcher')}<span class="key">⌥Tab</span></button>`;
   return `<header class="appbar"><div class="side">${left}</div><strong class="title">${title}</strong>
-    <div class="side end">${st.showing && !guest ? '<span class="showing"><span class="rec"></span>Showing</span>' : ''}${people}${shareBtn}${guest ? '' : `<button class="gb">${icon('command')}<span class="key">⌘K</span></button>`}</div></header>`;
+    <div class="side end">${st.showing && !guest ? '<span class="showing"><span class="rec-dot"></span>Showing</span>' : ''}${people}${shareBtn}${guest ? '' : `<button class="gb">${icon('command')}<span class="key">⌘K</span></button>`}</div></header>`;
 };
 const sideList = (st) => {
   const only = st.as === 'anna' && st.scope === 'b';
@@ -1305,7 +1305,7 @@ const renderDesk = (st) => {
   const guest = st.as === 'anna';
   const surf = st.surface === 'changes' ? changesSurface(st) : st.surface === 'follow' ? followSurface() : st.surface === 'log' ? logSurface(st) : st.surface === 'wtogether' ? `<section class="surf ink-teal">${togetherHead()}<div class="surf-body">${togetherBody()}</div></section>`
     : st.surface === 'compare' ? `<section class="surf"><div class="surf-head"><div class="t">${icon('review')}<b>Compare</b><small>${st.sync === 'forkback' ? 'the room and Gleb’s fork' : 'task 1 · 2 attempts'}</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body">${compareBody(st)}</div></section>`
-    : st.surface === 'screen' ? `<section class="surf"><div class="surf-head"><div class="t"><span class="rec"></span><b>Gleb’s screen</b><small>Safari — localhost:3000</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body" style="padding:16px">${screenTile(st, true)}</div></section>` : '';
+    : st.surface === 'screen' ? `<section class="surf"><div class="surf-head"><div class="t"><span class="rec-dot"></span><b>Gleb’s screen</b><small>Safari — localhost:3000</small></div><button class="gb" data-act="close-surface" aria-label="Close">${icon('close')}</button></div><div class="surf-body" style="padding:16px">${screenTile(st, true)}</div></section>` : '';
   const list = !surf && !(guest && st.scope === 'c');
   const cls = surf ? 'surfaced' : list ? '' : 'solo';
   const title = guest && st.scope === 'c' ? CHAT.title : 'Chats';
