@@ -1071,7 +1071,7 @@ update msg model =
                         homeOrders Home.opened
 
                     InProject ->
-                        Cmd.batch (homeOrders Home.refresh :: List.map send Hosts.located ++ browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ]) :: List.map send FirstRun.opened)
+                        browser (Encode.object [ ( "action", Encode.string "field" ), ( "id", Encode.string "start-prompt" ), ( "wait", Encode.bool True ) ])
                  )
                     :: [ send (LogSince { seq = model.board.last })
                 , send (SourceWatch { sources = sources model })
@@ -1081,12 +1081,6 @@ update msg model =
                         Cmd.batch (List.map send (Tuple.second (Store.opened Store.Browse model.store)))
 
                     _ ->
-                        Cmd.none
-                , case model.room of
-                    InProject ->
-                        ownersOnly model (send (Protocol.ModelSettings { session = Nothing }))
-
-                    InLauncher ->
                         Cmd.none
                 , case model.room of
                     InProject ->
@@ -2252,9 +2246,8 @@ update msg model =
             ( { model | chats = Chats.opened chat.session model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (MemberAdmitted admitted))) ->
-            ( { model
-                | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github }
-                , admission =
+            let
+                admission =
                     case ( model.admission, admitted.invitation ) of
                         ( Lapsed host, _ ) ->
                             Lapsed host
@@ -2267,8 +2260,17 @@ update msg model =
 
                         ( _, Nothing ) ->
                             Seated
+            in
+            ( { model
+                | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github }
+                , admission = admission
               }
-            , Cmd.none
+            , case ( admission, model.room ) of
+                ( Seated, InProject ) ->
+                    Cmd.batch (homeOrders Home.refresh :: send (Protocol.ModelSettings { session = Nothing }) :: List.map send (Hosts.located ++ FirstRun.opened))
+
+                _ ->
+                    Cmd.none
             )
 
         FromSocket (Received (Replied (PairingMinted minted))) ->

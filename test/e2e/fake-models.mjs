@@ -4,7 +4,9 @@
 //   asks:  [{ words, calls: [call], say }]   a chat's turn: the calls in order, then the answer
 //   plans: [{ words, turns: [{ call } | { say }] }]   a goal's planner, one reply per turn
 // where a call is { elm: "Node.startWork { work = Just \"new\" }", imports: ["Node"], mcp: ["node__start_work", { work: "new" }] }.
-// No network: the endpoint listens on 127.0.0.1, the fake Codex is a local script.
+// No network: the endpoint listens on 127.0.0.1, the fake Codex is a local script. Like codex-cli 0.177.4, the fake
+// Codex offers its own shell, images and web search unless the thread's config turns them off, and under approval
+// policy never refuses an MCP call unless the server's tools are approved.
 import { createServer } from "node:http";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -92,6 +94,13 @@ ${mcpClient}
 const threadId = "fake-thread";
 const turnId = "fake-turn";
 let config = {};
+let policy = "never";
+const offered = () => [
+  ...(config.features?.shell_tool === false ? [] : ["exec_command", "write_stdin"]),
+  ...(config.features?.view_image === false ? [] : ["view_image"]),
+  ...(config.web_search === "disabled" ? [] : ["web_search"]),
+  "apply_patch",
+];
 const send = (event) => process.stdout.write(JSON.stringify(event) + "\\n");
 const notify = (method, params) => send({ method, params: { threadId, turnId, ...params } });
 const answer = (text) => {
@@ -111,16 +120,19 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       break;
     case "thread/start":
       config = params.config ?? {};
-      record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config } });
+      policy = params.approvalPolicy ?? policy;
+      record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config, offered: offered() } });
       reply({ thread: { id: threadId } });
       break;
     case "thread/resume":
       config = params.config ?? config;
+      policy = params.approvalPolicy ?? policy;
       record({ resumed: params.threadId });
       reply({ thread: { id: params.threadId } });
       break;
     case "thread/fork":
       config = params.config ?? config;
+      policy = params.approvalPolicy ?? policy;
       record({ forked: params.threadId, through: params.lastTurnId });
       reply({ thread: { id: params.threadId + "-fork", forkedFromId: params.threadId } });
       break;
@@ -141,8 +153,11 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       const server = config.mcp_servers?.teaide;
       if (!server) return answer("TeaIDE gave this turn no tools.");
       for (const call of entry.calls) notify("item/started", { item: { type: "mcpToolCall", server: "teaide", tool: call.mcp[0] } });
-      const { names, results } = await mcpCall(server, entry.calls.map((call) => call.mcp));
-      record({ ask: entry.words, names, results });
+      const refusal = policy === "never" && server.default_tools_approval_mode !== "approve" ? "MCP tool call requires approval, but approval policy is never" : null;
+      const { names, results } = refusal
+        ? { names: [], results: entry.calls.map(() => ({ content: [{ type: "text", text: refusal }], isError: true })) }
+        : await mcpCall(server, entry.calls.map((call) => call.mcp));
+      record({ ask: entry.words, names, results, offered: offered() });
       answer(entry.say);
       break;
     }

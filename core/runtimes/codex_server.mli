@@ -1,7 +1,7 @@
 (** Codex's app server over its wire, kept for as long as its chat is live: threads persist on Codex's side, a chat's
-    next turn resumes its thread, and a fork of the chat forks the thread at a turn. Codex's own web search is off and
-    no MCP server of the person's runs: only TeaIDE's [tools], when given, a program and its arguments that Codex
-    starts over stdio. *)
+    next turn resumes its thread, and a fork of the chat forks the thread at a turn. Codex's own shell, images, web
+    search, apps and plugins are off and no MCP server of the person's runs: only TeaIDE's [tools], when given, a
+    program and its arguments that Codex starts over stdio and calls without asking, since TeaIDE asks for consent. *)
 
 type t
 

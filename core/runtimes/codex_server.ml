@@ -103,13 +103,25 @@ let turn t settings ~thread ~operation ~heard ~control =
         obj
           [
             ("web_search", str "disabled");
+            ( "features",
+              obj
+                (List.map
+                   (fun feature -> (feature, `Bool false))
+                   [ "shell_tool"; "unified_exec"; "view_image"; "image_generation"; "apps"; "plugins"; "browser_use"; "computer_use"; "in_app_browser"; "tool_suggest"; "sleep_tool"; "goals"; "hooks" ]) );
             ( "mcp_servers",
               obj
                 (Option.fold ~none:[]
                    ~some:(fun (command, args) ->
                      [
                        ( "teaide",
-                         obj [ ("command", str command); ("args", `List (List.map str args)); ("startup_timeout_sec", `Int 30); ("tool_timeout_sec", `Int 3600) ] );
+                         obj
+                           [
+                             ("command", str command);
+                             ("args", `List (List.map str args));
+                             ("startup_timeout_sec", `Int 30);
+                             ("tool_timeout_sec", `Int 3600);
+                             ("default_tools_approval_mode", str "approve");
+                           ] );
                      ])
                    settings.tools) );
           ] );

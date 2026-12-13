@@ -168,6 +168,9 @@ try {
   await asya.goto(`${link}&workspace=home`);
   await asya.locator("#guest-join").click({ timeout: 60000 });
   check("Asya lands in the chat", await inThread(asya, opened));
+  await asya.waitForTimeout(1500);
+  const refusedBanners = await asya.locator(".hs-banner").allInnerTexts();
+  check("her page asked nothing outside the chat on opening", !refusedBanners.some((text) => text.includes("outside this chat") || text.includes("stays with")), refusedBanners.join("\n"));
   await asya.locator('[aria-label="Bring your agent"]').first().click();
   check("her + opens Your agent with Codex from her device", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
@@ -216,6 +219,10 @@ try {
   check("once Gleb allows it, the run's turn ends", await inThread(owner, ran, 60000), heard.join("\n"));
   const runs = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.ask === runWords);
   check("the command ran in her lane and its output went back to her Codex", JSON.stringify(runs?.results ?? []).includes("1") && !(runs?.results?.[0]?.isError ?? true), JSON.stringify(runs));
+  const codexHeard = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));
+  check("Codex runs TeaIDE's tools without its own approval gate", codexHeard.some((entry) => entry.ask) && !JSON.stringify(codexHeard).includes("requires approval"), JSON.stringify(codexHeard));
+  const ownTools = ["exec_command", "write_stdin", "view_image", "web_search"];
+  check("Codex is offered no shell, image or web tool of its own, in a read-only sandbox", codexHeard.every((entry) => !(entry.offered ?? entry.thread?.offered ?? []).some((tool) => ownTools.includes(tool))) && codexHeard.filter((entry) => entry.thread).every((entry) => entry.thread.sandbox === "read-only"), JSON.stringify(codexHeard.map((entry) => entry.offered ?? entry.thread?.offered)));
 
   await asya.locator('[aria-label="Bring your agent"]').first().click();
   check("Your agent now shows it here with Pause and Take back", await settled(asya, () => {
