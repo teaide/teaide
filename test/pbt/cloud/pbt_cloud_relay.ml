@@ -9,7 +9,7 @@ let members =
       ( keys,
         {
           Cloud_server.Member.account;
-          device = { Device.id = Device.Id.fresh Cloud_seal.Entropy.octets; name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys };
+          device = { Device.id = Device.Id.fresh Cloud_seal.Entropy.octets; name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys; kind = Some Computer };
         } ))
     [ "Mac"; "iPhone"; "iPad" ]
 

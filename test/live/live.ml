@@ -36,7 +36,7 @@ let () =
             Widgets.Host.create log ~hub
               ~core:(Servers.Core.started ~widest:(fun mounts -> Servers.Mounts.granted mounts ~project ~apis:[] ~untrusted:[]))
               ~project ~session ~packs:[ folder ] ~display
-              ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") })
+              ~workspace:{ starters = [ "home" ]; config = Filename.concat project ".teaide"; mode = Full_stack; viewers = (fun () -> []); members = (fun () -> []); invites = (fun () -> []); paired = (fun () -> []); account = (fun () -> No_cloud); enrolled = (fun () -> []); owner = (fun () -> "Owner"); agents = (fun _ -> []); reach = (fun () -> (Protocol.Local, "")); wifi = (fun () -> Wifi_unavailable "") })
           (Sys.getenv_opt "TEAIDE_LIVE_PACKS")
       in
       Lwt_main.run

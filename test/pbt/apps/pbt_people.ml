@@ -16,7 +16,7 @@ let () =
     ignore (Lwt_main.run ((Widgets.Manifest.ceiled manifest devices handler).Handler.perform (Value.Call { name; argument = V_unit }) [] ()));
     !reached = `Passed
   in
-  let calls = [ "people.invite"; "people.revoke"; "phone.pair"; "phone.revoke"; "phone.wifi"; "listen.people.here"; "listen.people.invites"; "listen.phone.paired" ] in
+  let calls = [ "people.invite"; "people.revoke"; "phone.pair"; "phone.revoke"; "phone.wifi"; "listen.people.here"; "listen.people.agents"; "listen.people.invites"; "listen.phone.paired" ] in
   let made =
     Gen.(
       map
@@ -52,11 +52,11 @@ let () =
                     | "people.invite" | "people.revoke" | "listen.people.invites" -> people = Invite_people && (granted || call = "listen.people.invites")
                     | "phone.pair" | "phone.revoke" -> (devices_right = Pair_devices || devices_right = Reach_devices) && granted
                     | "phone.wifi" -> devices_right = Reach_devices && granted
-                    | "listen.people.here" -> people <> No_people
+                    | "listen.people.here" | "listen.people.agents" -> people <> No_people
                     | _ -> devices_right <> No_devices
                   in
                   match call with
-                  | "listen.people.here" | "listen.people.invites" | "listen.phone.paired" when List.mem_assoc "listen" rights.modules -> true
+                  | "listen.people.here" | "listen.people.agents" | "listen.people.invites" | "listen.phone.paired" when List.mem_assoc "listen" rights.modules -> true
                   | _ -> passes manifest call = expected)
                 calls
               && Widgets.Manifest.people manifest = (match (standing, people) with Withheld, Invite_people -> See_people | _, people -> people)
@@ -78,9 +78,9 @@ let () =
                   passes manifest call
                   =
                   match call with
-                  | "listen.cloud.account" | "listen.cloud.devices" | "listen.cloud.waiting" -> account <> No_account
+                  | "listen.cloud.account" | "listen.cloud.devices" | "listen.cloud.waiting" | "listen.cloud.owner" -> account <> No_account
                   | _ -> account = Sign_in_account && standing = Widgets.Manifest.Granted)
-                [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke"; "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting" ]
+                [ "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke"; "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner" ]
               && Widgets.Manifest.account manifest = (match (standing, account) with Withheld, Sign_in_account -> See_account | _, account -> account));
       Test.make ~name:"a widget without an app.json never signs in, out or revokes, and sees no account" ~count:1 Gen.unit (fun () ->
           let manifest = Widgets.Manifest.declared devices [ "module Uses exposing (main)\n\nimport Cloud\n" ] in

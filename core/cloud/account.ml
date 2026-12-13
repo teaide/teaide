@@ -27,7 +27,7 @@ let devices t = t.listed
 
 let kept t listed =
   let same =
-    List.equal (fun (a : Cloud_wire.Device.t) (b : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.equal a.id b.id && Cloud_wire.Name.equal a.name b.name) t.listed listed
+    List.equal (fun (a : Cloud_wire.Device.t) (b : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.equal a.id b.id && Cloud_wire.Name.equal a.name b.name && a.kind = b.kind) t.listed listed
   in
   t.listed <- listed;
   match same with true -> () | false -> t.changed ()

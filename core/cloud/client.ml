@@ -75,14 +75,16 @@ let login ~config ~server ~name ~device =
                      (fun free -> Option.fold (holder free) ~none:(Some (free, Beside held)) ~some:(fun _ -> None)))
                  (Seq.init 98 (fun index -> index + 2))))
       in
+      let enrol (name, naming) =
+        call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session)
+          (Post (Cloud_wire.Enrol.to_json { name; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys; kind = Some Computer }))
+          (fun json -> Result.map (fun found -> (found, naming)) (Cloud_wire.Device.of_json json))
+      in
       let* enrolled =
-        Option.fold
-          ~none:
-            (call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session)
-               (Post (Cloud_wire.Enrol.to_json { name = fst named; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys }))
-               (fun json -> Result.map (fun found -> (found, snd named)) (Cloud_wire.Device.of_json json)))
-          ~some:(fun found -> Lwt.return_ok (found, As_asked))
-          (List.find_opt (fun (found : Cloud_wire.Device.t) -> String.equal (Cloud_wire.Public_key.Sign.to_octets found.sign) own) listed)
+        match List.find_opt (fun (found : Cloud_wire.Device.t) -> String.equal (Cloud_wire.Public_key.Sign.to_octets found.sign) own) listed with
+        | Some ({ kind = Some _; _ } as found) -> Lwt.return_ok (found, As_asked)
+        | Some found -> enrol (found.name, As_asked)
+        | None -> enrol named
       in
       Lwt.return
         (Result.bind enrolled (fun (device, naming) ->
