@@ -2,7 +2,7 @@
 
 TeaIDE is a tool people sit in for hours while agents write code and they review it. It should feel like Zed, Linear or the JetBrains new UI: dense, calm, exact, with colour spent only where it means something. It is built only from IBM Carbon v11 (web components, `@carbon/styles` markup, `@carbon/icons`, IBM Plex); this page is the layer TeaIDE adds on top: which Carbon tokens each surface uses, how dense things are, and what we never do. `docs/design.md` stays the rulebook for the built-in screens and the widget grid; `docs/research/visual.md` holds the research this page condenses. When the two disagree for a workbench surface (anything under `.wb`), this page wins.
 
-Applies to: the workspace packs (Classic IDE, Tiling WM, Live tiles), the shell's documents (review, board, gallery, screens), the Mobile arrangement, and every widget drawn inside them.
+Applies to: the Home pack (the home screen, its dock and apps, Chats, the editor surface), the system sheets, the phone, and every widget drawn inside them. Home is the only interface since 2026-12-13 (`docs/decisions.md`); the Classic IDE, Tiling WM and Live tiles packs, the built-in screens and the Mobile arrangement are gone, and the sections about them were removed.
 
 ## 1. Principles
 
@@ -12,7 +12,7 @@ Applies to: the workspace packs (Classic IDE, Tiling WM, Live tiles), the shell'
 4. **Regions touch.** Hairlines, not gaps or shadows, separate panes. Shadows belong to things that float.
 5. **Dense, not cramped.** Rows are 24 px, bars 32 px, the header 48 px; text never touches an edge: 16 px from a region's edge, 8 px between an icon and its label.
 6. **Carbon first.** A need with no Carbon component follows the closest Carbon pattern and gets a line in `docs/decisions.md`.
-7. **Both themes, always.** Every surface is checked in g100 (default) and g10 (`?theme=g10`, and the phone in light mode). No hex values; tokens only.
+7. **One theme.** Every surface is Carbon g100, the phone in light mode too. No hex values; tokens only.
 
 ## 2. Themes and colour tokens
 
@@ -37,7 +37,7 @@ The shell sets `data-theme` on `<html>` (`shell/www/connect.js`); Carbon's theme
 | Fields: composer, command centre | `$field-01`, `$field-hover` | | |
 | Status | `$support-success`, `$support-error`, `$support-warning`, `$support-info` | | |
 | Code | Carbon's `$syntax-*` tokens (`elements/js/syntax.js`); in g100 the blue 50, red 50 and gray 50 ones take step 40 (`shell/kit/theme.scss`) | | |
-| Live tiles' tints | `$tag-background-*` mixed 22 % into `$layer-01` | | |
+| Tiles' tints | `$tag-background-*` mixed 22 % into `$layer-01` | | |
 
 Contrast: primary and secondary text pass WCAG AA on every surface in both themes; so do the syntax colours on `$layer-01` and on a diff's tinted lines (g100's blue 50 keywords fell to 4.0:1 on an added word, hence step 40); text in a tone (`tone-danger`) takes the `$text-*` token, never the `$support-*` one meant for icons; `$text-helper` passes AA on `$background` and `$layer-01` in both (g10: 4.6:1 on #f4f4f4), so it may carry hints but never a fact someone has to read to decide. Placeholder text is a hint only.
 
@@ -61,7 +61,7 @@ Weight carries hierarchy, not size: inside a pane there are two sizes (14 and 12
 
 ## 4. Space and density
 
-Only Carbon spacing tokens (`layout.mjs` fails on anything else):
+Only Carbon spacing tokens (`test/e2e/carbon-tokens.mjs` and `design.critique` fail on anything else):
 
 | Length | Token | Used for |
 | --- | --- | --- |
@@ -96,13 +96,11 @@ review already was.
 
 ### Insets
 
-Every widget is drawn in a pane, and a pane has one inset whatever hosts it. `test/e2e/geometry.mjs` measures these rules on every widget in every host (`geometry-probe.mjs`), and `design.critique` checks the first four on any page (`inset`, `alignment`, `word_breaks`, `clipped_text`, `gaps`, `field_icons`).
+Every widget is drawn in a pane, and a pane has one inset whatever hosts it. The geometry probe (`test/e2e/geometry-probe.mjs`) measures these rules, and `design.critique` checks the first four on any page (`inset`, `alignment`, `word_breaks`, `clipped_text`, `gaps`, `field_icons`).
 
 | Host | Pane | Side inset | Top |
 | --- | --- | --- | --- |
-| Classic IDE: left and right docks, the bottom panel, a floating view | the view (`.wb-view`) | 16 px | 8 px under the pane header or the tab strip |
-| Classic IDE: a widget or a screen opened as an editor tab | the document (`.wb-document-page`) | 16 px | 8 px under the tab strip, or under its 40 px page bar |
-| Tiling WM: a tile; Live tiles: an app opened full screen | the tile's or the app's surface | 16 px | 8 px under the tile's bar or the app bar |
+| Home: an app opened full screen, a system sheet | the app's or the sheet's surface | 16 px | 8 px under the app bar |
 | A card (the gallery, the Widgets screen, a screen's grid), a pane of a document's grid, a pane of a `Widget.split`, a panel of `Widget.tabs` | the card or the pane | 16 px | 8 px (a card's own padding) |
 | Built-in screens and the Mobile arrangement | Carbon's narrow grid; a card inside it is a pane as above; a grid of columns that are not all cards runs to the edges, each column padded by the inset, 16 px apart | 16 px | Carbon's page header |
 | A live tile's face | the face | 12 px (`spacing-04`) | 12 px |
@@ -132,12 +130,6 @@ Carbon icons through `x-icon` (`elements/js/icon.js` registers each glyph; add n
 The OS navigation draft uses the same Carbon glyph wherever a destination or action recurs. Pair it with text when the target needs a name. Give icon-only controls an accessible name. In Chats, a workspace tile can use a Carbon tag color to identify its project across checkouts. Status remains a separate icon and word. Use text for choices authored for an individual conversation.
 
 ## 7. Components
-
-### Header (48 px)
-Every layout with a header draws the UI shell's one `cds-header` (`Ui.Shell.header`, C-SHELL-1 to C-SHELL-4, C-P-HEADER-1): the menu button, the product name, then the header nav: the project and branch as `cds-header-menu`s, the Agents and Diff modes as nav items (Diff's label carries the count of changes waiting, `Diff · 2`), the layout as a menu (`Layout: Code`, with Reset and Save as code). Flush right the 48 px global actions in Carbon's order, each a 20 px glyph with a Carbon tooltip below it (the last aligned right): Search (the palette), the code and panel toggles in the canvas layouts, the review queue, Invite (its header panel holds the people), Notifications (a badge counts the unread), the user (a panel with the name, role and GitHub login) and the switcher (the workspace presets). A count rides Carbon's `badge-indicator` slot. Below lg the header nav folds into the side nav as Carbon does; below md the header keeps five actions (the queue goes to the status line, the code and panel toggles to the region switcher); under 24 rem the product name goes. On Start the Live tiles bar keeps its own layout (`start.css`) until its reboot step.
-
-### Rail (48 px)
-The rail is `cds-side-nav` in Carbon's `rail` collapse mode under the header: one `cds-side-nav-link` per view with its 16 px glyph as the title icon and the view's name as its label, the active link Carbon's, a divider before the foot views. A view that needs the person says so in its label (`Agents · needs you`, `Problems · 3`): the side nav has no dot. Clicking the current view folds its dock. Below md the rail is gone; the header's menu button opens the side nav over the page.
 
 ### Docks and panes
 The window is `Ui.Ide.window`: the shell's content region under the header and beside the rail (C-IDE-1). From 770 px, where the rail, the docks and the editor fit at their least widths, the regions stand side by side in Carbon's resizer (C-X-RESIZER-1): nested `cds-resizer-grid`s, each a dock (or the canvas layouts' code panel) beside the rest, the regions `cds-resizer-panel`s, and between each dock and the rest a `cds-resizer-handle`, a 1 px `$border-subtle` separator that turns `$border-interactive` on hover, focus and drag, with a 5 px hit area. The person drags it, or focuses it (`role=separator`, Tab) and moves it with the arrow keys (5 px, 25 px with Shift; Home and End to the ends); a double click puts the pack's width back. Letting go commits the dock's width in px once, per layout, as the frame's split did (`Arrange` keeps it under the split "frame"); a dock never takes more than half of what it splits, and its declared least and most widths bound what is kept. A region alone takes the whole width. Docks are Layers with a background (`cds--layer-two` in the grid's `cds--layer-one`, so `$layer-01`); the editor area stays on `$background`. A stack is a 32 px `cds-contained-list` (`on-page`, `sm`) whose label is the view's title, its actions up to four `sm` ghost icon buttons and one overflow menu in the action slot, or a strip of contained `sm` tabs with the actions beside it; then one scroller. **One overflow menu per pane header**: a view's own menu items come first, then a divider, then the dock's (move, float, maximize). A view's own toolbar actions (its `Widget.paneBar`) are lifted into the header, never drawn as a second row. A composer's field never sets its box's width (`grid-template-columns: minmax(0, 1fr)`), so a narrow dock keeps its send button inside.
@@ -174,20 +166,8 @@ Opens on the command centre: its own `sm` (32 px) field lies exactly over the he
 ### Review queue (modal)
 To become a wide tearsheet (C-X-TEARSHEET, `surfaces.md`) with the items in its influencer; until the mock-ups land, a Carbon `md`/`lg` modal: a label ("Review queue · 1 of 8"), the heading, a low-contrast source filter, the body, and Carbon's footer pair. It is the one place a decision is modal; everywhere else it is a callout or a bar.
 
-### Live tiles
-A start screen of square Carbon tiles on one grid. Its 8 px gutter (`spacing-03`) is not one of the 2x Grid's gutter modes; Carbon wins (C-GRID-7, C-GRID-9): the tiles take the condensed mode (1 px, each tile with a 1 px `$border-subtle` edge), and the mock-ups redraw it so. A group is six cells wide and groups stand 48 px apart (`spacing-09`, C-SPACE-1), the cells sized from that. As many groups stand side by side as fit with cells of 4 rem at least (1 under 58 rem, 2 under 89.5 rem, 3 under 121 rem, else 4), never more than there are groups; the cells then grow to fill the width up to 7.5 rem, and the grid is centred once they can grow no more (at 1440 two groups fill the width with 104 px cells; at 1920 the cells stop at 120 px and the grid is centred). The narrow form (a phone) has groups four cells wide, one column of them, two from 36 rem. The group name's text starts on the tiles' left edge (its hover band hangs 4 px out). Tiles carry no native tooltip. Each tile shows one live fact: the branch's name, its changed files and where it stands against its upstream; the terminal's last command and whether it is done or running with its last line of output (never a clipped prompt); the last test run's failed and passed counts; the errors and warnings with where the first one is; the last file open; the last search. An empty tile says one thing and its tile is the action ("No goal yet / Write a goal"); no two tiles say the same. A medium tile's heading fits on one line (12 characters at the 4 rem minimum); wide headings wrap at most once, balanced. A tile is its kind's tint mixed 22 % into `$layer-01` (hover 32 %), its name at the bottom left in `label-01`, a square inverse badge at the bottom right, its live content at the top. Faces flip every 5 s at the larger sizes; with `prefers-reduced-motion` they do not flip. A tile opens its thing full screen under a 32 px bar.
-
 ### Home screen (the OS layer)
 `Desktop.Home`, composed by `shell/src/HomeScreen.elm` and `Chats.elm` only from the OS layer's components, `Ui.Os` (the rounded widget card, plain or an agent's live activity, the decision card, the dock and its tile, the agents pill, the app bar, the page strip with its grid and dots, the home indicator) and `Ui.Chat` (the chat list row with its standing, the thread column with its turns: the person's words, the steps done and the step being taken, an answer, the inline decision card, the widget card with Pin to home, what blocks a chat with the way out; the composer), styled by their one sheet `shell/www/home.css`, 1:1 to the mock-ups F (desktop, 1440), G (an app from the dock) and the phone (390). A dock of apps at the bottom (48 px tiles with an 11 px word under each; on a phone a floating tray of four 60 px tiles plus More, words as labels only) and pages of widgets above it, turned by swipe, the dots or ← →. The first page is the prompt (560 × 48 at 80 px, full width less 20 px on a phone) and, when an agent waits on the person, its decision card rising in the middle (620 × 220 at 300 px; 20 px margins on a phone); nothing else. Later pages hold the widgets on a grid of 4 columns (3 at 768 to 1023 px, 2 on a phone), 132 px rows (163 on a phone) and 16 px gaps; a page never holds more than its 12 cells (Small 1, Medium and Wide 2, Large 4). An agent is a live activity: its goal, its step, a word state and a bar of its token budget spent; an agent that needs the person is its decision card in place. An app opens full screen under a 52 px bar (Home, the switcher with the key it uses, the title, the agents at work); on a phone it zooms from the dock with no bar and the home indicator goes home (a hold opens the switcher). Status is a glyph and a word; magenta (#ff7eb6) is "needs you". Nothing moves by itself but the card's rise and the system banner's drop. **The system layer** (`Ui.Os.system`, `Ui.Os.banner`, `Ui.Os.pill`, `Ui.Os.agents`) is drawn over the screen and every app, and takes the pointer only inside its cards. It shows what waits on the person one item at a time, oldest first (`System`): consents ("▲ Needs you · QueryLab · system", Allow, Deny, Review), an agent's question inside an app (its options, Open chat), failures and notices. On a desktop that is G's banner, 380 px at the top right, 12 px under the app bar (under the prompt on the home screen below 1360 px), `#393939`, with "+N more" and ✕ to put it aside; nothing that needs an answer leaves by itself. On a phone it folds into the agents pill: the count in magenta with a magenta ring, and a tap opens the front card and the agents with Stop; it sits above the screen's header and never covers it or the composer. The app bar's agents open the same agents with Stop in the banner's place. An app's own surface lies in the surface layer, under the system layer, and no OS-layer rule reaches into it: it starts under the bar and lays out as it does in a Classic IDE tab. The top line holds the place, then a widget's sheet opener and Edit home: board L's account button (`Ui.Os.account`, 32 px, a 1 px `#525252` line, radius 8; Sign in, or the 24 px purple face and the name) opens that widget's `Widget.sheet` as the system sheet (`Ui.Os.widgetSheet`, 560 wide, 24 padding, blocks 20 apart), whose blocks are the sheet constructors (`lede`, `section`, `listing` with its inline confirm, `fact`, `obstacle`, `scan`, `presses`, `entryField`). On a phone the top line shows only in Edit home, and the sheet is a bottom sheet.
-
-### Tiling WM
-No header and no rail: tiles split by hairlines, each with a 24 px title bar on `$background`; the focused tile has a 1 px accent edge and a 2 px accent line atop its bar; the status line carries the workspaces as tags, the current one selected with a 2 px underline.
-
-### Narrow workbench
-Under 770 px the window shows one region at a time at its whole width: the grid's columns all span sm 4, and a 48 px low-contrast `lg` content switcher above them names the regions shown (the left dock's view, the editor area or the canvas, the bottom panel's view, the right dock's view), each by its view's title. The switcher is the only control: a view picked in the side nav brings the left dock to front with its view, a file opened from anywhere brings the editor area, a view shown by name brings its dock. The rail is gone (the header's menu button opens the side nav); the header keeps five global actions; the status bar keeps the branch, the problems, the core and the bell. Above md nothing changes. This is not the Mobile arrangement: it is the same IDE, region by region, for a narrow window that asked for the workbench.
-
-### Mobile arrangement
-Carbon's small-screen UI shell; the inbox first; every control at least 44 px; decisions in a sticky action bar; a change reads as a wrapped unified diff; g100 or g10 from the system.
 
 ## 8. Motion
 
@@ -208,48 +188,27 @@ Every interactive thing has hover, focus (2 px `$focus` inset), active, disabled
 - Gaps that show the hairline colour as a block; a card inside a pane; a tile inside a tile.
 - Text flush against a region's edge; a tree label that wraps.
 - A composer that scrolls out of view in a conversation pane.
-- Big numbers and hero KPIs in the IDE (they belong on Live tiles' faces only); `heading-04` or larger in the workbench.
+- Big numbers and hero KPIs in the IDE (they belong on a widget's large faces only); `heading-04` or larger in the workbench.
 - Rounded corners, gradients, glows, glass, coloured shadows, emoji as icons (the OS layer of §5 alone is rounded, and the phone's tray alone is glass).
 - Routine events as toasts; more than one badge in the chrome.
 - Mono type for anything that is not code, a path, a number or an identifier.
 
 ## 11. Checking
 
-`test/e2e/layout.mjs` (all four workspaces and the Mobile arrangement) checks spacing on the scale, no sideways overflow, one scroller per axis per region, clipped text and missing icons, and the insets of §4 on every pane in front at 1440 px. `test/e2e/geometry.mjs` measures the insets of §4 on every widget in every host (`TEAIDE_WORKSPACE=classic-ide|builtin|tiled|tiles`, `TEAIDE_LAYOUT_MOBILE=1`, `GEOMETRY_THEME=g10`) and, given a folder, shoots each pane's top-left corner at 2x: look at those crops, not at downscaled full screens, to judge an edge. `workspace-pack.mjs`, `workspace-tiles.mjs`, `workspace-tiled.mjs`, `mobile.mjs`, `team.mjs` and `onboarding.mjs` take a screenshot directory; look at the shots at 1440 and 1024 in g100 and g10 and at 390 on the phone before calling a visual change done, and keep the budgets of `docs/os.md` §4.6 (measure on mains power). An agent judging a screen does not judge it on downscaled full shots: `design.zoom` crops one element at twice the pixels with the critique's findings as numbered boxes, `design.diff` says which pixels and which elements' styles changed between two shots, and `design.review` asks a critic apart from the author, whose claims without a measurement stay `verify` until checked at their point. The critique runs axe-core and IBM Equal Access on the page; contrast is WCAG 2.x only (APCA is never shipped).
+`test/e2e/workspace-home.mjs` drives the home screen, its apps and the switcher and takes a screenshot directory; `devices.mjs` does the phone. Look at the shots at 1440 and 1024 and at 390 on the phone before calling a visual change done, and keep the budgets of `docs/os.md` §4.6 (measure on mains power). The geometry probe (`test/e2e/geometry-probe.mjs`) and the Carbon rules (`test/e2e/carbon-rules.mjs`) run in `design.critique` and the widget maker. An agent judging a screen does not judge it on downscaled full shots: `design.zoom` crops one element at twice the pixels with the critique's findings as numbered boxes, `design.diff` says which pixels and which elements' styles changed between two shots, and `design.review` asks a critic apart from the author, whose claims without a measurement stay `verify` until checked at their point. The critique runs axe-core and IBM Equal Access on the page; contrast is WCAG 2.x only (APCA is never shipped).
 
 ## 12. First run and empty states
 
 What the person meets before anything has happened: TeaIDE with no project, a project just opened, and the empty
 states before agents have done anything. Mode: Operate. The job: in a few seconds, give the agents a first goal (or
 open the project to give it in), knowing what is missing (a repository, a model) and where the result will come back
-(the review). Everything is IBM Carbon v11 (g100 and g10) and IBM Plex; nothing here is a new component.
+(the review). Everything is IBM Carbon v11 (g100) and IBM Plex; nothing here is a new component.
 
 ### The launcher and project start surfaces
 
-The launcher opens on Home with its dock. The project field takes the place of the agent prompt until a project is open. In the optional Classic IDE pack, the project start is
-the canvas of **Agents** (§13) until the first goal. Its **Chat only** layout is a project variant whose centre is `Welcome "start"` (`core/widgets/lib/Desktop.elm`: the documents area, showing a view of the
-desktop while no document is open), and that view is an ordinary pack widget, `packs/classic-ide/IdeStart.elm`:
-
-```elm
-view = \_ -> Widget.prompt "One change, in a sentence"
-```
-
-`Widget.prompt` places the shell's start prompt, as `Widget.composer` places the agent pane's composer;
-`Widget.projects` places this machine's recent projects and `Widget.setup` what stands before the first goal. The
-two variants are two more layouts of two more widgets:
-
-| Layout (palette) | Widget | What is under the prompt |
-| --- | --- | --- |
-| Chat only (Start: Chat only); Agents' canvas before the first goal | `IdeStart` | nothing: one quiet line |
-| Projects (Start: Projects) | `IdeProjects`: `Widget.column [ Widget.prompt …, Widget.projects ]` | the recent projects, 48 px rows |
-| Setup (Start: Setup) | `IdeSetup`: `Widget.column [ Widget.prompt …, Widget.setup ]` | in a project: Repository, Model, First goal and the repository's goals; with no project: the ways to start, the model, the machines |
-
-So everything the workspace does to a layout works here: the Layout menu and the palette switch them, the choice and
-any dock shown on them are kept per person and device (the layout store), Save the layout as code writes them out,
-and editing the widgets' Elm (or a layer's) changes them; Agents and Diff (§13), then Code, Review and Screens, are the
-layouts for work in the Classic IDE pack. Projects default to Home. The launcher has no Layout menu
-or project status bar. A phone's first inbox uses the same prompt component. A suite that drives the IDE asks for `layout=Code`
-in the address, which counts until the person picks a layout.
+The launcher opens on Home with its dock. The project field takes the place of the agent prompt until a project is open,
+and in a project the first page is the agent prompt (`docs/home.md` §1). `Widget.prompt` places the shell's start
+prompt, as `Widget.composer` places the agent pane's composer. The launcher has no project status bar.
 
 Code: the prompt `shell/src/Prompt.elm`; with no project its answers `shell/src/Home.elm` (what was typed is read by
 `shell/src/Asked.elm`, property-tested in `test/pbt/layout/pbt_asked.ml`); in a project `shell/src/FirstRun.elm`;
@@ -272,7 +231,7 @@ styles `shell/www/first-run.css`; data from the core's `node` integration (`here
    (the model is set per project, so nothing is in the way of opening one). A goal sent too early stays in the field,
    says why, and turns into Ready to send when nothing is in the way.
 5. **No zeros as content.** The status bar at rest keeps the branch, No problems, Agents, the model and the core; with
-   no project there is no status bar. Live tiles say No goal yet, Nothing to review yet, No problems, No changes.
+   no project there is no status bar.
 
 ### The prompt
 
@@ -312,10 +271,7 @@ anywhere; ⌘P files, ⇧⌘P commands.
 
 | Where | What |
 | --- | --- |
-| Start: Setup | Before *name*'s first goal (`heading-compact-01`, `$text-secondary`), three steps between hairlines (Repository, Model, First goal), each with its state in an icon and words and its one action in a fixed 11 rem track (the first step in the way is the primary button), then From this repository |
 | The agent pane (Code) | Give the agents a goal, one sentence, the composer ("What should change?"); the repository step above the field, the model beside Send, the suggestions under it while nothing has been asked |
-| Tiling WM | the first workspace's keys tile: Find a file, Run a command, Give the agents a goal, then the leader once and the keys after it |
-| Live tiles | faces in words for an empty project |
 | Phone | the inbox is the prompt until something waits (no page title, the page's 16 px gutter, no autofocus so the keyboard stays down); the compose screen says why a goal would wait |
 
 The review panel before anything waits says what will: each change as a diff, file by file, with what was checked,
@@ -359,12 +315,9 @@ it opens the provider, model and key form there instead.
 
 ## 13. Agent-first shell
 
-The default arrangement of the Classic IDE pack in a project (research in `docs/research/agent-first-ui.md`, the
-directions and their critique in the gallery of the change that brought it). Mode: Operate. The job is a loop: give a
+The agents' side of Home (research in `docs/research/agent-first-ui.md`). Mode: Operate. The job is a loop: give a
 goal, watch the agents, review their diff, ask for changes or accept, and read the code underneath whenever a name
-needs it. Everything here is a layout of ordinary pack views (`packs/classic-ide/ClassicIde.elm`), so the Layout menu
-still offers Chat only, Projects, Setup, Code, Review and Screens, the Workspace items offer the Tiling WM and Live
-tiles, and every dock and size is the person's.
+needs it. The views below are Home's apps and the pack's widgets (`packs/home/`).
 
 ### The canvas
 
@@ -469,7 +422,7 @@ them, `core/layout/summoning.ml` and `arranging.ml` read them, the events `goal.
   layout"); "delete the Отладка layout" removes it.
 - **A made widget** offers Open, Place in sidebar and Pin to Agents.
 - **A new chat's empty composer**, while it has the focus, offers four quiet examples above it: Show the terminal, Move the
-  explorer right, Make a layout for review, Switch to Live tiles; a press puts the words in the field.
+  explorer right, Make a layout for review; a press puts the words in the field.
 - **The composer completes a panel's name**: after a verb (show, open, hide, close, покажи, открой, спрячь…) it offers
   up to five panels of the catalogue whose name starts with what follows ("show t" offers Terminal, Tests, Timeline); a
   press completes the words and leaves the caret after them. ⇧⌘L opens the palette on "Switch to your layout", the
@@ -479,55 +432,12 @@ them, `core/layout/summoning.ml` and `arranging.ml` read them, the events `goal.
 - **An agent's question** waits inline in its turn of the chat; outside Agents its corner notification names the agent
   and opens that chat.
 
-### The Diff canvas
-
-Two sections under Carbon line tabs on the review bar's 16 px edge, each tab with its count; the section picked is the
-person's (`diff/section`) and opening any review picks Waiting for your review (`shell/src/Diffing.elm`):
-
-- **Waiting for your review**: a list of what waits (40 px rows, the picked one with the accent edge, at most 4.5 rows
-  before it scrolls), then the picked item's page. The items, in the queue's order: an agent's change (its review with
-  Ask for changes and Accept), a merge conflict an accept ran into (Keep the goal branch, Take the agent's change), a pull
-  request from GitHub, then each goal whose branch has commits the person's branch lacks: **Bring into <branch>**. Its
-  page says where the agents wrote (their worktrees and branches), that each accepted change merged into the goal's
-  branch and that bringing it in merges that branch into the person's checkout, then draws what merging brings
-  (`git_preview`: the files since the two forked) as a review; the button merges (`git_merge`), and **Leave it on
-  <goal branch>** takes it off the list for good (the person's `bring/left` marks). The Diff switch in the
-  header counts exactly these rows (`Board.reviewing` and `git_incoming`); questions and consents wait in their chat,
-  and a goal's end withdraws what its agents still asked.
-- **Your changes**: the person's working tree from `git_changes`, file by file under Staged for the next commit and Not
-  staged (a file partly staged stands under both), conflicts first. Each file's header stages, unstages or discards it;
-  a file of several hunks lists them above its diff, each with its own Stage, Unstage or Discard; Discard asks first in a
-  small danger modal and the file goes to `.teaide/trash`. The commit row (a message field and Commit N files, ⌘↵ in the
-  field) stands between the bar and the files. TeaIDE's own state and the agents' worktrees never show here.
-- **Both** are the same sheet (`Review.sheet`): the bar's counts, ⇧F7 / F7 (a stepped change stays current until the
-  person scrolls, so stepping works when every change fits), Unified / Side by side, and every diff talks to the
-  language server: hover, ⌥-click peek, ⌘-click definition.
-
-### Branches
-
-The header's branch picker (`Desktop.Sections`) lists **Your branches** (the current one marked; another one switches
-to it) and **Agents' branches**, each labelled by its goal's words, never by `teaide/g…`; Show branches and Source
-control follow. The **Branches** view (`IdeBranches`, words "show branches") says where agents write (a worktree and a
-branch of their own), lists the person's branches and each goal's branch with its agents' branches and worktrees under
-it; a goal opens Diff, where its accepted work waits to come in. The labels come from the core's `branches` source
-(`core/widgets/rows.ml`), so the picker, the view and Diff say the same.
-
-### Workspace presets
-
-Every preset shows the same small switcher (`shell/src/Presets.elm`, a ghost menu button): beside TeaIDE's name in a
-header (Agents, Diff and the Classic IDE's other layouts), at the start of the Tiling WM's status line, on the Live tiles
-Start bar; below 90 rem it takes the place of TeaIDE's name. It names the preset on screen and lists Agents, Classic
-IDE, Tiling WM and Live tiles. Moving is only ever
-that pick (or the palette's Switch workspace), and a toast names the new preset and the way back. Layout menus hold
-layouts only: on sqlgg the person landed in Tiling WM from the Layouts menu, whose "Workspace: Tiling WM" stood right
-under "Save Screens as code".
-
 ### Keyboard map
 
 The map is discoverable three ways: the header's switch and buttons name their keys, one quiet line under the canvas
 names the panels' (`⌘E Code · ⌘J Panel · ⌘/ All keys`), and `⌘/` opens the whole map (the layout's bound commands,
 then the shell's). The map stays inside the window and scrolls, its search field has the focus and keeps the rows (and
-groups) whose words match, and Esc closes it from anywhere in it; the Tiling WM's leader panel scrolls too.
+groups) whose words match, and Esc closes it from anywhere in it.
 
 | Keys | What | Where |
 | --- | --- | --- |
@@ -566,7 +476,7 @@ reads: the diff keeps its scroll when the code panel comes and goes.
 
 ### Measured geometry
 
-Measured with `test/e2e/geometry-probe.mjs` in `agent-first.mjs` (every text 16 px or more from its pane's edges, the
+Measured with `test/e2e/geometry-probe.mjs` (every text 16 px or more from its pane's edges, the
 blocks of a column on one left edge within 1 px, no word broken across lines) and by hand at 1440 × 900 (CSS px):
 
 | What | Where it stands |
@@ -648,21 +558,9 @@ can be asked for by name ("show the stage", "open the review room", "откро�
   to a running goal: a follow-up sent to one becomes an interjection. A property test in
   `test/pbt/sessions/pbt_wheel.ml` replays the queue through taking and handing over.
 
-### Moving people to it
-
-A person whose Classic IDE arrangement remembers another of the pack's layouts is moved to Agents once on each
-device, at that device's first load in a project after the upgrade (a new browser of the same person inherits the
-person's layout and is moved like the first one), and told so once in one low-contrast inline notification at the top of the canvas, never
-over the composer ("TeaIDE now starts on Agents", the old layout named as still in the Layout menu) with **Back to
-<layout>** and **Keep Agents**, on the conversation's text edges; it goes by itself after 10 s or with the first goal
-sent. Each device's move is the pick
-`agent-first/<device>` (`moved:`, `seen:`), and Back to, or any other layout the person switches to themselves, is the
-person's `agent-first` pick `kept:`, which stops the move on every device; all are journaled as `arrangement.committed` like every pick. A device is marked `seen:` at its first load
-whatever it shows, so a layout picked on it later is never moved, and the person's own layouts never are.
-
 ## 14. Laws
 
-Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured by the geometry sweep (`test/e2e/surfaces.mjs`: every surface and state at 390, 768, 1024 and 1440, each finding filed under its rulebook id, counted against `test/e2e/surfaces.baseline`, which may only fall). A violation blocks a merge, and in the widget maker it is a must-fix finding. Each law cites the rules of the Carbon rulebook (`docs/design/carbon/`) it stands on; where this page and the rulebook disagree, the rulebook wins.
+Decided 2026-12-05: "there must be design laws". These hold for the shell, packs, layers, generated widgets and store apps alike. Each one is measured: Law 0 by `shell/law0` in `@runtest`, the tokens by `test/e2e/carbon-tokens.mjs`, the geometry by the probe in `design.critique` and the widget maker. The sweep over every surface (`surfaces.mjs` and its baseline) went with the old interface on 2026-12-13 and is to be rebuilt over Home. A violation blocks a merge, and in the widget maker it is a must-fix finding. Each law cites the rules of the Carbon rulebook (`docs/design/carbon/`) it stands on; where this page and the rulebook disagree, the rulebook wins.
 
 0. **Only existing components, by their guidelines.** C-COMP-5, C-COMP-6, C-GRID-4, C-GRID-5, C-SPACE-5, C-COLOR-2, C-TYPE-8.
    - The shell, packs, widgets and apps are built only from Carbon:
@@ -680,7 +578,7 @@ Decided 2026-12-05: "there must be design laws". These hold for the shell, packs
    - Two of its counts stand at zero and may never rise, in any module, `Ui` included (2026-12-05, wave A):
      - `title`: a native `title` (`attribute "title"`, `Html.Attributes.title`, an import that exposes it, and `property "title"` outside `Ui`). A tooltip is Carbon's tooltip, definition tooltip or icon button tooltip (`Ui.Content`); a notification's title goes in its `title` slot (`Ui.Notification.title`); an empty state's title is a property that `kit.js` keeps from reflecting (`Ui.Products.emptyTitle`).
      - `unsized`: a Carbon component that takes a size (the list `test/e2e/carbon-rules.mjs` checks for C-COMP-1) written without a `size` attribute.
-   - Carbon's own checkers are ratchets too, whose counts may only fall: `stylelint-plugin-carbon-tokens` (MIT, its recommended preset) over `shell/www/*.css` (`test/e2e/carbon-tokens.mjs`, `carbon-tokens.baseline`), and IBM's Equal Access accessibility checker (`accessibility-checker-engine`, Apache-2.0, the `IBM_Accessibility` ruleset) over every surface of the sweep (`accessibility.baseline`; its violations, while a potential one is listed in the sweep's JSON and not counted).
+   - Carbon's own checkers are ratchets too, whose counts may only fall: `stylelint-plugin-carbon-tokens` (MIT, its recommended preset) over `shell/www/*.css` (`test/e2e/carbon-tokens.mjs`, `carbon-tokens.baseline`). IBM's Equal Access checker (`accessibility-checker-engine`, Apache-2.0) runs in `design.critique`; its ratchet over the sweep (`accessibility.baseline`) went with the sweep.
    - A new component is a design decision with its guideline written in §7 before it is used.
    - Widgets already speak only the widget library. Each of its constructors renders exactly one guideline pattern (`widgets.md`).
    - **No private API:** whatever a built-in app does, a widget can do with the same rights. `shell/apiparity` holds the ratchet (`docs/dev.md`).

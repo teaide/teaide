@@ -15,107 +15,19 @@
   grid-template-rows: var(--cds-spacing-09) minmax(0, 1fr);
 }
 /* g10's tag backgrounds are pale pastels: at g100's 22 % a tile melts into the page, so the light theme mixes more */
-:root[data-theme="g10"] .wb.st { --st-mix: 40%; --st-mix-hover: 55%; }
 .wb.st:not([data-showing="start"]) { grid-template-rows: var(--cds-spacing-07) minmax(0, 1fr); }
 
-
-/* Bars. The start bar is three regions on one 32 px line, 16 px in from the window's edges: the place and the workspace
-   at the left, the command centre in the middle (32 rem at most, centred on the window while the sides leave room), and
-   what waits, the people, the layout and All apps at the right. Every control is 32 px tall with 8 px inside and 4 px
-   between; the regions are 16 px apart at least. Narrower, All apps keeps its glyph (under 72 rem), the key chips go
-   (under 56 rem), the field becomes its glyph and the people and the layout menu go (under 42 rem), and the workspace
-   menu goes (under 30 rem), so nothing leaves the window. */
-.st-top { --cds-link-primary: var(--cds-text-primary); --cds-link-primary-hover: var(--cds-text-primary); display: flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); border-block-end: 1px solid var(--cds-border-subtle-00); background: var(--cds-background); position: relative; z-index: 9; &:has(cds-menu[open]) { z-index: 8000; } }
-.st-startbar { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, 32rem) minmax(max-content, 1fr); column-gap: var(--cds-spacing-05); padding-inline: var(--cds-spacing-05); }
-.st-lead, .st-trail { display: flex; align-items: center; gap: var(--cds-spacing-02); min-inline-size: 0; }
-.st-trail { justify-content: flex-end; }
-.st-centre { display: flex; min-inline-size: 0; }
-.st-title { margin: 0 var(--cds-spacing-03) 0 0; flex: none; font-weight: 600; }
-.st-startbar .wb-presets::part(button), .st-startbar .st-layout-menu::part(button), .st-startbar .st-all::part(button) { padding-inline: var(--cds-spacing-03); }
-.st-search-host { flex: 1 1 auto; min-inline-size: 0; display: flex; }
-.st-search { flex: 1 1 auto; inline-size: 100%; }
-.st-startbar .wb-people { padding-inline-end: 0; }
-.st-top-action { all: unset; box-sizing: border-box; position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--cds-spacing-02); block-size: var(--cds-spacing-07); min-inline-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); color: var(--cds-icon-primary); cursor: pointer; flex: none; }
-.st-top-action:hover { background: var(--cds-background-hover); }
-.st-top-action:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.st-top-count { color: var(--cds-text-primary); }
-.st-layout-menu, .st-all { flex: none; }
-.st-said-host { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; flex: 0 1 auto; }
-.st-facts { display: inline-flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; }
-.st-facts:empty { display: none; }
-.st-fact { all: unset; box-sizing: border-box; display: inline-flex; align-items: center; gap: var(--cds-spacing-02); max-inline-size: 16rem; overflow: hidden; white-space: nowrap; color: var(--cds-text-secondary); }
-.st-fact > span { overflow: hidden; text-overflow: ellipsis; }
-button.st-fact { cursor: pointer; }
-button.st-fact:hover { color: var(--cds-text-primary); }
-button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.st-said { display: inline-flex; align-items: center; gap: var(--cds-spacing-02); max-inline-size: 28rem; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
-.st-said[role="status"] { animation: wb-said var(--cds-duration-fast-02) var(--cds-easing-exit-productive) forwards; animation-delay: 8s; }
-.st-appbar { padding-inline: var(--cds-spacing-02) var(--cds-spacing-02); }
-.st-app-icon { flex: none; color: var(--cds-icon-secondary); margin-inline-start: var(--cds-spacing-02); }
-.st-app-title { margin: 0; flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.st-app-detail { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); font-family: var(--cds-code-01-font-family, "IBM Plex Mono", monospace); }
-.st-app-actions { display: flex; align-items: center; gap: var(--cds-spacing-01); flex: none; }
-.st-spacer { flex: 1 1 auto; }
-
-/* Body: the start screen or the app */
-.st-body { position: relative; display: block; min-block-size: 0; min-inline-size: 0; overflow: hidden; }
 /* The start screen: groups of square cells with one 8 px gutter. A group is six cells wide, and groups stand 48 px
    apart (spacing-09, C-SPACE-1). As many groups stand
    side by side as fit with cells of 4 rem at least (1 under 58 rem, 2 under 89.5 rem, 3 under 121 rem, else 4), never
    more than there are groups; the cells then grow to fill the width, up to 7.5 rem, and the grid is centred when they
    can grow no more. The narrow form (a phone, a tablet) has groups four cells wide: one column of them, two from 36 rem. */
-.st-screen { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; padding: var(--cds-spacing-07) var(--cds-spacing-07) var(--cds-spacing-10); container-type: inline-size; }
-.st-screen > * {
-  --st-fit: 1;
-  --st-side: min(var(--st-fit), var(--st-count, 1));
-  --st-cell: clamp(4rem, (100cqi - (var(--st-side) - 1) * var(--cds-spacing-09) - 5 * var(--st-side) * var(--st-gap)) / (6 * var(--st-side)) - 0.05px, 7.5rem);
-  --st-pitch: calc(var(--st-cell) + var(--st-gap));
-  --st-group: calc(6 * var(--st-pitch) - var(--st-gap));
-}
-@container (min-width: 58rem) { .st-screen > * { --st-fit: 2; } }
-@container (min-width: 89.5rem) { .st-screen > * { --st-fit: 3; } }
-@container (min-width: 121rem) { .st-screen > * { --st-fit: 4; } }
-.st-groups { display: grid; grid-template-columns: repeat(auto-fill, var(--st-group)); gap: var(--cds-spacing-07) var(--cds-spacing-09); align-items: start; justify-content: center; }
-.st-group { display: flex; flex-direction: column; gap: var(--cds-spacing-03); min-inline-size: 0; }
-.st-group-head { block-size: var(--cds-spacing-07); display: flex; align-items: center; }
-.st-group-name { all: unset; box-sizing: border-box; max-inline-size: calc(100% + var(--cds-spacing-02)); block-size: var(--cds-spacing-07); margin-inline-start: calc(-1 * var(--cds-spacing-02)); padding-inline: var(--cds-spacing-02); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); cursor: text; }
-.st-group-name:hover { background: var(--cds-background-hover); }
-.st-group-name:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.st-group-unnamed { color: var(--cds-text-placeholder); }
-.st-group-input { inline-size: 100%; block-size: var(--cds-spacing-07); }
-.st-grid { position: relative; inline-size: calc(var(--across) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--rows) * var(--st-pitch) - var(--st-gap)); }
-.st-moving .st-grid { transition: block-size var(--st-move) var(--st-ease); }
-.st-grid-new { outline: 1px dashed var(--cds-border-strong-01); outline-offset: -1px; }
-.st-app { position: relative; display: flex; block-size: 100%; background: var(--cds-layer-01); }
-.st-app-slot { flex: 1 1 0; }
+
 .st-layer > .wb-surface { background: var(--cds-layer-01); }
 /* A terminal pinned to Start runs before its app first opens: away, it keeps a real size so its lines do not wrap */
 .st-layer > .wb-surface[data-placed="away"]:has(x-terminal) { content-visibility: visible; inline-size: 60rem; block-size: 30rem; }
 
-/* Tiles */
-.st-tile {
-  position: absolute;
-  inset-block-start: 0;
-  inset-inline-start: 0;
-  inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap));
-  block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap));
-  transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch)));
-  background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01));
-  color: var(--cds-text-primary);
-  overflow: hidden;
-  cursor: pointer;
-  user-select: none;
-  -webkit-user-select: none;
-  touch-action: none;
-  transition: background-color var(--cds-duration-fast-01) var(--st-ease), scale var(--cds-duration-fast-01) var(--st-ease);
-}
-/* Tiles flow to their places only while one is dragged; a change of the data or a menu's resize lands at once */
-.st-moving .st-tile { transition: transform var(--st-move) var(--st-ease), inline-size var(--st-move) var(--st-ease), block-size var(--st-move) var(--st-ease), background-color var(--cds-duration-fast-01) var(--st-ease); }
-.st-tile:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
-.st-tile:active { scale: 0.98; }
-.st-tile:has(> .st-open:focus-visible) { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 /* The tile's own button, under everything it shows, takes the focus and the keys (Enter and Space open the tile) */
-.st-open { all: unset; position: absolute; inset: 0; cursor: pointer; }
 .st-tone-blue { --st-tint: var(--cds-tag-background-blue); }
 .st-tone-purple { --st-tint: var(--cds-tag-background-purple); }
 .st-tone-magenta { --st-tint: var(--cds-tag-background-magenta); }
@@ -142,22 +54,14 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 .st-figure { display: inline-flex; flex-direction: column; margin-inline-end: var(--cds-spacing-05); min-inline-size: 0; }
 .st-figure-value { line-height: 1.15; }
 .st-figure-label { color: var(--cds-text-secondary); white-space: nowrap; }
-.st-name { position: absolute; inset-inline: var(--cds-spacing-04) var(--cds-spacing-04); inset-block-end: var(--cds-spacing-03); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-primary); }
-.st-tile:has(.st-badge) .st-name { inset-inline-end: var(--cds-spacing-08); }
 .st-badge { position: absolute; inset-inline-end: var(--cds-spacing-03); inset-block-end: var(--cds-spacing-03); min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); display: inline-flex; align-items: center; justify-content: center; background: var(--cds-background-inverse); color: var(--cds-text-inverse); }
-.st-more { all: unset; box-sizing: border-box; position: absolute; inset-block-start: 0; inset-inline-end: 0; inline-size: var(--cds-spacing-07); block-size: var(--cds-spacing-07); display: inline-flex; align-items: center; justify-content: center; color: var(--cds-icon-primary); opacity: 0; cursor: pointer; z-index: 1; }
-.st-tile:hover .st-more, .st-tile:focus-within .st-more, .st-more:focus-visible { opacity: 1; }
-.st-tile:hover .st-more ~ .st-icon, .st-tile:hover:has(.st-more) .st-icon { visibility: hidden; }
-.st-more:hover { background: var(--cds-layer-hover-01); }
-.st-more:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
 .st-skeleton { block-size: var(--cds-spacing-05); inline-size: 60%; background: var(--cds-skeleton-background); }
 
 /* Sizes: a small tile is its icon; a medium one its face, its name and its badge; a wide and a large one the same,
    with room for two lines of a heading and more rows */
-.st-small .st-name, .st-small .st-face { display: none; }
+.st-small .st-face { display: none; }
 .st-small .st-icon { inset: 0; margin: auto; inline-size: var(--cds-spacing-06); block-size: var(--cds-spacing-06); color: var(--cds-icon-primary); }
 .st-small .st-badge { inset-block: var(--cds-spacing-01) auto; inset-inline-end: var(--cds-spacing-01); }
-.st-small .st-more { inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); }
 .st-wide .st-heading, .st-large .st-heading { white-space: normal; text-wrap: balance; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .st-large .st-face { inset-block-end: var(--cds-spacing-08); }
 /* The terminal's face: the last command in mono on one line, then whether it is done or still running and its last
@@ -176,58 +80,13 @@ button.st-fact:focus-visible { outline: 2px solid var(--cds-focus); outline-offs
 :is(.st-flips-2, .st-flips-3, .st-flips-4) > .st-frame[data-flip="gone"] { translate: 0 -100%; opacity: 0; transition: translate var(--cds-duration-moderate-02) var(--cds-easing-exit-productive), opacity var(--cds-duration-moderate-02) var(--cds-easing-exit-productive); }
 
 /* A drag: the lifted tile follows the pointer (x-start sets --px and --py), a dashed place shows where it lands */
-.st-lifted { position: fixed; inset-block-start: 0; inset-inline-start: 0; transform: translate(var(--px, -999px), var(--py, -999px)); transition: none; z-index: 8000; pointer-events: none; box-shadow: 0 2px 6px var(--cds-shadow); scale: 1.03; }
-.st-placeholder { position: absolute; inset-block-start: 0; inset-inline-start: 0; inline-size: calc(var(--w) * var(--st-pitch) - var(--st-gap)); block-size: calc(var(--h) * var(--st-pitch) - var(--st-gap)); transform: translate(calc(var(--x) * var(--st-pitch)), calc(var(--y) * var(--st-pitch))); outline: 1px dashed var(--cds-border-strong-01); outline-offset: -1px; background: var(--cds-layer-01); }
-.st-moving .st-placeholder { transition: transform var(--st-move) var(--st-ease); }
 html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: grabbing; }
 
-/* The switcher, the context menu and All apps */
-.st-switcher { position: fixed; inset-block-start: 30%; inset-inline-start: 50%; transform: translateX(-50%); z-index: 9000; max-inline-size: calc(100vw - 2 * var(--cds-spacing-07)); padding: var(--cds-spacing-05); background: var(--cds-layer-02); box-shadow: 0 2px 6px var(--cds-shadow); }
-.st-switcher-title { margin: 0 0 var(--cds-spacing-04); color: var(--cds-text-secondary); }
-.st-switcher-row { display: flex; gap: var(--cds-spacing-03); overflow-x: auto; }
-.st-switch-item { all: unset; box-sizing: border-box; display: flex; flex-direction: column; justify-content: space-between; inline-size: 8rem; block-size: 5rem; flex: none; padding: var(--cds-spacing-03); background: color-mix(in srgb, var(--st-tint) var(--st-mix, 22%), var(--cds-layer-01)); cursor: pointer; }
-.st-switch-item > span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-.st-switch-item:hover { background: color-mix(in srgb, var(--st-tint) var(--st-mix-hover, 32%), var(--cds-layer-hover-01)); }
-.st-switch-current { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.st-apps { position: fixed; inset-block: var(--cds-spacing-09) 0; inset-inline-start: 0; z-index: 8500; inline-size: min(24rem, 100vw); display: flex; flex-direction: column; background: var(--cds-layer-01); border-inline-end: 1px solid var(--cds-border-subtle-01); box-shadow: 0 2px 6px var(--cds-shadow); }
-.st-apps-head { display: flex; align-items: center; justify-content: space-between; block-size: var(--cds-spacing-08); padding-inline: var(--cds-spacing-05) var(--cds-spacing-02); }
-.st-apps-head h2 { margin: 0; }
-.st-apps-filter { margin: 0 var(--cds-spacing-05) var(--cds-spacing-03); inline-size: auto; }
-.st-apps-list { flex: 1 1 0; overflow: hidden auto; padding-block-end: var(--cds-spacing-05); }
-.st-apps-section { margin: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-02); color: var(--cds-text-secondary); }
-.st-entry { display: flex; align-items: center; padding-inline-end: var(--cds-spacing-02); }
-.st-entry:hover { background: var(--cds-layer-hover-01); }
-.st-entry-open { all: unset; box-sizing: border-box; flex: 1 1 auto; min-inline-size: 0; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); cursor: pointer; }
-.st-entry-open:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.st-entry-icon { flex: none; color: var(--cds-icon-secondary); }
-.st-entry-title { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.st-entry-detail { flex: 1 1 0; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-secondary); }
-
 /* A phone: one column of groups four cells wide, the cell a quarter of the width */
-.st-narrow .st-screen { padding: var(--cds-spacing-05) var(--cds-spacing-05) var(--cds-spacing-10); }
-.st-narrow .st-screen > * { --st-fit: 1; --st-side: min(var(--st-fit), var(--st-count, 1)); --st-cell: calc((100cqi - (var(--st-side) - 1) * var(--cds-spacing-09) - 3 * var(--st-side) * var(--st-gap)) / (4 * var(--st-side)) - 0.05px); --st-group: calc(4 * var(--st-pitch) - var(--st-gap)); }
-@container (min-width: 36rem) { .st-narrow .st-screen > * { --st-fit: 2; } }
-@media (max-width: 80rem) { .st-said { max-inline-size: 14rem; } }
-@media (max-width: 71.98rem) {
-  .st-startbar .st-all-label { display: none; }
-  .st-startbar .st-all::part(button) { padding-inline: var(--cds-spacing-03); }
-}
-@media (max-width: 55.98rem) { .st-startbar .wb-keys { display: none; } }
-@media (max-width: 41.98rem) {
-  .st-startbar { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: var(--cds-spacing-02); }
-  .st-startbar .st-search > span:not(.wb-keys), .st-startbar .st-said-host, .st-appbar .wb-presets { display: none; }
-  .st-startbar .st-centre { justify-content: flex-end; }
-  .st-startbar .st-search-host { flex: none; }
-  .st-startbar .st-search { flex: none; inline-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-03); background: transparent; color: var(--cds-icon-primary); }
-  .st-startbar .wb-people, .st-startbar .st-layout-menu { display: none; }
-  .st-app-detail, .st-app-actions { display: none; }
-}
-@media (max-width: 29.98rem) { .st-startbar .wb-presets { display: none; } }
 
 @media (prefers-reduced-motion: reduce) {
   .st-face > .st-frame { translate: none !important; opacity: 1 !important; transition: none !important; }
   .st-face > .st-frame:not(:first-child) { display: none; }
-  .st-tile, .st-placeholder, .st-grid, .st-moving .st-tile, .st-moving .st-placeholder, .st-moving .st-grid { transition: none; }
 }
 
 /* A widget's own faces, drawn by the widget renderer: a column is tight, a stat's value is the big figure over its
@@ -241,4 +100,3 @@ html[data-dragging="start-tile"], html[data-dragging="start-tile"] * { cursor: g
 .st-frame span, .st-frame p { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .st-frame .cds--type-heading-compact-01 { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
 .st-frame .tone-muted, .st-frame .cds--type-label-01 { color: var(--cds-text-secondary); }
-.st-app-top { display: flex; align-items: center; flex: none; }

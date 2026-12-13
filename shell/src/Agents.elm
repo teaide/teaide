@@ -1,4 +1,4 @@
-module Agents exposing (Event(..), Tally, canvas, endingState, endingText, faultText, header, modelFaultText, phaseState, stopText, tally)
+module Agents exposing (Event(..), canvas, modelFaultText)
 
 import Board exposing (Agent, Course(..), Diff, Goal, Pending(..), Phase(..))
 import Composer
@@ -18,7 +18,6 @@ import Ui.Products
 -}
 type Event
     = Answered DecisionId String
-    | Reviewed Int
     | Opened Pending
     | Accepted DiffId
     | Consented ConsentId Grant
@@ -26,75 +25,6 @@ type Event
     | RaisedGoal GoalId
     | StoppedAgent AgentId
     | RetriedAgent AgentId
-    | ShowedThreads
-
-
-{-| How many agents stand in each state.
--}
-type alias Tally =
-    { running : Int, queued : Int, done : Int, failed : Int, stopped : Int, agents : Int }
-
-
-tally : Board.Board -> Tally
-tally board =
-    let
-        agents =
-            List.concatMap (\goal -> Board.agentsOf goal board) board.goals
-
-        count state =
-            List.length (List.filter (\agent -> phaseState agent.phase == state) agents)
-    in
-    { running = count Running, queued = count Queued, done = count Done, failed = count Widget.Failed, stopped = count Widget.Stopped, agents = List.length agents }
-
-
-header : Board.Board -> Html Event
-header board =
-    let
-        counted =
-            tally board
-
-        waiting =
-            List.length (Board.queue board)
-    in
-    Widget.pageHeader
-        { title = "Agents"
-        , description =
-            counting (List.length board.goals) "goal"
-                ++ " · "
-                ++ counting counted.agents "agent"
-                ++ " · "
-                ++ grouped board.tokens
-                ++ " tokens"
-        , aside =
-            List.filterMap
-                (\( state, count, word ) ->
-                    if count == 0 then
-                        Nothing
-
-                    else
-                        Just (Widget.statusTag state (String.fromInt count ++ " " ++ word))
-                )
-                [ ( NeedsYou, waiting, "waiting for you" )
-                , ( Running, counted.running, "running" )
-                , ( Queued, counted.queued, "queued" )
-                , ( Done, counted.done, "done" )
-                , ( Widget.Failed, counted.failed, "failed" )
-                , ( Widget.Stopped, counted.stopped, "stopped" )
-                ]
-        , actions =
-            Html.node "cds-button"
-                [ attribute "kind" "ghost", attribute "size" "md", id "threads-action", Html.Events.onClick ShowedThreads ]
-                [ Html.text "Threads", Widget.icon "recently-viewed" [ attribute "slot" "icon" ] ]
-                :: (if waiting == 0 then
-                        []
-
-                    else
-                        [ Html.node "cds-button"
-                            [ attribute "kind" "primary", attribute "size" "md", id "review-action", Html.Events.onClick (Reviewed 0) ]
-                            [ Html.text ("Review " ++ String.fromInt waiting), Widget.icon "arrow--right" [ attribute "slot" "icon" ] ]
-                        ]
-                   )
-        }
 
 
 canvas : List Goal -> Dict String Agent -> Dict String Diff -> Dict String Board.Decision -> Dict String Board.Consent -> Dict String Board.Conflict -> List Pending -> Html Event

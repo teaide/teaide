@@ -1,7 +1,4 @@
 (alias
  (name default)
  (deps
-  (source_tree classic-ide)
-  (source_tree tiled)
-  (source_tree tiles)
   (source_tree home)))

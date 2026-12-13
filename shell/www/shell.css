@@ -5,16 +5,12 @@
 html, body { block-size: 100%; overflow: hidden; background: var(--cds-background); }
 /* Carbon's select inherits its box sizing; content-box draws it 1 px past its size (41 px at md) */
 cds-select { box-sizing: border-box; }
-.header-command { flex: 0 1 32rem; min-inline-size: 0; margin-inline-start: auto; position: relative; }
 /* The command line's composer: Ask or Goal, the context tags and the @-mention list, under the command bar like a combo box's menu */
 .command-panel { position: absolute; inset-block-start: 100%; inset-inline: 0; z-index: 8100; padding: var(--cds-spacing-05); background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-01); border-block-start: 0; }
-.command-panel-head { flex-wrap: nowrap; }
-.command-panel-head > cds-content-switcher { flex: none; inline-size: 10rem; }
 .command-mentions.cds--list-box { block-size: auto; max-block-size: none; border-block-end: 0; background: transparent; cursor: default; }
 .command-mentions .cds--list-box__menu { position: static; box-shadow: none; max-block-size: 18rem; }
 .command-mention { display: flex; align-items: center; gap: var(--cds-spacing-03); }
 .ask-answer { overflow-wrap: break-word; }
-.header-actions { display: flex; flex: none; }
 .place { position: fixed; inset: var(--cds-spacing-09) 0 0 0; display: flex; flex-direction: column; overflow: hidden auto; overscroll-behavior: contain; background: var(--cds-background); }
 @media (min-width: 66rem) { .place { inset-inline-start: 16rem; } }
 .place.screen:empty, .place[hidden] { display: none; }
@@ -81,7 +77,6 @@ cds-progress-indicator { flex-wrap: wrap; row-gap: var(--cds-spacing-05); }
 .cds--tile, cds-inline-notification, cds-actionable-notification { min-inline-size: 0; }
 .cds--tile { overflow-wrap: break-word; }
 .cds--progress-bar__label-text { white-space: normal; }
-/* A card's footer wraps its code like a table's cell does, so a long query stays inside a narrow card */
 /* A card's body is bounded: past 40 rem it scrolls by itself (a region of its own, as an embedded surface is), so
    one long widget never makes the page many screens tall; tables and lists page before they get there */
 .w-card-scroll { max-block-size: 40rem; overflow: hidden auto; }
@@ -190,28 +185,15 @@ x-terminal .xterm .xterm-viewport { background-color: transparent; }
 /* Code screen: open files as Carbon tabs, the editor, and a side pane of outline, references, problems and hierarchy */
 .code { display: flex; flex-direction: column; flex: 1; min-block-size: 0; }
 .code > .cds--page-header { flex: none; }
-.code-main { display: flex; flex-direction: column; flex: 1; min-block-size: 0; padding: 0 var(--cds-spacing-05) var(--cds-spacing-05); }
-.code-tabs { flex: none; }
-.code-dirty, .code-file-icon { margin-inline-end: var(--cds-spacing-02); color: var(--cds-icon-secondary); vertical-align: middle; }
-.code-body { display: flex; flex: 1; min-block-size: 0; min-inline-size: 0; gap: var(--cds-spacing-05); }
-.code-groups { flex: 1; min-inline-size: 0; min-block-size: 0; display: flex; gap: var(--cds-spacing-03); }
-.code-groups-below { flex-direction: column; }
-.code-group { flex: 1; min-inline-size: 0; min-block-size: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-02); border-block-start: 2px solid transparent; }
-.code-groups:has(> .code-group + .code-group) > .code-group-focused { border-block-start-color: var(--cds-border-interactive); }
 .code-diff-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-03) var(--cds-spacing-05); padding-inline: var(--cds-spacing-03); }
 .code-diff-bar > span { flex: 1 1 16rem; }
 .code-diff-layout { inline-size: 16rem; }
 x-editor .cm-mergeView { block-size: 100%; overflow-y: auto; }
-.code-editors { flex: 1; min-inline-size: 0; min-block-size: 0; display: flex; flex-direction: column; }
 .code-editor { flex: 1; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; gap: var(--cds-spacing-03); }
 .code-editor[hidden] { display: none; }
 .code-editor-surface { flex: 1; min-block-size: 0; block-size: auto; }
 .code-conflict { max-inline-size: none; }
-.code-side { flex: 0 1 24rem; min-inline-size: 16rem; display: flex; flex-direction: column; gap: var(--cds-spacing-03); overflow: hidden auto; overscroll-behavior: contain; }
 .code-side-empty { padding: var(--cds-spacing-03) 0; }
-.code-side-head { display: flex; align-items: center; gap: var(--cds-spacing-02); }
-.code-side-head cds-content-switcher { flex: 1 1 auto; min-inline-size: 0; }
-.code-line { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 .code-commit { overflow: auto; }
 cds-tree-node x-icon { pointer-events: none; }
 /* An overflow menu is a ghost icon button: its glyph is $icon-primary in every theme, never the ghost text's link blue */
@@ -401,3 +383,9 @@ x-naming { display: inline-block; flex: 1; min-inline-size: 10rem; }
   .store-row { grid-template-columns: 2rem minmax(0, 1fr); }
   .store-row-action { grid-column: 2; justify-content: flex-start; }
 }
+
+/* Pairing a phone or a tablet: the device's form, and the owner's code */
+.pairing-offer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--cds-spacing-06); }
+.pairing-qr { inline-size: 12rem; block-size: 12rem; image-rendering: pixelated; }
+.pairing-code { font-family: 'IBM Plex Mono', monospace; }
+.device-row { display: flex; flex-wrap: wrap; justify-content: space-between; inline-size: 100%; }

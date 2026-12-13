@@ -16,6 +16,11 @@
 //   the person prefers reduced motion.
 // <x-tail surface="view:terminal" lines="6"> shows the last lines of the terminal in that surface, read from its
 // element once a second while it is on screen, with nothing sent anywhere.
+// TeaideKeyboard: the keyboard's family (apple or control) and its primary modifier, for connect.js too.
+globalThis.TeaideKeyboard = (() => {
+  const apple = /Mac|iPhone|iPad/.test(navigator.platform ?? "");
+  return { family: apple ? "apple" : "control", primary: (event) => (apple ? event.metaKey : event.ctrlKey) };
+})();
 (() => {
   const keyboard = globalThis.TeaideKeyboard;
   const named = (event) => {

@@ -1,24 +1,6 @@
 /* The start surface and what comes before a project's first goal. Carbon tokens only; docs/design/DESIGN.md, "First run
    and empty states". */
 
-/* The start surface: a layout's centre while no document is open (Desktop.Welcome). The view's widget is drawn on
-   $background, one column 44rem wide at most, its top a little above the optical middle. */
-.wb-welcome {
-  container: welcome / inline-size;
-  box-sizing: border-box;
-  block-size: 100%;
-  overflow: auto;
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  padding: clamp(var(--cds-spacing-07), 20vh, 16rem) var(--cds-spacing-05) var(--cds-spacing-10);
-  background: var(--cds-background);
-  color: var(--cds-text-primary);
-}
-.wb-welcome > * { box-sizing: border-box; inline-size: min(100%, 44rem); min-inline-size: 0; }
-.wb-welcome > .cds--stack-vertical { display: grid; gap: var(--cds-spacing-09); }
-@media (max-width: 40rem) { .wb-welcome { padding-block-start: var(--cds-spacing-07); } }
-
 /* The start prompt: a heading, one field on the first layer with Carbon's strong bottom edge, what it completes to, one
    quiet line. */
 .sp { container: sp / inline-size; display: grid; grid-template-columns: minmax(0, 1fr); animation: sp-enter var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive) both; }
@@ -58,8 +40,6 @@
 .sp-bar cds-icon-button[kind="ghost"]:hover x-icon, .sp-bar cds-icon-button[kind="ghost"]:focus-within x-icon { fill: var(--cds-icon-primary); color: var(--cds-icon-primary); }
 .sp-spacer { flex: 1; }
 
-/* What the field completes to: rows on the surface itself, no card; the chosen one on $background-selected with the 3 px
-   inner edge of section 7. Suggestions for an empty field show only while the prompt has the focus. */
 /* Rows hang: their label and glyphs sit on the column's edge with the question, the field and the line, and their
    highlight reaches 16 px past it. Inside the field (and inside a panel) text sits 16 px in. */
 .sp-completions { display: grid; align-content: start; margin: var(--cds-spacing-04) calc(-1 * var(--cds-spacing-05)) 0; animation: sp-fade var(--cds-duration-fast-02) var(--cds-easing-entrance-productive) both; }
@@ -142,13 +122,10 @@
 .sp-foot:empty { display: none; }
 .sp-foot-version { white-space: nowrap; }
 .sp-foot-missing { min-inline-size: 0; overflow-wrap: anywhere; }
-.wb-welcome:has(.fr-setup) .sp-state { display: none; }
-.sp-state:empty + .sp-keys, .wb-welcome:has(.fr-setup) .sp-keys { margin-inline-start: 0; }
+.sp-state:empty + .sp-keys { margin-inline-start: 0; }
 
 /* A desktop with no status items (the start surface with no project open) draws no status bar; the header's global
    actions are neutral like its menus, never link-blue. */
-.wb-status:has(> .wb-status-side:first-child:empty + .wb-status-side:empty) { display: none; }
-.app:has(.mobile-start) .header-actions { margin-inline-start: auto; }
 @media (pointer: coarse) {
   .sp-keys { display: none; }
   .sp-bar cds-icon-button::part(button) { min-block-size: var(--cds-spacing-09); min-inline-size: var(--cds-spacing-09); }
@@ -271,7 +248,3 @@
 /* The Tiling WM's keys tile: the three keys that need no leader, then what follows the leader, which is said once. */
 .wb-hints-leader { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--cds-spacing-03); margin: var(--cds-spacing-05) 0 var(--cds-spacing-02); color: var(--cds-text-secondary); }
 
-.mobile-waits { max-inline-size: none; margin-block-end: var(--cds-spacing-03); }
-
-/* A phone's inbox before the first goal is the start prompt itself, on the page's 16 px gutter. */
-.mobile-start { container: welcome / inline-size; box-sizing: border-box; padding: var(--cds-spacing-07) var(--cds-spacing-05) var(--cds-spacing-09); }

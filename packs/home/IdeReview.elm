@@ -1,6 +1,6 @@
 module IdeReview exposing (main)
 
-{-| The Classic IDE's review navigator: the goal under review, the changes its agents staged (each file with its lines added and removed, opening the change's review), what else waits for the person in it, and the pull requests from GitHub that wait for review, whatever agent or person wrote them, filtered by agent (each person picks their own filter).
+{-| Home's review navigator: the goal under review, the changes its agents staged (each file with its lines added and removed, opening the change's review), what else waits for the person in it, and the pull requests from GitHub that wait for review, whatever agent or person wrote them, filtered by agent (each person picks their own filter).
 -}
 
 import Action exposing (Action(..), Ref(..))

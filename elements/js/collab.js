@@ -149,8 +149,6 @@ export const comment = (target, text) => {
 
 export const reply = (thread, text) => send("comment.reply", { thread, text });
 export const resolve = (thread) => send("thread.resolve", { thread });
-export const invite = (name, role, hours) => send("person.invite", { name, role: role ? { tag: role } : null, hours: hours ?? null });
-export const revokeInvite = (id) => send("invite.revoke", { invite: id });
 
 export const publish = (field, value) => {
   if (presence === null) return;
@@ -170,7 +168,7 @@ export const online = () => {
   return [...found.values()];
 };
 
-export const follow = (person) => {
+const follow = (person) => {
   session.following = session.following === person ? null : person;
   changed();
 };

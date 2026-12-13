@@ -824,8 +824,3 @@ treeInner hooks icon name size tree =
         Nothing ->
             summary Nothing
 
-
-{-| What an automatic summary finds in a widget's tree, in the order it finds it.
--}
-type alias Found =
-    { title : Maybe String, figures : List ( String, String ), rows : List String, seen : Int }

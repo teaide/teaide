@@ -75,7 +75,7 @@ const said = JSON.parse(execFileSync(core, ["version", "--json"], { encoding: "u
 check("its core says the same version and builds its manifest from the bundle's own parts", said.version === version && /^[0-9a-f]{64}$/.test(said.build), said.build.slice(0, 12));
 check(
   "the helpers, the shell, the packs and the skills are in place",
-  ["Contents/Helpers/teaide-mcp", "Contents/Resources/www/index.html", "Contents/Resources/www/main.js", "Contents/Resources/www/kit.js", "Contents/Resources/packs/classic-ide/ClassicIde.elm", "Contents/Resources/skills/ui-ux-pro-max/data", "Contents/Resources/AppIcon.icns"].every((part) => existsSync(join(app, part))),
+  ["Contents/Helpers/teaide-mcp", "Contents/Resources/www/index.html", "Contents/Resources/www/main.js", "Contents/Resources/www/kit.js", "Contents/Resources/packs/home/Home.elm", "Contents/Resources/skills/ui-ux-pro-max/data", "Contents/Resources/AppIcon.icns"].every((part) => existsSync(join(app, part))),
 );
 const libraries = ["Contents/MacOS/TeaIDE", "Contents/Helpers/teaide", "Contents/Helpers/teaide-mcp"].flatMap((program) =>
   execFileSync("otool", ["-L", join(app, program)], { encoding: "utf8" })
