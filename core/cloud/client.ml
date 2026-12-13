@@ -48,33 +48,49 @@ let session (credentials : Credentials.t) =
               }))
         Cloud_wire.Proof.answer_of_json
 
+type naming = As_asked | Beside of Cloud_wire.Device.t
+type login = { credentials : Credentials.t; naming : naming }
+
 let login ~config ~server ~name ~device =
   let* signed = sign_in server name in
   match (signed, Credentials.read ~config) with
   | Error failure, _ | _, Error failure -> Lwt.return_error failure
   | Ok { account; session }, Ok standing -> (
       let* live = devices server session in
+      let listed = Result.value ~default:[] live in
       let kept =
-        match (standing, live) with
-        | Signed_in (known : Credentials.t), Ok live when known.server = server && Cloud_wire.Account.Id.equal known.account.id account.id ->
+        match standing with
+        | Signed_in (known : Credentials.t) when known.server = server && Cloud_wire.Account.Id.equal known.account.id account.id ->
             List.find_map
               (fun (found : Cloud_wire.Device.t) -> match Cloud_wire.Device.Id.equal found.id known.device.id with true -> Some (found, known.keys) | false -> None)
-              live
-        | (Signed_out | Signed_in _), (Ok _ | Error _) -> None
+              listed
+        | Signed_out | Signed_in _ -> None
+      in
+      let holder wanted = List.find_opt (fun (found : Cloud_wire.Device.t) -> Cloud_wire.Name.equal found.name wanted) listed in
+      let named =
+        Option.fold (holder device) ~none:(device, As_asked) ~some:(fun held ->
+            Option.value ~default:(device, As_asked)
+              (Seq.find_map
+                 (fun number ->
+                   Option.bind
+                     (Cloud_wire.Name.of_string (Printf.sprintf "%s %d" (Cloud_wire.Name.to_string device) number))
+                     (fun free -> Option.fold (holder free) ~none:(Some (free, Beside held)) ~some:(fun _ -> None)))
+                 (Seq.init 98 (fun index -> index + 2))))
       in
       let* enrolled =
         Option.fold
           ~none:
             (let keys = Cloud_seal.Keys.generate () in
              call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session)
-               (Post (Cloud_wire.Enrol.to_json { name = device; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys }))
-               (fun json -> Result.map (fun device -> (device, keys)) (Cloud_wire.Device.of_json json)))
-          ~some:Lwt.return_ok kept
+               (Post (Cloud_wire.Enrol.to_json { name = fst named; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys }))
+               (fun json -> Result.map (fun device -> (device, keys, snd named)) (Cloud_wire.Device.of_json json)))
+          ~some:(fun (device, keys) -> Lwt.return_ok (device, keys, As_asked))
+          kept
       in
       Lwt.return
-        (Result.bind enrolled (fun (device, keys) ->
+        (Result.bind enrolled (fun (device, keys, naming) ->
              let credentials = { Credentials.server; account; session; device; keys } in
-             Result.map (fun () -> credentials) (Credentials.write ~config credentials))))
+             Result.map (fun () -> { credentials; naming }) (Credentials.write ~config credentials))))
 
 let json_of_error = function
   | Refused problem -> `Assoc [ ("code", `String "cloud_refused"); ("problem", Cloud_wire.Problem.to_json problem) ]

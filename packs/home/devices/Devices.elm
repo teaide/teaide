@@ -33,6 +33,7 @@ type Asking
 type Note
     = Quiet
     | Told String
+    | Noted String
 
 
 type Pane
@@ -59,7 +60,7 @@ type Msg
     | GotReach Phone.Reachable
     | Typed String
     | SignIn String
-    | SignedIn (Result Cloud.Problem { name : String, device : String })
+    | SignedIn (Result Cloud.Problem { name : String, device : String, naming : Cloud.Naming })
     | SignOut
     | SignedOut (Result Cloud.Problem ())
     | Ask String
@@ -171,8 +172,18 @@ update msg model =
         SignIn typed ->
             ( { model | name = typed, note = Quiet }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) )
 
-        SignedIn (Ok _) ->
-            ( { model | note = Quiet }, Cmd.none )
+        SignedIn (Ok signed) ->
+            ( { model
+                | note =
+                    case signed.naming of
+                        Cloud.AsAsked ->
+                            Quiet
+
+                        Cloud.Beside held ->
+                            Noted (held ++ " already had this computer’s name, so this computer is " ++ signed.device ++ " now. " ++ held ++ " stays in the list: revoke it if it was this computer before.")
+              }
+            , Cmd.none
+            )
 
         SignedIn (Err problem) ->
             ( { model | note = Told (said problem) }, Cmd.none )
@@ -259,6 +270,9 @@ view model =
 
                 Told words ->
                     [ Widget.obstacle { title = "That did not happen.", text = words, presses = [] } ]
+
+                Noted words ->
+                    [ Widget.lede words ]
 
         signIn =
             [ Widget.lede "One person for now: you. Your computer and your phone sign in as you and find each other."

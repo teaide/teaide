@@ -1898,7 +1898,7 @@ let protocol =
               field "reach" (Variant "reach");
             ];
         };
-        { kind = "cloud.signed_in"; fields = [ field "name" String; field "device" String ] };
+        { kind = "cloud.signed_in"; fields = [ field "name" String; field "device" String; field "beside" (Option String) ] };
         { kind = "source.changed"; fields = [ field "source" String; field "value" Json ] };
         { kind = "auto.viewed"; fields = [ field "call" String; field "tree" Json ] };
         {
