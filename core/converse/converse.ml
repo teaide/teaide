@@ -235,6 +235,23 @@ let steer t ~author conversation text =
           | Ok () -> kept t found.id [ said ])
     (Agents.steer_question t.agents conversation)
 
+let said t ~author conversation text =
+  match (found t conversation, String.trim text) with
+  | Error problem, _ -> Lwt.return_error problem
+  | Ok _, "" -> Lwt.return_error Protocol.Turn_empty
+  | Ok _, text when String.length text > 16_384 -> Lwt.return_error (Protocol.Turn_too_long { length = String.length text })
+  | Ok found, text -> kept t found.id [ event t ~author found.id (Turn { turn = Said { text; context = [] }; quoted = None }) ]
+
+type room_place = { checkout : string; title : string }
+
+let room_place t conversation =
+  match found t conversation with
+  | Error problem -> Lwt.return_error problem
+  | Ok found ->
+      let+ _, place = placing t in
+      let _, _, (checkout : Projects.Checkout.t) = place (Thread_session { conversation }) in
+      Ok { checkout = checkout.path; title = found.title }
+
 let fork t ~author conversation ~turn =
   Result.bind (found t conversation) (fun source ->
       match Chat.Ulid.of_string turn with

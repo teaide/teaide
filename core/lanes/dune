@@ -1,0 +1,4 @@
+(library
+ (name lanes)
+ (public_name teaide.lanes)
+ (libraries protocol lwt lwt.unix unix))

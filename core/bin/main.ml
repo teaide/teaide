@@ -286,6 +286,7 @@ let () =
                 exit 1
           in
 
+          let rooms = Rooms.create log ~session ~agents ~project:root_dir in
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
           in
@@ -365,6 +366,9 @@ let () =
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the code integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
             (Agents.host agents);
+          Result.iter_error
+            (fun (`Hub problem) -> prerr_endline ("teaide: the room integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
+            (Rooms.host rooms hub);
           Result.iter_error
             (fun (`Hub problem) ->
               prerr_endline ("teaide: the node integration did not start: " ^ Yojson.Safe.to_string (Integration.Hub.json_of_error (`Hub problem))))
@@ -503,6 +507,21 @@ let () =
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), _ -> (
+                let chat () =
+                  Lwt_result.map
+                    (fun (place : Converse.room_place) ->
+                      ({
+                         checkout = place.checkout;
+                         title = place.title;
+                         owner = { person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = (Team.Door.owner door).profile.name };
+                         agent = Model.chat_agent ~project:root_dir session;
+                       }
+                        : Rooms.chat))
+                    (Converse.room_place converse conversation)
+                in
+                match Rooms.heard rooms ~by ~chat ~said:(fun () -> Converse.said converse ~author:writer conversation text) conversation text with
+                | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
+                | Not_a_room ->
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
@@ -565,7 +584,7 @@ let () =
               | None ->
                   let wake = function
                     | Protocol.Chat_queued _ -> Some ()
-                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _) when pending <> [] -> Some ()
+                    | (Goal_ended _ | Decision_answered _ | Question_answered _ | Question_failed _ | Room_turn_ended _) when pending <> [] -> Some ()
                     | _ -> None
                   in
                   Lwt.bind (Log.awaited log ~from:seen wake) (fun () -> Lwt.bind (Lwt.pause ()) drain)

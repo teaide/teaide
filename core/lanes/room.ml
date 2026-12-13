@@ -1,0 +1,104 @@
+type t = {
+  conversation : Protocol.conversation_id;
+  branch : string;
+  head : string;
+  owner : Protocol.steerer;
+  agents : Protocol.room_agent list;
+  plan : Tasks.t;
+  working : Protocol.room_work list;
+  behind : string list;
+  turns : int;
+  checkpoints : int;
+  lines : (float * Protocol.chat_entry) list;
+}
+
+type rooms = t list
+
+let empty = []
+let find rooms conversation = List.find_opt (fun room -> room.conversation = conversation) rooms
+let agent room key = List.find_opt (fun (agent : Protocol.room_agent) -> agent.key = key) room.agents
+
+let step rooms (event : Protocol.event) =
+  let changed conversation change = List.map (fun room -> if room.conversation = conversation then change room else room) rooms in
+  let line room entry = { room with lines = room.lines @ [ (event.ts, entry) ] } in
+  let agents room key change = { room with agents = List.map (fun (agent : Protocol.room_agent) -> if agent.key = key then change agent else agent) room.agents } in
+  match event.body with
+  | Room_opened { conversation; branch; head; owner } -> (
+      match find rooms conversation with
+      | Some _ -> rooms
+      | None ->
+          rooms
+          @ [ { conversation; branch; head; owner; agents = []; plan = Tasks.empty; working = []; behind = []; turns = 0; checkpoints = 0; lines = [] } ])
+  | Room_joined { conversation; agent } ->
+      changed conversation (fun room -> { room with agents = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent.key) room.agents @ [ agent ] })
+  | Room_roles { conversation; agent; roles } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with roles }))
+  | Room_narrowed { conversation; agent; allowed } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with allowed }))
+  | Room_task_written { conversation; title; by = _ } ->
+      changed conversation (fun room ->
+          Result.fold ~error:(fun _ -> room)
+            ~ok:(fun (plan, _) ->
+              let grown = { room with plan } in
+              match Tasks.tasks room.plan with [] -> line grown Chat_planned | _ :: _ -> grown)
+            (Tasks.written ~title room.plan))
+  | Room_task_titled { conversation; task; title } ->
+      changed conversation (fun room -> Result.fold ~error:(fun _ -> room) ~ok:(fun plan -> { room with plan }) (Tasks.retitled task ~title room.plan))
+  | Room_claimed { conversation; task; agent; holds; by; seen } ->
+      let seen = Option.bind seen Lease.of_int in
+      changed conversation (fun room ->
+          match by with
+          | Party_agent _ ->
+              Result.fold ~error:(fun _ -> room) ~ok:(fun (plan, _) -> { room with plan }) (Tasks.claimed task ~agent ~holds ~seen room.plan)
+          | Party_person { by } ->
+              Result.fold ~error:(fun _ -> room)
+                ~ok:(fun (plan, (moved : Tasks.moved)) ->
+                  line { room with plan }
+                    (Chat_gave { by; task; agent; before = Option.map (fun (lease : Lease.t) -> (lease :> int)) moved.before; lease = (moved.lease :> int) }))
+                (Tasks.given task ~agent ~seen room.plan))
+  | Room_said { conversation; from; addressed = _; text; hops = _ } ->
+      changed conversation (fun room -> line room (Chat_agent_said { agent = from; answering = None; text }))
+  | Room_turn_began { conversation; agent; answering = _; hops = _ } ->
+      changed conversation (fun room ->
+          { room with turns = room.turns + 1; working = List.filter (fun (work : Protocol.room_work) -> work.agent <> agent) room.working @ [ { agent; step = "" } ] })
+  | Room_stepped { conversation; agent; step } ->
+      changed conversation (fun room ->
+          { room with working = List.map (fun (work : Protocol.room_work) -> if work.agent = agent then { work with step } else work) room.working })
+  | Room_acted { conversation; agent; action } -> changed conversation (fun room -> line room (Chat_agent_acted { agent; action }))
+  | Room_edited { conversation; agent; path; added; removed } -> changed conversation (fun room -> line room (Chat_agent_edited { agent; path; added; removed }))
+  | Room_spoke { conversation; agent; answering; text } -> changed conversation (fun room -> line room (Chat_agent_said { agent; answering; text }))
+  | Room_turn_ended { conversation; agent; failure } ->
+      changed conversation (fun room ->
+          let room = { room with working = List.filter (fun (work : Protocol.room_work) -> work.agent <> agent) room.working } in
+          Option.fold ~none:room ~some:(fun reason -> line room (Chat_failed_reply { reason })) failure)
+  | Room_checkpoint { conversation; agent; number; commit; files; turn; outcome; git } ->
+      changed conversation (fun room ->
+          let room = line { room with checkpoints = max number room.checkpoints } (Chat_checkpoint { agent; number; commit; files; turn; outcome; git }) in
+          match outcome with
+          | Checkpoint_merged { head; rebased; definitions = _ } ->
+              {
+                room with
+                head;
+                behind = List.filter_map (fun (known : Protocol.room_agent) -> if List.mem known.key (agent :: rebased) then None else Some known.key) room.agents;
+              }
+          | Checkpoint_conflicted _ | Checkpoint_claimed _ -> room)
+  | _ -> rooms
+
+let of_events events = List.fold_left step empty events
+
+let shown room : Protocol.room =
+  {
+    branch = room.branch;
+    head = room.head;
+    owner = room.owner;
+    agents = room.agents;
+    working = room.working;
+    plan =
+      List.map
+        (fun (task : Tasks.task) : Protocol.room_task ->
+          {
+            number = task.number;
+            title = task.title;
+            claim = (match task.claim with Open -> Claim_open | Held { agent; holds; lease } -> Claim_held { agent; holds; lease = (lease :> int) });
+          })
+        (Tasks.tasks room.plan);
+    behind = room.behind;
+  }

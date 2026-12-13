@@ -3774,3 +3774,109 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             append t (Question_failed { question; fault });
             Error fault ))
     model
+
+type lane = {
+  folder : string;
+  model : Model.t;
+  briefing : string;
+  text : string;
+  room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
+  stepped : string -> unit;
+  acted : Protocol.chat_action -> unit;
+}
+
+let lane t (lane : lane) =
+  let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
+  let apis = usable t settings in
+  let os =
+    Os.spaced settings.tuning.space.agent
+      (Os.only [ Os.Read; Write; Edit; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:lane.folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub)))
+  in
+  let workspace = Os.workspace os in
+  let job = Servers.Core.child t.core ~name:("lane " ^ Filename.basename lane.folder) ~journal:Job.Journal.unkept os (Servers.Meter.quota ~tokens:settings.budget) in
+  let model = Model.working_in lane.model ~folder:lane.folder in
+  let meter = Servers.Meter.metered model job ~charged:(fun _ -> ()) ~heard:(fun _ -> ()) in
+  let shown = ref None in
+  let on (event : Session.event) =
+    Option.iter
+      (fun step ->
+        if !shown <> Some step then (
+          shown := Some step;
+          lane.stepped step))
+      event.step;
+    Lwt.return_unit
+  in
+  let performed result state = Handler.Performed (result, state) in
+  let room_calls (inner : Handler.Overlay.t Handler.t) =
+    {
+      Handler.perform =
+        (fun tool sources state ->
+          match tool with
+          | Call { name; argument } -> (
+              match Integration.Hub.bound t.hub ~name argument with
+              | Some { integration = "room"; tool; arguments; _ } ->
+                  Lwt.map
+                    (fun result ->
+                      let result = Result.map (fun json -> Value.V_json json) (Result.map_error (fun why -> Value.V_string why) result) in
+                      lane.acted (Acted.called name result);
+                      performed result state)
+                    (lane.room ~tool arguments)
+              | Some { access = Reads; run; _ } ->
+                  Lwt.map
+                    (fun result ->
+                      lane.acted (Acted.called name result);
+                      performed result state)
+                    (run ())
+              | Some { access = Changes; integration; tool; _ } ->
+                  Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)
+              | None -> inner.perform tool sources state)
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
+              let began = Unix.gettimeofday () in
+              Lwt.map
+                (fun performed ->
+                  (match performed with
+                  | Handler.Performed (result, _) -> Option.iter lane.acted (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
+                  | Blocked | Exhausted -> ());
+                  performed)
+                (inner.perform tool sources state));
+    }
+  in
+  let budget = ref Budget.start in
+  let world =
+    {
+      Driver.ask =
+        closing budget ~asked:"This turn's calls are spent. Reply with no program: say in one or two sentences what you did and what stopped you."
+          ~otherwise:"I stopped: this turn took more calls than one turn allows."
+          (fun ~system history ->
+            Lwt.map
+              (function
+                | Ok reply -> Ok reply
+                | Error (`Model (_ : Protocol.model_fault)) -> Error (`Llm (Llm.Transport "model"))
+                | Error (`Killed _) -> Error (`Llm (Llm.Transport "stopped")))
+              (Servers.Meter.turn meter ~cue:(Asking { question = lane.text }) ~stable:(listed ~unlisted:(unlisted t.hub) os system) ~system:lane.briefing history));
+      approve = (fun _ -> Lwt.return Driver.Apply);
+      person = answering t.hub ~apis ~standing:(reaching t) ~asked:(fun _ -> Lwt.return Device.Declines);
+      handler = guarded t budget (room_calls (Handler.staged workspace Contained));
+      commit = Tools.commit workspace;
+      keep = Tools.keep workspace;
+      os;
+      recorded = [];
+    }
+  in
+  Lwt.finalize
+    (fun () ->
+      let* () = Integration.Hub.connected t.hub in
+      let+ report = Session.within job world ~on (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
+      Result.map_error
+        (function
+          | Driver.Cancelled | Killed _ -> "The turn was stopped."
+          | Llm_failed problem -> Llm.explained problem
+          | Crashed reason -> reason
+          | Never_compiled report -> report
+          | Too_many_programs -> "The turn wrote more programs than one turn allows."
+          | Unanswered | Discarded -> "The turn ended with no answer."
+          | Open_hole hole -> hole)
+        report.ending)
+    (fun () ->
+      Job.kill job "The lane turn ended.";
+      Lwt.return_unit)

@@ -21,6 +21,15 @@ val read_for : project:string -> Protocol.session_ref option -> (t, [> `Model of
 val carry : from:string -> into:string -> Protocol.session_ref -> (unit, string) result
 val key_state : project:string -> Protocol.model_key
 
+(** A model the project set up, as an agent people call by name in a room: its name, brand and model's label. A replay
+    takes its name, brand and label from its script's [agent] object. *)
+type agent = { name : string; brand : string; label : string; model : t }
+
+val agents : project:string -> agent list
+
+(** The agent of the model a chat answers with: its own choice, else the project's. *)
+val chat_agent : project:string -> Protocol.session_ref -> agent option
+
 (** Whether an OpenAI-compatible endpoint has a key, kept or in the environment; a local one needs none. *)
 val endpoint_key_state : project:string -> Protocol.model_key
 val turn_selection : project:string -> Protocol.session_ref -> [ `Chat of t | `Project of t ] option

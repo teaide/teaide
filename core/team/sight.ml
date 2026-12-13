@@ -153,6 +153,22 @@ let step held (body : Protocol.body) =
   | Chat_queued { chat; attachments; _ } ->
       ours chat { held with ids = List.map (fun (attached : Protocol.chat_attachment) -> Attachment attached.file) (Option.value ~default:[] attachments) @ held.ids }
   | Chat_placed { session; _ } | Chat_edits_chosen { session; _ } | Chat_moved { session; _ } | Session_marked { session; _ } -> ours session held
+  | Room_opened { conversation; _ }
+  | Room_joined { conversation; _ }
+  | Room_roles { conversation; _ }
+  | Room_narrowed { conversation; _ }
+  | Room_task_written { conversation; _ }
+  | Room_task_titled { conversation; _ }
+  | Room_claimed { conversation; _ }
+  | Room_said { conversation; _ }
+  | Room_turn_began { conversation; _ }
+  | Room_stepped { conversation; _ }
+  | Room_acted { conversation; _ }
+  | Room_edited { conversation; _ }
+  | Room_spoke { conversation; _ }
+  | Room_turn_ended { conversation; _ }
+  | Room_checkpoint { conversation; _ } ->
+      ours (Protocol.Thread_session { conversation }) held
   | Widget_installed { widget; _ }
   | Widget_failed { widget; _ }
   | Widget_kept { widget; _ }

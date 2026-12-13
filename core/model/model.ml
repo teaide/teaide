@@ -69,9 +69,8 @@ type cue =
   | Resolving of { words : string }
   | Critiquing of { subject : string }
 
-let read_for ~project session =
+let chosen_model ~project chosen =
   let file = Model_profile.project_file project in
-  let chosen = Option.bind session (Model_profile.choice ~project) in
   let source = Option.fold ~none:(fun () -> Yojson.Safe.from_file file) ~some:(fun choice () -> `Assoc (Model_profile.fields choice)) chosen in
   let standing = Option.fold ~none:(Trust.standing ~project) ~some:(fun _ -> Trust.Trusted) chosen in
   Result.map (fun provider -> { provider; tape = Option.bind (Sys.getenv_opt "TEAIDE_RECORD") (function "" -> None | path -> Some path); cwd = Some project })
@@ -194,7 +193,29 @@ let read_for ~project session =
       | None, (Trusted | Untrusted _) -> Error (`Model Protocol.Provider_missing))
   | _ -> Error (`Model (Protocol.Setup_unreadable { report = "Expected an object in .teaide/model.json." }))
 
+let read_for ~project session = chosen_model ~project (Option.bind session (Model_profile.choice ~project))
 let read ~project = read_for ~project None
+
+type agent = { name : string; brand : string; label : string; model : t }
+
+let agent_of ~project (choice : Protocol.configured_model) =
+      let named name brand label = Option.map (fun model -> { name; brand; label; model }) (Result.to_option (chosen_model ~project (Some choice))) in
+      match choice with
+      | Codex_model { model; _ } -> named "Codex" "openai" model
+      | Claude_model { model } | Anthropic_model { model } -> named "Claude" "claude" model
+      | Openai_model { model; _ } -> named model "openai" model
+      | Replay_model { script } ->
+          let path = if Filename.is_relative script then Filename.concat project script else script in
+          let said = Option.map (Yojson.Safe.Util.member "agent") (Model_profile.read path) in
+          let text key = Option.bind said (fun said -> Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member key said)) in
+          named (Option.value ~default:"Replay" (text "name")) (Option.value ~default:"replay" (text "brand")) (Option.value ~default:"Replay" (text "model"))
+
+let agents ~project = List.filter_map (agent_of ~project) (Model_profile.settings ~project).profiles
+
+let chat_agent ~project session =
+  Option.bind
+    (Option.fold ~none:(Model_profile.settings ~project).default_choice ~some:Option.some (Model_profile.choice ~project session))
+    (agent_of ~project)
 
 let carry ~from ~into session =
   Option.fold ~none:(Ok ())

@@ -147,6 +147,8 @@ let problem ~integration ~tool (error : error) : Protocol.problem =
          { error = `Assoc [ ("code", `String "version_conflict"); ("id", `Assoc [ ("path", `String path); ("version", `String version) ]) ]; _ })
     ->
       Version_conflict { path; version }
+  | `Client (Client.Tool_failed { error = `Assoc [ ("problem", problem) ]; text }) ->
+      Result.value ~default:(Protocol.Tool_failed { integration; tool; report = text }) (Protocol.problem_of_json problem)
   | `Client (Client.Tool_failed { error = `Null; text }) -> Tool_failed { integration; tool; report = text }
   | `Client (Client.Tool_failed { error; _ }) -> Tool_failed { integration; tool; report = Yojson.Safe.to_string error }
   | other -> Tool_failed { integration; tool; report = Yojson.Safe.to_string (json_of_error other) }

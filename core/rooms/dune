@@ -1,0 +1,4 @@
+(library
+ (name rooms)
+ (public_name teaide.rooms)
+ (libraries protocol lanes agents model log sessions integration lwt lwt.unix unix yojson))

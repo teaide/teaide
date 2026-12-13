@@ -130,6 +130,7 @@ type t = {
   questions : question list;
   threads : Chat.Conversation.t list;
   delivery : Delivery.message list;
+  rooms : Lanes.Room.rooms;
 }
 
 (** A part of a chat's standing: the state, and when it came to be. *)
@@ -336,7 +337,7 @@ let of_events events threads =
     | Question_failed { question = id; _ } -> question id (fun q -> { q with answering = Failed })
     | _ -> t
   in
-  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events } events
+  List.fold_left settle { goals = []; agents = []; waiting = []; questions = []; threads; delivery = Delivery.of_events events; rooms = Lanes.Room.of_events events } events
 
 let conversation (c : Chat.Conversation.t) = Protocol.Conversation_id (Chat.Ulid.to_string c.id)
 let seconds (stamp : Chat.Stamp.t) = float_of_int stamp.time /. 1000.
@@ -413,7 +414,17 @@ let thread_standing t (c : Chat.Conversation.t) =
             { state = (match turn.turn with Answered _ -> Chat_done | Unanswered { fault = Ask_stopped { cause = Person_stopped }; _ } | Said _ | Moved _ | Acted _ -> Chat_idle | Unanswered _ -> Chat_failed); at = seconds turn.stamp })
           (List.nth_opt (List.rev c.turns) 0)
   in
-  let parts = own_part :: List.map (goal_part t) (owned t c) in
+  let room_part =
+    Option.bind (Lanes.Room.find t.rooms (conversation c)) (fun (room : Lanes.Room.t) ->
+        Option.map
+          (fun (work : Protocol.room_work) ->
+            {
+              state = Chat_working { step = (match work.step with "" -> None | step -> Some step); question = None; goal = None };
+              at = Option.fold ~none:(seconds c.started) ~some:fst (List.nth_opt (List.rev room.lines) 0);
+            })
+          (List.nth_opt room.working 0))
+  in
+  let parts = (own_part :: Option.to_list room_part) @ List.map (goal_part t) (owned t c) in
   let pick better = List.fold_left (fun held part -> match held with Some kept when not (better part kept) -> held | Some _ | None -> Some part) None in
   let earliest = pick (fun part kept -> part.at < kept.at) and newest = pick (fun part kept -> part.at > kept.at) in
   let needing = List.filter (fun part -> match part.state with Protocol.Chat_needs_you _ | Chat_needs_run _ | Chat_needs_capability _ -> true | Chat_working _ | Chat_done | Chat_failed | Chat_idle -> false) parts in
@@ -547,6 +558,7 @@ let shown t session =
                handed
                  (gathered
                     (thread_entries c
+                    @ Option.fold ~none:[] ~some:(fun (room : Lanes.Room.t) -> room.lines) (Lanes.Room.find t.rooms id)
                     @ List.filter
                         (function _, Protocol.Chat_said { text; _ } -> not (List.mem text (said c)) | _, _ -> true)
                         (List.concat_map goal_entries (owned t c))));
@@ -554,6 +566,7 @@ let shown t session =
              place = None;
              filing = None;
              history = (match (said c, owned t c) with ([] | [ _ ]), ([] | [ _ ]) -> Fresh_chat | _ :: _ :: _, _ | _, _ :: _ :: _ -> Spoken_chat);
+             room = Option.map Lanes.Room.shown (Lanes.Room.find t.rooms id);
            }
             : Protocol.chat_thread))
         (List.find_opt (fun c -> conversation c = id) t.threads)
@@ -570,6 +583,7 @@ let shown t session =
              place = None;
              filing = None;
              history = (match List.filter (fun (item : item) -> match item.said with Words _ -> true | _ -> false) g.items with [] | [ _ ] -> Fresh_chat | _ -> Spoken_chat);
+             room = None;
            }
             : Protocol.chat_thread))
         (List.find_opt (fun (g : goal) -> g.id = id) (own t))

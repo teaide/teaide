@@ -1,0 +1,3 @@
+(test
+ (name pbt_lanes)
+ (libraries pbt lanes lwt lwt.unix unix qcheck-core))
