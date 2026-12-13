@@ -15,9 +15,19 @@ type conversations = {
   recorded : int -> (int * Protocol.reply list) Lwt.t;
 }
 
+(** How much of the session a door opens: all of it, or the one chat a guest is held to. *)
+type reach =
+  | Whole
+  | Held of {
+      sight : unit -> Protocol.event -> Protocol.event option;  (** A fresh fold of the log from its start: what of each event reaches them. *)
+      replies : Protocol.reply -> Protocol.reply option;  (** What of a conversation's reply reaches them. *)
+      opens : Doc.t -> (Room.hand, Protocol.problem) result;  (** Whether a document opens to them, and for reading or writing. *)
+      lens : Yojson.Safe.t -> Yojson.Safe.t option;  (** What of another person's presence they see. *)
+    }
+
 (** What the person behind a feed may do, from the organization's roster: [may] checks a command against their role,
     [invite] mints a link with a role and a lifetime in hours, [revoke] ends an invite by its id, [admitted] tells
-    the feed who they are in the organization. Without a door the owner alone invites, as a guest with the owner's
+    the feed who they are in the organization, [reach] how much of the session they get. Without a door the owner alone invites, as a guest with the owner's
     rights. *)
 type door = {
   may : Protocol.command -> (unit, Protocol.problem) result;
@@ -25,6 +35,7 @@ type door = {
     name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> scope:Protocol.invite_scope option -> (Protocol.reply, Protocol.problem) result;
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
+  reach : reach;
 }
 
 (** The parts of an HTTP request the relay reads. *)

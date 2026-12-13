@@ -1323,12 +1323,23 @@ switcher shown =
 appBar : { key : String, title : String, bar : Bar msg } -> Html msg
 appBar drawn =
     let
-        faces people =
+        faces onPress people =
             if List.isEmpty people then
                 []
 
             else
-                [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name people) ++ " here now") ] (List.map (person Face24) people) ]
+                [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name people) ++ " here now") ]
+                    (List.map
+                        (\someone ->
+                            Html.button
+                                ([ class "hs-face-button", attribute "type" "button", attribute "aria-label" someone.name ]
+                                    ++ Maybe.withDefault [] (Maybe.map (\pressed -> [ Html.Events.onClick pressed ]) onPress)
+                                )
+                                [ person Face24 someone ]
+                        )
+                        people
+                    )
+                ]
 
         step glyph named direction shown =
             Html.button
@@ -1345,7 +1356,7 @@ appBar drawn =
             Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
                 [ Html.span [ class "hs-appbar-lead" ] [ Html.span [ class "hs-appbar-host", attribute "data-host" "" ] [ Html.text visited.whose ] ]
                 , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
-                , Html.span [ class "hs-appbar-trail" ] (faces visited.people ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-leave" "", tapped visited.onLeave ] [ Html.text "Leave" ] ])
+                , Html.span [ class "hs-appbar-trail" ] (faces Nothing visited.people ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-leave" "", tapped visited.onLeave ] [ Html.text "Leave" ] ])
                 ]
 
         Owned bar ->
@@ -1366,7 +1377,7 @@ appBar drawn =
                     (Maybe.withDefault []
                         (Maybe.map
                             (\share ->
-                                faces share.people
+                                faces (Just share.onShare) share.people
                                     ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-share" "", tapped share.onShare ] [ glyph "share", Html.text "Share" ] ]
                             )
                             bar.share

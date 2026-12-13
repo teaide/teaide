@@ -16,11 +16,12 @@ import Ui.Editor
 import Ui.Os
 
 
-{-| Who writes in the composer: one of this computer's own people, or a guest, told what they may do here.
+{-| Who writes in the composer: one of this computer's own people, a guest who may write, told what they may do here, or a guest who only reads, told so in place of the composer.
 -}
 type Writer
     = Owning
     | Visiting String
+    | Reading String
 
 
 {-| Which pane a phone shows: the list, or the thread pushed in over it.
@@ -69,12 +70,13 @@ type alias Workspace =
 type Place
     = Unfiled
     | Placed Workspace
+    | Away
 
 
-{-| A project in the list as a folder: the project, its chats, and what its + does.
+{-| A project in the list as a folder: the project, its chats, and what its + does (none for a guest, who starts no chat).
 -}
 type alias Folder msg =
-    { workspace : Workspace, rows : List (Row msg), onNew : msg }
+    { workspace : Workspace, rows : List (Row msg), onNew : Maybe msg }
 
 
 {-| What running code from a folder lets run: the agent's own commands, or the programs the folder brings.
@@ -310,7 +312,7 @@ picture kind attached =
         []
 
 
-list : { picked : Maybe String, folders : List (Folder msg), onNew : msg, access : List (Access msg) } -> Html msg
+list : { picked : Maybe String, folders : List (Folder msg), onNew : Maybe msg, access : List (Access msg) } -> Html msg
 list shown =
     let
         checkoutWords checkout =
@@ -397,6 +399,9 @@ list shown =
 
                             Placed workspace ->
                                 checkoutWords workspace.checkout
+
+                            Away ->
+                                ""
                         )
                         :: status
                     )
@@ -413,17 +418,25 @@ list shown =
         folder found =
             Html.section [ attribute "data-project" found.workspace.project ]
                 (Html.h2 [ class "ch-workspace" ]
-                    [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone found.workspace) ] []
-                    , Html.strong [] [ Html.text found.workspace.name ]
-                    , Html.code [] [ Html.text found.workspace.path ]
-                    , Html.button
-                        [ attribute "type" "button"
-                        , attribute "data-chat-new-in" found.workspace.project
-                        , attribute "aria-label" ("New chat in " ++ found.workspace.name)
-                        , Html.Events.onClick found.onNew
-                        ]
-                        [ Ui.Os.glyph "add" ]
-                    ]
+                    ([ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone found.workspace) ] []
+                     , Html.strong [] [ Html.text found.workspace.name ]
+                     , Html.code [] [ Html.text found.workspace.path ]
+                     ]
+                        ++ Maybe.withDefault []
+                        (Maybe.map
+                            (\onNew ->
+                                [ Html.button
+                                    [ attribute "type" "button"
+                                    , attribute "data-chat-new-in" found.workspace.project
+                                    , attribute "aria-label" ("New chat in " ++ found.workspace.name)
+                                    , Html.Events.onClick onNew
+                                    ]
+                                    [ Ui.Os.glyph "add" ]
+                                ]
+                            )
+                            found.onNew
+                        )
+                    )
                     :: (case found.rows of
                             [] ->
                                 [ Html.p [ class "ch-list-empty" ] [ Html.text "No chats yet" ] ]
@@ -435,9 +448,9 @@ list shown =
     in
     Html.nav [ class "ch-list", attribute "aria-label" "Projects and chats" ]
         (Html.header [ class "ch-list-head" ]
-            [ Html.h1 [ class "ch-large" ] [ Html.text "Chats" ]
-            , Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick shown.onNew ] [ Html.text "New chat" ]
-            ]
+            (Html.h1 [ class "ch-large" ] [ Html.text "Chats" ]
+                :: Maybe.withDefault [] (Maybe.map (\onNew -> [ Html.button [ class "hs-ghost ch-new", attribute "type" "button", attribute "data-chat-new" "", Html.Events.onClick onNew ] [ Html.text "New chat" ] ]) shown.onNew)
+            )
             :: List.map folder shown.folders
             ++ (case shown.access of
                     [] ->
@@ -484,7 +497,7 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, share : Maybe msg, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, agents : List Ui.Os.Person, share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         button kind choice =
@@ -849,8 +862,8 @@ thread shown =
         )
         [ Html.div [ class "ch-head" ]
             ([ Html.div [ class "ch-head-lead" ]
-                (Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ]
-                    :: Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
+                (Maybe.withDefault [] (Maybe.map (\onBack -> [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ] ]) shown.onBack)
+                    ++ Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
                 )
             , Html.div [ class "ch-title" ]
                 [ Html.h1 [] [ Html.text shown.title ]
@@ -879,6 +892,9 @@ thread shown =
 
                         Unfiled ->
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
+
+                        Away ->
+                            []
                     )
                 ]
             ]
@@ -888,7 +904,7 @@ thread shown =
 
                         first :: rest ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
-                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest))
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest ++ shown.agents))
                                 , Html.text
                                     (case rest of
                                         [] ->
@@ -903,7 +919,10 @@ thread shown =
                                 ]
                             ]
                    )
-                ++ [ Html.button
+                ++ Maybe.withDefault []
+                    (Maybe.map
+                        (\onToggle ->
+                            [ Html.button
                        [ class "ch-back ch-panel-toggle"
                        , attribute "type" "button"
                        , attribute "aria-expanded"
@@ -914,7 +933,7 @@ thread shown =
                                PanelClosed ->
                                    "false"
                            )
-                       , Html.Events.onClick shown.onToggle
+                       , Html.Events.onClick onToggle
                        ]
                        [ Ui.Os.glyph "open-panel--left"
                        , Html.text
@@ -926,7 +945,10 @@ thread shown =
                                    "Show panel"
                            )
                        ]
-                   ]
+                            ]
+                        )
+                        shown.onToggle
+                    )
             )
         , Html.div [ class "ch-scroll" ]
             [ Html.div [ class "ch-thread" ]
@@ -1208,8 +1230,14 @@ composer field =
                 ( Visiting _, _ ) ->
                     "Message the agents…"
 
+                ( Reading _, _ ) ->
+                    ""
+
                 ( Owning, Unfiled ) ->
                     "Ask anything, or say what to work on…"
+
+                ( Owning, Away ) ->
+                    "Ask anything…"
 
                 ( Owning, Placed { checkout, name } ) ->
                     case checkout of
@@ -1296,9 +1324,14 @@ composer field =
                         )
                     ]
     in
-    Html.Keyed.node "div"
-        [ class "ch-composer" ]
-        (List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
+    case field.writer of
+        Reading words ->
+            Html.div [ class "ch-composer" ] [ Html.p [ class "ch-runs ch-guest", attribute "data-guest-note" "" ] [ Html.text words ] ]
+
+        _ ->
+            Html.Keyed.node "div"
+                [ class "ch-composer" ]
+                (List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
             ++ [ ( "box"
                  , Html.Keyed.node "x-chat-attach"
                     [ class "ch-box", Html.Events.on "chat-attached" attaching ]
@@ -1308,21 +1341,29 @@ composer field =
                              , Html.div [ class "ch-tools" ]
                                 ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
                                  , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
-                                 , microphone
-                                 , Html.span [ class "ch-tools-gap" ] []
-                                 , Html.div [ class "ch-model" ] [ field.model, field.picker ]
-                                 , Maybe.withDefault
-                                    (Html.button
-                                        [ class "ch-send"
-                                        , attribute "type" "button"
-                                        , attribute "aria-label" "Send"
-                                        , Html.Attributes.disabled (String.isEmpty (String.trim field.draft))
-                                        , Html.Events.onClick field.onSend
-                                        ]
-                                        [ Ui.Os.glyph "send" ]
-                                    )
-                                    sending
                                  ]
+                                    ++ (case field.writer of
+                                            Owning ->
+                                                [ microphone, Html.span [ class "ch-tools-gap" ] [], Html.div [ class "ch-model" ] [ field.model, field.picker ] ]
+
+                                            Visiting _ ->
+                                                [ Html.span [ class "ch-tools-gap" ] [] ]
+
+                                            Reading _ ->
+                                                []
+                                       )
+                                    ++ [ Maybe.withDefault
+                                        (Html.button
+                                            [ class "ch-send"
+                                            , attribute "type" "button"
+                                            , attribute "aria-label" "Send"
+                                            , Html.Attributes.disabled (String.isEmpty (String.trim field.draft))
+                                            , Html.Events.onClick field.onSend
+                                            ]
+                                            [ Ui.Os.glyph "send" ]
+                                        )
+                                        sending
+                                     ]
                                 )
                              )
                            ]
@@ -1334,6 +1375,9 @@ composer field =
             ++ (case field.writer of
                     Visiting words ->
                         [ ( "guest", Html.p [ class "ch-runs ch-guest", attribute "data-guest-note" "" ] [ Html.text words ] ) ]
+
+                    Reading _ ->
+                        []
 
                     Owning ->
                         []

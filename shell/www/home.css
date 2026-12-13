@@ -258,6 +258,7 @@
 .hs-press:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 .hs-press-medium { block-size: 40px; }
 .hs-press-small { block-size: 32px; }
+.hs-presses .hs-press-quiet { block-size: 32px; }
 .hs-press-lead { background: #0f62fe; color: #fff; }
 .hs-press-lead:hover { background: #0353e9; }
 .hs-press-plain { background: #6f6f6f; }
@@ -284,6 +285,7 @@
 .hs-face[data-ink="gray"] { background: #c6c6c6; }
 .hs-face-small { inline-size: 20px; block-size: 20px; font-size: 11px; }
 .hs-people { display: inline-flex; align-items: center; gap: 4px; }
+.hs-face-button { display: inline-grid; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .hs-appbar-trail:has(.hs-share) { gap: 8px; }
 .hs-share { all: unset; box-sizing: border-box; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 8px; block-size: 32px; padding: 0 10px; border: 1px solid #525252; border-radius: 8px; font-size: 13px; color: #f4f4f4; white-space: nowrap; }
 .hs-share:hover { border-color: #6f6f6f; }
@@ -1139,9 +1141,9 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .hs-guest-card p { margin: 0; }
 .hs-guest-card > p:not(.hs-helper) { font-size: 14px; line-height: 20px; }
 .hs-guest-card .hs-guest-label { margin-block-end: 4px; font-size: 12px; line-height: 16px; color: #c6c6c6; }
-.hs-guest-card .hs-guest-context { display: flex; align-items: flex-start; gap: 6px; margin-block-start: 4px; color: #be95ff; font-size: 12px; line-height: 16px; }
+.hs-guest-card .hs-guest-context { display: flex; align-items: center; gap: 6px; margin-block-start: 4px; color: #be95ff; font-size: 12px; line-height: 16px; }
 .hs-guest-context .hs-glyph { flex: none; inline-size: 16px; block-size: 16px; }
-.hs-guest-context span { overflow-wrap: anywhere; }
+.hs-guest-context span { min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .hs-guest-card .hs-field-input[readonly]:focus { outline: 0; }
 @media (max-width: 767.98px) {
   .hs-guest-page { place-items: start center; padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px)); }

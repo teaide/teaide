@@ -142,7 +142,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
             match (stored, Team.Door.github door member.profile.handle ~login) with
             | Error (`Vault (Team.Vault.Unavailable report)), _ -> Lwt.return_error (Protocol.Secret_unsaved { report })
             | Ok (), Error (`Door (Team.Door.Unwritable { path; report })) -> Lwt.return_error (Protocol.Roster_unwritten { path; report })
-            | Ok (), (Ok () | Error (`Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _ | Unenforced_scope _))) ->
+            | Ok (), (Ok () | Error (`Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _))) ->
                 ignore (Log.append log ~session (Github_connected { person = handle; login }));
                 Lwt.return_ok login))
   in
@@ -218,7 +218,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
                         match Team.Door.sign_in door claims role ~issuer:config.issuer with
                         | Ok (_, token) -> Lwt.return_some (page "302 Found" ~headers:[ ("Location", "/?token=" ^ token) ] "")
                         | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (refused "This person was deprovisioned.")
-                        | Error (`Door (Team.Door.Unwritable _ | Unknown_invite _ | Not_permitted _ | Above_inviter _ | Unenforced_scope _)) -> Lwt.return_some (refused "The roster could not be written.")))))
+                        | Error (`Door (Team.Door.Unwritable _ | Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (refused "The roster could not be written.")))))
         | _ -> Lwt.return_some (refused "The sign-in did not come back with a code."))
     | meth, "" :: "scim" :: "v2" :: "Users" :: rest -> (
         let* expected = Team.Vault.find vault "scim" in
@@ -247,7 +247,7 @@ let team log ~session ~project ~config ~door hub ~pulls carry : Listener.team =
                   | Ok () -> Lwt.return_some (json "200 OK" (Option.fold ~none:`Null ~some:user (Team.Roster.find (Team.Door.roster door) handle)))
                   | Error (`Door (Team.Door.Departed _)) -> Lwt.return_some (json "404 Not Found" (`Assoc [ ("detail", `String "no such user") ]))
                   | Error (`Door (Team.Door.Unwritable { report; _ })) -> Lwt.return_some (json "500 Internal Server Error" (`Assoc [ ("detail", `String report) ]))
-                  | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Above_inviter _ | Unenforced_scope _)) -> Lwt.return_some (json "500 Internal Server Error" `Null))
+                  | Error (`Door (Team.Door.Unknown_invite _ | Not_permitted _ | Above_inviter _)) -> Lwt.return_some (json "500 Internal Server Error" `Null))
             in
             match (meth, rest) with
             | "GET", [] ->

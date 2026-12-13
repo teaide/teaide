@@ -1,4 +1,4 @@
-type entry = Launch | By_invite of string | By_sso of string
+type entry = Launch | By_invite of Invite.t | By_sso of string
 
 type error =
   | Unwritable of { path : string; report : string }
@@ -6,7 +6,6 @@ type error =
   | Departed of Handle.t
   | Not_permitted of Right.t
   | Above_inviter of { role : Role.t; inviter : Role.t }
-  | Unenforced_scope of Invite.Scope.t
 
 type t = {
   log : Log.t;
@@ -64,7 +63,7 @@ let enter t token =
           Result.to_option (Roster.admit (roster t) invite.handle)
           |> Option.map (fun member ->
                  welcome ("invite:" ^ invite.id) member (Entered_invite { invite = invite.id });
-                 (member, By_invite invite.id))
+                 (member, By_invite invite))
       | Error (`Invite _) -> None)
   | Error (`Code _) ->
       Option.bind (Hashtbl.find_opt t.sessions token) (fun (handle, issuer) ->
@@ -97,8 +96,7 @@ let unclaimed t handle =
 let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
   match (permit, scope) with
   | { right = Invite; member = by }, _ when Role.rank role > Role.rank by.role -> Error (`Door (Above_inviter { role; inviter = by.role }))
-  | { right = Invite; _ }, (Invite.Scope.Chat _ as scope) -> Error (`Door (Unenforced_scope scope))
-  | { right = Invite; member = by }, Project ->
+  | { right = Invite; member = by }, (Invite.Scope.Project | Chat _) ->
       let open Result.Syntax in
       (try Unix.mkdir (Filename.dirname t.invites) 0o700 with Unix.Unix_error (Unix.EEXIST, _, _) -> ());
       let handle = unclaimed t (Handle.of_name name) in
@@ -187,7 +185,7 @@ let ended t handle entry =
     Lwt.bind (Lwt_condition.wait t.changed) (fun (gone, invite) ->
         match (Handle.compare gone handle, invite, entry) with
         | 0, None, _ -> Lwt.return_unit
-        | 0, Some id, By_invite mine when id = mine -> Lwt.return_unit
+        | 0, Some id, By_invite mine when id = mine.id -> Lwt.return_unit
         | _ -> wait ())
   in
   match entry with Launch -> fst (Lwt.wait ()) | By_invite _ | By_sso _ -> wait ()

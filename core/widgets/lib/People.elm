@@ -1,4 +1,4 @@
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke)
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke, zone)
 
 {-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
 `"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
@@ -16,12 +16,13 @@ more than that person's rights: only an owner or an approver invites, never with
                 )
 
 `People.here` gives everyone in the project now: their id, name, Carbon tag colour, role, whether they are the owner,
-and where they are (`Nothing` while away). `People.project` gives the project's name, its folder's (such as
+and where they are (`Nothing` while away). `People.zone` gives the owner's clock in minutes east of UTC. `People.project` gives the project's name, its folder's (such as
 "sqlgg"; "this project" when it cannot be told), to say what an invite opens. `People.invites` gives the invite links that still admit: who for, the role,
 when they stop (seconds since the epoch) and what they open; a link's secret is shown once, in the `Invite` that
 `People.invite` answers, and never again. `People.revoke` ends one by its id. The roles are the board's words: `Watch`
-(sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject`; `ThisChat`
-(one chat by its key) is refused with `ChatScopeNotYet` until admission keeps a guest to one chat.
+(sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject` or `ThisChat`
+(one chat by its key, as a person's `here.item` names it, such as "goal:g1@sqlgg"): whoever comes in with it sees that
+chat, its changes and the files it touches, and nothing else; `UnknownChat` says the key names no chat.
 
 -}
 
@@ -40,7 +41,7 @@ type Role
     | RunAndApprove
 
 
-{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1").
+{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1@sqlgg").
 -}
 type Scope
     = ThisProject
@@ -83,7 +84,7 @@ type alias Invite =
 type Problem
     = NotAllowed
     | AboveYourRole
-    | ChatScopeNotYet
+    | UnknownChat
     | NameEmpty
     | NameTooLong
     | NameNotText
@@ -130,6 +131,11 @@ here toMsg =
 project : (String -> msg) -> Sub msg
 project toMsg =
     Live.listen "people.project" (\value -> toMsg (Result.withDefault "this project" (Decode.decodeValue (Decode.field "project" Decode.string) value)))
+
+
+zone : (Int -> msg) -> Sub msg
+zone toMsg =
+    Live.listen "people.project" (\value -> toMsg (Result.withDefault 0 (Decode.decodeValue (Decode.field "offset" Decode.int) value)))
 
 
 invites : (List Invited -> msg) -> Sub msg
@@ -269,8 +275,8 @@ problem said =
         "invite_role_above" ->
             AboveYourRole
 
-        "invite_scope_unenforced" ->
-            ChatScopeNotYet
+        "invite_chat_unknown" ->
+            UnknownChat
 
         "name_empty" ->
             NameEmpty

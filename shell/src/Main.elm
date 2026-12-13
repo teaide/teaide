@@ -690,24 +690,30 @@ main =
                     let
                         inside =
                             { moved | admission = Invited invited Inside }
-                    in
-                    case List.head (List.filter (\present -> present.seat == Ui.Os.Owner) moved.start.here.others) of
-                        Nothing ->
-                            ( moved, issued )
 
-                        Just owner ->
-                            case Maybe.map (\item -> Chats.lookup item moved.chats) owner.item of
-                                Nothing ->
-                                    ( inside, issued )
+                        land found =
+                            case found of
+                                Chats.Listed chat ->
+                                    Tuple.mapSecond (\loading -> Cmd.batch [ issued, loading ]) (update (FromChats (Chats.Picked chat)) inside)
 
-                                Just Chats.Unread ->
+                                Chats.Unread ->
                                     ( moved, issued )
 
-                                Just Chats.NotListed ->
-                                    ( inside, issued )
+                                Chats.NotListed ->
+                                    ( moved, issued )
+                    in
+                    case ( Chats.shownKey moved.chats, invited.invitation.scope ) of
+                        ( Just _, _ ) ->
+                            ( inside, issued )
 
-                                Just (Chats.Listed chat) ->
-                                    Tuple.mapSecond (\loading -> Cmd.batch [ issued, loading ]) (update (FromChats (Chats.Picked chat)) inside)
+                        ( Nothing, Protocol.ScopeChat _ ) ->
+                            land (Chats.first moved.chats)
+
+                        ( Nothing, Protocol.ScopeProject ) ->
+                            Maybe.withDefault ( moved, issued )
+                                (Maybe.map (\item -> land (Chats.lookup item moved.chats))
+                                    (Maybe.andThen .item (List.head (List.filter (\present -> present.seat == Ui.Os.Owner) moved.start.here.others)))
+                                )
 
                 _ ->
                     ( moved, issued )
@@ -1783,10 +1789,10 @@ update msg model =
                     ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
 
                 Protocol.DictationUnavailable _ ->
-                    ( { model | chats = Chats.unheard (problemText reply.problem) model.chats }, Cmd.none )
+                    ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
 
                 Protocol.DictationFailed _ ->
-                    ( { model | chats = Chats.unheard (problemText reply.problem) model.chats }, Cmd.none )
+                    ( { model | chats = Chats.unheard (problemText (ownerName model) reply.problem) model.chats }, Cmd.none )
 
                 _ ->
                     case
@@ -1799,7 +1805,7 @@ update msg model =
                                     Chats.Unopened unopened
 
                                 other ->
-                                    Chats.Said (problemText other)
+                                    Chats.Said (problemText (ownerName model) other)
                             )
                             model.chats
                     of
@@ -1826,7 +1832,7 @@ update msg model =
                                             Nothing
 
                                 code =
-                                    Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText reply.problem) model.code) unopened)
+                                    Maybe.withDefault model.code (Maybe.map (\path -> Code.unopenable path (problemText (ownerName model) reply.problem) model.code) unopened)
 
                                 pins =
                                     case reply.problem of
@@ -1841,14 +1847,14 @@ update msg model =
                                 Viewing portal ->
                                     case portal.file of
                                         Loading ->
-                                            ( notice (severity reply.problem) (problemText reply.problem)
+                                            ( notice (severity reply.problem) (problemText (ownerName model) reply.problem)
                                                 { model
                                                     | overlay =
                                                         Viewing
                                                             { portal
                                                                 | file =
                                                                     Missing
-                                                                        { reason = problemText reply.problem
+                                                                        { reason = problemText (ownerName model) reply.problem
                                                                         , staged =
                                                                             List.head
                                                                                 (List.filterMap
@@ -1868,10 +1874,10 @@ update msg model =
                                             )
 
                                         _ ->
-                                            ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
+                                            ( notice (severity reply.problem) (problemText (ownerName model) reply.problem) model, Cmd.none )
 
                                 _ ->
-                                    ( notice (severity reply.problem) (problemText reply.problem) model, Cmd.none )
+                                    ( notice (severity reply.problem) (problemText (ownerName model) reply.problem) model, Cmd.none )
 
         FromSocket (Received (Replied (ConversationStarted started))) ->
             case model.overlay of
@@ -2251,13 +2257,13 @@ update msg model =
 
         FromSocket (Received (Replied (ToolRefused refused))) ->
             if String.startsWith "surface:" refused.call then
-                ( { model | chats = Chats.surfaceAnswered refused.call (Err (toolText refused.problem)) model.chats }, Cmd.none )
+                ( { model | chats = Chats.surfaceAnswered refused.call (Err (toolText (ownerName model) refused.problem)) model.chats }, Cmd.none )
 
             else if String.startsWith "chats:workspace:" refused.call then
                 case model.chatOpening of
                     Just pending ->
                         if pending.call == refused.call then
-                            ( { model | chatOpening = Nothing, chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem (problemText refused.problem)) model.chats }, Cmd.none )
+                            ( { model | chatOpening = Nothing, chats = Chats.workspaceFeedback pending.session (Chats.WorkspaceProblem (problemText (ownerName model) refused.problem)) model.chats }, Cmd.none )
                         else
                             ( model, Cmd.none )
                     Nothing ->
@@ -2274,7 +2280,7 @@ update msg model =
 
                                     _ ->
                                         ""
-                            , text = problemText refused.problem
+                            , text = problemText (ownerName model) refused.problem
                             }
                         )
                     )
@@ -2289,7 +2295,7 @@ update msg model =
                                     failed.report
 
                                 other ->
-                                    problemText other
+                                    problemText (ownerName model) other
                             )
                         )
                         model.firstRun
@@ -2297,18 +2303,18 @@ update msg model =
                     model
 
             else if String.startsWith "hosts:" refused.call then
-                hostsDid (Hosts.answered refused.call (Err (problemText refused.problem)) model.hosts) model
+                hostsDid (Hosts.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.hosts) model
 
             else if String.startsWith "described:" refused.call then
                 case model.overlay of
                     Describing describing ->
-                        ( { model | overlay = Describing { describing | lines = [ ( "Not in the map", problemText refused.problem ) ] } }, Cmd.none )
+                        ( { model | overlay = Describing { describing | lines = [ ( "Not in the map", problemText (ownerName model) refused.problem ) ] } }, Cmd.none )
 
                     _ ->
                         ( model, Cmd.none )
 
             else if String.startsWith "store:" refused.call then
-                storeAnswered (Store.answered refused.call (Err (problemText refused.problem)) model.store) model
+                storeAnswered (Store.answered refused.call (Err (problemText (ownerName model) refused.problem)) model.store) model
 
             else if String.startsWith "mention:" refused.call then
                 ( { model | composer = Maybe.withDefault model.composer (Composer.answered refused.call (Encode.object []) model.composer) }, Cmd.none )
@@ -2363,7 +2369,7 @@ update msg model =
                                     )
 
                             other ->
-                                problemText other
+                                problemText (ownerName model) other
 
                     restored =
                         if String.startsWith "session:send:" refused.call && String.isEmpty model.draft then
@@ -2414,10 +2420,10 @@ update msg model =
                         in
                         case problem of
                             Protocol.ToolFailed failed ->
-                                Result.withDefault (problemText problem) (Decode.decodeString coded failed.report)
+                                Result.withDefault (problemText (ownerName model) problem) (Decode.decodeString coded failed.report)
 
                             _ ->
-                                problemText problem
+                                problemText (ownerName model) problem
                 in
                 ( notice Fault (refusalText refused.problem) model, Cmd.none )
 
@@ -2427,11 +2433,11 @@ update msg model =
                     ( { model | code = code }, Cmd.none )
 
                 ( Just code, _ ) ->
-                    ( notice (severity refused.problem) (problemText refused.problem) { model | code = code }, Cmd.none )
+                    ( notice (severity refused.problem) (problemText (ownerName model) refused.problem) { model | code = code }, Cmd.none )
 
                 ( Nothing, _ ) ->
                     ( notice (severity refused.problem)
-                        (problemText refused.problem)
+                        (problemText (ownerName model) refused.problem)
                         { model
                             | overlay = Maybe.withDefault model.overlay (Maybe.map Searching (Maybe.andThen (Palette.refused refused.call) (searching model)))
                             , pins = Maybe.withDefault model.pins (Pin.refused refused.call model.pins)
@@ -5673,15 +5679,29 @@ packView model toasting =
                                                             { key = key
                                                             , surface = surfaceOf key
                                                             , title =
-                                                                case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
-                                                                    ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
-                                                                        "Chats"
+                                                                let
+                                                                    usual =
+                                                                        case ( key, Chats.surfaceWidth model.chats, deviceOf model ) of
+                                                                            ( "view:threads", Just Ui.Editor.Beside, Surface.Desk ) ->
+                                                                                "Chats"
 
-                                                                    ( "view:threads", Just _, _ ) ->
-                                                                        "Editor"
+                                                                            ( "view:threads", Just _, _ ) ->
+                                                                                "Editor"
+
+                                                                            _ ->
+                                                                                Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))
+                                                                in
+                                                                case ( key, model.admission ) of
+                                                                    ( "view:threads", Invited { invitation } _ ) ->
+                                                                        case ( invitation.scope, invitation.chat ) of
+                                                                            ( Protocol.ScopeChat _, Just chat ) ->
+                                                                                chat.title
+
+                                                                            _ ->
+                                                                                usual
 
                                                                     _ ->
-                                                                        Maybe.withDefault (Faces.face faced key Mosaic.Medium).title (Maybe.map .title (tiledCode.tiles key))
+                                                                        usual
                                                             , back =
                                                                 case ( key, Chats.surfaceWidth model.chats ) of
                                                                     ( "view:threads", Just _ ) ->
@@ -5694,10 +5714,23 @@ packView model toasting =
                                                             }
                                             , screen = model.screen
                                             , chat = Chats.shownKey model.chats
+                                            , agents = Maybe.withDefault [] (Maybe.map List.singleton (Chats.agent (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats))
                                             , guest =
                                                 case model.admission of
                                                     Invited invited _ ->
-                                                        Just { whose = invited.invitation.host ++ "’s TeaIDE · " ++ invited.invitation.project, onLeave = GuestLeft }
+                                                        Just
+                                                            { whose =
+                                                                invited.invitation.host
+                                                                    ++ "’s TeaIDE · "
+                                                                    ++ (case invited.invitation.scope of
+                                                                            Protocol.ScopeChat _ ->
+                                                                                "one chat"
+
+                                                                            Protocol.ScopeProject ->
+                                                                                invited.invitation.project
+                                                                       )
+                                                            , onLeave = GuestLeft
+                                                            }
 
                                                     _ ->
                                                         Nothing
@@ -5705,6 +5738,21 @@ packView model toasting =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
+                                                        , seat =
+                                                            case model.admission of
+                                                                Invited invited _ ->
+                                                                    case invited.invitation.scope of
+                                                                        Protocol.ScopeChat _ ->
+                                                                            Chats.GuestOfChat "Opening the chat…"
+
+                                                                        Protocol.ScopeProject ->
+                                                                            Chats.GuestOfProject (invited.invitation.host ++ " hasn’t opened a chat yet. You’ll land in it when they do.")
+
+                                                                Seated ->
+                                                                    Chats.AtHome
+
+                                                                Lapsed _ ->
+                                                                    Chats.AtHome
                                                         , present = model.start.here.others
                                                         , writer =
                                                             case model.admission of
@@ -5716,20 +5764,18 @@ packView model toasting =
                                                                         leaves =
                                                                             host ++ " answers anything that runs code or leaves " ++ host ++ "’s computer."
                                                                     in
-                                                                    Ui.Chat.Visiting
-                                                                        (case invited.role of
-                                                                            Protocol.RoleGuest ->
-                                                                                "You can watch. Writing here needs " ++ host ++ " to give you more."
+                                                                    case invited.role of
+                                                                        Protocol.RoleGuest ->
+                                                                            Ui.Chat.Reading ("You can watch. Writing here needs " ++ host ++ " to give you more.")
 
-                                                                            Protocol.RoleMember ->
-                                                                                "You can write; it waits for the agent it is for. " ++ leaves
+                                                                        Protocol.RoleMember ->
+                                                                            Ui.Chat.Reading ("You can read along and comment on lines. Writing here needs " ++ host ++ " to let you drive the agents.")
 
-                                                                            Protocol.RoleBuilder ->
-                                                                                "You can drive the agents. " ++ leaves
+                                                                        Protocol.RoleBuilder ->
+                                                                            Ui.Chat.Visiting ("You can drive the agents. " ++ leaves)
 
-                                                                            Protocol.RoleApprover ->
-                                                                                "You can drive the agents and allow what runs code or leaves " ++ host ++ "’s computer."
-                                                                        )
+                                                                        Protocol.RoleApprover ->
+                                                                            Ui.Chat.Visiting ("You can drive the agents and allow what runs code or leaves " ++ host ++ "’s computer.")
 
                                                                 _ ->
                                                                     Ui.Chat.Owning
@@ -5992,7 +6038,19 @@ packView model toasting =
                                                                 ]
                                                 in
                                                 System.queue { key = \shown -> (Ui.Os.noticed shown).key, aside = model.hushed }
-                                                    (List.filterMap identity (List.indexedMap asked (Board.queue model.board)) ++ told ++ setAside)
+                                                    ((case model.admission of
+                                                        Invited _ _ ->
+                                                            []
+
+                                                        Seated ->
+                                                            List.filterMap identity (List.indexedMap asked (Board.queue model.board))
+
+                                                        Lapsed _ ->
+                                                            []
+                                                     )
+                                                        ++ told
+                                                        ++ setAside
+                                                    )
                                             , stop = \key -> Ruled (Widget.StopGoal (String.dropLeft 6 key))
                                             , more = OpenQueue 0
                                             , history =
@@ -6711,18 +6769,31 @@ severity problem =
             Fault
 
 
-toolText : Protocol.Problem -> String
-toolText problem =
+ownerName : Model -> String
+ownerName model =
+    case model.admission of
+        Invited invited _ ->
+            invited.invitation.host
+
+        Seated ->
+            "the owner of this TeaIDE"
+
+        Lapsed _ ->
+            "the owner of this TeaIDE"
+
+
+toolText : String -> Protocol.Problem -> String
+toolText owner problem =
     case problem of
         Protocol.ToolFailed failed ->
             Result.withDefault failed.report (Decode.decodeString (Decode.field "text" Decode.string) failed.report)
 
         other ->
-            problemText other
+            problemText owner other
 
 
-problemText : Protocol.Problem -> String
-problemText problem =
+problemText : String -> Protocol.Problem -> String
+problemText owner problem =
     let
         widget id =
             "The widget " ++ widgetIdToString id
@@ -6893,7 +6964,7 @@ problemText problem =
             "The name has characters that cannot be shown: " ++ p.name
 
         Protocol.OwnerOnly ->
-            "Only the owner of the session can do that."
+            "Only " ++ owner ++ " can do that."
 
         Protocol.TrustUnsaved p ->
             "The folder's trust could not be saved to " ++ p.path ++ ": " ++ p.report
@@ -7166,8 +7237,22 @@ problemText problem =
         Protocol.InviteRoleAbove _ ->
             "An invite never brings someone in with a role above yours."
 
-        Protocol.InviteScopeUnenforced _ ->
-            "An invite to one chat alone is not possible yet: invite to the project."
+        Protocol.InviteChatUnknown _ ->
+            "That chat is gone. Open a chat and press Share again."
+
+        Protocol.OutsideChat p ->
+            case p.beyond of
+                Protocol.BeyondOtherChat ->
+                    "You were invited to one chat. Other chats stay with " ++ owner ++ "."
+
+                Protocol.BeyondFile file ->
+                    file.path ++ " is outside this chat. You can open the files it touches."
+
+                Protocol.BeyondTerminal ->
+                    "The terminal stays with " ++ owner ++ ". You were invited to one chat."
+
+                Protocol.BeyondKind _ ->
+                    "That is outside this chat. You were invited to one chat."
 
         Protocol.AdmissionEnded ->
             "This invite has ended."
@@ -7845,8 +7930,23 @@ view model =
 
                             Protocol.ScopeChat _ ->
                                 host ++ " invited you to a chat"
-                    , heading = invited.invitation.project
-                    , context = invited.invitation.folder ++ " · its chats and files"
+                    , heading =
+                        case ( invited.invitation.scope, invited.invitation.chat ) of
+                            ( Protocol.ScopeChat _, Just chat ) ->
+                                chat.title
+
+                            _ ->
+                                invited.invitation.project
+                    , context =
+                        case ( invited.invitation.scope, invited.invitation.chat ) of
+                            ( Protocol.ScopeChat _, Just chat ) ->
+                                invited.invitation.project ++ Maybe.withDefault "" (Maybe.map (\branch -> " · " ++ branch) chat.branch)
+
+                            ( Protocol.ScopeChat _, Nothing ) ->
+                                invited.invitation.project ++ " · one chat"
+
+                            ( Protocol.ScopeProject, _ ) ->
+                                invited.invitation.folder ++ " · its chats and files"
                     , said =
                         case invited.role of
                             Protocol.RoleGuest ->
@@ -7861,7 +7961,13 @@ view model =
                             Protocol.RoleApprover ->
                                 "You can drive the agents and allow what runs code or leaves " ++ computer ++ ". " ++ computer ++ " runs it all."
                     , name = invited.name
-                    , nameHelper = "Everyone in the room sees this name."
+                    , nameHelper =
+                        case invited.invitation.scope of
+                            Protocol.ScopeChat _ ->
+                                "Everyone in the chat sees this name."
+
+                            Protocol.ScopeProject ->
+                                "Everyone in the room sees this name."
                     , join = { slot = "guest-join", label = "Join", weight = Ui.Os.Lead, readiness = Ui.Os.Ready, onPress = GuestJoined }
                     , until = "This link works until " ++ until ++ ". " ++ host ++ " can end it sooner."
                     }

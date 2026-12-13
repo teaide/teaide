@@ -142,6 +142,7 @@ type alias HomeParts msg =
     , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , chat : Maybe String
+    , agents : List Ui.Os.Person
     , screen : Springboard.Screen
     , working : Int
     , offered : List Start.Entry
@@ -1036,6 +1037,7 @@ view handlers parts arrangement layout desktop =
                         , app = found.app
                         , chats = found.chats
                         , chat = found.chat
+                        , agents = found.agents
                         , guest = found.guest
                         , working = found.working
                         , waiting = parts.waiting
