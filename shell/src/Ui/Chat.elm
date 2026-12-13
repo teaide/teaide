@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -14,6 +14,13 @@ import Protocol
 import Steps
 import Ui.Editor
 import Ui.Os
+
+
+{-| Who writes in the composer: one of this computer's own people, or a guest, told what they may do here.
+-}
+type Writer
+    = Owning
+    | Visiting String
 
 
 {-| Which pane a phone shows: the list, or the thread pushed in over it.
@@ -973,6 +980,7 @@ composer :
     , change : Maybe (Change msg)
     , refusal : Maybe String
     , dictation : { microphone : Microphone, on : Dictated -> msg }
+    , writer : Writer
     }
     -> Html msg
 composer field =
@@ -1196,11 +1204,14 @@ composer field =
             ]
 
         placeholder =
-            case field.runs of
-                Unfiled ->
+            case ( field.writer, field.runs ) of
+                ( Visiting _, _ ) ->
+                    "Message the agents…"
+
+                ( Owning, Unfiled ) ->
                     "Ask anything, or say what to work on…"
 
-                Placed { checkout, name } ->
+                ( Owning, Placed { checkout, name } ) ->
                     case checkout of
                         Scratch ->
                             "Ask anything…"
@@ -1320,6 +1331,13 @@ composer field =
                ]
             ++ List.indexedMap (\at line -> ( "heard" ++ String.fromInt at, line )) heard
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ ( "refusal", Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ) ]) field.refusal)
+            ++ (case field.writer of
+                    Visiting words ->
+                        [ ( "guest", Html.p [ class "ch-runs ch-guest", attribute "data-guest-note" "" ] [ Html.text words ] ) ]
+
+                    Owning ->
+                        []
+               )
         )
 
 

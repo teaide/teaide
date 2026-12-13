@@ -1,6 +1,6 @@
 module HomeScreen exposing (Activity, Decision, view)
 
-{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
+{-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher; a guest's bar says whose TeaIDE and project it is, with Leave, and a guest gets no home indicator. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
 -}
 
 import Html exposing (Html)
@@ -53,6 +53,7 @@ view :
         , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , chat : Maybe String
+        , guest : Maybe { whose : String, onLeave : msg }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -515,76 +516,84 @@ view config drawn =
                 Start.Resting ->
                     []
 
+        present =
+            case session.here.others of
+                [] ->
+                    []
+
+                others ->
+                    Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person others
+
         appView app =
             [ Ui.Os.appBar
                 { key = app.key
                 , title = app.title
-                , onBack = Maybe.map event app.back
-                , switchKey = drawn.switchKey
-                , commandsKey = drawn.commandsKey
-                , onCommands = event Start.Commands
-                , working =
-                    case steered of
-                        [] ->
-                            Nothing
+                , bar =
+                    Maybe.withDefault
+                        (Ui.Os.Owned
+                            { onBack = Maybe.map event app.back
+                            , switchKey = drawn.switchKey
+                            , commandsKey = drawn.commandsKey
+                            , onCommands = event Start.Commands
+                            , working =
+                                case steered of
+                                    [] ->
+                                        Nothing
 
-                        _ :: _ ->
-                            Just
-                                { label =
-                                    case drawn.working of
-                                        0 ->
-                                            case List.length steered of
-                                                1 ->
-                                                    "1 agent"
+                                    _ :: _ ->
+                                        Just
+                                            { label =
+                                                case drawn.working of
+                                                    0 ->
+                                                        case List.length steered of
+                                                            1 ->
+                                                                "1 agent"
 
-                                                many ->
-                                                    String.fromInt many ++ " agents"
+                                                            many ->
+                                                                String.fromInt many ++ " agents"
 
-                                        1 ->
-                                            "1 agent working"
+                                                    1 ->
+                                                        "1 agent working"
 
-                                        many ->
-                                            String.fromInt many ++ " agents working"
-                                , agents =
-                                    case session.island of
-                                        Start.Folded ->
-                                            Ui.Os.Tucked
+                                                    many ->
+                                                        String.fromInt many ++ " agents working"
+                                            , agents =
+                                                case session.island of
+                                                    Start.Folded ->
+                                                        Ui.Os.Tucked
 
-                                        Start.Unfolded ->
-                                            Ui.Os.Shown
-                                , onAgents =
-                                    event
-                                        (Start.Islanded
-                                            (case session.island of
-                                                Start.Folded ->
-                                                    Start.Unfolded
+                                                    Start.Unfolded ->
+                                                        Ui.Os.Shown
+                                            , onAgents =
+                                                event
+                                                    (Start.Islanded
+                                                        (case session.island of
+                                                            Start.Folded ->
+                                                                Start.Unfolded
 
-                                                Start.Unfolded ->
-                                                    Start.Folded
+                                                            Start.Unfolded ->
+                                                                Start.Folded
+                                                        )
+                                                    )
+                                            }
+                            , share =
+                                Maybe.andThen
+                                    (\_ ->
+                                        Maybe.map
+                                            (\_ ->
+                                                { people = present
+                                                , onShare = event (Start.Shared Start.Unfolded)
+                                                }
                                             )
-                                        )
-                                }
-                , share =
-                    Maybe.andThen
-                        (\_ ->
-                            Maybe.map
-                                (\_ ->
-                                    { people =
-                                        case session.here.others of
-                                            [] ->
-                                                []
-
-                                            others ->
-                                                Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person others
-                                    , onShare = event (Start.Shared Start.Unfolded)
-                                    }
-                                )
-                                drawn.people.sheet
+                                            drawn.people.sheet
+                                    )
+                                    chatting
+                            , history = drawn.history
+                            , onHome = event Start.WentHome
+                            , onSwitch = event (Start.Switched 1)
+                            }
                         )
-                        chatting
-                , history = drawn.history
-                , onHome = event Start.WentHome
-                , onSwitch = event (Start.Switched 1)
+                        (Maybe.map (\guest -> Ui.Os.Visited { whose = guest.whose, people = present, onLeave = guest.onLeave }) drawn.guest)
                 }
             , Ui.Os.app
                 { banner =
@@ -610,7 +619,8 @@ view config drawn =
         }
         (Maybe.withDefault home (Maybe.map appView drawn.app))
         :: switcher
-        ++ [ Ui.Os.indicator
+        ++ Maybe.withDefault
+            [ Ui.Os.indicator
                 { label = Maybe.withDefault "Hold to switch apps" (Maybe.map (\_ -> "Home (hold to switch apps)") drawn.app)
                 , onTap =
                     event
@@ -623,6 +633,7 @@ view config drawn =
                         )
                 , onHold = event (Start.Switched 1)
                 }
-           ]
+            ]
+            (Maybe.map (\_ -> []) drawn.guest)
     , system = system
     }

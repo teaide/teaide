@@ -1721,10 +1721,10 @@ appear : Appearance msg -> Widget msg -> Widget msg
 
 ### People
 
-Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
+Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, revoke)
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1782,6 +1782,8 @@ type Problem
     | Failed String
 
 here : (List Person -> msg) -> Sub msg
+
+project : (String -> msg) -> Sub msg
 
 invites : (List Invited -> msg) -> Sub msg
 

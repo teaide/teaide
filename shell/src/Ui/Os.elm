@@ -2,6 +2,7 @@ module Ui.Os exposing
     ( Action
     , Agent
     , Badge(..)
+    , Bar(..)
     , Body(..)
     , Behind
     , Card
@@ -12,6 +13,7 @@ module Ui.Os exposing
     , Colour(..)
     , FaceSize(..)
     , Gathering
+    , GuestPage(..)
     , Person
     , Present
     , Held(..)
@@ -34,6 +36,7 @@ module Ui.Os exposing
     , Rise(..)
     , Room(..)
     , Screen(..)
+    , Seat(..)
     , Size(..)
     , State(..)
     , Steered
@@ -76,6 +79,7 @@ module Ui.Os exposing
     , field
     , phoneCard
     , phoneScreen
+    , guestPage
     , helper
     , connecting
     , nudge
@@ -262,10 +266,31 @@ type FaceSize
     | Face20
 
 
-{-| Someone else here now: their face and the item they look at, if any.
+{-| Whether someone here owns this TeaIDE or came in as a guest.
+-}
+type Seat
+    = Owner
+    | Guest
+
+
+{-| Someone else here now: their face, whether they own this TeaIDE, and the item they look at, if any.
 -}
 type alias Present =
-    { person : Person, item : Maybe String }
+    { person : Person, seat : Seat, item : Maybe String }
+
+
+{-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work and Share; for a guest, whose TeaIDE and project it is, who is here and Leave.
+-}
+type Bar msg
+    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Person, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    | Visited { whose : String, people : List Person, onLeave : msg }
+
+
+{-| A guest's page: the invitation they join by, under the name they come in with, or what became of it.
+-}
+type GuestPage msg
+    = Invitation { label : String, heading : String, context : String, said : String, name : String, nameHelper : String, join : Submit msg, until : String }
+    | Told { heading : String, said : String }
 
 
 {-| Who is here now, as the presence element tells: you, once the relay has said who you are, and the others.
@@ -763,11 +788,24 @@ presence : { screen : String, item : Maybe String, onGathered : Gathering -> msg
 presence here =
     let
         present =
-            Json.Decode.map4
-                (\who name ink item -> ( who, { person = { name = name, colour = colour ink }, item = item } ))
+            Json.Decode.map5
+                (\who name ink seat item -> ( who, { person = { name = name, colour = colour ink }, seat = seat, item = item } ))
                 (Json.Decode.field "me" Json.Decode.bool)
                 (Json.Decode.field "name" Json.Decode.string)
                 (Json.Decode.oneOf [ Json.Decode.field "colour" Json.Decode.string, Json.Decode.succeed "gray" ])
+                (Json.Decode.oneOf
+                    [ Json.Decode.field "role" Json.Decode.string
+                        |> Json.Decode.map
+                            (\role ->
+                                if role == "owner" then
+                                    Owner
+
+                                else
+                                    Guest
+                            )
+                    , Json.Decode.succeed Guest
+                    ]
+                )
                 (Json.Decode.oneOf [ Json.Decode.at [ "here", "item" ] (Json.Decode.map (\item -> if String.isEmpty item then Nothing else Just item) Json.Decode.string), Json.Decode.succeed Nothing ])
     in
     Html.node "x-presence"
@@ -1282,9 +1320,16 @@ switcher shown =
         )
 
 
-appBar : { key : String, title : String, switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Person, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg } -> Html msg
-appBar bar =
+appBar : { key : String, title : String, bar : Bar msg } -> Html msg
+appBar drawn =
     let
+        faces people =
+            if List.isEmpty people then
+                []
+
+            else
+                [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name people) ++ " here now") ] (List.map (person Face24) people) ]
+
         step glyph named direction shown =
             Html.button
                 (class "hs-bar-button hs-bar-step"
@@ -1295,58 +1340,62 @@ appBar bar =
                 )
                 [ Html.span [ attribute "aria-hidden" "true" ] [ Html.text glyph ] ]
     in
-    Html.header [ class "hs-appbar", attribute "data-app" bar.key ]
-        [ Html.span [ class "hs-appbar-lead" ]
-            (Maybe.withDefault []
-                (Maybe.map (\back -> [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", Html.Events.onClick back ] [ glyph "arrow--left", Html.text "Back to chat" ] ]) bar.onBack)
-                ++ [ Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
-                        [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
-                        , Html.text "Home"
-                        ]
-                   , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
-                   , Html.span [ class "hs-bar-steps" ] [ step "‹" "Back" "back" bar.history.back, step "›" "Forward" "forward" bar.history.forward ]
-                   ]
-            )
-        , Html.h1 [ class "hs-appbar-title" ] [ Html.text bar.title ]
-        , Html.span [ class "hs-appbar-trail" ]
-            (Maybe.withDefault []
-                (Maybe.map
-                    (\share ->
-                        (if List.isEmpty share.people then
-                            []
+    case drawn.bar of
+        Visited visited ->
+            Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
+                [ Html.span [ class "hs-appbar-lead" ] [ Html.span [ class "hs-appbar-host", attribute "data-host" "" ] [ Html.text visited.whose ] ]
+                , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
+                , Html.span [ class "hs-appbar-trail" ] (faces visited.people ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-leave" "", tapped visited.onLeave ] [ Html.text "Leave" ] ])
+                ]
 
-                         else
-                            [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name share.people) ++ " here now") ] (List.map (person Face24) share.people) ]
-                        )
-                            ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-share" "", tapped share.onShare ] [ glyph "share", Html.text "Share" ] ]
-                    )
-                    bar.share
-                )
-                ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
-                    [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
-                :: Maybe.withDefault []
-                    (Maybe.map
-                        (\working ->
-                            [ Html.button
-                                [ class "hs-appbar-live"
-                                , attribute "type" "button"
-                                , attribute "aria-expanded"
-                                    (case working.agents of
-                                        Shown ->
-                                            "true"
-
-                                        Tucked ->
-                                            "false"
-                                    )
-                                , Html.Events.onClick working.onAgents
+        Owned bar ->
+            Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
+                [ Html.span [ class "hs-appbar-lead" ]
+                    (Maybe.withDefault []
+                        (Maybe.map (\back -> [ Html.button [ class "hs-bar-button hs-app-back", attribute "type" "button", Html.Events.onClick back ] [ glyph "arrow--left", Html.text "Back to chat" ] ]) bar.onBack)
+                        ++ [ Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" "Home", attribute "data-start-home" "", Html.Events.onClick bar.onHome ]
+                                [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "apps"), attribute "aria-hidden" "true" ] []
+                                , Html.text "Home"
                                 ]
-                                [ Html.span [ class "hs-blue-dot" ] [], Html.text working.label ]
-                            ]
-                        )
-                        bar.working
+                           , Html.button [ class "hs-bar-button", attribute "type" "button", attribute "aria-label" ("Switch apps (" ++ bar.switchKey ++ ")"), attribute "data-start-switch" "", Html.Events.onClick bar.onSwitch ] [ Html.text bar.switchKey ]
+                           , Html.span [ class "hs-bar-steps" ] [ step "‹" "Back" "back" bar.history.back, step "›" "Forward" "forward" bar.history.forward ]
+                           ]
                     )
-            )
-        ]
+                , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
+                , Html.span [ class "hs-appbar-trail" ]
+                    (Maybe.withDefault []
+                        (Maybe.map
+                            (\share ->
+                                faces share.people
+                                    ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-share" "", tapped share.onShare ] [ glyph "share", Html.text "Share" ] ]
+                            )
+                            bar.share
+                        )
+                        ++ Html.button [ class "hs-bar-button", attribute "type" "button", Html.Events.onClick bar.onCommands ]
+                            [ Html.text "Commands", Html.span [ class "hs-commands-key" ] [ Html.text bar.commandsKey ] ]
+                        :: Maybe.withDefault []
+                            (Maybe.map
+                                (\working ->
+                                    [ Html.button
+                                        [ class "hs-appbar-live"
+                                        , attribute "type" "button"
+                                        , attribute "aria-expanded"
+                                            (case working.agents of
+                                                Shown ->
+                                                    "true"
+
+                                                Tucked ->
+                                                    "false"
+                                            )
+                                        , Html.Events.onClick working.onAgents
+                                        ]
+                                        [ Html.span [ class "hs-blue-dot" ] [], Html.text working.label ]
+                                    ]
+                                )
+                                bar.working
+                            )
+                    )
+                ]
 
 
 app : { banner : Maybe (Html msg), history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, body : Body msg } -> Html msg
@@ -1939,6 +1988,36 @@ phoneCard shown =
                 :: shown.body
                 ++ [ submitted shown.submit ]
             )
+        ]
+
+
+guestPage : GuestPage msg -> Html msg
+guestPage page =
+    Html.div [ class "hs-guest-page" ]
+        [ Html.span [ class "hs-guest-mark", attribute "aria-hidden" "true" ] [ Html.text "TeaIDE" ]
+        , case page of
+            Invitation invited ->
+                Html.section [ class "hs-guest-card", attribute "aria-label" invited.label, attribute "data-join" "" ]
+                    [ Html.div []
+                        [ Html.p [ class "hs-guest-label" ] [ Html.text invited.label ]
+                        , Html.h2 [] [ Html.text invited.heading ]
+                        , Html.p [ class "hs-guest-context" ] [ glyph "branch", Html.span [] [ Html.text invited.context ] ]
+                        ]
+                    , Html.p [] [ Html.text invited.said ]
+                    , Html.label [ class "hs-field" ]
+                        [ Html.span [ class "hs-field-label" ] [ Html.text "Your name" ]
+                        , Html.input [ class "hs-field-input", attribute "type" "text", attribute "readonly" "", attribute "data-guest-name" "", property "value" (Json.Encode.string invited.name) ] []
+                        , Html.span [ class "hs-helper" ] [ Html.text invited.nameHelper ]
+                        ]
+                    , submitted invited.join
+                    , Html.p [ class "hs-helper" ] [ Html.text invited.until ]
+                    ]
+
+            Told told ->
+                Html.section [ class "hs-guest-card", attribute "aria-label" told.heading, attribute "data-ended" "" ]
+                    [ Html.div [] [ Html.h2 [] [ Html.text told.heading ] ]
+                    , Html.p [] [ Html.text told.said ]
+                    ]
         ]
 
 

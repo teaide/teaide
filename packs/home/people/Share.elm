@@ -1,7 +1,7 @@
 module Share exposing (main)
 
 {-| People (board L, People.dc.html): the sheet the Share button in the Chats app's bar opens. It says who is here now,
-makes an invite link to this project for a named person with a role and a lifetime, shows the link once with Copy, and
+makes an invite link to the project (named by `People.project`) for a named person with a role and a lifetime, shows the link once with Copy, and
 lists the links that still let people in, each revoked after it asks in its row. A factory widget: it uses only the
 public `People` and `Phone` modules and the rights in its app.json.
 -}
@@ -37,6 +37,7 @@ type Note
 
 type alias Model =
     { here : List People.Person
+    , project : String
     , invites : List People.Invited
     , reach : Phone.Reach
     , name : String
@@ -50,6 +51,7 @@ type alias Model =
 
 type Msg
     = GotHere (List People.Person)
+    | GotProject String
     | GotInvites (List People.Invited)
     | GotReach Phone.Reachable
     | Typed String
@@ -69,10 +71,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
+        { init = ( { here = [], project = "this project", invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.invites GotInvites, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.project GotProject, People.invites GotInvites, Phone.reach GotReach ]
         }
 
 
@@ -141,6 +143,9 @@ update msg model =
     case msg of
         GotHere people ->
             ( { model | here = people }, Cmd.none )
+
+        GotProject project ->
+            ( { model | project = project }, Cmd.none )
 
         GotInvites invites ->
             ( { model | invites = invites }, Cmd.none )
@@ -338,7 +343,7 @@ view model =
                 , detail =
                     (case invited.scope of
                         People.ThisProject ->
-                            "This project"
+                            model.project
 
                         People.ThisChat _ ->
                             "One chat"
@@ -398,7 +403,7 @@ view model =
                     "The link opens on this computer only: TeaIDE has no Tailscale address yet."
 
         form making =
-            Widget.section "Invite to this project"
+            Widget.section ("Invite to " ++ model.project)
                 ([ Widget.pair
                     (Widget.entryField { label = "Name", helper = "", onInput = Typed, onSubmit = Submitted })
                     (oneOf Widget.AsDropdown
@@ -430,9 +435,9 @@ view model =
                     { chooser = Widget.AsRadios
                     , label = "Where"
                     , before = []
-                    , picked = { label = "All of this project", onPick = Stays }
+                    , picked = { label = "All of " ++ model.project, onPick = Stays }
                     , after = [ Widget.Unavailable "This chat" ]
-                    , helper = "They see this project’s chats and files. Not your other projects. One chat alone comes later."
+                    , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. One chat alone comes later."
                     }
                  , Widget.helper gate
                  ]
@@ -460,7 +465,9 @@ view model =
                                         ++ made.name
                                         ++ " and can "
                                         ++ String.toLower (roleWords made.role)
-                                        ++ " in this project until "
+                                        ++ " in "
+                                        ++ model.project
+                                        ++ " until "
                                         ++ until made.expires
                                         ++ ". Send it only to "
                                         ++ made.name

@@ -394,11 +394,14 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices" ]))
          && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
+  | _ when source = "people.project" && Manifest.people bus.manifest = No_people ->
+      Some (`Assoc [ ("error", `String "no right to see the project: app.json grants no \"people\" in rights") ])
+  | _ when source = "people.project" -> Some (`Assoc [ ("project", `String (Filename.basename bus.host.project)) ])
   | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->

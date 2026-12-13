@@ -82,7 +82,7 @@ TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "", offset: String(-new Date().getTimezoneOffset()) },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });

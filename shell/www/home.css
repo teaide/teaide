@@ -22,7 +22,7 @@
   background: #161616;
   overflow: hidden;
 }
-:is(:root, body):has(.wb-home, .hs-offline, .ms-screen, .hs-phone-page, .hs-phone-screen) { background: #161616; }
+:is(:root, body):has(.wb-home, .hs-offline, .ms-screen, .hs-phone-page, .hs-phone-screen, .hs-guest-page) { background: #161616; }
 .wb-home > :not(x-layer) { color: #f4f4f4; font-family: "IBM Plex Sans", system-ui, sans-serif; -webkit-tap-highlight-color: transparent; }
 .wb-home x-start.hs { position: absolute; inset: 0; display: block; }
 .wb-home .hs-sr { position: absolute; inline-size: 1px; block-size: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
@@ -1131,6 +1131,26 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .hs-phone-screen { display: flex; flex-direction: column; gap: 16px; padding: calc(40px + env(safe-area-inset-top, 0px)) calc(24px + env(safe-area-inset-right, 0px)) calc(40px + env(safe-area-inset-bottom, 0px)) calc(24px + env(safe-area-inset-left, 0px)); }
 .hs-phone-screen h2 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 400; }
 .hs-phone-screen > p { margin: 0; color: #c6c6c6; font-size: 16px; line-height: 24px; }
+/* A guest's page (People.dc.html, board L: guest-name, guest-ended) */
+.hs-guest-page { position: fixed; inset: 0; box-sizing: border-box; display: grid; place-items: center; padding: 24px; overflow-y: auto; background: #161616; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; }
+.hs-guest-mark { position: absolute; inset-block-start: 16px; inset-inline-start: 24px; color: #c6c6c6; font-size: 14px; }
+.hs-guest-card { box-sizing: border-box; inline-size: min(480px, 100%); padding: 24px; background: #262626; border-radius: 18px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.hs-guest-card h2 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 400; overflow-wrap: anywhere; }
+.hs-guest-card p { margin: 0; }
+.hs-guest-card > p:not(.hs-helper) { font-size: 14px; line-height: 20px; }
+.hs-guest-card .hs-guest-label { margin-block-end: 4px; font-size: 12px; line-height: 16px; color: #c6c6c6; }
+.hs-guest-card .hs-guest-context { display: flex; align-items: flex-start; gap: 6px; margin-block-start: 4px; color: #be95ff; font-size: 12px; line-height: 16px; }
+.hs-guest-context .hs-glyph { flex: none; inline-size: 16px; block-size: 16px; }
+.hs-guest-context span { overflow-wrap: anywhere; }
+.hs-guest-card .hs-field-input[readonly]:focus { outline: 0; }
+@media (max-width: 767.98px) {
+  .hs-guest-page { place-items: start center; padding: calc(24px + env(safe-area-inset-top, 0px)) 20px calc(24px + env(safe-area-inset-bottom, 0px)); }
+  .hs-guest-mark { display: none; }
+  .hs-guest-card { padding: 20px; }
+}
+.hs-appbar-host { min-inline-size: 0; color: #c6c6c6; font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hs-appbar-lead:has(.hs-appbar-host) { min-inline-size: 0; }
+.ch-runs.ch-guest { font-size: 12px; line-height: 16px; }
 .hs-field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .hs-field-label { color: #c6c6c6; font-size: 12px; line-height: 16px; }
 .hs-field-input { box-sizing: border-box; inline-size: 100%; min-inline-size: 0; block-size: 40px; padding: 0 16px; border: 0; border-block-end: 1px solid #8d8d8d; border-radius: 0; background: #393939; color: #f4f4f4; font: 400 14px/20px "IBM Plex Sans", system-ui, sans-serif; color-scheme: dark; }
