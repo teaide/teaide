@@ -1976,10 +1976,10 @@ listen : (List Happened -> msg) -> Sub msg
 
 ### Brought
 
-Agents people bring into a room, as the person running the widget: `Brought.offers conversation` (the runtimes this device can bring and the room's rule), `Brought.rule conversation (Brought.BringOwn rules)` (the room's owner only), `Brought.bring conversation Brought.Codex terms`, `Brought.pause conversation agent Brought.Paused` and `Brought.remove conversation agent` as tasks; each one asks the person. A brought agent never gets more than the room's rules, the person's role and their terms allow. The room's events come through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
+Agents people bring into a room, as the person running the widget: `Brought.offers conversation` (the runtimes this device can bring and the room's rule), `Brought.rule conversation (Brought.BringOwn rules)` (the room's owner only), `Brought.bring conversation Brought.Codex terms`, `Brought.pause conversation agent Brought.Paused`, `Brought.remove conversation agent` and `Brought.answer conversation agent ask Brought.Yes` (what the person's own agent asks them, from `room.owner_asked`) as tasks; each one asks the person. A brought agent never gets more than the room's rules, the person's role and their terms allow. The room's events come through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
 
 ```elm
-module Brought exposing (Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, bring, offers, pause, remove, rule)
+module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, bring, offers, pause, remove, rule)
 
 {-| Who answers running code for a brought agent: the room's owner, the agent's owner, or nobody inside its lane.
 -}
@@ -2058,6 +2058,13 @@ type State
     = Working
     | Paused
 
+{-| Its owner's answer to what a brought agent asks: yes, no, or yes from now on.
+-}
+type Answer
+    = Yes
+    | No
+    | Always
+
 {-| Why a call did not happen.
 -}
 type Problem
@@ -2077,6 +2084,8 @@ bring : String -> Runtime -> Terms -> Task Problem ()
 pause : String -> String -> State -> Task Problem ()
 
 remove : String -> String -> Task Problem ()
+
+answer : String -> String -> Int -> Answer -> Task Problem ()
 ```
 
 ### Fetch

@@ -1,9 +1,10 @@
-module Brought exposing (Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, bring, offers, pause, remove, rule)
+module Brought exposing (Answer(..), Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, answer, bring, offers, pause, remove, rule)
 
 {-| Agents people bring into a room (board L), as the person running the widget, with that person's rights:
 `Brought.rule` sets whether people may bring their own agent and the rules for those agents (the room's owner only),
 `Brought.offers` tells the runtimes this device can bring and the room's rule, `Brought.bring` brings one on the
-person's own terms, and `Brought.pause` and `Brought.remove` pause, resume or take back an agent by its key. Every
+person's own terms, `Brought.pause` and `Brought.remove` pause, resume or take back an agent by its key, and
+`Brought.answer` answers what the person's own agent asks them (`room.owner_asked`), as their terminal could. Every
 one of them asks the person first. A brought agent's rights are the narrowest of the room's rules, the person's role
 and their terms. The room's events (`room.agents_set`, `room.agent_paused`, `room.agent_left`, `room.spent`) come
 through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
@@ -111,6 +112,14 @@ type alias Offered =
 type State
     = Working
     | Paused
+
+
+{-| Its owner's answer to what a brought agent asks: yes, no, or yes from now on.
+-}
+type Answer
+    = Yes
+    | No
+    | Always
 
 
 {-| Why a call did not happen.
@@ -383,3 +392,38 @@ problem said =
 
             else
                 Failed said
+
+
+answer : String -> String -> Int -> Answer -> Task Problem ()
+answer conversation agent ask given =
+    Elm.Kernel.Agent.call "brought.answer"
+        (Encode.object
+            [ ( "kind", Encode.string "room.owner_answer" )
+            , ( "payload"
+              , Encode.object
+                    [ ( "conversation", Encode.string conversation )
+                    , ( "agent", Encode.string agent )
+                    , ( "ask", Encode.int ask )
+                    , ( "answer"
+                      , Encode.object
+                            [ ( "tag"
+                              , Encode.string
+                                    (case given of
+                                        Yes ->
+                                            "yes"
+
+                                        No ->
+                                            "no"
+
+                                        Always ->
+                                            "always"
+                                    )
+                              )
+                            ]
+                      )
+                    ]
+              )
+            ]
+        )
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())

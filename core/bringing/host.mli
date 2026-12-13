@@ -29,3 +29,7 @@ val pause : t -> by:Protocol.steerer -> Protocol.conversation_id -> agent:string
 
 (** Its owner takes it back, or the room's owner removes it. *)
 val remove : t -> by:Protocol.steerer -> Protocol.conversation_id -> agent:string -> (unit, Protocol.problem) result Lwt.t
+
+(** Her answer, from her page, to what her own agent asks her; the first of her page and her terminal settles it. *)
+val answered :
+  t -> by:Protocol.steerer -> Protocol.conversation_id -> agent:string -> ask:int -> Protocol.owner_answer -> (unit, Protocol.problem) result

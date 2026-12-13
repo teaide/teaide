@@ -508,6 +508,7 @@ type Msg
     | AcceptLayer ProposalId
     | DeclineLayer ProposalId
     | AnswerAccess Protocol.AccessId Protocol.AccessAnswer
+    | AnswerOwed Board.Owed Protocol.OwnerAnswer
     | AcceptPull PullId
     | GithubTyped String
     | ConnectGithub
@@ -3446,6 +3447,9 @@ update msg model =
         AnswerAccess access answer ->
             ( model, send (AccessAnswer { access = access, answer = answer, note = "" }) )
 
+        AnswerOwed owed answer ->
+            ( model, send (RoomOwnerAnswer { conversation = owed.conversation, agent = owed.agent, ask = owed.ask, answer = answer }) )
+
         Resolve diff side ->
             ( model
             , send
@@ -6081,6 +6085,48 @@ packView model toasting =
                                                             _ ->
                                                                 Nothing
 
+                                                    owed =
+                                                        List.filterMap
+                                                            (\asked ->
+                                                                let
+                                                                    owedKey =
+                                                                        "owed:" ++ Protocol.conversationIdToString asked.conversation ++ "/" ++ asked.agent ++ "/" ++ String.fromInt asked.ask
+                                                                in
+                                                                if asked.owner.name == Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you) then
+                                                                    Ui.Os.notice
+                                                                        (case asked.about of
+                                                                            Protocol.AboutRunning running ->
+                                                                                { key = owedKey
+                                                                                , held = Ui.Os.Consent
+                                                                                , about = "Your " ++ asked.name
+                                                                                , text = "Your " ++ asked.name ++ " wants to run " ++ running.command ++ " in its lane"
+                                                                                , answers =
+                                                                                    [ { label = "Allow once", onPress = AnswerOwed asked Protocol.OwnerYes }
+                                                                                    , { label = "Always in its lane", onPress = AnswerOwed asked Protocol.OwnerAlways }
+                                                                                    , { label = "Deny", onPress = AnswerOwed asked Protocol.OwnerNo }
+                                                                                    ]
+                                                                                , aside = { label = "Not now", onPress = Hushed owedKey }
+                                                                                }
+
+                                                                            Protocol.AboutRequest request ->
+                                                                                { key = owedKey
+                                                                                , held = Ui.Os.Consent
+                                                                                , about = request.from ++ " asks your " ++ asked.name
+                                                                                , text = request.from ++ " asks your " ++ asked.name ++ ": " ++ request.text
+                                                                                , answers =
+                                                                                    [ { label = "Accept", onPress = AnswerOwed asked Protocol.OwnerYes }
+                                                                                    , { label = "Decline", onPress = AnswerOwed asked Protocol.OwnerNo }
+                                                                                    , { label = "Accept and always from " ++ request.from ++ " in this room", onPress = AnswerOwed asked Protocol.OwnerAlways }
+                                                                                    ]
+                                                                                , aside = { label = "Not now", onPress = Hushed owedKey }
+                                                                                }
+                                                                        )
+
+                                                                else
+                                                                    Nothing
+                                                            )
+                                                            (Dict.values model.board.owed)
+
                                                     told =
                                                         List.filterMap
                                                             (\toast ->
@@ -6126,6 +6172,7 @@ packView model toasting =
                                                         Lapsed _ ->
                                                             []
                                                      )
+                                                        ++ owed
                                                         ++ told
                                                         ++ setAside
                                                     )

@@ -194,6 +194,7 @@ let hosted =
             ("brought.bring", Value.Irreversible { question = "bring your own agent into this chat, on your terms"; declined = Value.V_string "declined" });
             ("brought.pause", Value.Irreversible { question = "pause or resume an agent in this chat"; declined = Value.V_string "declined" });
             ("brought.remove", Value.Irreversible { question = "take an agent out of this chat"; declined = Value.V_string "declined" });
+            ("brought.answer", Value.Irreversible { question = "answer what your own agent asks you"; declined = Value.V_string "declined" });
           ];
       Device.hosted ~name:"Phone" ~source:Library.phone
         ~calls:
@@ -674,9 +675,10 @@ let ran bus program task =
     | "brought.offers", Ok (Room_offers _ as command)
     | "brought.bring", Ok (Room_bring _ as command)
     | "brought.pause", Ok (Room_agent_pause _ as command)
-    | "brought.remove", Ok (Room_agent_remove _ as command) ->
+    | "brought.remove", Ok (Room_agent_remove _ as command)
+    | "brought.answer", Ok (Room_owner_answer _ as command) ->
         `Command command
-    | ("brought.rule" | "brought.offers" | "brought.bring" | "brought.pause" | "brought.remove" | "people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
+    | ("brought.rule" | "brought.offers" | "brought.bring" | "brought.pause" | "brought.remove" | "brought.answer" | "people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
     | _ -> `Other
   in
   let asking : Consent.widget =

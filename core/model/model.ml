@@ -32,7 +32,8 @@ type critiqued = { subject : string; answers : turn list }
 type provider =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Claude of Claude.t  (** [claude -p], apart from the person's own Claude Code. *)
-  | Codex of { model : string; effort : string }  (** Codex's app server, on the person's own Codex login. *)
+  | Codex of { model : string; effort : string; off : string list }
+      (** Codex's app server, on the person's own Codex login; [off] names the skills it starts with disabled. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Openai of { base_url : string; model : string; key : string option }
@@ -95,7 +96,7 @@ let chosen_model ~project chosen =
       | Some "codex", Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
           let effort = Option.value ~default:"xhigh" (text "effort") in
-          Ok (Codex { model; effort })
+          Ok (Codex { model; effort; off = [] })
       | Some "claude", Trusted ->
           let model = Option.value ~default:"claude-opus-5-5" (text "model") in
           Ok (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ]))
@@ -279,7 +280,7 @@ let name t =
   match t.provider with
   | Command { command; args; _ } -> Trust.shown (command :: args)
   | Claude claude -> Trust.shown (Claude.shown claude)
-  | Codex { model; effort } -> Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; effort ]
+  | Codex { model; effort; off = _ } -> Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; effort ]
   | Anthropic { model; _ } -> model
   | Openai { base_url; model; _ } -> model ^ " at " ^ base_url
   | Replay { script; _ } -> "replay " ^ Filename.basename script
@@ -296,6 +297,7 @@ let chosen t =
 
 let absent = { provider = Absent; tape = None; cwd = None }
 let working_in t ~folder = { t with cwd = Some folder }
+let without_skills t names = match t.provider with Codex codex -> { t with provider = Codex { codex with off = names } } | Command _ | Claude _ | Anthropic _ | Openai _ | Replay _ | Absent -> t
 
 type chat_transport = Native | Hosted
 
@@ -772,7 +774,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                   Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
           | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
-  | Codex { model; effort } -> (
+  | Codex { model; effort; off } -> (
       let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
           let next = Option.fold ~none:Native_session.Opening ~some:(fun (chat : chat) -> Native_session.towards Codex chat.next) chat in
           let images =
@@ -810,7 +812,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
             | Branching place, _ -> Forked { parent = Native_session.Id.to_string place.session; through = place.mark }
           in
           let settings relay = { Runtimes.Codex_server.cwd; model; effort; tools = Option.map (fun { command; args } -> (command, args)) relay } in
-          let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" [ "app-server" ]) in
+          let disabled =
+            match off with
+            | [] -> []
+            | names ->
+                let quoted name = String.concat "" (List.map (function '"' -> "\\\"" | '\\' -> "\\\\" | c -> String.make 1 c) (List.of_seq (String.to_seq name))) in
+                [ "-c"; "skills.config=[" ^ String.concat "," (List.map (fun name -> "{name=\"" ^ quoted name ^ "\",enabled=false}") names) ^ "]" ]
+          in
+          let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" ("app-server" :: disabled)) in
           let ran =
             match chat with
             | None ->
@@ -828,7 +837,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~
                 Runtimes.Live.using chat.live ~chat:chat.conversation
                   {
                     runtime = Codex;
-                    started_with = String.concat " " [ "codex"; model; effort; cwd ];
+                    started_with = String.concat " " ([ "codex"; model; effort; cwd ] @ off);
                     session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
                   }
                   ~start:(fun () ->

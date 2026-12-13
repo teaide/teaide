@@ -74,6 +74,15 @@ type elsewhere = {
     Protocol.brought_terms ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
+  room_owner_answer :
+    by:Protocol.steerer ->
+    conversation:Protocol.conversation_id ->
+    agent:string ->
+    ask:int ->
+    Protocol.owner_answer ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+      (** A brought agent's owner answers what it asks her from her page, as her terminal could. *)
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -170,6 +179,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Room_agent_pause { conversation; agent; state } -> elsewhere.room_pause ~by ~conversation ~agent state ~reply
   | Room_agent_remove { conversation; agent } -> elsewhere.room_remove ~by ~conversation ~agent ~reply
   | Room_bring { conversation; runtime; terms } -> elsewhere.room_bring ~by ~conversation runtime terms ~reply
+  | Room_owner_answer { conversation; agent; ask; answer } -> elsewhere.room_owner_answer ~by ~conversation ~agent ~ask answer ~reply
   | Room_offers { conversation } -> elsewhere.room_offers ~by ~conversation ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply

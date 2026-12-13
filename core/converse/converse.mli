@@ -49,6 +49,9 @@ val said : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (u
 type room_place = { checkout : string; title : string }
 
 val room_place : t -> Protocol.conversation_id -> (room_place, Protocol.problem) result Lwt.t
+
+(** What people said in the chat, and what its own agent answered before it was a room, in order. *)
+val spoken : t -> Protocol.conversation_id -> Lanes.Catchup.message list
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
 val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
 val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t

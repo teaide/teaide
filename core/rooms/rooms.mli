@@ -7,7 +7,16 @@
 
 type t
 
-val create : Log.t -> session:Protocol.session_id -> agents:Agents.t -> project:string -> t
+(** [words] gives what people and a chat's own agent said in it; [sight] the chats a person may read, which bounds
+    what that person's agents read of the room ([Lanes.Catchup]). *)
+val create :
+  Log.t ->
+  session:Protocol.session_id ->
+  agents:Agents.t ->
+  project:string ->
+  words:(Protocol.conversation_id -> Lanes.Catchup.message list) ->
+  sight:(Protocol.steerer -> Lanes.Catchup.sight) ->
+  t
 
 (** The chat's room, when it is one. *)
 val found : t -> Protocol.conversation_id -> Lanes.Room.t option

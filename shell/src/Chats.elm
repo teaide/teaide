@@ -164,7 +164,7 @@ type AddressAct
 -}
 type alias Roster msg =
     { project : String
-    , here : List { face : Ui.Os.Face, name : String, lane : Maybe String, brought : Maybe { device : String, state : Protocol.BroughtState, onPause : msg, onResume : msg, onRemove : msg } }
+    , here : List { face : Ui.Os.Face, name : String, lane : Maybe String, brought : Maybe { device : String, skills : List String, state : Protocol.BroughtState, onPause : msg, onResume : msg, onRemove : msg } }
     , callable : List { face : Ui.Os.Face, name : String, onAdd : msg }
     , bringing : Maybe { device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents, terms : Protocol.BroughtTerms, runtime : Maybe Protocol.BroughtRuntime }
     , onBring : BringAct -> msg
@@ -252,7 +252,7 @@ type Event
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000 }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000, joining = Just Protocol.JoiningSummary }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -1249,6 +1249,7 @@ roster event chosen model =
                                             Maybe.map
                                                 (\host ->
                                                     { device = host.device
+                                                    , skills = host.skills
                                                     , state = host.state
                                                     , onPause = event (Bringing (PausedBrought found.key Protocol.BroughtPaused))
                                                     , onResume = event (Bringing (PausedBrought found.key Protocol.BroughtWorking))

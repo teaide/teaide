@@ -305,7 +305,24 @@ let () =
                 exit 1
           in
 
-          let rooms = Rooms.create log ~session ~agents ~project:root_dir in
+          let rooms =
+            Rooms.create log ~session ~agents ~project:root_dir ~words:(Converse.spoken converse) ~sight:(fun (by : Protocol.steerer) ->
+                match by.person = Team.Handle.to_string (Team.Door.owner door).profile.handle with
+                | true -> Lanes.Catchup.Every_chat
+                | false -> (
+                    let theirs = List.filter (fun (invite : Team.Invite.t) -> Team.Handle.to_string invite.handle = by.person) (Team.Door.invites door) in
+                    let live = List.filter_map (fun (invite : Team.Invite.t) -> match invite.state with Live -> Some invite.scope | Revoked _ -> None) theirs in
+                    match (theirs, List.exists (function Team.Invite.Scope.Project -> true | Chat _ -> false) live) with
+                    | [], _ | _ :: _, true -> Every_chat
+                    | _ :: _, false ->
+                        Held_to
+                          (List.filter_map
+                             (function
+                               | Team.Invite.Scope.Project -> None
+                               | Chat room -> (
+                                   match Team.Room.session room with Thread_session { conversation = Conversation_id key } -> Some key | Goal_session _ -> None))
+                             live)))
+          in
           let room_chat conversation () =
             Lwt_result.map
               (fun (place : Converse.room_place) ->
@@ -778,6 +795,9 @@ let () =
                   Lwt.bind (Bringing.Host.bring bringing ~by conversation runtime terms)
                     (Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem }))));
               room_offers = (fun ~by ~conversation ~reply -> reply (Bringing.Host.offers bringing ~by conversation));
+              room_owner_answer =
+                (fun ~by ~conversation ~agent ~ask answer ~reply ->
+                  Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem })) (Bringing.Host.answered bringing ~by conversation ~agent ~ask answer));
             }
           in
           let team =

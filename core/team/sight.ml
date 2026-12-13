@@ -172,6 +172,8 @@ let step held (body : Protocol.body) =
   | Room_agents_set { conversation; _ }
   | Room_agent_paused { conversation; _ }
   | Room_agent_left { conversation; _ }
+  | Room_owner_asked { conversation; _ }
+  | Room_owner_answered { conversation; _ }
   | Room_spent { conversation; _ } ->
       ours (Protocol.Thread_session { conversation }) held
   | Widget_installed { widget; _ }

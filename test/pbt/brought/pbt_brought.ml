@@ -24,7 +24,7 @@ let guest =
 
 let terms =
   Gen.map4
-    (fun sight requests skills spend -> { Brought.Terms.sight; requests; skills; spend })
+    (fun sight requests skills spend -> { Brought.Terms.sight; requests; skills; spend; joining = Summary })
     (Gen.oneof_list [ Brought.Terms.This_chat; Every_chat_you_see ])
     (Gen.oneof_list [ Brought.Terms.Ask_me; Requests_allowed; Not_taken ])
     (Gen.oneof_list [ Brought.Terms.Used_not_shown; Shared_in_room; Skills_off ])
@@ -69,11 +69,11 @@ let up secrets =
   Gen.(
     oneof
       [
-        map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; login = Some author; skills = [ email ] } ] }) text text text;
+        map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; login = Some author; skills = [ email ]; instructions = Some [ "AGENTS.md" ] } ] }) text text text;
         map2 (fun tool arguments -> Brought.Wire.Mcp { call = 1; message = `Assoc [ ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String tool); ("arguments", arguments) ]) ] }) text json;
         map (fun text -> Brought.Wire.Replied { turn = 1; text }) text;
         map (fun why -> Brought.Wire.Turn_failed { turn = 2; why }) text;
-        map (fun model -> Brought.Wire.Brought { runtime = Runtime_codex; model; terms = { sight = Sight_this_chat; requests = Requests_ask_me; skills = Skills_off; spend = 5 } }) text;
+        map (fun model -> Brought.Wire.Brought { runtime = Runtime_codex; model; terms = { sight = Sight_this_chat; requests = Requests_ask_me; skills = Skills_off; spend = 5; joining = Some Joining_from_now }; shared = [ model ] }) text;
         pure (Brought.Wire.Spent { tokens = 10; cost = None });
         pure Brought.Wire.Taken_back;
       ])

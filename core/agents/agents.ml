@@ -3816,7 +3816,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
     model
 
 type thinker = Here of Model.t | Afar of afar
-and afar = { think : string -> (string, string) result Lwt.t; runs : string -> Device.consent Lwt.t }
+and afar = { think : briefing:string -> string -> (string, string) result Lwt.t; runs : string -> Device.consent Lwt.t }
 
 type lane = {
   folder : string;
@@ -3988,7 +3988,7 @@ let lane t (lane : lane) =
     let overlay, current, refusing = attached () in
     Lwt.finalize
       (fun () ->
-        let* thought = afar.think (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
+        let* thought = afar.think ~briefing:lane.briefing lane.text in
         match thought with Error why -> Lwt.return_error why | Ok text -> committed !overlay text)
       (fun () ->
         current := refusing;

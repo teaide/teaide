@@ -186,7 +186,13 @@ let protocol =
         {
           name = "brought_terms";
           fields =
-            [ field "sight" (Variant "brought_sight"); field "requests" (Variant "brought_requests"); field "skills" (Variant "brought_skills"); field "spend" Int ];
+            [
+              field "sight" (Variant "brought_sight");
+              field "requests" (Variant "brought_requests");
+              field "skills" (Variant "brought_skills");
+              field "spend" Int;
+              field "joining" (Option (Variant "brought_joining"));
+            ];
         };
         {
           name = "brought_host";
@@ -200,7 +206,10 @@ let protocol =
               field "state" (Variant "brought_state");
             ];
         };
-        { name = "agent_offer"; fields = [ field "runtime" (Variant "brought_runtime"); field "login" (Option String); field "skills" (List String) ] };
+        {
+          name = "agent_offer";
+          fields = [ field "runtime" (Variant "brought_runtime"); field "login" (Option String); field "skills" (List String); field "instructions" (Option (List String)) ];
+        };
         { name = "room_task"; fields = [ field "number" Int; field "title" String; field "claim" (Variant "room_claim") ] };
         { name = "room_definition"; fields = [ field "name" String; field "agent" String ] };
         { name = "room_work"; fields = [ field "agent" String; field "step" String; field "answering" (Variant "room_party") ] };
@@ -839,6 +848,12 @@ let protocol =
           name = "brought_skills";
           cases = [ named "used_not_shown" "skills_used_not_shown" []; named "shared" "skills_shared" []; named "off" "skills_off" [] ];
         };
+        {
+          name = "brought_joining";
+          cases = [ named "summary" "joining_summary" []; named "whole_chat" "joining_whole_chat" []; named "from_now" "joining_from_now" [] ];
+        };
+        { name = "owner_about"; cases = [ named "running" "about_running" [ field "command" String ]; named "request" "about_request" [ field "from" String; field "text" String ] ] };
+        { name = "owner_answer"; cases = [ named "yes" "owner_yes" []; named "no" "owner_no" []; named "always" "owner_always" [] ] };
         { name = "brought_runtime"; cases = [ named "codex" "runtime_codex" []; named "claude_code" "runtime_claude_code" [] ] };
         { name = "brought_state"; cases = [ named "working" "brought_working" []; named "paused" "brought_paused" [] ] };
         {
@@ -1862,6 +1877,22 @@ let protocol =
         { kind = "room.roles"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "roles" (List (Variant "room_role")) ] };
         { kind = "room.agents_set"; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents"); field "by" (Record "steerer") ] };
         { kind = "room.agent_paused"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "state" (Variant "brought_state"); field "by" (Record "steerer") ] };
+        {
+          kind = "room.owner_asked";
+          fields =
+            [
+              field "conversation" (Id "conversation");
+              field "agent" String;
+              field "name" String;
+              field "ask" Int;
+              field "owner" (Record "steerer");
+              field "about" (Variant "owner_about");
+            ];
+        };
+        {
+          kind = "room.owner_answered";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "ask" Int; field "answer" (Variant "owner_answer"); field "by" (Record "steerer") ];
+        };
         { kind = "room.agent_left"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "by" (Record "steerer") ] };
         {
           kind = "room.spent";
@@ -1989,6 +2020,10 @@ let protocol =
         { kind = "room.agent_remove"; fields = [ field "conversation" (Id "conversation"); field "agent" String ] };
         { kind = "room.bring"; fields = [ field "conversation" (Id "conversation"); field "runtime" (Variant "brought_runtime"); field "terms" (Record "brought_terms") ] };
         { kind = "room.offers"; fields = [ field "conversation" (Id "conversation") ] };
+        {
+          kind = "room.owner_answer";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "ask" Int; field "answer" (Variant "owner_answer") ];
+        };
         { kind = "github.connect"; fields = [ field "token" String ] };
         { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
         { kind = "integration.use"; fields = [ field "integration" String; field "use" (Variant "integration_side") ] };

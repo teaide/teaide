@@ -3,7 +3,7 @@ type answer = Yes | No | Always
 
 type up =
   | Offer of { device : string; author : string; email : string; offers : Protocol.agent_offer list }
-  | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms }
+  | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms; shared : string list  (** Her skills named in the room, when her terms share them. *) }
   | Not_brought of { why : string }
   | Mcp of { call : int; message : Yojson.Safe.t }
   | Replied of { turn : int; text : string }
@@ -30,8 +30,14 @@ let up_to_json = function
   | Offer { device; author; email; offers } ->
       tagged "offer"
         [ ("device", `String device); ("author", `String author); ("email", `String email); ("offers", `List (List.map Protocol.agent_offer_to_json offers)) ]
-  | Brought { runtime; model; terms } ->
-      tagged "brought" [ ("runtime", Protocol.brought_runtime_to_json runtime); ("model", `String model); ("terms", Protocol.brought_terms_to_json terms) ]
+  | Brought { runtime; model; terms; shared } ->
+      tagged "brought"
+        [
+          ("runtime", Protocol.brought_runtime_to_json runtime);
+          ("model", `String model);
+          ("terms", Protocol.brought_terms_to_json terms);
+          ("shared", `List (List.map (fun name -> `String name) shared));
+        ]
   | Not_brought { why } -> tagged "not_brought" [ ("why", `String why) ]
   | Mcp { call; message } -> tagged "mcp" [ ("call", `Int call); ("message", message) ]
   | Replied { turn; text } -> tagged "replied" [ ("turn", `Int turn); ("text", `String text) ]
@@ -74,7 +80,7 @@ let up_of_json json =
       let* runtime = parsed Protocol.brought_runtime_of_json json "runtime" in
       let* model = text json "model" in
       let* terms = parsed Protocol.brought_terms_of_json json "terms" in
-      Some (Brought { runtime; model; terms })
+      Some (Brought { runtime; model; terms; shared = (match member json "shared" with `List names -> List.filter_map (function `String name -> Some name | _ -> None) names | _ -> []) })
   | "not_brought" -> Option.map (fun why -> Not_brought { why }) (text json "why")
   | "mcp" -> Option.map (fun call -> Mcp { call; message = member json "message" }) (number json "call")
   | "replied" ->

@@ -485,6 +485,13 @@ view config drawn =
                                 ++ " · "
                                 ++ owner
                                 ++ "’s lane"
+                                ++ (case brought.skills of
+                                        [] ->
+                                            ""
+
+                                        names ->
+                                            " · skills: " ++ String.join ", " names
+                                   )
                                 ++ (case brought.state of
                                         Protocol.BroughtWorking ->
                                             ""
@@ -695,13 +702,27 @@ view config drawn =
                             Ui.Os.section "Your rules for your agent"
                                 [ Ui.Os.listing
                                     [ switch "What it sees" "Never more than you can see" "What it sees" [ ( Protocol.SightThisChat, "This chat" ), ( Protocol.SightEveryChat, "Every chat you see" ) ] now.sight (\sight -> termed { now | sight = sight })
+                                    , switch "When it joins"
+                                        "A summary costs least; it reads any message it needs"
+                                        "When it joins"
+                                        [ ( Protocol.JoiningSummary, "A summary" ), ( Protocol.JoiningWholeChat, "The whole chat" ), ( Protocol.JoiningFromNow, "From now on" ) ]
+                                        (Maybe.withDefault Protocol.JoiningSummary now.joining)
+                                        (\joining -> termed { now | joining = Just joining })
                                     , switch "Requests from others"
                                         (guest.host ++ " or another agent asking yours for work")
                                         "Requests"
                                         [ ( Protocol.RequestsAskMe, "Ask me" ), ( Protocol.RequestsAllowed, "Allowed" ), ( Protocol.RequestsNotTaken, "Not taken" ) ]
                                         now.requests
                                         (\requests -> termed { now | requests = requests })
-                                    , switch "Your skills" "They stay on this device" "Skills" [ ( Protocol.SkillsUsedNotShown, "Used, not shown" ), ( Protocol.SkillsShared, "Shared in the room" ), ( Protocol.SkillsOff, "Off" ) ] now.skills (\skills -> termed { now | skills = skills })
+                                    , switch "Your skills"
+                                        (case List.concatMap .skills (List.filter (\offer -> Just offer.runtime == Maybe.withDefault (Maybe.map .runtime (List.head bringing.offers)) (Maybe.map Just bringing.runtime)) bringing.offers) of
+                                            [] ->
+                                                "They stay on this device"
+
+                                            names ->
+                                                String.join ", " names
+                                        )
+                                        "Skills" [ ( Protocol.SkillsUsedNotShown, "Used, not shown" ), ( Protocol.SkillsShared, "Shared in the room" ), ( Protocol.SkillsOff, "Off" ) ] now.skills (\skills -> termed { now | skills = skills })
                                     , Ui.Os.Entered
                                         { title = "Spend on your account"
                                         , detail = "Tokens a day; it stops after the current call"
@@ -746,14 +767,16 @@ view config drawn =
                                                                 )
                                                         , title = runtimeName offer.runtime ++ Maybe.withDefault "" (Maybe.map (\login -> " · " ++ login) offer.login)
                                                         , detail =
-                                                            "On "
-                                                                ++ device
-                                                                ++ (if List.isEmpty offer.skills then
-                                                                        " · memory stays here"
+                                                            String.join " · "
+                                                                ((if List.isEmpty offer.skills then
+                                                                    []
 
-                                                                    else
-                                                                        " · skills: " ++ String.join ", " offer.skills
-                                                                   )
+                                                                  else
+                                                                    [ "Skills: " ++ String.join ", " offer.skills ]
+                                                                 )
+                                                                    ++ Maybe.withDefault [] offer.instructions
+                                                                    ++ [ "memory stays here" ]
+                                                                )
                                                                 ++ (if Just offer.runtime == chosen then
                                                                         " · chosen"
 

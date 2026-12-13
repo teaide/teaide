@@ -253,6 +253,7 @@ let () =
           room_pause = (fun ~by:_ ~conversation:_ ~agent:_ _ ~reply:_ -> Lwt.return_unit);
           room_remove = (fun ~by:_ ~conversation:_ ~agent:_ ~reply:_ -> Lwt.return_unit);
           room_bring = (fun ~by:_ ~conversation:_ _ _ ~reply:_ -> Lwt.return_unit);
+          room_owner_answer = (fun ~by:_ ~conversation:_ ~agent:_ ~ask:_ _ ~reply:_ -> Lwt.return_unit);
           room_offers = (fun ~by:_ ~conversation:_ ~reply:_ -> Lwt.return_unit);
         }
       in

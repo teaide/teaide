@@ -1,0 +1,3 @@
+(test
+ (name pbt_catchup)
+ (libraries pbt lanes qcheck-core))

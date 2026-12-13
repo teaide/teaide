@@ -3,7 +3,7 @@ module Room exposing (Happened, listen)
 {-| The rooms of the person's chats, for a widget they let in with `"reads": "words"` in app.json's `chat` section
 (board L). A room is a chat where several agents work at once, each in its own lane: `Room.listen` gives every event
 of its thread as the core logged it, one kind at a time (`room.opened`, `room.claimed`, `room.said`,
-`room.checkpoint`, and for brought agents `room.agents_set`, `room.agent_paused`, `room.agent_left` and `room.spent`), the same events the built-in chat folds into its lanes, plan and checkpoints.
+`room.checkpoint`, and for brought agents `room.agents_set`, `room.agent_paused`, `room.agent_left`, `room.spent`, and what a brought agent asks its owner, `room.owner_asked` and `room.owner_answered`), the same events the built-in chat folds into its lanes, plan and checkpoints.
 
     subscriptions _ =
         Room.listen GotRoom
@@ -53,4 +53,6 @@ listen toMsg =
         , Live.listen "room.agent_paused" heard
         , Live.listen "room.agent_left" heard
         , Live.listen "room.spent" heard
+        , Live.listen "room.owner_asked" heard
+        , Live.listen "room.owner_answered" heard
         ]

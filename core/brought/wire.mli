@@ -13,7 +13,7 @@ type answer = Yes | No | Always
 type up =
   | Offer of { device : string; author : string; email : string; offers : Protocol.agent_offer list }
       (** The runtimes on her device, signed in or not, the names of her skills, and whom her commits are by. *)
-  | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms }
+  | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms; shared : string list  (** Her skills named in the room, when her terms share them. *) }
   | Not_brought of { why : string }
   | Mcp of { call : int; message : Yojson.Safe.t }  (** One JSON-RPC message of her runtime to TeaIDE's MCP server, unread. *)
   | Replied of { turn : int; text : string }

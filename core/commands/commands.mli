@@ -85,6 +85,15 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** A guest brings her own agent on her terms; her device's core starts it. *)
+  room_owner_answer :
+    by:Protocol.steerer ->
+    conversation:Protocol.conversation_id ->
+    agent:string ->
+    ask:int ->
+    Protocol.owner_answer ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
+      (** A brought agent's owner answers what it asks her from her page, as her terminal could. *)
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t

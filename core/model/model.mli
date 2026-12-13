@@ -41,6 +41,10 @@ val chosen : t -> string
 val absent : t
 val working_in : t -> folder:string -> t
 
+(** The same provider with these skills of the person's disabled: Codex's app server starts with [skills.config] naming
+    each off (verified on codex-cli 0.177); other providers are left as they are. *)
+val without_skills : t -> string list -> t
+
 (** TeaIDE's tools for a native turn: an MCP server the agent starts over stdio, a program and its arguments. *)
 type tools = { command : string; args : string list }
 

@@ -1,5 +1,6 @@
 module Board exposing
     ( Access
+    , Owed
     , Agent
     , Board
     , Conflict
@@ -236,6 +237,12 @@ type alias Access =
     { id : AccessId, person : String, name : String, capability : String, reason : String, resolution : Resolution }
 
 
+{-| What a brought agent asks its owner, open until she answers on her page or her terminal (board L).
+-}
+type alias Owed =
+    { conversation : Protocol.ConversationId, agent : String, name : String, ask : Int, owner : Protocol.Steerer, about : Protocol.OwnerAbout }
+
+
 {-| The person's ruling on one revision of a pull request, as GitHub took it.
 -}
 type alias Ruled =
@@ -343,6 +350,7 @@ type alias Board =
     , conflicts : Dict String Conflict
     , proposals : Dict String Proposal
     , accesses : Dict String Access
+    , owed : Dict String Owed
     , pulls : Dict String Pull
     , reviews : Dict String Reviewed
     , order : List Pending
@@ -373,7 +381,7 @@ type alias InChats =
 
 empty : Board
 empty =
-    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty, appearing = Dict.empty, inChats = Dict.empty, openers = [] }
+    { last = 0, goals = [], agents = Dict.empty, tokens = 0, diffs = Dict.empty, decisions = Dict.empty, consents = Dict.empty, conflicts = Dict.empty, proposals = Dict.empty, pulls = Dict.empty, reviews = Dict.empty, accesses = Dict.empty, owed = Dict.empty, order = [], hosted = Dict.empty, hostedOrder = [], packs = Dict.empty, shots = [], pins = [], wheels = Dict.empty, made = Dict.empty, appearing = Dict.empty, inChats = Dict.empty, openers = [] }
 
 
 {-| A file a diff carries without its bytes, said in words: what it is, its size and digest.
@@ -965,6 +973,12 @@ settle ts body board =
 
         RoomAgentPaused _ ->
             board
+
+        RoomOwnerAsked asked ->
+            { board | owed = Dict.insert (Protocol.conversationIdToString asked.conversation ++ "/" ++ asked.agent ++ "/" ++ String.fromInt asked.ask) asked board.owed }
+
+        RoomOwnerAnswered answered ->
+            { board | owed = Dict.remove (Protocol.conversationIdToString answered.conversation ++ "/" ++ answered.agent ++ "/" ++ String.fromInt answered.ask) board.owed }
 
         RoomAgentLeft _ ->
             board

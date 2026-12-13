@@ -121,7 +121,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
     case "thread/start":
       config = params.config ?? {};
       policy = params.approvalPolicy ?? policy;
-      record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config, offered: offered() } });
+      record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config, offered: offered(), args: process.argv.slice(2) } });
       reply({ thread: { id: threadId } });
       break;
     case "thread/resume":
@@ -157,7 +157,7 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       const { names, results } = refusal
         ? { names: [], results: entry.calls.map(() => ({ content: [{ type: "text", text: refusal }], isError: true })) }
         : await mcpCall(server, entry.calls.map((call) => call.mcp));
-      record({ ask: entry.words, names, results, offered: offered() });
+      record({ ask: entry.words, prompt, names, results, offered: offered() });
       answer(entry.say);
       break;
     }

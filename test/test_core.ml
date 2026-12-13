@@ -207,6 +207,7 @@ let () =
           room_remove = (fun ~by:_ ~conversation:_ ~agent:_ -> unrouted);
           room_bring = (fun ~by:_ ~conversation:_ _ _ -> unrouted);
           room_offers = (fun ~by:_ ~conversation:_ -> unrouted);
+          room_owner_answer = (fun ~by:_ ~conversation:_ ~agent:_ ~ask:_ _ -> unrouted);
         }
       in
       let answered command =

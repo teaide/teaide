@@ -259,6 +259,19 @@ let room_place t conversation =
       let _, _, (checkout : Projects.Checkout.t) = place (Thread_session { conversation }) in
       Ok { checkout = checkout.path; title = found.title }
 
+let spoken t (Protocol.Conversation_id key as conversation) =
+  Result.fold ~error:(fun _ -> [])
+    ~ok:(fun (found : Chat.Conversation.t) ->
+      List.filter_map
+        (fun (turn : Chat.Conversation.turn) ->
+          let at = float_of_int turn.stamp.time /. 1000. in
+          match (turn.turn, turn.author) with
+          | Said { text; _ }, Person { name; _ } -> Some { Lanes.Catchup.at; chat = key; speaker = Person name; words = text }
+          | Answered { text; _ }, _ -> Some { Lanes.Catchup.at; chat = key; speaker = Chat_agent; words = text }
+          | Said _, Assistant _ | (Unanswered _ | Moved _ | Acted _), _ -> None)
+        found.turns)
+    (found t conversation)
+
 let fork t ~author conversation ~turn =
   Result.bind (found t conversation) (fun source ->
       match Chat.Ulid.of_string turn with

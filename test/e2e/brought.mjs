@@ -3,8 +3,10 @@
 // `teaide bring LINK` with her own TeaIDE project and CODEX_HOME (a fake Codex app server, fake-models.mjs); in Gleb's
 // room her "Your agent" sheet lists it and she brings it on her terms. Her Codex thinks on her device; its only tool
 // is TeaIDE's MCP server, relayed over the sealed room link to Gleb's core, which performs each call in her lane: a
-// write lands in her lane, running the tests asks Gleb, the checkpoint's author is Asya with TeaIDE's trailers, and
-// her login's token appears nowhere on Gleb's side. Pause stops her agent's turns. Replay and fakes only.
+// write lands in her lane, the checkpoint's author is Asya with TeaIDE's trailers, and her login's token appears
+// nowhere on Gleb's side. Her offer names her login's kind and her skills; her first turn reads a summary of the
+// chat, a later one what was said since. Gleb's request to her Codex and its wish to run the tests ("Asks its owner")
+// come to her page as cards she answers there. Pause stops her agent's turns. Replay and fakes only.
 // Usage: node brought.mjs [build dir] [screenshots dir].
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -56,7 +58,10 @@ const codexHome = join(scratch, "asya", "codex-home");
 const bin = join(scratch, "asya", "bin");
 for (const folder of [join(asyaHome, ".teaide"), codexHome, bin]) mkdirSync(folder, { recursive: true });
 const credential = "sk-asya-fake-login-7f3c9a1e5b2d";
-writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ OPENAI_API_KEY: null, tokens: { access_token: credential, account_id: "asya-account" } }));
+writeFileSync(join(codexHome, "auth.json"), JSON.stringify({ auth_mode: "chatgpt", OPENAI_API_KEY: null, tokens: { access_token: credential, account_id: "asya-account" } }));
+mkdirSync(join(codexHome, "skills", "sql-review"), { recursive: true });
+writeFileSync(join(codexHome, "skills", "sql-review", "SKILL.md"), "---\nname: sql-review\ndescription: Review SQL.\n---\nRead every query twice.\n");
+writeFileSync(join(asyaHome, "AGENTS.md"), "Keep tests small.\n");
 writeFileSync(join(asyaHome, ".teaide", "model.json"), JSON.stringify({ provider: "codex", model: "gpt-6-luna", effort: "medium" }));
 const testsWords = "add the union test";
 const added = "Added the UNION test in my lane.";
@@ -142,10 +147,13 @@ try {
   await owner.locator('[role=radio][data-pick="People may bring their own"]').click();
   check("Gleb lets people bring their own; the rules for brought agents show", await settled(owner, () => (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("Rules for brought agents")));
   check("running code asks Gleb by default", await settled(owner, () => [...document.querySelectorAll('[aria-label="Who answers"] [role=radio]')].some((option) => option.textContent === "Asks me" && option.getAttribute("aria-checked") === "true")));
+  await owner.locator('[aria-label="Who answers"] [role=radio]', { hasText: "Asks its owner" }).click();
+  check("Gleb lets running code ask its owner", await settled(owner, () => [...document.querySelectorAll('[aria-label="Who answers"] [role=radio]')].some((option) => option.textContent === "Asks its owner" && option.getAttribute("aria-checked") === "true")));
   await shoot(owner, "e2e-brought-agents-1440");
   await narrow(owner, "e2e-brought-agents");
   await owner.locator(".hs-tabs [role=tab]", { hasText: "People" }).click();
   await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
+  await sheet(owner).locator('[role=radio]', { hasText: "Run and approve" }).click();
   await sheet(owner).locator('[data-press="Create link"]').click();
   check("Gleb invites Asya to this chat", await allowIfAsked(async () => (await owner.locator(".hs-link-text").count()) > 0));
   const link = await owner.locator(".hs-link-text").inputValue();
@@ -176,6 +184,14 @@ try {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
     return text.includes("Your agent") && text.includes("On this device") && text.includes("Codex") && text.includes("chosen");
   }), await sheet(asya).innerText().catch(() => ""));
+  check("her offer names her login's kind, never the token, and her skills", await settled(asya, () => {
+    const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
+    return text.includes("Codex · your ChatGPT login") && text.includes("Skills: sql-review · AGENTS.md · memory stays here");
+  }), await sheet(asya).innerText().catch(() => ""));
+  check("When it joins offers a summary, the whole chat or from now on, a summary chosen", await settled(asya, () => {
+    const options = [...document.querySelectorAll('[aria-label="When it joins"] [role=radio]')];
+    return options.map((option) => option.textContent).join("|") === "A summary|The whole chat|From now on" && options[0].getAttribute("aria-checked") === "true";
+  }), await sheet(asya).innerText().catch(() => ""));
   check("it shows Gleb's rules and her own", await settled(asya, () => {
     const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
     return text.includes("rules for this room") && text.includes("asks") && text.includes("Your rules for your agent") && text.includes("Spend on your account");
@@ -189,6 +205,9 @@ try {
   await asya.locator(".hs-sheet-blocks .hs-sheet-close").first().click().catch(() => {});
   await say(asya, "@Codex " + testsWords);
   check("her Codex answers from her device", await inThread(owner, added, 60000), heard.join("\n"));
+  const prompts = () => readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).filter((entry) => entry.prompt);
+  const first = prompts().find((entry) => entry.ask === testsWords)?.prompt ?? "";
+  check("its first turn reads a short summary of the chat before it", first.includes("The room before your first turn, in short:") && first.includes(opening) && first.includes(opened) && first.includes("room__read") && !first.includes("Asya: @Codex " + testsWords), first);
   const relayed = heard.filter((line) => line.startsWith("relayed "));
   check("its MCP calls went up the link and were answered", relayed.some((line) => line.includes("tools/call")), relayed.join("\n"));
   const lanes = git("for-each-ref", "--format=%(refname:short)", "refs/heads/teaide/lane");
@@ -210,13 +229,25 @@ try {
   const main = git("show", "main:test/cte.sql");
   check("Gleb's main is untouched", main === "-- CTE cases\n", main);
 
+  const glebWords = "is the arity of the UNION branches checked";
+  await say(owner, "@Codex " + glebWords);
+  const request = asya.locator(".hs-banner", { hasText: `${host} asks your Codex: ${glebWords}` });
+  check("Gleb's request to her Codex comes to her page as a card", await request.waitFor({ timeout: 60000 }).then(() => true, () => false), await asya.locator(".hs-banner").innerText().catch(() => ""));
+  await shoot(asya, "e2e-brought-request-1440");
+  await request.getByRole("button", { name: "Decline", exact: true }).click().catch(() => {});
+  check("her Decline on her page settles it: the card goes", await request.waitFor({ state: "detached", timeout: 30000 }).then(() => true, () => false));
+  await owner.waitForTimeout(1500);
+
   await say(asya, "@Codex " + runWords);
-  const banner = owner.locator(".hs-banner", { hasText: "Asya’s Codex wants to run grep -c UNION test/cte.sql in its lane" });
-  check("running the tests asks Gleb: Asya’s Codex wants to run it in its lane", await banner.waitFor({ timeout: 60000 }).then(() => true, () => false), await owner.locator(".hs-banner").innerText().catch(() => ""));
-  await shoot(owner, "e2e-brought-consent-1440");
-  await narrow(owner, "e2e-brought-consent");
+  const banner = asya.locator(".hs-banner", { hasText: "Your Codex wants to run grep -c UNION test/cte.sql in its lane" });
+  check("running the tests asks Asya on her page: Your Codex wants to run it in its lane", await banner.waitFor({ timeout: 60000 }).then(() => true, () => false), await asya.locator(".hs-banner").innerText().catch(() => ""));
+  check("Gleb's page shows no card for it", (await owner.locator(".hs-banner", { hasText: "grep -c UNION" }).count()) === 0);
+  await shoot(asya, "e2e-brought-consent-1440");
+  await narrow(asya, "e2e-brought-consent");
   await banner.getByRole("button", { name: "Allow once" }).click().catch(() => {});
-  check("once Gleb allows it, the run's turn ends", await inThread(owner, ran, 60000), heard.join("\n"));
+  check("once Asya allows it on her page, the run's turn ends", await inThread(owner, ran, 60000), heard.join("\n"));
+  const later = prompts().find((entry) => entry.ask === runWords)?.prompt ?? "";
+  check("a later turn reads what was said since its last turn, and not before", later.includes("Said in the room since your last turn:") && later.includes(glebWords) && !later.includes(opened), later);
   const runs = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line)).find((entry) => entry.ask === runWords);
   check("the command ran in her lane and its output went back to her Codex", JSON.stringify(runs?.results ?? []).includes("1") && !(runs?.results?.[0]?.isError ?? true), JSON.stringify(runs));
   const codexHeard = readFileSync(scenarioFile + ".heard.jsonl", "utf8").split("\n").filter(Boolean).map((line) => JSON.parse(line));

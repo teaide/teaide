@@ -16,14 +16,29 @@ type t = {
   sessions : (string, Native_session.place) Hashtbl.t;  (** Where each lane's runtime session stands, by lane. *)
   steers : (string, string -> (unit, string) result Lwt.t) Hashtbl.t;  (** How a lane's running turn takes a message. *)
   afar : (string, Protocol.room_party -> Agents.afar) Hashtbl.t;  (** How a brought agent's turn for someone reaches its owner's device, by lane. *)
+  words : Protocol.conversation_id -> Lanes.Catchup.message list;  (** What people and the chat's own agent said in a chat. *)
+  sight : Protocol.steerer -> Lanes.Catchup.sight;  (** Which chats a person may read. *)
 }
 
 type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 
 let hops_allowed = 6
 
-let create log ~session ~agents ~project =
-  { log; session; agents; project; places = Hashtbl.create 8; queues = Hashtbl.create 8; merging = Hashtbl.create 8; sessions = Hashtbl.create 8; steers = Hashtbl.create 8; afar = Hashtbl.create 4 }
+let create log ~session ~agents ~project ~words ~sight =
+  {
+    log;
+    session;
+    agents;
+    project;
+    places = Hashtbl.create 8;
+    queues = Hashtbl.create 8;
+    merging = Hashtbl.create 8;
+    sessions = Hashtbl.create 8;
+    steers = Hashtbl.create 8;
+    afar = Hashtbl.create 4;
+    words;
+    sight;
+  }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let found t conversation = Lanes.Room.find (Lanes.Room.of_events (Log.since t.log 0)) conversation
@@ -59,6 +74,30 @@ let explained (problem : Protocol.problem) =
   | Room_not_a_builder { agent } -> Printf.sprintf "room_not_a_builder: %s does not take plan tasks here" agent
   | Room_hops_spent { hops } -> Printf.sprintf "room_hops_spent: this message passed %d agents already; answer the person instead" hops
   | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)
+
+let said t conversation (room : Lanes.Room.t) =
+  let chat = keyed conversation in
+  let name key =
+    Option.fold ~none:key ~some:(fun (agent : Protocol.room_agent) -> Printf.sprintf "%s (%s's)" agent.name agent.owner.name) (Lanes.Room.agent room key)
+  in
+  List.stable_sort
+    (fun (one : Lanes.Catchup.message) (other : Lanes.Catchup.message) -> Float.compare one.at other.at)
+    (t.words conversation
+    @ List.filter_map
+        (fun (at, (entry : Protocol.chat_entry)) ->
+          match entry with
+          | Chat_agent_said { agent; text; _ } -> Some { Lanes.Catchup.at; chat; speaker = Agent { key = agent; name = name agent }; words = text }
+          | Chat_gave { by; task; agent; _ } -> Some { Lanes.Catchup.at; chat; speaker = Room; words = Printf.sprintf "%s gave task %d to %s." by.name task (name agent) }
+          | Chat_checkpoint { agent; number; outcome = Checkpoint_merged _; _ } ->
+              Some { Lanes.Catchup.at; chat; speaker = Room; words = Printf.sprintf "Checkpoint %d of %s merged into the room's branch." number (name agent) }
+          | _ -> None)
+        room.lines)
+
+let sighted t conversation (agent : Protocol.room_agent) =
+  match (t.sight agent.owner, Option.map (fun (host : Protocol.brought_host) -> host.terms.sight) agent.host) with
+  | Every_chat, Some Sight_this_chat -> Lanes.Catchup.Held_to [ keyed conversation ]
+  | Held_to chats, Some Sight_this_chat -> Held_to (List.filter (( = ) (keyed conversation)) chats)
+  | sight, (Some Sight_every_chat | None) -> sight
 
 let caught t conversation ~repo ~lane ~key =
   Lwt.map
@@ -143,6 +182,35 @@ and turn t conversation key message =
                       Printf.sprintf "held by %s, holding %s, lease %d" (Option.fold ~none:agent ~some:who (Lanes.Room.agent room agent)) (String.concat ", " holds) (lease :> int)))
               (Lanes.Tasks.tasks room.plan)
           in
+          let catchup =
+            let joined, _, last =
+              List.fold_left
+                (fun ((joined, began, last) as kept) (event : Protocol.event) ->
+                  match event.body with
+                  | Room_joined { conversation = within; agent = joining } when within = conversation && joining.key = key -> (event.ts, began, last)
+                  | Room_turn_began { conversation = within; agent = beginning; _ } when within = conversation && beginning = key -> (joined, Some event.ts, last)
+                  | Room_turn_ended { conversation = within; agent = ending; failure = None } when within = conversation && ending = key ->
+                      (joined, None, Option.fold ~none:last ~some:Option.some began)
+                  | _ -> kept)
+                (0., None, None) (Log.since t.log 0)
+            in
+            Lanes.Catchup.caught
+              {
+                key;
+                joined;
+                last;
+                joining =
+                  Option.fold ~none:Lanes.Catchup.Summary
+                    ~some:(fun (host : Protocol.brought_host) ->
+                      match host.terms.joining with
+                      | Some Joining_summary | None -> Lanes.Catchup.Summary
+                      | Some Joining_whole_chat -> Whole_chat
+                      | Some Joining_from_now -> From_now)
+                    agent.host;
+                sight = sighted t conversation agent;
+              }
+              ~answering:message.text (said t conversation room)
+          in
           let briefing =
             String.concat "\n"
               ([
@@ -161,8 +229,10 @@ and turn t conversation key message =
                   or definition\" ], lease = Just 6 } takes an open task (lease = Nothing), or sets what you hold of yours by its lease; \
                   Room.say { to = \"Name\", text = \"...\" } Room.sayOptions speaks to another agent here, and its answer comes to you in a \
                   turn of its own.";
-                 Printf.sprintf "This message is from %s. End the turn with your answer in plain words." (party message.answering);
-               ])
+                 "Room.read (MCP room__read, with from and count) reads any earlier message of this chat you may see, numbered from 1.";
+               ]
+              @ (match catchup with "" -> [] | told -> [ told ])
+              @ [ Printf.sprintf "This message is from %s. End the turn with your answer in plain words." (party message.answering) ])
           in
           let* answer =
             Agents.lane t.agents
@@ -384,6 +454,26 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
               in
               append t (Room_narrowed { conversation; agent = agent.key; allowed });
               Ok (`Assoc [ ("agent", `String agent.key) ]))
+      | "read", _ ->
+          let sight =
+            match party with
+            | Party_person { by } -> t.sight by
+            | Party_agent { agent } -> Option.fold ~none:(Lanes.Catchup.Held_to []) ~some:(sighted t conversation) (Lanes.Room.agent room agent)
+          in
+          let seen = Lanes.Catchup.visible sight (said t conversation room) in
+          let total = List.length seen in
+          let count = max 1 (min 50 (Option.value ~default:20 (number "count"))) in
+          let from = max 1 (Option.value ~default:(total - count + 1) (number "from")) in
+          Ok
+            (`Assoc
+              [
+                ("total", `Int total);
+                ( "messages",
+                  `List
+                    (List.mapi
+                       (fun at message -> `Assoc [ ("number", `Int (from + at)); ("line", `String (Lanes.Catchup.line message)) ])
+                       (List.filteri (fun at _ -> at + 1 >= from && at + 1 < from + count) seen)) );
+              ])
       | ("say" | "claim"), Party_person _ | ("give" | "roles" | "narrow"), Party_agent _ | _, (Party_person _ | Party_agent _) ->
           Error (Protocol.Room_owner_only))
 
@@ -433,6 +523,10 @@ let host t hub =
       tool "say" "Speak to another agent of this room; it answers in a turn of its own." Changes
         [ ("to", "string", "The agent's name."); ("text", "string", "What to say.") ]
         [ "to"; "text" ];
+      tool "read" "Read earlier messages of this chat, those your owner may see: numbered, the last 20 unless you say from where."
+        Reads
+        [ ("from", "integer", "The first message's number, from 1."); ("count", "integer", "How many, at most 50.") ]
+        [];
       tool "plan" "Write a task into the room's plan." Changes [ ("title", "string", "The task in a few words.") ] [ "title" ];
       tool "retitle" "Retitle a task of the plan." Changes [ ("task", "integer", "The task's number."); ("title", "string", "Its new title.") ] [ "task"; "title" ];
       tool "claim" "Take an open task, or set what you hold of yours, by the lease you hold it by." Changes

@@ -114,7 +114,8 @@ let command held (command : Protocol.command) =
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
   | Chat_say { session = Some session; _ } -> ours session
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
-  | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ } ->
+  | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_offers { conversation } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ }
+  | Room_owner_answer { conversation; _ } ->
       ours (Thread_session { conversation })
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))

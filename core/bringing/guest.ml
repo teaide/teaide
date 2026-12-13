@@ -68,6 +68,39 @@ let run ~project ~author ~answers ~say ~relayed link =
                       (Model.runtime agent.model))
                   (Model.agents ~project)
               in
+              let codex_home = Option.value ~default:(Filename.concat (Option.value ~default:"" (Sys.getenv_opt "HOME")) ".codex") (Sys.getenv_opt "CODEX_HOME") in
+              let skills runtime =
+                let named folder =
+                  match Sys.readdir folder with
+                  | exception Sys_error _ -> []
+                  | entries ->
+                      List.filter
+                        (fun entry -> (not (String.starts_with ~prefix:"." entry)) && Sys.file_exists (List.fold_left Filename.concat folder [ entry; "SKILL.md" ]))
+                        (List.sort compare (Array.to_list entries))
+                in
+                let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
+                List.sort_uniq compare
+                  (List.concat_map named
+                     (match runtime with
+                     | Protocol.Runtime_codex ->
+                         [ Filename.concat codex_home "skills"; List.fold_left Filename.concat project [ ".codex"; "skills" ]; List.fold_left Filename.concat project [ ".agents"; "skills" ] ]
+                     | Runtime_claude_code -> [ List.fold_left Filename.concat home [ ".claude"; "skills" ]; List.fold_left Filename.concat project [ ".claude"; "skills" ] ]))
+              in
+              let login = function
+                | Protocol.Runtime_codex -> (
+                    match Yojson.Safe.from_file (Filename.concat codex_home "auth.json") with
+                    | exception (Sys_error _ | Yojson.Json_error _) -> None
+                    | auth -> (
+                        let field key = match auth with `Assoc fields -> List.assoc_opt key fields | _ -> None in
+                        match (field "auth_mode", field "tokens", field "OPENAI_API_KEY") with
+                        | Some (`String "chatgpt"), _, _ | (None | Some `Null), Some (`Assoc _), _ -> Some "your ChatGPT login"
+                        | Some (`String "apikey"), _, _ | _, _, Some (`String _) -> Some "your API key"
+                        | _ -> None))
+                | Runtime_claude_code -> None
+              in
+              let instructions =
+                List.filter (fun file -> Sys.file_exists (Filename.concat project file) || Sys.file_exists (Filename.concat codex_home file)) [ "AGENTS.md" ]
+              in
               let live = Runtimes.Live.create ~idle:600. in
               let next = ref Native_session.Opening in
               let brought = ref None in
@@ -124,7 +157,11 @@ let run ~project ~author ~answers ~say ~relayed link =
                        device = Unix.gethostname ();
                        author = author.name;
                        email = author.email;
-                       offers = List.map (fun (runtime, _) -> { Protocol.runtime; login = None; skills = [] }) offered;
+                       offers =
+                         List.map
+                           (fun (runtime, _) ->
+                             { Protocol.runtime; login = login runtime; skills = skills runtime; instructions = (match instructions with [] -> None | files -> Some files) })
+                           offered;
                      })
               in
               say "Linked to the room. Bring your agent from the room's page; this terminal keeps it running.";
@@ -143,9 +180,15 @@ let run ~project ~author ~answers ~say ~relayed link =
                           match List.assoc_opt runtime offered with
                           | None -> up (Not_brought { why = "That runtime is not set up on her device." })
                           | Some agent ->
+                              let hers = skills runtime in
+                              let agent =
+                                match terms.skills with
+                                | Skills_off -> { agent with model = Model.without_skills agent.model hers }
+                                | Skills_used_not_shown | Skills_shared -> agent
+                              in
                               brought := Some (agent, `Working);
                               say ("Bringing " ^ agent.name ^ " (" ^ agent.label ^ ") to the room.");
-                              up (Brought { runtime; model = agent.label; terms })
+                              up (Brought { runtime; model = agent.label; terms; shared = (match terms.skills with Skills_shared -> hers | Skills_used_not_shown | Skills_off -> []) })
                         in
                         served ()
                     | Granted { agent; lane } ->
