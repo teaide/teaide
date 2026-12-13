@@ -1,4 +1,4 @@
-module Start exposing (Editing(..), Entry, Event(..), Face, Fold(..), Section, Session, Showing(..), Switching(..), Tone(..), documentKey, idle, reference)
+module Start exposing (Adding(..), Editing(..), Entry, Event(..), Face, Fold(..), Section, Session, Sharing(..), Showing(..), Switching(..), Tab(..), Tone(..), documentKey, idle, reference)
 
 {-| The home screen's session (docs/home.md): the app on screen by its key, the recent apps the switcher steps through, the page on show, Edit home and the phone's folds; what a widget's live face draws; and what the person did on the home screen.
 -}
@@ -36,15 +36,36 @@ type Fold
     | Unfolded
 
 
-{-| The home screen's session: the app on screen, the recent apps, the switcher, the chats seen with their turns, the page on show (0 is the prompt's), Edit home, the phone's pill, its tray's other apps, the account's sheet, the People sheet Share opens, and who is here now.
+{-| Whether the Share sheet is shut or open on one of its tabs.
+-}
+type Sharing
+    = Unshared
+    | Sharing Tab
+
+
+{-| A tab of the Share sheet (board L): People, or Agents.
+-}
+type Tab
+    = PeopleTab
+    | AgentsTab Adding
+
+
+{-| Whether the Agents tab lists the room's agents or offers the project's others to add.
+-}
+type Adding
+    = Listing
+    | Adding
+
+
+{-| The home screen's session: the app on screen, the recent apps, the switcher, the chats seen with their turns, the page on show (0 is the prompt's), Edit home, the phone's pill, its tray's other apps, the account's sheet, the Share sheet and its tab, and who is here now.
 -}
 type alias Session =
-    { showing : Showing, recent : List String, switching : Switching, seen : List ( String, Int ), page : Int, editing : Editing, island : Fold, tray : Fold, account : Fold, share : Fold, here : Ui.Os.Gathering }
+    { showing : Showing, recent : List String, switching : Switching, seen : List ( String, Int ), page : Int, editing : Editing, island : Fold, tray : Fold, account : Fold, share : Sharing, here : Ui.Os.Gathering }
 
 
 idle : Session
 idle =
-    { showing = Home, recent = [], switching = Resting, seen = [], page = 0, editing = Using, island = Folded, tray = Folded, account = Folded, share = Folded, here = { you = Nothing, others = [] } }
+    { showing = Home, recent = [], switching = Resting, seen = [], page = 0, editing = Using, island = Folded, tray = Folded, account = Folded, share = Unshared, here = { you = Nothing, others = [] } }
 
 
 documentKey : Widget.Ref -> Maybe String
@@ -147,7 +168,7 @@ type alias Section =
     { name : String, entries : List Entry }
 
 
-{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet or the People sheet opened or closed, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
+{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet opened or closed, the Share sheet opened on a tab or shut, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
 -}
 type Event
     = Opened String
@@ -169,5 +190,5 @@ type Event
     | Islanded Fold
     | Trayed Fold
     | Accounted Fold
-    | Shared Fold
+    | Shared Sharing
     | Gathered Ui.Os.Gathering

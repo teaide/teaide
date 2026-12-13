@@ -189,6 +189,7 @@ let protocol =
               field "next_lease" Int;
             ];
         };
+        { name = "callable_agent"; fields = [ field "name" String; field "brand" String; field "label" String ] };
         {
           name = "project_models";
           fields =
@@ -2091,6 +2092,7 @@ let protocol =
               field "session" (Option (Variant "session_ref"));
               field "choice" (Option (Variant "configured_model"));
               field "actions" (Option (List (Variant "provider_action")));
+              field "agents" (List (Record "callable_agent"));
             ];
         };
         { kind = "model.configured"; fields = [ field "settings" (Record "project_models"); field "actions" (Option (List (Variant "provider_action"))) ] };

@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), RoomAct, Route(..), Seat(..), requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -136,6 +136,19 @@ type RoomSheet
     | Carded String
 
 
+{-| Whether the @ picker may open over the composer: as the draft's @word asks, or shut by Escape for the @word after this text.
+-}
+type Mention
+    = Offering
+    | ShutAfter String
+
+
+{-| The chat on show as Share → Agents lists it: the project it works in, the agents here (with the lane owner of each in a room), and the project's set-up agents not in it yet with what adding one does.
+-}
+type alias Roster msg =
+    { project : String, here : List { face : Ui.Os.Face, name : String, lane : Maybe String }, callable : List { face : Ui.Os.Face, name : String, onAdd : msg } }
+
+
 {-| What the person did in a room: showed or hid a checkpoint's git, opened Reassign for a task, picked its agent, gave it, opened an agent's card, closed a sheet, set an agent's roles or narrowed them here.
 -}
 type RoomAct
@@ -149,13 +162,13 @@ type RoomAct
     | Narrowed { agent : String, allowed : Maybe (List Protocol.RoomRole) }
 
 
-{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), and the chat and draft Back to chat returns to after a project opened from it.
+{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, and the @ picker.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention }
 
 
-{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off.
+{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker.
 -}
 type Event
     = Picked Chat
@@ -192,11 +205,13 @@ type Event
     | BesideClosed
     | Requeued Protocol.ChatDelivery
     | Roomed RoomAct
+    | Called String
+    | MentionShut
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [] }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -777,6 +792,37 @@ requeue delivery model =
     Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery }) (selectedChat model)
 
 
+delivered : Protocol.ChatDelivery -> Pane -> Maybe Protocol.ChatDelivery
+delivered delivery pane =
+    case ( delivery, pane ) of
+        ( Protocol.AfterTurn, Showing shown ) ->
+            case Maybe.map .state shown.thread of
+                Just (ChatWorking _) ->
+                    Just Protocol.AfterTurn
+
+                Just (ChatNeedsRun _) ->
+                    Just Protocol.AfterTurn
+
+                Just (ChatNeedsCapability _) ->
+                    Just Protocol.AfterTurn
+
+                Just (ChatNeedsYou asked) ->
+                    if List.isEmpty asked.options then
+                        Nothing
+
+                    else
+                        Just Protocol.AfterTurn
+
+                _ ->
+                    Nothing
+
+        ( Protocol.SendNow, Showing _ ) ->
+            Just Protocol.SendNow
+
+        _ ->
+            Nothing
+
+
 say : Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
 say delivery model =
     let
@@ -804,39 +850,7 @@ say delivery model =
             }
 
         sent session =
-            Protocol.ChatSay
-                { text = text
-                , session = session
-                , attachments = attachments
-                , delivery =
-                    case ( delivery, model.pane ) of
-                        ( Protocol.AfterTurn, Showing shown ) ->
-                            case Maybe.map .state shown.thread of
-                                Just (ChatWorking _) ->
-                                    Just Protocol.AfterTurn
-
-                                Just (ChatNeedsRun _) ->
-                                    Just Protocol.AfterTurn
-
-                                Just (ChatNeedsCapability _) ->
-                                    Just Protocol.AfterTurn
-
-                                Just (ChatNeedsYou asked) ->
-                                    if List.isEmpty asked.options then
-                                        Nothing
-
-                                    else
-                                        Just Protocol.AfterTurn
-
-                                _ ->
-                                    Nothing
-
-                        ( Protocol.SendNow, Showing _ ) ->
-                            Just Protocol.SendNow
-
-                        _ ->
-                            Nothing
-                }
+            Protocol.ChatSay { text = text, session = session, attachments = attachments, delivery = delivered delivery model.pane }
 
         fresh target =
             ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments } )
@@ -877,7 +891,112 @@ say delivery model =
 
 typed : String -> Model -> Model
 typed text model =
-    wrote text { model | dictation = Silent }
+    wrote text { model | dictation = Silent, mention = Maybe.withDefault Offering (Maybe.map (\_ -> model.mention) (atWord text)) }
+
+
+atWord : String -> Maybe { stem : String, prefix : String }
+atWord draft =
+    Maybe.andThen
+        (\at ->
+            let
+                stem =
+                    String.left at draft
+
+                prefix =
+                    String.dropLeft (at + 1) draft
+            in
+            if String.concat (String.words prefix) == prefix && String.isEmpty (String.trim (String.right 1 stem)) then
+                Just { stem = stem, prefix = prefix }
+
+            else
+                Nothing
+        )
+        (List.head (List.reverse (String.indexes "@" draft)))
+
+
+mentionShut : Model -> Model
+mentionShut model =
+    { model | mention = Maybe.withDefault model.mention (Maybe.map (\word -> ShutAfter word.stem) (atWord model.draft)) }
+
+
+readAgents : List Protocol.CallableAgent -> Model -> Model
+readAgents agents model =
+    { model | callable = agents }
+
+
+called : String -> Model -> Maybe Protocol.Command
+called name model =
+    Maybe.map
+        (\chat -> Protocol.ChatSay { text = "@" ++ name ++ " join us here", session = Just chat.session, attachments = Nothing, delivery = delivered Protocol.AfterTurn model.pane })
+        (selectedChat model)
+
+
+markedOf : { a | name : String, brand : String } -> Ui.Os.Face
+markedOf found =
+    let
+        person =
+            { name = found.name
+            , colour =
+                case found.brand of
+                    "claude" ->
+                        Ui.Os.Cyan
+
+                    "openai" ->
+                        Ui.Os.Green
+
+                    "qwen" ->
+                        Ui.Os.Purple
+
+                    _ ->
+                        Ui.Os.Gray
+            }
+    in
+    case found.brand of
+        "claude" ->
+            Ui.Os.Marked { person = person, mark = "claude" }
+
+        "openai" ->
+            Ui.Os.Marked { person = person, mark = "openai" }
+
+        "qwen" ->
+            Ui.Os.Marked { person = person, mark = "qwen" }
+
+        _ ->
+            Ui.Os.Lettered person
+
+
+roster : (Event -> msg) -> (SessionRef -> Maybe Protocol.ConfiguredModel) -> Model -> Maybe (Roster msg)
+roster event chosen model =
+    case model.pane of
+        Showing shown ->
+            let
+                here =
+                    Maybe.withDefault
+                        (List.map (\face -> { face = face, name = (Ui.Os.whose face).name, lane = Nothing }) (Maybe.withDefault [] (Maybe.map List.singleton (agent chosen model))))
+                        (Maybe.map (\room -> List.map (\found -> { face = markedOf found, name = found.name, lane = Just found.owner.name }) room.agents) (Maybe.andThen .room shown.thread))
+
+                named =
+                    List.map (.name >> String.toLower) here
+            in
+            Just
+                { project =
+                    Maybe.withDefault shown.project
+                        (Maybe.andThen (\projects -> List.head (List.filterMap (\project -> if project.key == shown.project then Just project.name else Nothing) projects.listed)) model.projects)
+                , here = here
+                , callable =
+                    List.filterMap
+                        (\found ->
+                            if List.member (String.toLower found.name) named then
+                                Nothing
+
+                            else
+                                Just { face = markedOf found, name = found.name, onAdd = event (Called found.name) }
+                        )
+                        model.callable
+                }
+
+        _ ->
+            Nothing
 
 
 spoken : Caret -> String -> Model -> Model
@@ -1656,6 +1775,7 @@ view :
         , you : Ui.Os.Person
         , present : List Ui.Os.Present
         , share : Maybe msg
+        , adder : Maybe (Ui.Os.Adder msg)
         , writer : Ui.Chat.Writer
         , home : List String
         , modelChip : Maybe SessionRef -> Html msg
@@ -1738,37 +1858,6 @@ view event drawn =
         roomAgent key_ =
             Maybe.andThen (\room -> List.head (List.filter (\found -> found.key == key_) room.agents)) roomShown
 
-        faceOf found =
-            { name = found.name
-            , colour =
-                case found.brand of
-                    "claude" ->
-                        Ui.Os.Cyan
-
-                    "openai" ->
-                        Ui.Os.Green
-
-                    "qwen" ->
-                        Ui.Os.Purple
-
-                    _ ->
-                        Ui.Os.Gray
-            }
-
-        markedOf found =
-            case found.brand of
-                "claude" ->
-                    Ui.Os.Marked { person = faceOf found, mark = "claude" }
-
-                "openai" ->
-                    Ui.Os.Marked { person = faceOf found, mark = "openai" }
-
-                "qwen" ->
-                    Ui.Os.Marked { person = faceOf found, mark = "qwen" }
-
-                _ ->
-                    Ui.Os.Lettered (faceOf found)
-
         agentNamed key_ =
             Maybe.withDefault key_ (Maybe.map (\found -> found.name ++ " (" ++ found.owner.name ++ ")") (roomAgent key_))
 
@@ -1798,7 +1887,7 @@ view event drawn =
                                     case task.claim of
                                         Protocol.ClaimHeld held ->
                                             { title = String.fromInt task.number ++ " · " ++ task.title
-                                            , holder = Maybe.map (\found -> { name = agentNamed held.agent, colour = (faceOf found).colour }) (roomAgent held.agent)
+                                            , holder = Maybe.map (\found -> { name = agentNamed held.agent, colour = (Ui.Os.whose (markedOf found)).colour }) (roomAgent held.agent)
                                             , detail =
                                                 (if List.any (\work -> work.agent == held.agent) room.working then
                                                     "working · "
@@ -3166,6 +3255,7 @@ view event drawn =
                         )
                         roomShown
                 , share = drawn.share
+                , adder = drawn.adder
                 , onChanges = Maybe.map (\_ -> event (Surfaced Surface.ToChanges)) showing
                 , onBack = whole (event Back)
                 , onToggle = whole (event TogglePanel)
@@ -3188,6 +3278,60 @@ view event drawn =
                         , refusal = model.refusal
                         , writer = drawn.writer
                         , typing = Maybe.withDefault [] (Maybe.map (\shown -> typistsOf (chatKey shown)) showing)
+                        , calling =
+                            Maybe.andThen
+                                (\word ->
+                                    let
+                                        callee face name detail =
+                                            { face = face, name = name, detail = detail, onPick = event (Wrote (word.stem ++ "@" ++ name ++ " ")) }
+
+                                        found =
+                                            Maybe.withDefault []
+                                                (Maybe.map
+                                                    (\listed ->
+                                                        List.map
+                                                            (\here ->
+                                                                callee here.face
+                                                                    here.name
+                                                                    (Maybe.withDefault "in this chat" (Maybe.map (\owner -> "in this chat · " ++ owner ++ "’s lane") here.lane))
+                                                            )
+                                                            listed.here
+                                                            ++ List.map (\callable -> callee callable.face callable.name "on this Mac · add it to the chat") listed.callable
+                                                    )
+                                                    (roster event drawn.chosen model)
+                                                )
+                                                ++ List.filterMap
+                                                    (\present ->
+                                                        if present.person.name == drawn.you.name then
+                                                            Nothing
+
+                                                        else
+                                                            Just (callee (Ui.Os.Lettered present.person) present.person.name "here now")
+                                                    )
+                                                    drawn.present
+                                    in
+                                    case List.filter (\each -> String.startsWith (String.toLower word.prefix) (String.toLower each.name)) found of
+                                        first :: rest ->
+                                            Just { callees = ( first, rest ), onShut = event MentionShut }
+
+                                        [] ->
+                                            Nothing
+                                )
+                                (Maybe.andThen
+                                    (\word ->
+                                        case model.mention of
+                                            ShutAfter stem ->
+                                                if stem == word.stem then
+                                                    Nothing
+
+                                                else
+                                                    Just word
+
+                                            Offering ->
+                                                Just word
+                                    )
+                                    (Maybe.andThen (\_ -> atWord model.draft) showing)
+                                )
                         , dictation =
                             { microphone =
                                 case model.dictation of

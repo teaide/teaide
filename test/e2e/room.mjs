@@ -4,7 +4,9 @@
 // line says the claim moved and the lease went up. Both agents then edit lib/syntax.ml at once, each in its lane, in
 // adjacent definitions: each turn ends in a checkpoint, and the second merges into the room's branch by definition;
 // git holds both lanes' commits. Codex tells Claude about it with Room.say, and Claude's answer reads "answering
-// Codex". Replay only, a scratch home and a scratch clone.
+// Codex". Asya's + says how she would bring her own agent. The owner's @ opens a picker of the room's agents, the
+// project's others and the people here; the owner's + opens Share → Agents ready to add one, and Add to this chat calls
+// Qwen in as typing "@Qwen join us here" would. Replay only, a scratch home and a scratch clone.
 // Usage: node room.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -72,6 +74,9 @@ const told = "I changed parse_cte’s signature; Claude, your call site needs th
 const picked = "Picked it up.";
 const claudeScript = join(repo, ".teaide", "claude.json");
 const codexScript = join(repo, ".teaide", "codex.json");
+const qwenScript = join(repo, ".teaide", "qwen.json");
+const added = "Here, in your lane.";
+writeFileSync(qwenScript, JSON.stringify({ agent: { name: "Qwen", brand: "qwen", model: "Qwen 3.5 Coder" }, questions: [{ question: "join us here", turns: plain(added) }], goals: [] }));
 writeFileSync(claudeScript, JSON.stringify({
   agent: { name: "Claude", brand: "claude", model: "Claude Sonnet 5.5" },
   questions: [
@@ -131,7 +136,7 @@ writeFileSync(codexScript, JSON.stringify({
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({
   provider: "replay",
   script: claudeScript,
-  profiles: [{ tag: "replay_model", script: claudeScript }, { tag: "replay_model", script: codexScript }],
+  profiles: [{ tag: "replay_model", script: claudeScript }, { tag: "replay_model", script: codexScript }, { tag: "replay_model", script: qwenScript }],
 }));
 
 let browser;
@@ -273,7 +278,47 @@ try {
   }), await sheet.innerText().catch(() => ""));
   await shoot(owner, "e2e-room-agent-1440");
   await narrow(owner, "e2e-room-agent");
-  await owner.keyboard.press("Escape");
+  await owner.locator(".hs-sheet-blocks .hs-sheet-close").first().click();
+
+  await asya.locator('.hs-appbar [aria-label="Bring your agent"]').click();
+  check("Asya's + opens Your agent", await settled(asya, () => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Your agent" && (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("Bring your own agent into")));
+  await asya.keyboard.press("Escape");
+
+  const options = () => [...document.querySelectorAll("#ch-mention [role=option] .ch-mention-text")].map((option) => option.textContent);
+  await owner.locator("#ch-say").fill("@");
+  check(
+    "@ opens the picker: the room's agents, the project's others and the people here",
+    await settled(owner, (host) => {
+      const found = [...document.querySelectorAll("#ch-mention [role=option] .ch-mention-text")].map((option) => option.textContent);
+      return found.some((text) => text === `Claudein this chat · ${host}’s lane`) && found.some((text) => text === "Codexin this chat · Asya’s lane") && found.some((text) => text === "Qwenon this Mac · add it to the chat") && found.some((text) => text === "Asyahere now");
+    }, host),
+    await owner.evaluate(options),
+  );
+  await shoot(owner, "e2e-room-mention-1440");
+  await narrow(owner, "e2e-room-mention");
+  await owner.locator("#ch-say").fill("@Q");
+  check("what follows the @ filters the picker", await settled(owner, () => [...document.querySelectorAll("#ch-mention [role=option]")].length === 1), await owner.evaluate(options));
+  await owner.locator('#ch-mention [data-callee="Qwen"]').click();
+  check("choosing puts @Name in the composer", await settled(owner, () => document.querySelector("#ch-say")?.value === "@Qwen " && !document.querySelector("#ch-mention")), await owner.locator("#ch-say").inputValue());
+  await owner.locator("#ch-say").fill("@C");
+  await owner.locator("#ch-say").press("Escape");
+  check("Escape shuts the picker", await settled(owner, () => !document.querySelector("#ch-mention")));
+  await owner.locator("#ch-say").fill("");
+
+  await owner.locator('.hs-appbar [aria-label="Add an agent"]').click();
+  check(
+    "the owner's + opens Share on Agents, adding",
+    await settled(owner, () => {
+      const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
+      return document.querySelector('.hs-tabs [aria-selected="true"]')?.textContent === "Agents" && text.includes("Here now") && text.includes("Add one of yours") && !!document.querySelector('.hs-row[data-row="Qwen"] [data-press="Add to this chat"]') && !document.querySelector('.hs-row[data-row="Codex"] [data-press]');
+    }),
+    await sheet.innerText().catch(() => ""),
+  );
+  await shoot(owner, "e2e-room-agents-add-1440");
+  await narrow(owner, "e2e-room-agents-add");
+  await sheet.locator('.hs-row[data-row="Qwen"] [data-press="Add to this chat"]').click();
+  check("Add to this chat calls Qwen in, in the owner's lane, as @Qwen join us here does", await inThread(owner, added, 60000) && (await settled(owner, (host) => [...document.querySelectorAll('.ch-who[data-who="Qwen"]')].some((who) => who.textContent.includes(`${host}’s lane`)), host)) && (await inThread(owner, "@Qwen join us here", 1000)), await owner.locator(".ch-thread").innerText());
+  check("the sheet closes and the header shows three agents", (await sheet.count()) === 0 && (await settled(owner, () => document.querySelectorAll("[data-viewing] .ch-lane").length >= 3)));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

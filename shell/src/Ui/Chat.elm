@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Beside, Callee, Calling, Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -47,6 +47,18 @@ type Voice
 -}
 type alias Queued msg =
     { text : String, from : Voice, raise : msg, send : msg, remove : msg }
+
+
+{-| The @ picker over the composer: who can be called, the first highlighted, and what Escape does.
+-}
+type alias Calling msg =
+    { callees : ( Callee msg, List (Callee msg) ), onShut : msg }
+
+
+{-| Someone the @ picker offers: their face, their name, where they are, and what choosing them does.
+-}
+type alias Callee msg =
+    { face : Ui.Os.Face, name : String, detail : String, onPick : msg }
 
 
 type Delivery msg
@@ -544,9 +556,12 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, adder : Maybe (Ui.Os.Adder msg), onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
+        adding =
+            Maybe.withDefault [] (Maybe.map (\each -> [ Ui.Os.adder Ui.Os.Face20 each ]) shown.adder)
+
         together =
             not (List.isEmpty shown.viewing)
                 || List.any
@@ -1250,7 +1265,7 @@ thread shown =
 
                         ( first :: rest, Nothing ) ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
-                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 someone ]) shown.agents)
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 someone ]) shown.agents ++ adding)
                                 , Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ]
                                 ]
                             ]
@@ -1272,6 +1287,7 @@ thread shown =
                                                     [ Ui.Os.drawFace Ui.Os.Face20 lane.agent ]
                                             )
                                             room.lanes
+                                        ++ adding
                                     )
                                     :: (case viewers of
                                             first :: rest ->
@@ -1436,6 +1452,7 @@ composer :
     , dictation : { microphone : Microphone, on : Dictated -> msg }
     , writer : Writer
     , typing : List Ui.Os.Person
+    , calling : Maybe (Calling msg)
     }
     -> Html msg
 composer field =
@@ -1669,14 +1686,23 @@ composer field =
                         (Json.Decode.oneOf [ Json.Decode.field "repeat" Json.Decode.bool, Json.Decode.succeed False ])
                         |> Json.Decode.andThen
                             (\pressed ->
-                                case ( pressed, stopping ) of
-                                    ( "Enter", Just stop ) ->
+                                case ( pressed, stopping, field.calling ) of
+                                    ( "Enter", Just stop, _ ) ->
                                         Json.Decode.succeed ( stop, True )
 
-                                    ( "Escape", Just stop ) ->
+                                    ( "Escape", Just stop, _ ) ->
                                         Json.Decode.succeed ( stop, True )
 
-                                    ( "Enter", Nothing ) ->
+                                    ( "Enter", Nothing, Just calling ) ->
+                                        Json.Decode.succeed ( (Tuple.first calling.callees).onPick, True )
+
+                                    ( "Tab", Nothing, Just calling ) ->
+                                        Json.Decode.succeed ( (Tuple.first calling.callees).onPick, True )
+
+                                    ( "Escape", Nothing, Just calling ) ->
+                                        Json.Decode.succeed ( calling.onShut, True )
+
+                                    ( "Enter", Nothing, Nothing ) ->
                                         Json.Decode.succeed ( field.onSend, True )
 
                                     _ ->
@@ -1795,6 +1821,38 @@ composer field =
                 [ class "ch-composer" ]
                 (List.indexedMap (\at line -> ( "typing" ++ String.fromInt at, line )) typingLine
             ++ List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
+            ++ Maybe.withDefault []
+                (Maybe.map
+                    (\calling ->
+                        [ ( "calling"
+                          , Html.div [ class "ch-mention", id "ch-mention", attribute "role" "listbox", attribute "aria-label" "Call someone" ]
+                                (List.indexedMap
+                                    (\at callee ->
+                                        Html.button
+                                            [ attribute "type" "button"
+                                            , attribute "role" "option"
+                                            , attribute "aria-selected"
+                                                (if at == 0 then
+                                                    "true"
+
+                                                 else
+                                                    "false"
+                                                )
+                                            , attribute "data-callee" callee.name
+                                            , Html.Events.preventDefaultOn "mousedown" (Json.Decode.succeed ( callee.onPick, True ))
+                                            , Html.Events.onClick callee.onPick
+                                            ]
+                                            [ Ui.Os.drawFace Ui.Os.Face20 callee.face
+                                            , Html.span [ class "ch-mention-text" ] [ Html.span [] [ Html.text callee.name ], Html.small [] [ Html.text callee.detail ] ]
+                                            ]
+                                    )
+                                    (Tuple.first calling.callees :: Tuple.second calling.callees)
+                                )
+                          )
+                        ]
+                    )
+                    field.calling
+                )
             ++ [ ( "box"
                  , Html.Keyed.node "x-chat-attach"
                     [ class
