@@ -201,6 +201,11 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .live { display: flex; align-items: center; gap: 10px; color: var(--help); font-size: 14px; }
 .spin { width: 10px; height: 10px; flex: none; border: 2px solid var(--line); border-top-color: var(--link); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
+.mention { display: flex; flex-direction: column; padding: 4px 0; background: var(--l2); border-radius: 8px; box-shadow: 0 4px 16px rgba(0,0,0,.4); }
+.mention button { all: unset; cursor: pointer; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; }
+.mention button[aria-selected="true"] { background: var(--l3, rgba(255,255,255,.08)); }
+.mention .rt { display: flex; flex-direction: column; }
+.mention small { color: var(--help); font-size: 12px; line-height: 16px; }
 .typing { display: flex; align-items: center; gap: 8px; color: var(--help); font-size: 13px; }
 .notice { display: flex; gap: 12px; padding: 12px 16px; background: var(--l1); border-left: 3px solid var(--warn); font-size: 14px; line-height: 20px; }
 .notice.info { border-left-color: var(--accent); }
@@ -745,6 +750,8 @@ const STEPS = {
   'credit-back': () => ({ phase: 'driving', credit: 'back', as: 'gleb' }),
   pool: () => ({ phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool', as: 'gleb' }),
   agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'gleb' }),
+  'agents-add': () => ({ phase: 'viewing', sheet: 'share', tab: 'agents', adding: true, as: 'gleb' }),
+  mention: () => ({ phase: 'viewing', mention: true, as: 'gleb' }),
   'agents-bring': () => ({ phase: 'models', sheet: 'share', tab: 'agents', as: 'anna' }),
   'widget-share': () => ({ phase: 'models', sheet: 'wshare', as: 'gleb' }),
   widgets: () => ({ phase: 'models', widgets: true }),
@@ -787,7 +794,7 @@ const go = (step) => {
   if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'gleb';
   render();
 };
-const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
+const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'agents-add', 'mention', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
 
 /* ---------- the scene: Gleb at 1440, Asya on a phone, one sqlgg chat ---------- */
 const SCENE = [
@@ -856,7 +863,7 @@ const TRY = [
   ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
-  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
+  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
@@ -1190,7 +1197,8 @@ const composer = (st) => {
   const typingLine = st.phase === 'typing' && me === 'gleb' ? `<div class="typing">${av('anna', 'sm')}Asya is typing…</div>` : '';
   const guestLine = st.guest || (me === 'anna' && shared(st)) ? `<div class="under">You can drive the agents. Gleb answers anything that runs code or leaves his computer.</div>` : '';
   return `<div class="compose">${typingLine}${queueBox(st)}
-    <div class="box">${draft ? '<span class="draft">Does INTERSECT break the same w<i class="caret"></i></span>' : `<span>${me === 'anna' ? 'Message the agents…' : 'Message sqlgg…'}</span>`}
+    ${st.mention ? `<div class="mention" role="listbox" aria-label="Call someone">${[['claude', 'Claude', 'in this chat · Gleb’s lane'], ['codex', 'Codex', 'on this Mac · add it to the chat'], ['anna', 'Asya', 'here now']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 1}" class="ink-${P[who].ink}">${av(who, 'sm')}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
+    <div class="box">${draft ? '<span class="draft">Does INTERSECT break the same w<i class="caret"></i></span>' : st.mention ? '<span class="draft">@Co<i class="caret"></i></span>' : `<span>${me === 'anna' ? 'Message the agents…' : 'Message sqlgg…'}</span>`}
     ${stop ? '<button class="send stop" aria-label="Stop"><i></i></button>' : `<button class="send" aria-label="Send">${icon('send')}</button>`}</div>${mrow}${guestLine}</div>`;
 };
 const hereLine = (st) => {
@@ -1544,7 +1552,11 @@ const sheets = (st) => {
     const row = (who, agent, where, pays, lane, own) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name} · ${P[who].name}${who === 'gleb' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays} pays · ${lane} · ${own}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'gleb' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
     return `<p class="lede">Who answers in this room, where each agent thinks, and who pays. An agent always works in sqlgg here, in its own lane.</p>
     <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', 'Gleb’s Claude answers everyone; Gleb pays.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their login, skills and memory; its owner pays.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
-    <div class="sec-block"><h3>Here now</h3><div class="list">${row('gleb', 'claude', 'this Mac', 'Gleb', 'Gleb’s lane', 'room’s agent')}${row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div></div>
+    <div class="sec-block"><h3>Here now</h3><div class="list">${row('gleb', 'claude', 'this Mac', 'Gleb', 'Gleb’s lane', 'room’s agent')}${st.adding ? '' : row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div>
+    ${st.adding ? `<h3>Add one of yours</h3><div class="list">
+      <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your ChatGPT login</span><small>On this Mac · works in its own lane · you pay</small></span><span class="acts">${btnAct('pri sm', 'Add to this chat', 'step', 'driving')}</span></div>
+      <div class="row"><span class="rt"><span>Qwen · not set up</span><small>Add a key or a local model in Settings → Models</small></span><span class="acts"><button class="btn gho sm" disabled>Add to this chat</button></span></div></div>
+      <p class="helper">Or type @ in the chat: @Codex calls it in, and it joins in its own lane.</p>` : `<div>${btnAct('gho sm', 'Add an agent…', 'step', 'agents-add')}</div>`}</div>
     <div class="sec-block"><h3>Rules for brought agents</h3><div class="list">
       <div class="row"><span class="rt"><span>Running code or leaving this computer</span><small>Tests, scripts, a push</small></span><span class="acts">${sw('Who answers', ['Asks me', 'Asks its owner', 'Allowed in its lane'], 'Asks me')}</span></div>
       <div class="row"><span class="rt"><span>sqlgg’s skills and AGENTS.md</span><small>From the repository; every agent here gets them</small></span><span class="acts">${sw('Project skills', ['On', 'Off'], 'On')}</span></div>
