@@ -255,6 +255,11 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .queue h4 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 500; }
 .queue li { display: flex; gap: 8px; padding: 6px 0; border-top: 1px solid var(--line); margin-top: 6px; overflow-wrap: anywhere; }
 .queue li b { color: var(--ink); font-weight: 400; flex: none; }
+.queue .qn { font-size: 12px; color: var(--help); }
+.queue li .qt { flex: 1; min-width: 0; }
+.queue li .qa { display: flex; align-items: center; gap: 4px; flex: none; }
+.queue .qi { all: unset; cursor: pointer; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 6px; color: var(--help); }
+.queue .qi:hover { background: var(--l2); color: var(--text); }
 .field { display: grid; gap: 8px; }
 .field label, .field .lbl { color: var(--sec); font-size: 12px; line-height: 16px; }
 .input { display: flex; align-items: center; height: 40px; padding: 0 16px; border: 0; border-bottom: 1px solid var(--field-line); background: var(--l2); color: var(--text); width: 100%; min-width: 0; }
@@ -1166,8 +1171,9 @@ const renderItems = (st) => {
 const queueBox = (st) => {
   if (st.phase !== 'queued') return '';
   const me = st.as;
-  return `<section class="queue" aria-label="Message queue"><div class="qh"><h4>Queued · 1</h4>${me === 'gleb' ? btnAct('gho sm', 'Send now', 'step', 'reply') : ''}</div>
-    <ol><li class="ink-teal"><b>${me === 'anna' ? 'You' : 'Asya'}</b><span>Does INTERSECT break the same way?</span></li></ol></section>`;
+  const row = (ink, who, text, first) => `<li class="ink-${ink}"><b>${who}</b><span class="qt">${text}</span><span class="qa">${first ? '' : `<button class="qi" aria-label="Move up"><svg viewBox="0 0 32 32" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M16 4 6 14l1.41 1.41L15 7.83V28h2V7.83l7.59 7.58L26 14z"/></svg></button>`}<button class="link-b" data-act="step" data-arg="reply">Send now</button><button class="qi" aria-label="Remove">${icon('close')}</button></span></li>`;
+  return `<section class="queue" aria-label="Message queue"><div class="qh"><h4>Queued · 2</h4><span class="qn">Anyone here can reorder, send now or remove</span></div>
+    <ol>${row('teal', me === 'anna' ? 'You' : 'Asya', 'Does INTERSECT break the same way?', true)}${row('purple', me === 'anna' ? 'Gleb' : 'You', 'Then add a test for both.', false)}</ol></section>`;
 };
 const composer = (st) => {
   const me = st.as;
