@@ -3,7 +3,7 @@ open Lwt.Syntax
 type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
 type room = { top : string; branch : string }
 type lane = { folder : string; branch : string }
-type signature = { author : string; email : string; committer : string; agent : string; summary : string; trailers : (string * string) list }
+type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list }
 type committed = Committed of string | Unchanged
 type definition = { name : string; author : string }
 type change = { path : string; added : int; removed : int }
@@ -32,8 +32,8 @@ let signed (signature : signature) =
   [
     ("GIT_AUTHOR_NAME", signature.author);
     ("GIT_AUTHOR_EMAIL", signature.email);
-    ("GIT_COMMITTER_NAME", signature.committer);
-    ("GIT_COMMITTER_EMAIL", "rooms@teaide.invalid");
+    ("GIT_COMMITTER_NAME", signature.author);
+    ("GIT_COMMITTER_EMAIL", signature.email);
   ]
 
 let message (signature : signature) =
@@ -114,10 +114,15 @@ let touched (lane : lane) commit =
   in
   Lwt.return_ok { files; definitions = List.sort_uniq String.compare (List.filter (( <> ) "") (List.concat definitions)) }
 
-let standing (room : room) (lane : lane) =
+let caught_up (room : room) (lane : lane) =
   let open Lwt_result.Syntax in
   let* head = head room in
-  Lwt.map (function 0, _, _ -> Ok `Current | _ -> Ok `Behind) (git ~cwd:room.top [ "merge-base"; "--is-ancestor"; head; lane.branch ])
+  Lwt.bind (git ~cwd:room.top [ "merge-base"; "--is-ancestor"; head; lane.branch ]) (function
+    | 0, _, _ -> Lwt.return_ok `Stayed
+    | _ ->
+        Lwt.bind (git ~cwd:lane.folder [ "status"; "--porcelain" ]) (function
+          | 0, "", _ -> Lwt.map (function 0, _, _ -> Ok (`Moved head) | _ -> Ok `Stayed) (git ~cwd:lane.folder [ "merge"; "--ff-only"; "-q"; head ])
+          | _ -> Lwt.return_ok `Stayed))
 
 let merged (room : room) (lane : lane) ~others (signature : signature) =
   let open Lwt_result.Syntax in

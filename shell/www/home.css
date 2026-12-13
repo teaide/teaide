@@ -1226,7 +1226,7 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-git > code { font: inherit; padding-inline-start: 16px; }
 .ch-git > .ch-git-command { padding-inline-start: 0; color: #f4f4f4; }
 .ch-git > code:not(.ch-git-command) + .ch-git-command { margin-block-start: 6px; }
-.ch-plan { padding: 0 16px 4px; border-radius: 16px; background: #262626; }
+.ch-plan { padding: 0 16px 4px; border-radius: 16px; background: #262626; font-size: 14px; line-height: 20px; }
 .ch-plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 12px 0 8px; color: #c6c6c6; font-size: 12px; line-height: 16px; }
 .ch-plan-head strong { color: #f4f4f4; font-weight: 600; }
 .ch-plan ol { margin: 0; padding: 0; list-style: none; }
@@ -1239,3 +1239,11 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-lane { all: unset; cursor: pointer; display: inline-grid; gap: 2px; }
 .ch-lane::after { content: ""; block-size: 3px; background: var(--ink); }
 .ch-lane:focus-visible { outline: 2px solid #f4f4f4; outline-offset: 2px; }
+.ch-lane .hs-face-mark, .ch-who .hs-face-mark { inline-size: 12px; block-size: 12px; }
+.ch-line { grid-template-columns: minmax(0, 1fr); min-inline-size: 0; }
+.ch-git > code { white-space: pre-wrap; overflow-wrap: anywhere; }
+.ch-presence-agent .ch-lane { margin-inline-end: -4px; }
+@media (max-width: 767px) {
+  .ch-here .ch-lane, .ch-room-head { display: none; }
+}
+.ch-plan li > p { font-size: 14px; line-height: 20px; }

@@ -1901,6 +1901,7 @@ let protocol =
           fields = [ field "conversation" (Id "conversation"); field "agent" String; field "answering" (Option (Variant "room_party")); field "text" String ];
         };
         { kind = "room.turn_ended"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "failure" (Option String) ] };
+        { kind = "room.caught_up"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "head" String ] };
         {
           kind = "room.checkpoint";
           fields =

@@ -1755,6 +1755,20 @@ view event drawn =
                         Ui.Os.Gray
             }
 
+        markedOf found =
+            case found.brand of
+                "claude" ->
+                    Ui.Os.Marked { person = faceOf found, mark = "claude" }
+
+                "openai" ->
+                    Ui.Os.Marked { person = faceOf found, mark = "openai" }
+
+                "qwen" ->
+                    Ui.Os.Marked { person = faceOf found, mark = "qwen" }
+
+                _ ->
+                    Ui.Os.Lettered (faceOf found)
+
         agentNamed key_ =
             Maybe.withDefault key_ (Maybe.map (\found -> found.name ++ " (" ++ found.owner.name ++ ")") (roomAgent key_))
 
@@ -1772,7 +1786,7 @@ view event drawn =
 
         spoken key_ answering inner =
             Maybe.withDefault inner
-                (Maybe.map (\found -> Ui.Chat.By { face = faceOf found, lane = Just (personOf found.owner), answering = Maybe.map partyNamed answering } inner) (roomAgent key_))
+                (Maybe.map (\found -> Ui.Chat.By { face = markedOf found, lane = Just (personOf found.owner), answering = Maybe.map partyNamed answering } inner) (roomAgent key_))
 
         planned =
             Maybe.withDefault []
@@ -2368,7 +2382,7 @@ view event drawn =
                     [ spoken edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
 
                 ChatGave gave ->
-                    [ Ui.Chat.By { face = personOf gave.by, lane = Nothing, answering = Nothing }
+                    [ Ui.Chat.By { face = Ui.Os.Lettered (personOf gave.by), lane = Nothing, answering = Nothing }
                         (Ui.Chat.Line
                             { verb = "Gave"
                             , target = "task " ++ String.fromInt gave.task ++ " to " ++ agentNamed gave.agent
@@ -2834,7 +2848,7 @@ view event drawn =
                         , body =
                             [ Ui.Os.lede ("Plan · " ++ chatTitle)
                             , Ui.Os.choice
-                                { chooser = Ui.Os.Radios
+                                { chooser = Ui.Os.Switcher
                                 , label = Maybe.withDefault "" (Maybe.map (\found -> String.fromInt found.number ++ " · " ++ found.title) task)
                                 , before = optionsBefore
                                 , picked = { label = agentNamed picked, onPick = event (Roomed (GivePicked picked)) }
@@ -2852,7 +2866,7 @@ view event drawn =
                                         (Maybe.map
                                             (\held ->
                                                 [ Ui.Os.Lined
-                                                    { leader = Ui.Os.Glyphed "worktree"
+                                                    { leader = Ui.Os.Glyphed "branch"
                                                     , title =
                                                         "Its claim · "
                                                             ++ (if List.isEmpty held.holds then
@@ -2876,7 +2890,7 @@ view event drawn =
                                             (Maybe.map
                                                 (\found ->
                                                     [ Ui.Os.Lined
-                                                        { leader = Ui.Os.Glyphed "worktree"
+                                                        { leader = Ui.Os.Glyphed "branch"
                                                         , title = found.name ++ "’s lane · " ++ found.lane
                                                         , detail = "With " ++ found.owner.name ++ "’s model, from head " ++ String.left 7 room.head ++ ". Its claim starts at lease " ++ String.fromInt room.nextLease ++ "."
                                                         , presses = []
@@ -3147,7 +3161,7 @@ view event drawn =
                             , working = List.length (List.foldl (\work found -> if List.member work.agent found then found else work.agent :: found) [] room.working)
                             , head = room.head
                             , behind = List.length room.behind
-                            , lanes = List.map (\found -> { agent = faceOf found, lane = personOf found.owner, open = event (Roomed (CardOpened found.key)) }) room.agents
+                            , lanes = List.map (\found -> { agent = markedOf found, lane = personOf found.owner, open = event (Roomed (CardOpened found.key)) }) room.agents
                             }
                         )
                         roomShown

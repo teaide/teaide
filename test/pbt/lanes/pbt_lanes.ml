@@ -67,7 +67,7 @@ let project () =
   sh repo "git init -q -b main && git -c user.name=T -c user.email=t@example.com add -A && git -c user.name=T -c user.email=t@example.com commit -qm base";
   repo
 
-let signed agent summary = { Lanes.Repo.author = "Person"; email = "person@people.teaide.invalid"; committer = "Owner's TeaIDE"; agent; summary; trailers = [] }
+let signed agent summary = { Lanes.Repo.author = "Person"; email = "person@people.teaide.invalid"; agent; summary; trailers = [] }
 
 let edited folder changes =
   let bodies = List.map (fun name -> (name, Option.value ~default:("\"" ^ name ^ "\"") (List.assoc_opt name changes))) definitions in
