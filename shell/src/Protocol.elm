@@ -7661,7 +7661,7 @@ type Command
     | ConversationAsk { question : String, context : Decode.Value }
     | ConversationReply { conversation : ConversationId, text : String, context : Decode.Value }
     | ConversationFork { conversation : ConversationId, turn : String }
-    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload) }
+    | ChatSay { text : String, session : Maybe SessionRef, delivery : Maybe ChatDelivery, attachments : Maybe (List ChatUpload), addressed : Maybe String }
     | ChatStart { conversation : ConversationId, text : String }
     | ChatNew { text : String, place : NewChatPlace, attachments : Maybe (List ChatUpload) }
     | ChatPlace { session : SessionRef, change : PlaceChange }
@@ -9160,7 +9160,7 @@ encodeCommand command =
         ChatSay payload ->
             Encode.object
                 [ ( "kind", Encode.string "chat.say" )
-                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ) ] )
+                , ( "payload", Encode.object [ ( "text", Encode.string payload.text ), ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ), ( "delivery", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeChatDelivery present)) payload.delivery)) ), ( "attachments", (Maybe.withDefault Encode.null (Maybe.map (\present -> (Encode.list (\item -> (encodeChatUpload item)) present)) payload.attachments)) ), ( "addressed", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.string present) payload.addressed)) ) ] )
                 ]
         ChatStart payload ->
             Encode.object

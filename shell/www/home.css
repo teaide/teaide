@@ -1279,3 +1279,11 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
 .ch-mention > button:focus-visible { outline: 2px solid #f4f4f4; outline-offset: -2px; }
 .ch-mention-text { display: flex; flex-direction: column; min-inline-size: 0; }
 .ch-mention-text small { color: #a8a8a8; font-size: 12px; line-height: 16px; }
+.ch-to { all: unset; box-sizing: border-box; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 6px; block-size: 32px; padding: 0 8px 0 4px; border-radius: 16px; background: #393939; color: #f4f4f4; font-size: 14px; line-height: 20px; white-space: nowrap; }
+.ch-box-plain .ch-to { margin-inline-start: -6px; }
+.ch-to > .hs-glyph { inline-size: 16px; block-size: 16px; color: #c6c6c6; }
+.ch-to:hover, .ch-to[aria-expanded="true"] { background: rgba(255, 255, 255, 0.12); }
+.ch-to:focus-visible { outline: 2px solid #f4f4f4; outline-offset: 2px; }
+.ch-to-all { display: inline-grid; place-items: center; flex: none; inline-size: 20px; block-size: 20px; border-radius: 50%; background: #393939; color: #f4f4f4; }
+.ch-to-all .hs-glyph { inline-size: 12px; block-size: 12px; }
+.ch-composer:has(.ch-to:focus-visible) .ch-to-list > button[aria-selected="true"] { outline: 2px solid #f4f4f4; outline-offset: -2px; }

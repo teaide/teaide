@@ -2029,6 +2029,7 @@ let protocol =
               field "session" (Option (Variant "session_ref"));
               field "delivery" (Option (Variant "chat_delivery"));
               field "attachments" (Option (List (Record "chat_upload")));
+              field "addressed" (Option String);
             ];
         };
         { kind = "chat.start"; fields = [ field "conversation" (Id "conversation"); field "text" String ] };

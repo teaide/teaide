@@ -1,4 +1,4 @@
-module Chats exposing (BringAct(..), Chat, Event(..), bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (AddressAct(..), BringAct(..), Chat, Event(..), Recipient(..), addressing, bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -136,11 +136,28 @@ type RoomSheet
     | Carded String
 
 
-{-| Whether the @ picker may open over the composer: as the draft's @word asks, or shut by Escape for the @word after this text.
+{-| Whether the @ picker may open over the composer: as the draft's @word asks, with the row the arrow keys point at, or shut by Escape for the @word after this text.
 -}
 type Mention
-    = Offering
+    = Offering Int
     | ShutAfter String
+
+
+{-| Who the composer's words go to in a room: one of its agents, by its key, or everyone here, as the plan shares the work out.
+-}
+type Recipient
+    = ToAgent String
+    | ToEveryone
+
+
+{-| What the person did with the To chip and the @ picker: pointed at a row of the chip's list (opening it), moved its pointer by a step, picked who answers, shut the list, or moved the @ picker's pointer by a step.
+-}
+type AddressAct
+    = ToPointed Int
+    | ToStepped Int
+    | ToPicked Recipient
+    | ToShut
+    | MentionStepped Int
 
 
 {-| The chat on show as Share → Agents lists it: the project it works in, the agents here (with the lane owner of each in a room), and the project's set-up agents not in it yet with what adding one does.
@@ -184,13 +201,13 @@ type RoomAct
     | Narrowed { agent : String, allowed : Maybe (List Protocol.RoomRole) }
 
 
-{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, and the @ picker.
+{-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, the @ picker, and who answers in each room chat with the To chip's list.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings, to : Dict String Recipient, toList : Ui.Chat.ToList }
 
 
-{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker.
+{-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker, chose who answers.
 -}
 type Event
     = Picked Chat
@@ -230,11 +247,12 @@ type Event
     | Called String
     | MentionShut
     | Bringing BringAct
+    | Addressing AddressAct
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000 }, runtime = Nothing } }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering 0, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000 }, runtime = Nothing }, to = Dict.empty, toList = Ui.Chat.ToShut }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -812,7 +830,7 @@ newPlace target model =
 
 requeue : Protocol.ChatDelivery -> Model -> Maybe Protocol.Command
 requeue delivery model =
-    Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery }) (selectedChat model)
+    Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery, addressed = Nothing }) (selectedChat model)
 
 
 delivered : Protocol.ChatDelivery -> Pane -> Maybe Protocol.ChatDelivery
@@ -846,8 +864,8 @@ delivered delivery pane =
             Nothing
 
 
-say : Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
-say delivery model =
+say : String -> Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
+say you delivery model =
     let
         text =
             String.trim model.draft
@@ -863,7 +881,7 @@ say delivery model =
                 Just model.attached
 
         cleared next =
-            wrote "" { next | attached = [], dictation = Silent }
+            wrote "" { next | attached = [], dictation = Silent, toList = Ui.Chat.ToShut }
 
         turning shown =
             { model
@@ -873,7 +891,23 @@ say delivery model =
             }
 
         sent session =
-            Protocol.ChatSay { text = text, session = session, attachments = attachments, delivery = delivered delivery model.pane }
+            Protocol.ChatSay
+                { text = text
+                , session = session
+                , attachments = attachments
+                , delivery = delivered delivery model.pane
+                , addressed =
+                    Maybe.andThen
+                        (\found ->
+                            case found.chosen of
+                                ToAgent agent ->
+                                    Just agent
+
+                                ToEveryone ->
+                                    Nothing
+                        )
+                        (addressees you model)
+                }
 
         fresh target =
             ( cleared { model | pane = Fresh { target = target, saying = Sending message } }, Protocol.ChatNew { text = text, place = newPlace target model, attachments = attachments } )
@@ -884,7 +918,7 @@ say delivery model =
                 shown.thread
                     |> Maybe.andThen .queued
                     |> Maybe.andThen List.head
-                    |> Maybe.map (\first -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just first.number }) } ))
+                    |> Maybe.map (\first -> ( model, Protocol.ChatSay { text = "", session = Just shown.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just first.number }), addressed = Nothing } ))
 
             _ ->
                 Nothing
@@ -914,7 +948,152 @@ say delivery model =
 
 typed : String -> Model -> Model
 typed text model =
-    wrote text { model | dictation = Silent, mention = Maybe.withDefault Offering (Maybe.map (\_ -> model.mention) (atWord text)) }
+    let
+        lowered =
+            String.toLower text
+
+        called =
+            Maybe.andThen
+                (\( _, ( first, rest ) ) ->
+                    List.head
+                        (List.filterMap
+                            (\agent ->
+                                let
+                                    token =
+                                        "@" ++ String.toLower agent.name ++ " "
+                                in
+                                Maybe.map (\at -> { agent = agent.key, at = at, length = String.length token })
+                                    (List.head (List.filter (\at -> at == 0 || String.isEmpty (String.trim (String.slice (at - 1) at text))) (String.indexes token lowered)))
+                            )
+                            (first :: rest)
+                        )
+                )
+                (crowded model)
+
+        mention =
+            case ( atWord text, model.mention ) of
+                ( Just _, ShutAfter _ ) ->
+                    model.mention
+
+                _ ->
+                    Offering 0
+    in
+    Maybe.withDefault (wrote text { model | dictation = Silent, mention = mention })
+        (Maybe.map
+            (\found ->
+                addressing (ToPicked (ToAgent found.agent))
+                    (wrote (String.left found.at text ++ String.dropLeft (found.at + found.length) text) { model | dictation = Silent, mention = Offering 0 })
+            )
+            called
+        )
+
+
+crowded : Model -> Maybe ( String, ( Protocol.RoomAgent, List Protocol.RoomAgent ) )
+crowded model =
+    case model.pane of
+        Showing shown ->
+            Maybe.andThen
+                (\room ->
+                    case room.agents of
+                        first :: second :: rest ->
+                            Just ( chatKey shown, ( first, second :: rest ) )
+
+                        _ ->
+                            Nothing
+                )
+                (Maybe.andThen .room shown.thread)
+
+        _ ->
+            Nothing
+
+
+addressees : String -> Model -> Maybe { agents : ( Protocol.RoomAgent, List Protocol.RoomAgent ), chosen : Recipient }
+addressees you model =
+    Maybe.map
+        (\( chat, ( first, rest ) ) ->
+            let
+                agents =
+                    first :: rest
+
+                present recipient =
+                    case recipient of
+                        ToAgent agent ->
+                            if List.any (\here -> here.key == agent) agents then
+                                Just recipient
+
+                            else
+                                Nothing
+
+                        ToEveryone ->
+                            Just recipient
+
+                answeredLast =
+                    case model.pane of
+                        Showing shown ->
+                            List.head
+                                (List.filterMap
+                                    (\entry ->
+                                        case entry of
+                                            ChatAgentSaid said ->
+                                                present (ToAgent said.agent)
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    (List.reverse (Maybe.withDefault [] (Maybe.map .entries shown.thread)))
+                                )
+
+                        _ ->
+                            Nothing
+
+                ( owned, others ) =
+                    List.partition (\agent -> agent.owner.name == you) agents
+
+                yours =
+                    Maybe.map (ToAgent << .key) (List.head owned)
+            in
+            { agents =
+                case owned ++ others of
+                    lead :: after ->
+                        ( lead, after )
+
+                    [] ->
+                        ( first, rest )
+            , chosen =
+                Maybe.withDefault (ToAgent first.key)
+                    (List.head (List.filterMap identity [ Maybe.andThen present (Dict.get chat model.to), yours, answeredLast ]))
+            }
+        )
+        (crowded model)
+
+
+addressing : AddressAct -> Model -> Model
+addressing act model =
+    case act of
+        ToPointed at ->
+            { model | toList = Ui.Chat.ToOpen at }
+
+        ToPicked recipient ->
+            { model | toList = Ui.Chat.ToShut, to = Maybe.withDefault model.to (Maybe.map (\( chat, _ ) -> Dict.insert chat recipient model.to) (crowded model)) }
+
+        ToShut ->
+            { model | toList = Ui.Chat.ToShut }
+
+        ToStepped by ->
+            case model.toList of
+                Ui.Chat.ToOpen at ->
+                    { model | toList = Ui.Chat.ToOpen (at + by) }
+
+                Ui.Chat.ToShut ->
+                    model
+
+        MentionStepped by ->
+            case model.mention of
+                Offering at ->
+                    { model | mention = Offering (at + by) }
+
+                ShutAfter _ ->
+                    model
 
 
 atWord : String -> Maybe { stem : String, prefix : String }
@@ -1013,7 +1192,7 @@ bring act model =
 called : String -> Model -> Maybe Protocol.Command
 called name model =
     Maybe.map
-        (\chat -> Protocol.ChatSay { text = "@" ++ name ++ " join us here", session = Just chat.session, attachments = Nothing, delivery = delivered Protocol.AfterTurn model.pane })
+        (\chat -> Protocol.ChatSay { text = "@" ++ name ++ " join us here", session = Just chat.session, attachments = Nothing, delivery = delivered Protocol.AfterTurn model.pane, addressed = Nothing })
         (selectedChat model)
 
 
@@ -1799,7 +1978,7 @@ trusted model =
                     Nothing
     in
     Maybe.andThen
-        (\message -> Maybe.map (Tuple.mapFirst (\next -> wrote model.draft { next | attached = model.attached })) (say Protocol.AfterTurn { model | draft = message.text, attached = message.uploads }))
+        (\message -> Maybe.map (Tuple.mapFirst (\next -> wrote model.draft { next | attached = model.attached })) (say "" Protocol.AfterTurn { model | draft = message.text, attached = message.uploads }))
         (case model.pane of
             Fresh pending ->
                 retry pending.saying
@@ -3401,6 +3580,57 @@ view event drawn =
                         , refusal = model.refusal
                         , writer = drawn.writer
                         , typing = Maybe.withDefault [] (Maybe.map (\shown -> typistsOf (chatKey shown)) showing)
+                        , to =
+                            Maybe.map
+                                (\found ->
+                                    let
+                                        picked recipient =
+                                            event (Addressing (ToPicked recipient))
+
+                                        row agent =
+                                            let
+                                                ( whose, pays ) =
+                                                    if agent.owner.name == drawn.you.name then
+                                                        ( "yours", "you pay" )
+
+                                                    else
+                                                        ( agent.owner.name ++ "’s", agent.owner.name ++ " pays" )
+                                            in
+                                            { leader = Ui.Chat.AgentLed (markedOf agent)
+                                            , name = agent.name ++ " · " ++ whose
+                                            , detail =
+                                                Maybe.withDefault
+                                                    ((if agent.owner.name == drawn.you.name then
+                                                        "your lane"
+
+                                                      else
+                                                        agent.owner.name ++ "’s lane"
+                                                     )
+                                                        ++ " · "
+                                                        ++ pays
+                                                    )
+                                                    (Maybe.map (\host -> "thinks on " ++ host.device ++ " · " ++ pays) agent.host)
+                                            , onPick = picked (ToAgent agent.key)
+                                            }
+
+                                        everyone =
+                                            { leader = Ui.Chat.AllLed, name = "Everyone here", detail = "the agents share it by the plan", onPick = picked ToEveryone }
+                                    in
+                                    { rows = ( row (Tuple.first found.agents), List.map row (Tuple.second found.agents) ++ [ everyone ] )
+                                    , chosen =
+                                        case found.chosen of
+                                            ToAgent agent ->
+                                                Maybe.withDefault 0 (List.head (List.filterMap identity (List.indexedMap (\at here -> if here.key == agent then Just at else Nothing) (Tuple.first found.agents :: Tuple.second found.agents))))
+
+                                            ToEveryone ->
+                                                List.length (Tuple.second found.agents) + 1
+                                    , listed = model.toList
+                                    , onPoint = event << Addressing << ToPointed
+                                    , onStep = event << Addressing << ToStepped
+                                    , onShut = event (Addressing ToShut)
+                                    }
+                                )
+                                (addressees drawn.you.name model)
                         , calling =
                             Maybe.andThen
                                 (\word ->
@@ -3435,7 +3665,18 @@ view event drawn =
                                     in
                                     case List.filter (\each -> String.startsWith (String.toLower word.prefix) (String.toLower each.name)) found of
                                         first :: rest ->
-                                            Just { callees = ( first, rest ), onShut = event MentionShut }
+                                            Just
+                                                { callees = ( first, rest )
+                                                , pointed =
+                                                    case model.mention of
+                                                        Offering at ->
+                                                            at
+
+                                                        ShutAfter _ ->
+                                                            0
+                                                , onStep = event << Addressing << MentionStepped
+                                                , onShut = event MentionShut
+                                                }
 
                                         [] ->
                                             Nothing
@@ -3450,7 +3691,7 @@ view event drawn =
                                                 else
                                                     Just word
 
-                                            Offering ->
+                                            Offering _ ->
                                                 Just word
                                     )
                                     (Maybe.andThen (\_ -> atWord model.draft) showing)

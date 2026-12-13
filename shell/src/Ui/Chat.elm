@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, Callee, Calling, Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Addressee, Beside, Callee, Calling, Leader(..), To, ToList(..), Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -49,10 +49,36 @@ type alias Queued msg =
     { text : String, from : Voice, raise : msg, send : msg, remove : msg }
 
 
-{-| The @ picker over the composer: who can be called, the first highlighted, and what Escape does.
+{-| The @ picker over the composer: who can be called, the one the arrow keys point at (any whole number, taken round the list), and what moving the pointer by a step and Escape do.
 -}
 type alias Calling msg =
-    { callees : ( Callee msg, List (Callee msg) ), onShut : msg }
+    { callees : ( Callee msg, List (Callee msg) ), pointed : Int, onStep : Int -> msg, onShut : msg }
+
+
+{-| The To chip's list of who answers: shut, or open with a row pointed.
+-}
+type ToList
+    = ToShut
+    | ToOpen Int
+
+
+{-| What leads a row of the To list: an agent's face, or the group glyph for everyone here.
+-}
+type Leader
+    = AgentLed Ui.Os.Face
+    | AllLed
+
+
+{-| One answer to "who answers": what leads it, its name, where it thinks and who pays, and what picking it does.
+-}
+type alias Addressee msg =
+    { leader : Leader, name : String, detail : String, onPick : msg }
+
+
+{-| The To chip in a room of two agents or more: who may answer, the chosen one, the list, and what pointing at a row, moving the pointer by a step and Escape do.
+-}
+type alias To msg =
+    { rows : ( Addressee msg, List (Addressee msg) ), chosen : Int, listed : ToList, onPoint : Int -> msg, onStep : Int -> msg, onShut : msg }
 
 
 {-| Someone the @ picker offers: their face, their name, where they are, and what choosing them does.
@@ -1453,10 +1479,152 @@ composer :
     , writer : Writer
     , typing : List Ui.Os.Person
     , calling : Maybe (Calling msg)
+    , to : Maybe (To msg)
     }
     -> Html msg
 composer field =
     let
+        callees =
+            Maybe.map (\calling -> ( calling, Tuple.first calling.callees :: Tuple.second calling.callees )) field.calling
+
+        addressees =
+            Maybe.map (\to -> ( to, Tuple.first to.rows :: Tuple.second to.rows )) field.to
+
+        chosenRow =
+            Maybe.andThen (\( to, rows ) -> List.head (List.drop (modBy (List.length rows) to.chosen) rows)) addressees
+
+        leading leader =
+            case leader of
+                AgentLed face ->
+                    Ui.Os.drawFace Ui.Os.Face20 face
+
+                AllLed ->
+                    Html.span [ class "ch-to-all", attribute "aria-hidden" "true" ] [ Ui.Os.glyph "group" ]
+
+        chip =
+            Maybe.map2
+                (\( to, rows ) row ->
+                    let
+                        count =
+                            List.length rows
+
+                        picking at =
+                            Maybe.withDefault (Json.Decode.fail "No row") (Maybe.map (\picked -> Json.Decode.succeed ( picked.onPick, True )) (List.head (List.drop (modBy count at) rows)))
+                    in
+                    Html.button
+                        ([ class "ch-to"
+                         , attribute "type" "button"
+                         , attribute "aria-haspopup" "listbox"
+                         , attribute "aria-controls" "ch-to-list"
+                         , attribute "aria-expanded"
+                            (case to.listed of
+                                ToShut ->
+                                    "false"
+
+                                ToOpen _ ->
+                                    "true"
+                            )
+                         , attribute "aria-label" ("Who answers: " ++ row.name)
+                         , attribute "data-to" row.name
+                         , Html.Events.onClick
+                            (case to.listed of
+                                ToShut ->
+                                    to.onPoint to.chosen
+
+                                ToOpen _ ->
+                                    to.onShut
+                            )
+                         , Html.Events.preventDefaultOn "keydown"
+                            (Json.Decode.andThen
+                                (\pressed ->
+                                    case ( pressed, to.listed ) of
+                                        ( "ArrowDown", ToShut ) ->
+                                            Json.Decode.succeed ( to.onPoint to.chosen, True )
+
+                                        ( "ArrowUp", ToShut ) ->
+                                            Json.Decode.succeed ( to.onPoint to.chosen, True )
+
+                                        ( "ArrowDown", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onStep 1, True )
+
+                                        ( "ArrowUp", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onStep -1, True )
+
+                                        ( "Home", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onPoint 0, True )
+
+                                        ( "End", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onPoint (count - 1), True )
+
+                                        ( "Enter", ToOpen at ) ->
+                                            picking at
+
+                                        ( " ", ToOpen at ) ->
+                                            picking at
+
+                                        ( "Escape", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onShut, True )
+
+                                        ( "Tab", ToOpen _ ) ->
+                                            Json.Decode.succeed ( to.onShut, False )
+
+                                        _ ->
+                                            Json.Decode.fail "Not a list key"
+                                )
+                                (Json.Decode.field "key" Json.Decode.string)
+                            )
+                         ]
+                            ++ (case to.listed of
+                                    ToShut ->
+                                        []
+
+                                    ToOpen at ->
+                                        [ attribute "aria-activedescendant" ("ch-to-" ++ String.fromInt (modBy count at)) ]
+                               )
+                        )
+                        [ leading row.leader, Html.span [ class "ch-to-name" ] [ Html.text row.name ], Ui.Os.glyph "chevron--down" ]
+                )
+                addressees
+                chosenRow
+
+        toList =
+            Maybe.andThen
+                (\( to, rows ) ->
+                    case to.listed of
+                        ToShut ->
+                            Nothing
+
+                        ToOpen at ->
+                            Just
+                                (Html.div [ class "ch-mention ch-to-list", id "ch-to-list", attribute "role" "listbox", attribute "aria-label" "Who answers" ]
+                                    (List.indexedMap
+                                        (\index row ->
+                                            Html.button
+                                                [ id ("ch-to-" ++ String.fromInt index)
+                                                , attribute "type" "button"
+                                                , attribute "role" "option"
+                                                , attribute "tabindex" "-1"
+                                                , attribute "aria-selected"
+                                                    (if index == modBy (List.length rows) at then
+                                                        "true"
+
+                                                     else
+                                                        "false"
+                                                    )
+                                                , attribute "data-addressee" row.name
+                                                , Html.Events.preventDefaultOn "mousedown" (Json.Decode.succeed ( row.onPick, True ))
+                                                , Html.Events.onClick row.onPick
+                                                ]
+                                                [ leading row.leader
+                                                , Html.span [ class "ch-mention-text" ] [ Html.span [] [ Html.text row.name ], Html.small [] [ Html.text row.detail ] ]
+                                                ]
+                                        )
+                                        rows
+                                    )
+                                )
+                )
+                addressees
+
         queued messages =
             if List.isEmpty messages then
                 []
@@ -1670,6 +1838,7 @@ composer field =
                 , attribute "rows" "1"
                 , attribute "autocomplete" "off"
                 , property "value" (Json.Encode.string field.draft)
+                , attribute "aria-activedescendant" (Maybe.withDefault "" (Maybe.map (\( calling, listed ) -> "ch-mention-" ++ String.fromInt (modBy (List.length listed) calling.pointed)) callees))
                 , Html.Events.on "input" (Json.Decode.map field.onInput (Json.Decode.at [ "target", "value" ] Json.Decode.string))
                 , Html.Events.preventDefaultOn "keydown"
                     (Json.Decode.map4
@@ -1686,20 +1855,30 @@ composer field =
                         (Json.Decode.oneOf [ Json.Decode.field "repeat" Json.Decode.bool, Json.Decode.succeed False ])
                         |> Json.Decode.andThen
                             (\pressed ->
-                                case ( pressed, stopping, field.calling ) of
+                                let
+                                    pointedAt ( calling, listed ) =
+                                        Maybe.withDefault (Json.Decode.fail "No callee") (Maybe.map (\callee -> Json.Decode.succeed ( callee.onPick, True )) (List.head (List.drop (modBy (List.length listed) calling.pointed) listed)))
+                                in
+                                case ( pressed, stopping, callees ) of
                                     ( "Enter", Just stop, _ ) ->
                                         Json.Decode.succeed ( stop, True )
 
                                     ( "Escape", Just stop, _ ) ->
                                         Json.Decode.succeed ( stop, True )
 
-                                    ( "Enter", Nothing, Just calling ) ->
-                                        Json.Decode.succeed ( (Tuple.first calling.callees).onPick, True )
+                                    ( "ArrowDown", Nothing, Just ( calling, _ ) ) ->
+                                        Json.Decode.succeed ( calling.onStep 1, True )
 
-                                    ( "Tab", Nothing, Just calling ) ->
-                                        Json.Decode.succeed ( (Tuple.first calling.callees).onPick, True )
+                                    ( "ArrowUp", Nothing, Just ( calling, _ ) ) ->
+                                        Json.Decode.succeed ( calling.onStep -1, True )
 
-                                    ( "Escape", Nothing, Just calling ) ->
+                                    ( "Enter", Nothing, Just found ) ->
+                                        pointedAt found
+
+                                    ( "Tab", Nothing, Just found ) ->
+                                        pointedAt found
+
+                                    ( "Escape", Nothing, Just ( calling, _ ) ) ->
                                         Json.Decode.succeed ( calling.onShut, True )
 
                                     ( "Enter", Nothing, Nothing ) ->
@@ -1714,20 +1893,26 @@ composer field =
             ]
 
         placeholder =
-            case ( field.writer, field.runs ) of
-                ( Visiting _, _ ) ->
+            case ( Maybe.map (\row -> String.join " · " (List.take 1 (String.split " · " row.name))) chosenRow, field.writer, field.runs ) of
+                ( Just name, Visiting _, _ ) ->
+                    "Message " ++ name ++ "…"
+
+                ( Just name, Owning, _ ) ->
+                    "Message " ++ name ++ "…"
+
+                ( _, Visiting _, _ ) ->
                     "Message the agents…"
 
-                ( Reading _, _ ) ->
+                ( _, Reading _, _ ) ->
                     ""
 
-                ( Owning, Unfiled ) ->
+                ( _, Owning, Unfiled ) ->
                     "Ask anything, or say what to work on…"
 
-                ( Owning, Away ) ->
+                ( _, Owning, Away ) ->
                     "Ask anything…"
 
-                ( Owning, Placed { checkout, name } ) ->
+                ( _, Owning, Placed { checkout, name } ) ->
                     case checkout of
                         Scratch ->
                             "Ask anything…"
@@ -1829,10 +2014,12 @@ composer field =
                                 (List.indexedMap
                                     (\at callee ->
                                         Html.button
-                                            [ attribute "type" "button"
+                                            [ id ("ch-mention-" ++ String.fromInt at)
+                                            , attribute "type" "button"
                                             , attribute "role" "option"
+                                            , attribute "tabindex" "-1"
                                             , attribute "aria-selected"
-                                                (if at == 0 then
+                                                (if at == modBy (List.length (Tuple.second calling.callees) + 1) calling.pointed then
                                                     "true"
 
                                                  else
@@ -1853,6 +2040,7 @@ composer field =
                     )
                     field.calling
                 )
+            ++ Maybe.withDefault [] (Maybe.map (\list -> [ ( "to", list ) ]) toList)
             ++ [ ( "box"
                  , Html.Keyed.node "x-chat-attach"
                     [ class
@@ -1866,17 +2054,25 @@ composer field =
                     , Html.Events.on "chat-attached" attaching
                     ]
                     (List.indexedMap (\at thumb -> ( "thumb" ++ String.fromInt at, thumb )) thumbs
+                        ++ (case ( field.writer, chip ) of
+                                ( Visiting _, Just drawn ) ->
+                                    [ ( "to", drawn ) ]
+
+                                _ ->
+                                    []
+                           )
                         ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ])
                         ++ [ ( "tools"
                              , Html.div [ class "ch-tools" ]
                                 ((case field.writer of
                                     Owning ->
-                                        [ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
-                                        , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
-                                        , microphone
-                                        , Html.span [ class "ch-tools-gap" ] []
-                                        , Html.div [ class "ch-model" ] [ field.model, field.picker ]
-                                        ]
+                                        Maybe.withDefault [] (Maybe.map List.singleton chip)
+                                            ++ [ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
+                                            , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
+                                            , microphone
+                                            , Html.span [ class "ch-tools-gap" ] []
+                                            , Html.div [ class "ch-model" ] [ field.model, field.picker ]
+                                            ]
 
                                     Visiting _ ->
                                         []

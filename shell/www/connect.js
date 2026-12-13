@@ -175,6 +175,11 @@ app.ports.browser.subscribe(async (order) => {
       const input = document.getElementById(id);
       if (input?.value === order.draft) input.value = "";
     }
+  } else if (order.action === "chat-composer-words") {
+    for (const id of ["ch-say", "ch-say-phone"]) {
+      const input = document.getElementById(id);
+      if (input && input.value !== order.draft) input.value = order.draft;
+    }
   } else if (order.action === "remember-command-origin") {
     const target = document.activeElement;
     if (target instanceof HTMLElement && target !== document.body && !target.closest(".wb-palette, .ms-quick-layer")) commandOrigin = target;

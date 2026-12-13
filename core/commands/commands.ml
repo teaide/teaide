@@ -31,6 +31,7 @@ type elsewhere = {
     attachments:Protocol.chat_upload list ->
     session:Protocol.session_ref option ->
     delivery:Protocol.chat_delivery option ->
+    addressed:string option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
@@ -162,7 +163,8 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.async (fun () -> Lwt.catch (fun () -> elsewhere.tool_call ~call ~integration ~tool ~arguments ~reply) (fun _ -> Lwt.return_unit));
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
-  | Chat_say { text; session; delivery; attachments } -> elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~reply
+  | Chat_say { text; session; delivery; attachments; addressed } ->
+      elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~addressed ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Room_agents_rule { conversation; agents } -> elsewhere.room_rule ~by ~conversation agents ~reply
   | Room_agent_pause { conversation; agent; state } -> elsewhere.room_pause ~by ~conversation ~agent state ~reply

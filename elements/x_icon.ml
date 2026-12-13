@@ -144,6 +144,7 @@ end = struct
       "chevron--down";
       "chevron--right";
       "chevron--up";
+      "group";
       "task";
       "security";
       "table";

@@ -512,7 +512,7 @@ let () =
                   Lwt.async (fun () -> Lwt.map ignore posted.answer);
                   reply (Protocol.Chat_opened { session = Thread_session { conversation = posted.conversation } }))
           in
-          let send_chat ~(by : Protocol.steerer) ~text ~attachments ~session ~delivery ~reply =
+          let send_chat ~(by : Protocol.steerer) ~text ~attachments ~session ~delivery ~addressed ~reply =
             let opened session = reply (Protocol.Chat_opened { session }) in
             let writer =
               if String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) then owner
@@ -540,7 +540,7 @@ let () =
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), _ -> (
-                match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) conversation text with
+                match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) ~addressed conversation text with
                 | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                 | Not_a_room ->
                 let steering () =
@@ -572,7 +572,7 @@ let () =
             delivery_log (Chat_queue_started { number = item.number });
             let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
             let send () =
-              send_chat ~by:item.by ~text:item.text ~attachments:item.attachments ~session:(Some item.chat) ~delivery
+              send_chat ~by:item.by ~text:item.text ~attachments:item.attachments ~session:(Some item.chat) ~delivery ~addressed:None
                 ~reply:(fun response -> answered := response; Lwt.return_unit)
             in
             Lwt.bind (Lwt.catch send (fun _ -> Lwt.return_unit)) (fun () ->
@@ -627,7 +627,7 @@ let () =
                       (Result.map_error (fun (`Attachment error) -> Protocol.Attachment_refused { name = upload.name; report = Attachments.explained error }) (Attachments.kept ~folder upload))))
               (Ok []) uploads
           in
-          let chat_say ~by ~text ~attachments:uploads ~session ~delivery ~reply =
+          let chat_say ~by ~text ~attachments:uploads ~session ~delivery ~addressed ~reply =
             match uploaded uploads with
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
@@ -674,10 +674,10 @@ let () =
                 | _, Some _ ->
                     delivery_log (Chat_queued { chat; by; text; attachments = (match attachments with [] -> None | _ :: _ -> Some attachments); before = None });
                     reply (Protocol.Chat_opened { session = chat }))
-            | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~reply
+            | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~addressed ~reply
           in
           let released ~by ~reply session (held : Projects.Places.message) =
-            send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~attachments:held.attachments ~reply:(function
+            send_chat ~by ~text:held.text ~session:(Some session) ~delivery:None ~addressed:None ~attachments:held.attachments ~reply:(function
               | Protocol.Problem { problem } as refused ->
                   Lwt.bind
                     (Converse.unstarted converse session held

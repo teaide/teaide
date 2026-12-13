@@ -487,7 +487,7 @@ let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model
          Lwt.return_ok key
 
 
-let heard t ~by ~chat ~said conversation text =
+let heard t ~by ~chat ~said ~addressed conversation text =
   let room = found t conversation in
   let calls name = List.find_opt (fun (model : Model.agent) -> lowered model.name = lowered name) (Model.agents ~project:t.project) in
   let joined (room : Lanes.Room.t option) ~(chat : chat) ~(owner : Protocol.steerer) (model : Model.agent) =
@@ -531,12 +531,29 @@ let heard t ~by ~chat ~said conversation text =
           | None, Some model -> joined (found t conversation) ~chat ~owner:by model
           | None, None -> Lwt.return_error (Protocol.Room_agent_unknown { agent = name }))
         (match rest with "" -> text | rest -> rest)
-  | _, Some room when room.agents <> [] ->
-      taken
-        (fun _ ->
-          Lwt.return_ok
-            (Option.value
-               ~default:(List.hd room.agents).key
-               (List.find_map (fun (agent : Protocol.room_agent) -> if List.mem Protocol.Room_answerer (effective agent) then Some agent.key else None) room.agents)))
-        text
+  | _, Some ({ agents = first :: _; _ } as room) ->
+      let routed () =
+        let spoken = List.filter (fun word -> String.length word > 2) (String.split_on_char ' ' (String.map (fun c -> match c with 'a' .. 'z' | '0' .. '9' | '_' | '.' | '/' -> c | _ -> ' ') (lowered text))) in
+        let relevance (task : Lanes.Tasks.task) holds =
+          List.length (List.filter (fun hold -> List.mem (lowered hold) spoken) holds)
+          + List.length (List.filter (fun word -> String.length word > 3 && List.mem word spoken) (String.split_on_char ' ' (lowered task.title)))
+        in
+        let claimed =
+          List.fold_left
+            (fun best (task : Lanes.Tasks.task) ->
+              match task.claim with
+              | Open -> best
+              | Held { agent; holds; _ } -> (
+                  match (relevance task holds, best) with
+                  | 0, _ -> best
+                  | score, Some (_, top) when top >= score -> best
+                  | score, (Some _ | None) -> Option.map (fun (agent : Protocol.room_agent) -> (agent.key, score)) (Lanes.Room.agent room agent)))
+            None (Lanes.Tasks.tasks room.plan)
+        in
+        let answering (agent : Protocol.room_agent) = List.mem Protocol.Room_answerer (effective agent) in
+        let ours (agent : Protocol.room_agent) = answering agent && agent.owner.person = room.owner.person && Option.is_none agent.host in
+        let fallback = List.find_map (fun wanted -> List.find_opt wanted room.agents) [ ours; answering ] in
+        Option.fold ~none:(Option.fold ~none:first.key ~some:(fun (agent : Protocol.room_agent) -> agent.key) fallback) ~some:fst claimed
+      in
+      taken (fun _ -> Lwt.return_ok (Option.value ~default:(routed ()) (Option.bind addressed (fun key -> Option.map (fun (agent : Protocol.room_agent) -> agent.key) (named room key))))) text
   | _, (Some _ | None) -> Not_a_room

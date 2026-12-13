@@ -209,8 +209,8 @@ let refused =
     [
       Protocol.Input_submit { text = "new" };
       Chat_new { text = "new"; place = New_in_general; attachments = None };
-      Chat_say { text = "hi"; session = None; delivery = None; attachments = None };
-      Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None };
+      Chat_say { text = "hi"; session = None; delivery = None; attachments = None; addressed = None };
+      Chat_say { text = "hi"; session = Some (Goal_session { goal = Goal_id "g3" }); delivery = None; attachments = None; addressed = None };
       File_list { query = "" };
       File_save { path = "lib/syntax.ml"; base = "b"; text = "t" };
       Widget_event { widget = Widget_id "w1"; path = `Null; text = None };

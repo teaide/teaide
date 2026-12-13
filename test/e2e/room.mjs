@@ -4,9 +4,12 @@
 // line says the claim moved and the lease went up. Both agents then edit lib/syntax.ml at once, each in its lane, in
 // adjacent definitions: each turn ends in a checkpoint, and the second merges into the room's branch by definition;
 // git holds both lanes' commits. Codex tells Claude about it with Room.say, and Claude's answer reads "answering
-// Codex". Asya's + says how she would bring her own agent. The owner's @ opens a picker of the room's agents, the
-// project's others and the people here; the owner's + opens Share → Agents ready to add one, and Add to this chat calls
-// Qwen in as typing "@Qwen join us here" would. Replay only, a scratch home and a scratch clone.
+// Codex". With two agents here the composer has a To chip (board L: to, to-pick): each person's own agent by default,
+// a list of who answers that the arrow keys, Enter and Escape drive, @Name moving the chip instead of staying in the
+// words, and words sent to the chip's agent with no @ prefix. Asya's + says how she would bring her own agent. The
+// owner's @ opens a picker of the room's agents, the project's others and the people here, which the arrow keys move
+// through; the owner's + opens Share → Agents ready to add one, and Add to this chat calls Qwen in as typing "@Qwen join
+// us here" would. Replay only, a scratch home and a scratch clone.
 // Usage: node room.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -66,9 +69,9 @@ const planWords = "@Claude plan the CTE fix";
 const planned = "Planned three tasks; I took 1 and 2.";
 const joinWords = "@Codex join us here";
 const joined = "Here, in Asya’s lane.";
-const testsWords = "@Codex write the UNION tests";
+const testsWords = "write the UNION tests";
 const tested = "Wrote the UNION tests and gave parse_cte its columns.";
-const fixWords = "@Claude fix infer_schema for UNION";
+const fixWords = "fix infer_schema for UNION";
 const fixed = "infer_schema checks both branches now.";
 const told = "I changed parse_cte’s signature; Claude, your call site needs the new argument.";
 const picked = "Picked it up.";
@@ -223,6 +226,49 @@ try {
   check("the header shows both agents over their lane owners' ink", await settled(owner, () => document.querySelectorAll("[data-viewing] .ch-lane").length >= 2));
   check("Codex's words read Asya's lane", await settled(owner, () => [...document.querySelectorAll('.ch-who[data-who="Codex"]')].some((who) => who.textContent.includes("Asya’s lane"))));
 
+  const chip = (on) => on.evaluate(() => ({ to: document.querySelector(".ch-to")?.getAttribute("data-to"), placeholder: document.querySelector("#ch-say")?.getAttribute("placeholder"), open: document.querySelector(".ch-to")?.getAttribute("aria-expanded"), pointed: document.querySelector('#ch-to-list [aria-selected="true"]')?.getAttribute("data-addressee") ?? null, active: document.querySelector(".ch-to")?.getAttribute("aria-activedescendant") ?? null }));
+  check("with two agents here, the owner's To chip is his own Claude: Message Claude…", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Claude · yours" && document.querySelector("#ch-say")?.getAttribute("placeholder") === "Message Claude…"), JSON.stringify(await chip(owner)));
+  check("Asya's To chip is her own Codex: Message Codex…", await settled(asya, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · yours" && document.querySelector("#ch-say")?.getAttribute("placeholder") === "Message Codex…"), JSON.stringify(await chip(asya)));
+  await shoot(asya, "e2e-room-to-1440");
+  await narrow(asya, "e2e-room-to");
+  await asya.locator(".ch-to").click();
+  check(
+    "the chip opens Who answers: each agent with where it thinks and who pays, then Everyone here",
+    await settled(asya, (host) => {
+      const rows = [...document.querySelectorAll("#ch-to-list [role=option] .ch-mention-text")].map((row) => row.textContent);
+      return rows.length === 3 && rows.includes(`Claude · ${host}’s${host}’s lane · ${host} pays`) && rows.includes("Codex · yoursyour lane · you pay") && rows[2] === "Everyone herethe agents share it by the plan" && document.querySelector('#ch-to-list [aria-selected="true"]')?.getAttribute("data-addressee") === "Codex · yours";
+    }, host),
+    await asya.locator("#ch-to-list").innerText().catch(() => ""),
+  );
+  await shoot(asya, "e2e-room-to-pick-1440");
+  await asya.setViewportSize({ width: 390, height: 844 });
+  await asya.waitForTimeout(400);
+  if (shots) await shoot(asya, "e2e-room-to-pick-390");
+  await asya.setViewportSize({ width: 1440, height: 900 });
+  await asya.keyboard.press("Escape");
+  check("Escape shuts the list and keeps her Codex", await settled(asya, () => !document.querySelector("#ch-to-list") && document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · yours"));
+
+  await owner.locator(".ch-to").focus();
+  await owner.keyboard.press("ArrowDown");
+  await owner.waitForTimeout(150);
+  check("ArrowDown on the chip opens the list on the chosen agent", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("aria-expanded") === "true" && document.querySelector('#ch-to-list [aria-selected="true"]')?.getAttribute("data-addressee") === "Claude · yours"), JSON.stringify(await chip(owner)));
+  await owner.keyboard.press("ArrowDown");
+  await owner.waitForTimeout(150);
+  check("ArrowDown moves to Codex, named by aria-activedescendant", await settled(owner, () => document.querySelector('#ch-to-list [aria-selected="true"]')?.getAttribute("data-addressee") === "Codex · Asya’s" && document.querySelector(".ch-to")?.getAttribute("aria-activedescendant") === "ch-to-1"), JSON.stringify(await chip(owner)));
+  check("the pointed row shows the focus", await owner.evaluate(() => getComputedStyle(document.querySelector('#ch-to-list [aria-selected="true"]')).outlineStyle === "solid"));
+  await owner.keyboard.press("Enter");
+  check("Enter picks Codex: Message Codex…, the list shut", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · Asya’s" && document.querySelector("#ch-say")?.getAttribute("placeholder") === "Message Codex…" && !document.querySelector("#ch-to-list")), JSON.stringify(await chip(owner)));
+  await owner.locator(".ch-to").click();
+  await owner.keyboard.press("ArrowUp");
+  await owner.waitForTimeout(150);
+  await owner.keyboard.press("ArrowUp");
+  await owner.waitForTimeout(150);
+  check("ArrowUp wraps from Codex past Claude to Everyone here", await settled(owner, () => document.querySelector('#ch-to-list [aria-selected="true"]')?.getAttribute("data-addressee") === "Everyone here"), JSON.stringify(await chip(owner)));
+  await owner.keyboard.press("Escape");
+  check("Escape keeps Codex", await settled(owner, () => !document.querySelector("#ch-to-list") && document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · Asya’s"));
+  await owner.locator("#ch-say").fill("@Claude ");
+  check("typing @Claude moves the chip to Claude and leaves no @Claude in the words", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Claude · yours" && document.querySelector("#ch-say")?.value === ""), JSON.stringify(await chip(owner)));
+
   await owner.locator(".ch-plan li").nth(1).getByRole("button", { name: "Reassign" }).click();
   check("Reassign asks to give task 2 to Asya's Codex", await settled(owner, () => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Give task 2 to Asya’s Codex?"), await sheet.innerText().catch(() => ""));
   check("its claim moves with it, lease 2 → 3", (await sheet.innerText()).includes("Its claim · test/cte.sql · lease 2 → 3"), await sheet.innerText());
@@ -235,6 +281,7 @@ try {
   await say(asya, testsWords);
   await owner.waitForTimeout(500);
   await say(owner, fixWords);
+  check("words sent to the chip's agent carry no @ prefix", (await inThread(owner, testsWords)) && (await inThread(owner, fixWords)) && !(await owner.locator(".ch-thread").innerText()).includes("@Codex write"), await owner.locator(".ch-thread").innerText());
   check("both agents work at once: two live lines and 2 agents working", await settled(owner, () => document.querySelectorAll(".ch-live").length >= 2 && (document.querySelector(".ch-title")?.textContent ?? "").includes("2 agents working"), null, 20000), await owner.locator(".ch-title").innerText());
   await shoot(owner, "e2e-room-working-1440");
   check("Claude edits lib/syntax.ml in its lane", await inThread(owner, fixed, 60000));
@@ -294,6 +341,22 @@ try {
     }, host),
     await owner.evaluate(options),
   );
+  await owner.locator("#ch-say").press("ArrowDown");
+  await owner.waitForTimeout(150);
+  const pointed = () => document.querySelector('#ch-mention [aria-selected="true"]')?.getAttribute("data-callee");
+  check("ArrowDown moves the @ picker's pointer to the second row", await settled(owner, () => document.querySelectorAll("#ch-mention [role=option]")[1]?.getAttribute("aria-selected") === "true" && document.querySelector("#ch-say")?.getAttribute("aria-activedescendant") === "ch-mention-1"), await owner.evaluate(pointed));
+  await owner.locator("#ch-say").press("ArrowUp");
+  await owner.waitForTimeout(150);
+  await owner.locator("#ch-say").press("ArrowUp");
+  await owner.waitForTimeout(150);
+  check("ArrowUp wraps to the last row", await settled(owner, () => { const rows = document.querySelectorAll("#ch-mention [role=option]"); return rows[rows.length - 1]?.getAttribute("aria-selected") === "true"; }), await owner.evaluate(pointed));
+  await owner.locator("#ch-say").press("ArrowDown");
+  await owner.waitForTimeout(150);
+  await owner.locator("#ch-say").press("ArrowDown");
+  await owner.waitForTimeout(150);
+  await owner.locator("#ch-say").press("Enter");
+  check("Enter picks the pointed row: Codex moves the chip, no @ stays", await settled(owner, () => document.querySelector(".ch-to")?.getAttribute("data-to") === "Codex · Asya’s" && document.querySelector("#ch-say")?.value === "" && !document.querySelector("#ch-mention")), JSON.stringify(await chip(owner)));
+  await owner.locator("#ch-say").fill("@");
   await shoot(owner, "e2e-room-mention-1440");
   await narrow(owner, "e2e-room-mention");
   await owner.locator("#ch-say").fill("@Q");

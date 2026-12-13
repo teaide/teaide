@@ -1282,10 +1282,30 @@ update msg model =
                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.placing change model.chats))
 
                 Chats.Wrote text ->
-                    ( { model | chats = Chats.typed text model.chats }, Cmd.none )
+                    let
+                        chats =
+                            Chats.typed text model.chats
+                    in
+                    ( { model | chats = chats }
+                    , if chats.draft == text then
+                        Cmd.none
+
+                      else
+                        browser (Encode.object [ ( "action", Encode.string "chat-composer-words" ), ( "draft", Encode.string chats.draft ) ])
+                    )
 
                 Chats.MentionShut ->
                     ( { model | chats = Chats.mentionShut model.chats }, Cmd.none )
+
+                Chats.Addressing act ->
+                    ( { model | chats = Chats.addressing act model.chats }
+                    , case act of
+                        Chats.ToPicked _ ->
+                            focus "ch-say"
+
+                        _ ->
+                            Cmd.none
+                    )
 
                 Chats.Bringing act ->
                     Tuple.mapBoth (\chats -> { model | chats = chats }) (Maybe.withDefault Cmd.none << Maybe.map (send << Chats.routed model.chats)) (Chats.bring act model.chats)
@@ -1312,7 +1332,7 @@ update msg model =
                     ( { model | chats = Chats.trustLater model.chats }, Cmd.none )
 
                 Chats.Sent delivery ->
-                    case ( Chats.say delivery model.chats, model.connection ) of
+                    case ( Chats.say (Maybe.withDefault (Maybe.withDefault "" (Maybe.map .name model.me)) (Maybe.map .name model.start.here.you)) delivery model.chats, model.connection ) of
                         ( Nothing, _ ) ->
                             ( model, Cmd.none )
 

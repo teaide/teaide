@@ -25,11 +25,14 @@ type heard =
   | Not_a_room  (** No room, and no agent the project sets up was called by name. *)
   | Taken of (unit, Protocol.problem) result Lwt.t  (** The room took them: [said] kept them and an agent's queue has them. *)
 
+(** Words that call an agent by name go to it; otherwise to the agent [addressed] names (the composer's To chip),
+    else to the agent whose claim in the plan the words touch most, else the room's own agent. *)
 val heard :
   t ->
   by:Protocol.steerer ->
   chat:(unit -> (chat, Protocol.problem) result Lwt.t) ->
   said:(unit -> (unit, Protocol.problem) result Lwt.t) ->
+  addressed:string option ->
   Protocol.conversation_id ->
   string ->
   heard
