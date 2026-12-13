@@ -85,25 +85,15 @@ const journey = async (width) => {
   page.on("pageerror", (error) => errors.push(String(error)));
   const settled = (fn, arg, timeout = 30000) => page.waitForFunction(fn, arg, { timeout }).then(() => true, () => false);
   const shoot = async (name) => shots && (await page.screenshot({ path: join(shots, `${name}-${width}.png`) }));
-  if (phone) {
-    await page.goto(`${url}&workspace=classic-ide`, { timeout: 120000 });
-    check(`${at} the phone's chrome draws`, await settled(() => !!document.querySelector("cds-header-menu-button"), null, 90000));
-  } else {
-    await page.goto(`${url}&workspace=home`, { timeout: 120000 });
-    check(`${at} the home screen draws with the Store in the dock`, await settled(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, 90000));
-  }
+  await page.goto(`${url}&workspace=home`, { timeout: 120000 });
+  check(`${at} the home screen draws with the Store in the dock`, await settled(() => !!document.querySelector(".wb-home .hs-dock [data-dock]"), null, 90000));
 
   const storeOpen = async () => {
-    if (phone) {
-      await page.locator("cds-header-menu-button").first().click();
-      await page.locator("#mobile-nav cds-side-nav-link", { hasText: "IDE Store" }).click();
-    } else {
-      if (await page.locator("[data-start-home]:visible").count()) await page.locator("[data-start-home]:visible").first().click();
-      await page.locator('[data-dock][aria-label^="Store"]:visible').first().click();
-    }
+    if (await page.locator("[data-start-home]:visible").count()) await page.locator("[data-start-home]:visible").first().click();
+    await page.locator('[data-dock][aria-label^="Store"]:visible').first().click();
     return settled(() => !!document.querySelector("#store"), null, 15000);
   };
-  check(`${at} the Store opens from ${phone ? "the menu" : "the dock"}`, await storeOpen());
+  check(`${at} the Store opens from the dock`, await storeOpen());
   const listed = await settled(() => ["playwright", "library-docs", "web-reader", "world-clock"].every((name) => document.querySelector(`#store .store-row[data-app="${name}"]`)), null, 30000);
   const row = await page.evaluate(() => {
     const element = document.querySelector('#store .store-row[data-app="playwright"]');

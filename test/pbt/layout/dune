@@ -4,30 +4,6 @@
  (libraries pbt geometry layout layers log widgets protocol yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
 
 (test
- (name pbt_placement)
- (modules pbt_placement)
- (deps ../../../shell/src/Placement.elm)
- (action
-  (run %{test} ../../../shell/src/Placement.elm))
- (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(test
- (name pbt_tiling)
- (modules pbt_tiling)
- (deps ../../../shell/src/Tiling.elm)
- (action
-  (run %{test} ../../../shell/src/Tiling.elm))
- (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(test
- (name pbt_mosaic)
- (modules pbt_mosaic)
- (deps ../../../shell/src/Mosaic.elm)
- (action
-  (run %{test} ../../../shell/src/Mosaic.elm))
- (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(test
  (name pbt_asked)
  (modules pbt_asked)
  (deps ../../../shell/src/Asked.elm)

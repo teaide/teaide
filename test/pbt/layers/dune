@@ -12,66 +12,14 @@
  (libraries pbt yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
 
 (test
- (name pbt_saved)
- (modules pbt_saved)
- (deps ../../../shell/src/Placement.elm)
- (action
-  (run %{test} ../../../shell/src/Placement.elm))
- (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire teagent.live))
-
-(test
- (name pbt_coverage)
- (modules pbt_coverage)
- (deps ../../../packs/classic-ide/ClassicIde.elm)
- (action
-  (run %{test} ../../../packs/classic-ide/ClassicIde.elm))
- (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(test
- (name pbt_coverage_tiled)
- (modules pbt_coverage_tiled)
- (deps ../../../packs/tiled/Tiled.elm)
- (action
-  (run %{test} ../../../packs/tiled/Tiled.elm))
- (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(rule
- (copy pbt_coverage.ml pbt_coverage_tiled.ml))
-
-(test
- (name pbt_coverage_tiles)
- (modules pbt_coverage_tiles)
- (deps ../../../packs/tiles/Tiles.elm)
- (action
-  (run %{test} ../../../packs/tiles/Tiles.elm))
- (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(rule
- (copy pbt_coverage.ml pbt_coverage_tiles.ml))
-
-(test
  (name pbt_proposal)
  (modules pbt_proposal)
  (libraries pbt layers log protocol str unix qcheck-core))
 
 (test
- (name pbt_seat)
- (modules pbt_seat)
- (deps
-  ../../../packs/classic-ide/ClassicIde.elm
-  ../../../packs/classic-ide/IdeRoom.elm
-  ../../../packs/classic-ide/IdeAgents.elm)
- (action
-  (run %{test} ../../../packs/classic-ide/ClassicIde.elm))
- (libraries pbt layers widgets yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(test
- (name pbt_coverage_home)
- (modules pbt_coverage_home)
+ (name pbt_coverage)
+ (modules pbt_coverage)
  (deps ../../../packs/home/Home.elm)
  (action
   (run %{test} ../../../packs/home/Home.elm))
  (libraries pbt layers widgets layout yojson qcheck-core teagent.lang teagent.interp teagent.value teagent.wire))
-
-(rule
- (copy pbt_coverage.ml pbt_coverage_home.ml))

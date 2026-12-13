@@ -73,7 +73,7 @@ let live =
             layouts;
             commands;
             terminals;
-            packs = [ "classic-ide"; "tiled"; "tiles" ];
+            packs = [ "home" ];
           };
       })
     (tup5 (list_size (int_range 0 3) camel) (list_size (int_range 0 4) title) (list_size (int_range 0 3) title)
