@@ -256,6 +256,13 @@ button.av:hover { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ink); }
 .box { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 6px 0 12px; background: var(--l1); border-bottom: 1px solid var(--strong); color: var(--help); }
 .box span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .box span.draft { color: var(--text); }
+.box .to { all: unset; cursor: pointer; flex: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 8px 0 4px; margin-left: -6px; border-radius: 16px; background: var(--l2); color: var(--text); font-size: 14px; }
+.box .to span { flex: none; }
+.av.all { background: var(--l3, #393939); }
+.av.all svg { fill: var(--text); }
+.box .to svg:last-child { width: 16px; height: 16px; fill: var(--sec); }
+.box .to:hover, .box .to.open { background: var(--l3, rgba(255,255,255,.12)); }
+.box .to:focus-visible { outline: 2px solid var(--focus, #fff); outline-offset: 2px; }
 .box .caret { display: inline-block; width: 1px; height: 18px; margin-left: 1px; vertical-align: -4px; background: var(--text); }
 .under { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; color: var(--help); font-size: 12px; line-height: 16px; }
 .n .cbox { margin: 4px 12px 8px; }
@@ -756,6 +763,8 @@ const STEPS = {
   agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'gleb' }),
   'agents-add': () => ({ phase: 'viewing', sheet: 'share', tab: 'agents', adding: true, as: 'gleb' }),
   mention: () => ({ phase: 'viewing', mention: true, as: 'gleb' }),
+  to: () => ({ phase: 'driving', as: 'anna' }),
+  'to-pick': () => ({ phase: 'driving', toPick: true, as: 'anna' }),
   'agents-bring': () => ({ phase: 'models', sheet: 'share', tab: 'agents', as: 'anna' }),
   'widget-share': () => ({ phase: 'models', sheet: 'wshare', as: 'gleb' }),
   widgets: () => ({ phase: 'models', widgets: true }),
@@ -798,7 +807,7 @@ const go = (step) => {
   if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'gleb';
   render();
 };
-const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'agents-add', 'mention', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
+const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'agents-add', 'mention', 'to', 'to-pick', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
 
 /* ---------- the scene: Gleb at 1440, Asya on a phone, one sqlgg chat ---------- */
 const SCENE = [
@@ -867,7 +876,7 @@ const TRY = [
   ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
-  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
+  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['agents-add', 'Add an agent'], ['mention', 'Type @ to call one'], ['to', 'To: her Codex'], ['to-pick', 'Pick who answers'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
@@ -1198,11 +1207,15 @@ const composer = (st) => {
   const paid = st.credit === 'on' || st.credit === 'back';
   const mrow = paid ? `<div class="mrow">${model('claude')}<span class="mt"><b>Claude · <span class="acct ink-teal">Asya’s account</span></b> · tools run on Gleb’s computer</span>${me === 'gleb' ? btnAct('gho sm', 'Back to my model', 'step', 'credit-out') : btnAct('gho sm', 'Stop paying', 'step', 'credit-out')}</div>` : '';
   const draft = st.phase === 'typing' && me === 'anna';
+  const two = at(st, 'models');
+  const toWho = me === 'anna' ? 'codex' : 'claude';
+  const toName = me === 'anna' ? 'Codex · yours' : 'Claude';
   const typingLine = st.phase === 'typing' && me === 'gleb' ? `<div class="typing">${av('anna', 'sm')}Asya is typing…</div>` : '';
-  const guestLine = st.guest || (me === 'anna' && shared(st)) ? `<div class="under">You can drive the agents. Gleb answers anything that runs code or leaves his computer.</div>` : '';
+  const guestLine = st.guest || (me === 'anna' && shared(st)) ? `<div class="under">You can drive the agents. Gleb answers anything that runs code or leaves Gleb’s computer.</div>` : '';
   return `<div class="compose">${typingLine}${queueBox(st)}
     ${st.mention ? `<div class="mention" role="listbox" aria-label="Call someone">${[['claude', 'Claude', 'in this chat · Gleb’s lane'], ['codex', 'Codex', 'on this Mac · add it to the chat'], ['anna', 'Asya', 'here now']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 1}" class="ink-${P[who].ink}">${av(who, 'sm')}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
-    <div class="box">${draft ? '<span class="draft">Does INTERSECT break the same w<i class="caret"></i></span>' : st.mention ? '<span class="draft">@Co<i class="caret"></i></span>' : `<span>${me === 'anna' ? 'Message the agents…' : 'Message sqlgg…'}</span>`}
+    ${st.toPick ? `<div class="mention" role="listbox" aria-label="Who answers">${[['codex', 'Codex · yours', 'thinks on your MacBook · you pay'], ['claude', 'Claude · Gleb’s', 'Gleb’s lane · Gleb pays'], ['', 'Everyone here', 'the agents share it by the plan']].map(([who, n, d], i) => `<button role="option" aria-selected="${i === 0}" ${who ? `class="ink-${P[who].ink}"` : ''}>${who ? av(who, 'sm') : `<span class="av sm all"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M31 30h-2v-3a3 3 0 0 0-3-3h-4a3 3 0 0 0-3 3v3h-2v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM24 12a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5zM15 22h-2v-3a3 3 0 0 0-3-3H6a3 3 0 0 0-3 3v3H1v-3a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5zM8 4a3 3 0 1 1-3 3 3 3 0 0 1 3-3m0-2a5 5 0 1 0 5 5 5 5 0 0 0-5-5z"/></svg></span>`}<span class="rt"><span>${n}</span><small>${d}</small></span></button>`).join('')}</div>` : ''}
+    <div class="box">${two ? `<button class="to${st.toPick ? ' open' : ''}" data-act="step" data-arg="${st.toPick ? 'to' : 'to-pick'}" aria-haspopup="listbox" aria-expanded="${!!st.toPick}" aria-label="Who answers: ${toName}">${av(toWho, 'sm')}<span>${toName}</span>${G.down}</button>` : ''}${draft ? '<span class="draft">Does INTERSECT break the same w<i class="caret"></i></span>' : st.mention ? '<span class="draft">@Co<i class="caret"></i></span>' : `<span>${two ? `Message ${toName.split(' ·')[0]}…` : me === 'anna' ? 'Message the agents…' : 'Message sqlgg…'}</span>`}
     ${stop ? '<button class="send stop" aria-label="Stop"><i></i></button>' : `<button class="send" aria-label="Send">${icon('send')}</button>`}</div>${mrow}${guestLine}</div>`;
 };
 const hereLine = (st) => {
