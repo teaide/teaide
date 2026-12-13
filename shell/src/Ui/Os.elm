@@ -1,5 +1,6 @@
 module Ui.Os exposing
     ( Action
+    , Adder(..)
     , Agent
     , Badge(..)
     , Bar(..)
@@ -41,11 +42,14 @@ module Ui.Os exposing
     , Size(..)
     , State(..)
     , Steered
+    , Tab
+    , Tabs
     , Tile
     , Tone(..)
     , Weight(..)
     , Where(..)
     , account
+    , adder
     , agent
     , agents
     , app
@@ -97,6 +101,7 @@ module Ui.Os exposing
     , sheet
     , switcher
     , system
+    , tabbedSheet
     , top
     , tray
     , widget
@@ -234,13 +239,33 @@ type Badge
     | Worded String
 
 
-{-| What leads a row of a widget's sheet list: a person's face by their name, a person's face on their colour, a glyph, or nothing.
+{-| What leads a row of a widget's sheet list: a person's face by their name, a person's face on their colour, a face as drawn (an agent's mark), a glyph, or nothing.
 -}
 type Leader
     = Faced String
     | Personed Person
+    | Pictured Face
     | Glyphed String
     | Unled
+
+
+{-| The dashed + after the faces: the owner adds an agent to the chat, a guest brings their own.
+-}
+type Adder msg
+    = AddsAgent msg
+    | BringsAgent msg
+
+
+{-| The tabs heading a sheet in place of its title: those before the one on show, it, and those after.
+-}
+type alias Tabs msg =
+    { label : String, before : List (Tab msg), picked : Tab msg, after : List (Tab msg) }
+
+
+{-| A sheet's tab: its name and what picking it does.
+-}
+type alias Tab msg =
+    { label : String, onPick : msg }
 
 
 {-| A person's colour, one of the Carbon tag colours a person is given; their face is drawn in its board ink.
@@ -290,11 +315,11 @@ type alias Present =
     { person : Person, seat : Seat, item : Maybe String, typing : Maybe String }
 
 
-{-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work and Share; for a guest, whose TeaIDE and project it is, who is here and Leave.
+{-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work, Share and Add an agent; for a guest, whose TeaIDE and project it is, who is here, Bring your agent and Leave.
 -}
 type Bar msg
-    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
-    | Visited { whose : String, people : List Face, onLeave : msg }
+    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg, onAdd : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    | Visited { whose : String, people : List Face, onBring : msg, onLeave : msg }
 
 
 {-| A guest's page: the invitation they join by, under the name they come in with, or what became of it.
@@ -824,6 +849,34 @@ faceOn size someone inside =
         , attribute "aria-label" someone.name
         ]
         inside
+
+
+adder : FaceSize -> Adder msg -> Html msg
+adder size adding =
+    let
+        ( label, onPress ) =
+            case adding of
+                AddsAgent pressed ->
+                    ( "Add an agent", pressed )
+
+                BringsAgent pressed ->
+                    ( "Bring your agent", pressed )
+    in
+    Html.button
+        [ class
+            (case size of
+                Face24 ->
+                    "hs-adder"
+
+                Face20 ->
+                    "hs-adder hs-adder-small"
+            )
+        , attribute "type" "button"
+        , attribute "aria-label" label
+        , attribute "data-adder" ""
+        , tapped onPress
+        ]
+        [ glyph "add" ]
 
 
 presence : { screen : String, item : Maybe String, draft : String, onGathered : Gathering -> msg } -> Html msg
@@ -1370,7 +1423,7 @@ switcher shown =
 appBar : { key : String, title : String, bar : Bar msg } -> Html msg
 appBar drawn =
     let
-        faces onPress people =
+        faces onPress adding people =
             if List.isEmpty people then
                 []
 
@@ -1385,6 +1438,7 @@ appBar drawn =
                                 [ drawFace Face24 shown ]
                         )
                         people
+                        ++ [ adder Face24 adding ]
                     )
                 ]
 
@@ -1403,7 +1457,7 @@ appBar drawn =
             Html.header [ class "hs-appbar", attribute "data-app" drawn.key ]
                 [ Html.span [ class "hs-appbar-lead" ] [ Html.span [ class "hs-appbar-host", attribute "data-host" "" ] [ Html.text visited.whose ] ]
                 , Html.h1 [ class "hs-appbar-title" ] [ Html.text drawn.title ]
-                , Html.span [ class "hs-appbar-trail" ] (faces Nothing visited.people ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-leave" "", tapped visited.onLeave ] [ Html.text "Leave" ] ])
+                , Html.span [ class "hs-appbar-trail" ] (faces Nothing (BringsAgent visited.onBring) visited.people ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-leave" "", tapped visited.onLeave ] [ Html.text "Leave" ] ])
                 ]
 
         Owned bar ->
@@ -1424,7 +1478,7 @@ appBar drawn =
                     (Maybe.withDefault []
                         (Maybe.map
                             (\share ->
-                                faces (Just share.onShare) share.people
+                                faces (Just share.onShare) (AddsAgent share.onAdd) share.people
                                     ++ [ Html.button [ class "hs-share", attribute "type" "button", attribute "data-share" "", tapped share.onShare ] [ glyph "share", Html.text "Share" ] ]
                             )
                             bar.share
@@ -1566,6 +1620,32 @@ sheet shown =
 
 widgetSheet : { heading : String, close : msg, body : List (Html msg) } -> Html msg
 widgetSheet shown =
+    blocksLayer shown.heading shown.close (Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ] :: shown.body)
+
+
+tabbedSheet : { tabs : Tabs msg, close : msg, body : List (Html msg) } -> Html msg
+tabbedSheet shown =
+    let
+        tab picked each =
+            Html.button
+                [ attribute "type" "button"
+                , attribute "role" "tab"
+                , attribute "aria-selected" picked
+                , attribute "data-tab" each.label
+                , tapped each.onPick
+                ]
+                [ Html.text each.label ]
+    in
+    blocksLayer shown.tabs.label
+        shown.close
+        (Html.div [ class "hs-tabs", attribute "role" "tablist", attribute "aria-label" shown.tabs.label ]
+            (List.map (tab "false") shown.tabs.before ++ tab "true" shown.tabs.picked :: List.map (tab "false") shown.tabs.after)
+            :: shown.body
+        )
+
+
+blocksLayer : String -> msg -> List (Html msg) -> Html msg
+blocksLayer label close inside =
     Html.div
         [ class "hs-sheet-layer"
         , attribute "data-sheet" ""
@@ -1574,7 +1654,7 @@ widgetSheet shown =
                 (\key ->
                     case key of
                         "Escape" ->
-                            Json.Decode.succeed { message = shown.close, stopPropagation = True, preventDefault = True }
+                            Json.Decode.succeed { message = close, stopPropagation = True, preventDefault = True }
 
                         _ ->
                             Json.Decode.fail key
@@ -1582,12 +1662,11 @@ widgetSheet shown =
                 (Json.Decode.field "key" Json.Decode.string)
             )
         ]
-        [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped shown.close ] []
-        , Html.section [ class "hs-sheet hs-sheet-blocks", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.heading ]
+        [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped close ] []
+        , Html.section [ class "hs-sheet hs-sheet-blocks", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" label ]
             (Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
-                :: Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ glyph "close" ]
-                :: Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
-                :: shown.body
+                :: Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped close ] [ glyph "close" ]
+                :: inside
             )
         ]
 
@@ -1673,6 +1752,9 @@ listing lines =
 
                                 Personed someone ->
                                     [ person Face24 someone ]
+
+                                Pictured shown ->
+                                    [ drawFace Face24 shown ]
 
                                 Glyphed name ->
                                     [ glyph name ]

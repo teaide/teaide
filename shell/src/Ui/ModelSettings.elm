@@ -113,7 +113,7 @@ closed model =
             Just FromCommands
 
 
-changed : { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List Protocol.ProviderAction) } -> Model -> Model
+changed : { a | settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List Protocol.ProviderAction) } -> Model -> Model
 changed next model =
     { model
         | current = Just next.settings

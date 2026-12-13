@@ -211,7 +211,7 @@ let agent_of ~project (choice : Protocol.configured_model) =
       | Openai_model { model; _ } -> named model "openai" model
       | Replay_model { script } ->
           let path = if Filename.is_relative script then Filename.concat project script else script in
-          let said = Option.map (Yojson.Safe.Util.member "agent") (Model_profile.read path) in
+          let said = Option.bind (Model_profile.read path) (function `Assoc _ as script -> (match Yojson.Safe.Util.member "agent" script with `Assoc _ as agent -> Some agent | _ -> None) | _ -> None) in
           let text key = Option.bind said (fun said -> Yojson.Safe.Util.to_string_option (Yojson.Safe.Util.member key said)) in
           named (Option.value ~default:"Replay" (text "name")) (Option.value ~default:"replay" (text "brand")) (Option.value ~default:"Replay" (text "model"))
 
@@ -252,7 +252,14 @@ let settings_command ~project (command : Protocol.command) =
   let refused reason = Protocol.Model_settings_refused { reason } in
   let offered () = Result.fold ~ok:actions ~error:(fun _ -> []) (read ~project) in
   let settings session =
-    Protocol.Model_settings_read { settings = Model_profile.settings ~project; session; choice = Option.bind session (Model_profile.choice ~project); actions = Some (offered ()) }
+    Protocol.Model_settings_read
+      {
+        settings = Model_profile.settings ~project;
+        session;
+        choice = Option.bind session (Model_profile.choice ~project);
+        actions = Some (offered ());
+        agents = List.map (fun (agent : agent) : Protocol.callable_agent -> { name = agent.name; brand = agent.brand; label = agent.label }) (agents ~project);
+      }
   in
   match command with
   | Model_settings { session } -> Some (settings session)

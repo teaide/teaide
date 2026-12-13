@@ -700,6 +700,17 @@ roomDecoder =
         (Decode.field "behind" (Decode.list Decode.string))
         (Decode.field "next_lease" Decode.int)
 
+type alias CallableAgent =
+    { name : String, brand : String, label : String }
+
+callableAgentDecoder : Decode.Decoder CallableAgent
+callableAgentDecoder =
+    Decode.map3
+        (\name brand label ->  { name = name, brand = brand, label = label })
+        (Decode.field "name" Decode.string)
+        (Decode.field "brand" Decode.string)
+        (Decode.field "label" Decode.string)
+
 type alias ProjectModels =
     { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, dictation : DictationSetting }
 
@@ -7706,7 +7717,7 @@ type Reply
     | ConversationStarted { conversation : ConversationId, turn : String }
     | ChatOpened { session : SessionRef }
     | RoomOffered { conversation : ConversationId, device : Maybe String, offers : List AgentOffer, rules : RoomAgents }
-    | ModelSettingsRead { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List ProviderAction) }
+    | ModelSettingsRead { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List ProviderAction), agents : List CallableAgent }
     | ModelConfigured { settings : ProjectModels, actions : Maybe (List ProviderAction) }
     | ChatModelChanged { session : SessionRef, choice : Maybe ConfiguredModel }
     | ModelSettingsRefused { reason : String }
@@ -8818,12 +8829,13 @@ replyDecoder kind =
                 (Decode.field "offers" (Decode.list agentOfferDecoder))
                 (Decode.field "rules" roomAgentsDecoder)
         "model.settings_read" ->
-            Decode.map4
-                (\settings session choice actions -> ModelSettingsRead { settings = settings, session = session, choice = choice, actions = actions })
+            Decode.map5
+                (\settings session choice actions agents -> ModelSettingsRead { settings = settings, session = session, choice = choice, actions = actions, agents = agents })
                 (Decode.field "settings" projectModelsDecoder)
                 (Decode.oneOf [ Decode.field "session" (Decode.nullable sessionRefDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "choice" (Decode.nullable configuredModelDecoder), Decode.succeed Nothing ])
                 (Decode.oneOf [ Decode.field "actions" (Decode.nullable (Decode.list providerActionDecoder)), Decode.succeed Nothing ])
+                (Decode.field "agents" (Decode.list callableAgentDecoder))
         "model.configured" ->
             Decode.map2
                 (\settings actions -> ModelConfigured { settings = settings, actions = actions })

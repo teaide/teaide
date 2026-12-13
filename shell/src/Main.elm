@@ -1290,6 +1290,18 @@ update msg model =
                 Chats.Wrote text ->
                     ( { model | chats = Chats.typed text model.chats }, Cmd.none )
 
+                Chats.MentionShut ->
+                    ( { model | chats = Chats.mentionShut model.chats }, Cmd.none )
+
+                Chats.Called name ->
+                    Maybe.withDefault ( model, Cmd.none )
+                        (Maybe.map
+                            (\command ->
+                                Tuple.mapSecond (\shut -> Cmd.batch [ send (Chats.routed model.chats command), shut ]) (startEvent (Start.Shared Start.Unshared) model)
+                            )
+                            (Chats.called name model.chats)
+                        )
+
                 Chats.Dictated told ->
                     Tuple.mapBoth (\chats -> { model | chats = chats }) (Maybe.withDefault Cmd.none << Maybe.map send) (Chats.dictated told model.chats)
 
@@ -2202,7 +2214,7 @@ update msg model =
             ( { model | chats = Chats.transcribed heard model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ModelSettingsRead read))) ->
-            ( { model | models = Ui.ModelSettings.changed read model.models }, Cmd.none )
+            ( { model | models = Ui.ModelSettings.changed read model.models, chats = Chats.readAgents read.agents model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ModelConfigured configured))) ->
             ( { model | models = Ui.ModelSettings.saved configured model.models, chats = Chats.modelReady model.chats }
@@ -4141,8 +4153,8 @@ startEvent event model =
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
 
-                    Start.Shared fold ->
-                        ( with { session | share = fold }, Cmd.none )
+                    Start.Shared sharing ->
+                        ( with { session | share = sharing }, Cmd.none )
 
                     Start.Gathered gathering ->
                         ( with { session | here = gathering }, Cmd.none )
@@ -5722,11 +5734,14 @@ packView model toasting =
                                             , chat = Chats.shownKey model.chats
                                             , chatDraft = model.chats.draft
                                             , agents = Maybe.withDefault [] (Maybe.map List.singleton (Chats.agent (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats))
+                                            , roster = Chats.roster FromChats (\session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))) model.chats
                                             , guest =
                                                 case model.admission of
                                                     Invited invited _ ->
                                                         Just
-                                                            { whose =
+                                                            { host = invited.invitation.host
+                                                            , project = invited.invitation.project
+                                                            , whose =
                                                                 invited.invitation.host
                                                                     ++ "’s TeaIDE · "
                                                                     ++ (case invited.invitation.scope of
@@ -5787,6 +5802,13 @@ packView model toasting =
 
                                                                 _ ->
                                                                     Ui.Chat.Owning
+                                                        , adder =
+                                                            case model.admission of
+                                                                Invited _ _ ->
+                                                                    Just (Ui.Os.BringsAgent (FromStart (Start.Shared (Start.Sharing (Start.AgentsTab Start.Adding)))))
+
+                                                                _ ->
+                                                                    Maybe.map (\_ -> Ui.Os.AddsAgent (FromStart (Start.Shared (Start.Sharing (Start.AgentsTab Start.Adding))))) (Dict.get "Share" model.board.hosted)
                                                         , share =
                                                             Maybe.andThen
                                                                 (\hosted ->
@@ -5794,7 +5816,7 @@ packView model toasting =
                                                                         (\sheet ->
                                                                             case sheet.opener of
                                                                                 Widget.OpenedByShare ->
-                                                                                    Just (FromStart (Start.Shared Start.Unfolded))
+                                                                                    Just (FromStart (Start.Shared (Start.Sharing Start.PeopleTab)))
 
                                                                                 _ ->
                                                                                     Nothing

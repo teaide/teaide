@@ -3,6 +3,7 @@ module HomeScreen exposing (Activity, Decision, view)
 {-| The compositor's home screen (`Desktop.Home`, docs/home.md §1, the mock-ups F, G and the phone): a dock of apps at the bottom and pages of widgets above it, right to left, with dots between. The first page is the prompt, and the decision card of an agent that needs the person rising in its middle; the next pages hold the widgets on a grid (`Springboard`), an agent as a live activity, an agent that needs the person as its decision card in place. An app opens full screen under a bar with Home and the switcher; a guest's bar says whose TeaIDE and project it is, with Leave, and a guest gets no home indicator. The same screen on a phone: a pill of the agents at the top, two columns, a floating tray of four icons, and the home indicator (a tap goes home, a hold opens the switcher). Over it all, the system layer (docs/home.md §8, H3): the queue of what waits on the person, its front as G's banner on a desktop or in the pill on a phone, an agent's question left out of it while the home screen shows its card, and the agents with Stop. Drawn only through the OS layer's components (`Ui.Os`); the layout follows the width in their sheet, each widget carrying its place on four, three and two columns.
 -}
 
+import Chats
 import Html exposing (Html)
 import Json.Encode as Encode
 import Mosaic
@@ -55,7 +56,8 @@ view :
         , chat : Maybe String
         , chatDraft : String
         , agents : List Ui.Os.Face
-        , guest : Maybe { whose : String, onLeave : msg }
+        , roster : Maybe (Chats.Roster msg)
+        , guest : Maybe { whose : String, host : String, project : String, onLeave : msg }
         }
     -> { screen : List (Html msg), system : Html msg }
 view config drawn =
@@ -405,21 +407,118 @@ view config drawn =
                 )
                 drawn.app
 
-        peopleLayer =
-            Maybe.withDefault []
-                (Maybe.map
-                    (\_ ->
-                        drawn.people.marker
-                            :: (case ( session.share, drawn.people.sheet ) of
-                                    ( Start.Unfolded, Just found ) ->
-                                        [ sheetLayer found (event (Start.Shared Start.Folded)) ]
+        shareOn tab =
+            event (Start.Shared (Start.Sharing tab))
 
-                                    _ ->
-                                        []
-                               )
+        unshare =
+            event (Start.Shared Start.Unshared)
+
+        agentsBody adding =
+            Maybe.withDefault [ Ui.Os.lede "Pick a chat to see who answers in it." ]
+                (Maybe.map
+                    (\roster ->
+                        [ Ui.Os.lede ("Who answers in this room, where each agent thinks, and who pays. An agent always works in " ++ roster.project ++ " here, in its own lane.")
+                        , Ui.Os.section "Here now"
+                            (Ui.Os.listing
+                                (List.map
+                                    (\here ->
+                                        Ui.Os.Lined
+                                            { leader = Ui.Os.Pictured here.face
+                                            , title =
+                                                here.name
+                                                    ++ Maybe.withDefault ""
+                                                        (Maybe.map
+                                                            (\owner ->
+                                                                " · "
+                                                                    ++ owner
+                                                                    ++ (if Just owner == Maybe.map .name session.here.you then
+                                                                            " (you)"
+
+                                                                        else
+                                                                            ""
+                                                                       )
+                                                            )
+                                                            here.lane
+                                                        )
+                                            , detail = "Thinks on this Mac · you pay" ++ Maybe.withDefault "" (Maybe.map (\owner -> " · " ++ owner ++ "’s lane") here.lane)
+                                            , presses = []
+                                            }
+                                    )
+                                    roster.here
+                                )
+                                :: (case adding of
+                                        Start.Listing ->
+                                            [ Ui.Os.presses [ { weight = Ui.Os.Light, label = "Add an agent…", onPress = shareOn (Start.AgentsTab Start.Adding) } ] ]
+
+                                        Start.Adding ->
+                                            [ Ui.Os.section "Add one of yours"
+                                                (case roster.callable of
+                                                    [] ->
+                                                        [ Ui.Os.helper "Every agent set up here is in this chat already. Add a key or a local model in Settings → Models for another." ]
+
+                                                    first :: _ ->
+                                                        [ Ui.Os.listing
+                                                            (List.map
+                                                                (\callable ->
+                                                                    Ui.Os.Lined
+                                                                        { leader = Ui.Os.Pictured callable.face
+                                                                        , title = callable.name
+                                                                        , detail = "On this Mac · works in its own lane · you pay"
+                                                                        , presses = [ { weight = Ui.Os.Lead, label = "Add to this chat", onPress = callable.onAdd } ]
+                                                                        }
+                                                                )
+                                                                roster.callable
+                                                            )
+                                                        , Ui.Os.helper ("Or type @ in the chat: @" ++ first.name ++ " calls it in, and it joins in its own lane.")
+                                                        ]
+                                                )
+                                            ]
+                                   )
+                            )
+                        ]
                     )
-                    chatting
+                    drawn.roster
                 )
+
+        sharing =
+            case ( session.share, drawn.guest, drawn.people.sheet ) of
+                ( Start.Unshared, _, _ ) ->
+                    []
+
+                ( Start.Sharing _, Just guest, _ ) ->
+                    [ Ui.Os.widgetSheet
+                        { heading = "Your agent"
+                        , close = unshare
+                        , body =
+                            [ Ui.Os.lede ("Bring your own agent into " ++ guest.host ++ "’s room. It thinks on this device, with your login, your skills and your memory, and your account pays. Its hands are in " ++ guest.project ++ " on " ++ guest.host ++ "’s computer, in its own lane.")
+                            , Ui.Os.helper ("Your login and keys never leave this device. Only the model’s tool calls go to " ++ guest.host ++ "’s computer, and their results come back. Pause or take your agent back at any time.")
+                            ]
+                        }
+                    ]
+
+                ( Start.Sharing tab, Nothing, Just found ) ->
+                    let
+                        people =
+                            { label = "People", onPick = shareOn Start.PeopleTab }
+
+                        agents =
+                            { label = "Agents", onPick = shareOn (Start.AgentsTab Start.Listing) }
+                    in
+                    case ( tab, found.asks ) of
+                        ( Start.PeopleTab, Just _ ) ->
+                            [ sheetLayer found unshare ]
+
+                        ( Start.PeopleTab, Nothing ) ->
+                            [ Ui.Os.tabbedSheet { tabs = { label = "Share", before = [], picked = people, after = [ agents ] }, close = unshare, body = found.body } ]
+
+                        ( Start.AgentsTab adding, _ ) ->
+                            [ Ui.Os.tabbedSheet { tabs = { label = "Share", before = [ people ], picked = agents, after = [] }, close = unshare, body = agentsBody adding } ]
+
+                ( Start.Sharing _, Nothing, Nothing ) ->
+                    []
+
+        peopleLayer =
+            Maybe.withDefault [] (Maybe.map (\_ -> drawn.people.marker :: sharing) chatting)
 
         system =
             Ui.Os.system shown
@@ -589,7 +688,8 @@ view config drawn =
                                         Maybe.map
                                             (\_ ->
                                                 { people = present
-                                                , onShare = event (Start.Shared Start.Unfolded)
+                                                , onShare = shareOn Start.PeopleTab
+                                                , onAdd = shareOn (Start.AgentsTab Start.Adding)
                                                 }
                                             )
                                             drawn.people.sheet
@@ -600,7 +700,7 @@ view config drawn =
                             , onSwitch = event (Start.Switched 1)
                             }
                         )
-                        (Maybe.map (\guest -> Ui.Os.Visited { whose = guest.whose, people = present, onLeave = guest.onLeave }) drawn.guest)
+                        (Maybe.map (\guest -> Ui.Os.Visited { whose = guest.whose, people = present, onBring = shareOn (Start.AgentsTab Start.Adding), onLeave = guest.onLeave }) drawn.guest)
                 }
             , Ui.Os.app
                 { banner =

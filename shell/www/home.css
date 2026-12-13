@@ -1247,3 +1247,28 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ch-here .ch-lane, .ch-room-head { display: none; }
 }
 .ch-plan li > p { font-size: 14px; line-height: 20px; }
+
+/* Board L (approved 2026-12-13): the dashed + after the faces, Share's tabs, and the @ picker over the composer. */
+.hs-adder { all: unset; box-sizing: border-box; cursor: pointer; position: relative; display: inline-grid; place-items: center; flex: none; inline-size: 24px; block-size: 24px; border: 1px dashed #6f6f6f; border-radius: 50%; color: #c6c6c6; }
+.hs-adder .hs-glyph { inline-size: 14px; block-size: 14px; }
+.hs-adder:hover { border-style: solid; color: #f4f4f4; }
+.hs-adder:focus-visible { outline: 2px solid #f4f4f4; outline-offset: 2px; }
+.hs-adder-small { inline-size: 20px; block-size: 20px; }
+.hs-adder-small .hs-glyph { inline-size: 12px; block-size: 12px; }
+@media (pointer: coarse) {
+  .hs-adder::before { content: ""; position: absolute; inset: -12px; }
+}
+.hs-tabs { display: flex; margin-inline-end: 40px; }
+.hs-tabs > button { all: unset; box-sizing: border-box; cursor: pointer; flex: 1; min-inline-size: 0; display: inline-flex; align-items: center; gap: 8px; block-size: 48px; padding: 0 16px; background: #393939; color: #c6c6c6; font-size: 14px; line-height: 20px; }
+.hs-tabs > button:hover { background: #474747; color: #f4f4f4; }
+.hs-tabs > button[aria-selected="true"] { background: #262626; color: #f4f4f4; box-shadow: inset 0 2px #4589ff; }
+.hs-tabs > button:focus-visible { outline: 2px solid #f4f4f4; outline-offset: -2px; }
+@media (max-width: 767.98px) {
+  .hs-tabs { margin-inline-end: 44px; }
+}
+.ch-mention { box-sizing: border-box; display: flex; flex-direction: column; inline-size: var(--ch-measure); padding: 4px 0; background: #393939; border-radius: 8px; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.4); }
+.ch-mention > button { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 10px; min-block-size: 44px; padding: 0 12px; color: #f4f4f4; font-size: 14px; line-height: 20px; }
+.ch-mention > button[aria-selected="true"], .ch-mention > button:hover { background: rgba(255, 255, 255, 0.08); }
+.ch-mention > button:focus-visible { outline: 2px solid #f4f4f4; outline-offset: -2px; }
+.ch-mention-text { display: flex; flex-direction: column; min-inline-size: 0; }
+.ch-mention-text small { color: #a8a8a8; font-size: 12px; line-height: 16px; }
