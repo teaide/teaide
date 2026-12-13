@@ -120,7 +120,7 @@ update msg model =
                     "This computer is not signed in to TeaIDE."
 
                 Cloud.Unreachable ->
-                    "The TeaIDE cloud did not answer. Check that it runs, then try again."
+                    "The TeaIDE cloud isn’t answering. Try again in a moment."
 
                 Cloud.Refused ->
                     "The TeaIDE cloud refused it."
@@ -168,6 +168,9 @@ update msg model =
 
                 Phone.NotGranted ->
                     "Your devices has no right to do that here."
+
+                Phone.Unreachable ->
+                    "The TeaIDE cloud isn’t answering. Try again in a moment."
 
                 Phone.Failed why ->
                     "TeaIDE could not finish it (" ++ why ++ "). Try again; if it keeps failing, restart TeaIDE."

@@ -3865,7 +3865,7 @@ decoded depth wiring path =
                                                     at 1
                                                         (Decode.map2
                                                             (\( shown, words ) mark ->
-                                                                { face = Maybe.withDefault (Ui.Os.Lettered shown) (Maybe.map (\known -> Ui.Os.Marked { person = shown, mark = known }) mark), words = words }
+                                                                { face = Maybe.withDefault (Ui.Os.Unmarked shown) (Maybe.map (\known -> Ui.Os.Marked { person = shown, mark = known }) mark), words = words }
                                                             )
                                                             someone
                                                             marked

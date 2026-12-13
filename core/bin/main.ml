@@ -612,12 +612,12 @@ let () =
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
             let waiting chat = List.filter (fun (item : Chats.Delivery.message) -> item.chat = chat) (queued ()) in
-            let requeued chat =
-              Option.fold
-                ~none:(reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } }))
-                ~some:(fun bodies ->
+            let requeued chat changed =
+              match changed with
+              | None -> reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } })
+              | Some bodies ->
                   List.iter delivery_log bodies;
-                  reply (Protocol.Chat_opened { session = chat }))
+                  reply (Protocol.Chat_opened { session = chat })
             in
             match (delivery, session) with
             | Some (Protocol.Send_queued { number }), Some chat ->

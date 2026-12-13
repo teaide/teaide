@@ -1,3 +1,3 @@
 (** The server's HTTP face: sign-in, devices, challenge-response sessions, and [/link] (rendezvous and relay). *)
 
-val handler : Store.t -> Limit.budget -> Dream.handler
+val handler : Store.t -> Limit.budget -> idle:float -> Dream.handler

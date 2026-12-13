@@ -41,3 +41,14 @@
  (deps %{exe:../../../cloud/server/main.exe})
  (action
   (run %{test} %{exe:../../../cloud/server/main.exe})))
+
+; A /link peer killed mid-send never makes the server spin: /devices answers within 1 s, the CPU stays idle, and a silent
+; link is closed after the idle limit.
+
+(test
+ (name dead_peer)
+ (modules dead_peer)
+ (libraries cloud cloud_wire cloud_seal lwt lwt.unix unix yojson)
+ (deps %{exe:../../../cloud/server/main.exe})
+ (action
+  (run %{test} %{exe:../../../cloud/server/main.exe})))

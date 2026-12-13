@@ -31,7 +31,8 @@ skills are text that TeaIDE never executes; the accessibility engines and the pi
 ## IBM Carbon Design System
 
 The skill `skills/carbon-design/` is TeaIDE's own text. It names IBM Carbon's tokens and their values, which TeaIDE's
-shell already uses through `@carbon/*` packages (Apache License 2.0).
+shell already uses through `@carbon/*` packages (Apache License 2.0). `shell/www/icons/agent.svg`, the face of an
+agent whose model's maker is unknown, is Carbon's `bot` icon (32 px) from `@carbon/icons`, unmodified.
 
 ## axe-core
 

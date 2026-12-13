@@ -56,7 +56,7 @@ TeaIDE publishes:
 
 **The ceiling.** `Widgets.Manifest.within` meets what the imports need (each imported integration module, plus `listen`) with what app.json grants: a call passes only when both let it. An imported module that app.json grants nothing of fails the load as `right_missing`, and the widget's card says "It imports jira, which app.json does not grant: add "jira": "reads" (or "acts") in rights.modules." A misshaped app.json fails as `app_unreadable` with the parser's sentence.
 
-**Consent.** The first scan of an app offers its rights as one consent card (`consent_call.app_rights`: app, title, version, author, whether TeaIDE knows the author, and the rights as lines), with Deny and Allow and no Always. It does not wait for the answer: an author TeaIDE knows (`teaide` or the owner's handle) runs with the rights at once, an unknown author's app runs narrowed until the person allows (modules read only, no changing single calls, no commands, files read only; there is no network for any widget yet). Deny keeps it narrowed. A changed app.json (other rights, another author) asks again. The card is drawn in the queue, on the phone and in the agents' tiles.
+**Consent.** The first scan of an app offers its rights as one consent card (`consent_call.app_rights`: app, title, version, author, whether TeaIDE knows the author, and the rights as lines), with Deny and Allow and no Always. It does not wait for the answer: an app TeaIDE shipped (byte for byte a shipped one) runs with its rights at once and asks for no card; any other app, whatever author its app.json names, runs narrowed until the person allows (modules read only, no changing single calls, no commands, files read only; there is no network for any widget yet). Deny keeps it narrowed. A changed app.json (other rights, another author) asks again. The card is drawn in the queue, on the phone and in the agents' tiles.
 
 **Commands.** `rights.commands: "run"` lets an app run commands. Every command a widget runs is sealed (D111): a
 one-shot terminal command runs in an APFS clone of the project under Seatbelt, with no network and no writes outside
@@ -80,7 +80,7 @@ timedOut }`. Its card says it in words. Only a typed command gets "Always", whic
 Tests: `test/pbt/apps/test_examples.ml` (every example parses, loads within its own rights, passes its replay and appears whole in llms.txt; `teaide new app` of every kind gives an app whose replay passes); `test/pbt/apps/pbt_apps.ml` (app.json prints and parses back equal; the ceiling never lets through a call that app.json does not grant or the imports do not need, a withheld app no changing call, and a module granted nothing fails the load; words for a new app in English and Russian); `test/pbt/node` (`teaide new app` prints and parses back); `test/e2e/new-app.mjs` (a canvas app made by `teaide new app` loads live, draws, and its one consent card lists its rights).
 
 What is left of step 1 (servers, mounts and the network are built since, below):
-- **Installing.** The card comes on an app's first run; there is no install step, catalog or signature yet, and "known author" is only `teaide` and the owner.
+- **Installing.** The card comes on an app's first run; there is no install step, catalog or signature yet, and "known author" is only a word on the card: rights without a card come from provenance alone (docs/decisions.md, 2026-12-13).
 - **Words** reach the composer's path only; a voice or roster summon does not make apps yet, and the self map does not yet list an app's entries apart from its widgets.
 - The app-building MCP server (`app.new`, `app.check`, `app.run`, `app.shot`) is step 4.
 
@@ -201,7 +201,7 @@ A built-in app has no private API: whatever it does, a widget can do with the sa
   - `paired : (List Device -> msg) -> Sub msg`.
   - `pair : Task Problem Pairing`: the code, a QR data URI, the link, its lifetime in seconds, and its reach, `SameWifi | Tailscale | NotReachable`.
   - `revoke : String -> Task Problem ()`.
-  - Problems: `OwnerOnly`, `UnknownDevice`, `NobodyPressed`, `Declined`, `NotGranted`, `Failed String`.
+  - Problems: `OwnerOnly`, `UnknownDevice`, `NobodyPressed`, `Declined`, `NotGranted`, `Unreachable` (a test notification that got no answer in 10 s), `Failed String`.
 - **`Cloud`** (`core/widgets/lib/Cloud.elm`), this computer's TeaIDE account (docs/cloud.md). A module of its own, not a grown `Phone`: `Phone` is this computer's own LAN or Tailscale pairing and works with no account; `Cloud` trusts a server and spans computers, so it has its own right.
   - `account : (Account -> msg) -> Sub msg`: `Unconfigured` (no `TEAIDE_CLOUD` and no earlier sign-in), `SignedOut`, or `SignedIn { name, device }`.
   - `devices : (List Device -> msg) -> Sub msg`: this computer first (`ThisDevice`), then the account's other devices (`OnTheAccount`), then the phones paired here (`PairedHere`) when `"devices"` is granted too. Each carries its `form` (built 2026-12-13), what its enrolment recorded it is (docs/cloud.md): `Phone`, `Mac` (this computer, when the core knows it runs macOS), `Computer`, or `Unrecorded` for a device enrolled before kinds were, never guessed from its name. A phone paired here is a `Phone`.

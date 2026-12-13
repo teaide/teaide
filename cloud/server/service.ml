@@ -1,7 +1,7 @@
-(** An open [/link] socket and the lock that keeps its frames in order. *)
-type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t }
+(** An open [/link] socket, the lock that keeps its frames in order, and its device's name for the log. *)
+type socket = { websocket : Dream.websocket; lock : Lwt_mutex.t; named : string }
 
-let handler store budget =
+let handler store budget ~idle =
   let hub = ref (Hub.empty budget) in
   let sockets : (int, socket) Hashtbl.t = Hashtbl.create 16 in
   let open Lwt.Syntax in
@@ -34,22 +34,36 @@ let handler store budget =
       (Option.bind (Dream.header request "Authorization") Cloud_wire.Session.of_authorization)
   in
   let account_of = function Store.Owner (account : Cloud_wire.Account.t) -> account.id | Member member -> member.account in
-  let perform actions =
+  let held (link : Hub.link) socket = List.find_opt (fun found -> found == socket) (Option.to_list (Hashtbl.find_opt sockets (link :> int))) in
+  let rec perform actions =
     Lwt.join
       (List.map
          (fun action ->
-           let deliver link run =
+           let deliver (link : Hub.link) run =
              Option.fold ~none:Lwt.return_unit
-               ~some:(fun socket -> Lwt_mutex.with_lock socket.lock (fun () -> Lwt.catch (fun () -> run socket.websocket) (fun _ -> Lwt.return_unit)))
-               (Hashtbl.find_opt sockets link)
+               ~some:(fun socket ->
+                 let* outcome =
+                   Lwt_mutex.with_lock socket.lock (fun () ->
+                       Lwt.catch
+                         (fun () -> Lwt.pick [ Lwt.map (fun () -> `Delivered) (run socket.websocket); Lwt.map (fun () -> `Stuck) (Lwt_unix.sleep 10.) ])
+                         (fun _ -> Lwt.return `Failed))
+                 in
+                 match outcome with `Delivered -> Lwt.return_unit | `Stuck | `Failed -> drop link socket "a send failed")
+               (Hashtbl.find_opt sockets (link :> int))
            in
            match action with
-           | Hub.Send { link; message } ->
-               deliver (link :> int) (fun websocket -> Dream.send websocket (Yojson.Safe.to_string (Cloud_wire.Link.Down.to_json message)))
-           | Drop link -> deliver (link :> int) (fun websocket -> Dream.close_websocket websocket))
+           | Hub.Send { link; message } -> deliver link (fun websocket -> Dream.send websocket (Yojson.Safe.to_string (Cloud_wire.Link.Down.to_json message)))
+           | Drop link -> deliver link (fun websocket -> Dream.close_websocket websocket))
          actions)
-  in
-  let step transition =
+  and drop link socket reason =
+    Option.fold ~none:Lwt.return_unit
+      ~some:(fun _ ->
+        Hashtbl.remove sockets (link :> int);
+        Dream.log "link: %s dropped (%s)" socket.named reason;
+        Lwt.async (fun () -> Lwt.catch (fun () -> Dream.close_websocket socket.websocket) (fun _ -> Lwt.return_unit));
+        step (fun hub -> Hub.leave hub link))
+      (held link socket)
+  and step transition =
     let next, actions = transition !hub in
     hub := next;
     perform actions
@@ -57,19 +71,17 @@ let handler store budget =
   let link (member : Member.t) =
     Dream.websocket (fun websocket ->
         let next, joined, actions = Hub.join !hub member in
-        let named = Cloud_wire.Name.to_string member.device.name in
+        let socket = { websocket; lock = Lwt_mutex.create (); named = Cloud_wire.Name.to_string member.device.name } in
         hub := next;
-        Hashtbl.replace sockets (joined :> int) { websocket; lock = Lwt_mutex.create () };
-        Dream.log "link: %s (%s) joined" named (Cloud_wire.Device.Id.to_string member.device.id);
+        Hashtbl.replace sockets (joined :> int) socket;
+        Dream.log "link: %s (%s) joined" socket.named (Cloud_wire.Device.Id.to_string member.device.id);
         let* () = perform actions in
         let rec listen () =
-          let* heard = Dream.receive websocket in
+          let* heard = Lwt.pick [ Lwt.map (fun text -> `Heard text) (Lwt.protected (Dream.receive websocket)); Lwt.map (fun () -> `Idle) (Lwt_unix.sleep idle) ] in
           match heard with
-          | None ->
-              Hashtbl.remove sockets (joined :> int);
-              Dream.log "link: %s left" named;
-              step (fun hub -> Hub.leave hub joined)
-          | Some text ->
+          | `Idle -> drop joined socket (Printf.sprintf "silent for %.0f s" idle)
+          | `Heard None -> drop joined socket "left"
+          | `Heard (Some text) ->
               let* () =
                 match
                   Result.bind
@@ -82,16 +94,16 @@ let handler store budget =
                       (fun (message : Cloud_wire.Link.Up.t) ->
                         (match message with
                         | Open { stream; peer } ->
-                            Dream.log "relay: %s opens %s to %s" named (Cloud_wire.Stream.Id.to_string stream) (Cloud_wire.Device.Id.to_string peer)
-                        | Close { stream } -> Dream.log "relay: %s closes %s" named (Cloud_wire.Stream.Id.to_string stream)
+                            Dream.log "relay: %s opens %s to %s" socket.named (Cloud_wire.Stream.Id.to_string stream) (Cloud_wire.Device.Id.to_string peer)
+                        | Close { stream } -> Dream.log "relay: %s closes %s" socket.named (Cloud_wire.Stream.Id.to_string stream)
                         | Serve { origin; candidates } ->
-                            Dream.log "link: %s serves its core (%s, %d direct candidates)" named (Cloud_wire.Origin.to_string origin) (List.length candidates)
+                            Dream.log "link: %s serves its core (%s, %d direct candidates)" socket.named (Cloud_wire.Origin.to_string origin) (List.length candidates)
                         | Frame _ -> ());
                         step (fun hub -> Hub.hear hub ~now:(Unix.gettimeofday ()) joined message))
                       messages
               in
               let* () = perform [ Hub.Send { link = joined; message = Taken } ] in
-              listen ()
+              Option.fold ~none:Lwt.return_unit ~some:(fun _ -> listen ()) (held joined socket)
         in
         listen ())
   in
@@ -124,7 +136,7 @@ let handler store budget =
           | Error failure -> refuse failure
           | Ok device ->
               Dream.log "devices: %s revoked" (Cloud_wire.Device.Id.to_string device);
-              let* () = step (fun hub -> Hub.revoked hub device) in
+              Lwt.async (fun () -> step (fun hub -> Hub.revoked hub device));
               reply (`Assoc [ ("revoked", Cloud_wire.Device.Id.to_json device) ]));
       Dream.post "/challenge" (fun request ->
           let* asked = body request Cloud_wire.Challenge.request_of_json in

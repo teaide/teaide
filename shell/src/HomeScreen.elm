@@ -54,7 +54,7 @@ view :
         , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , chat : Maybe String
         , chatDraft : String
-        , agents : List Ui.Os.Person
+        , agents : List Ui.Os.Face
         , guest : Maybe { whose : String, onLeave : msg }
         }
     -> { screen : List (Html msg), system : Html msg }
@@ -529,7 +529,7 @@ view config drawn =
                         ( owners, guests ) =
                             List.partition (\other -> other.seat == Ui.Os.Owner) others
                     in
-                    List.map .person owners ++ Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person guests ++ drawn.agents
+                    List.map (Ui.Os.Lettered << .person) owners ++ Maybe.withDefault [] (Maybe.map (List.singleton << Ui.Os.Lettered) session.here.you) ++ List.map (Ui.Os.Lettered << .person) guests ++ drawn.agents
 
         appView app =
             [ Ui.Os.appBar

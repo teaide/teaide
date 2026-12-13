@@ -142,7 +142,7 @@ type alias HomeParts msg =
     , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
     , chat : Maybe String
-    , agents : List Ui.Os.Person
+    , agents : List Ui.Os.Face
     , chatDraft : String
     , screen : Springboard.Screen
     , working : Int

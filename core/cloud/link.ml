@@ -99,19 +99,22 @@ let start credentials role ~say =
     }
   in
   let rec write socket connection =
+    let batch messages =
+      let taken, told = Lwt.wait () in
+      t.taken <- Some told;
+      let* () = Socket.send socket (Yojson.Safe.to_string (Cloud_wire.Link.Up.batch_to_json messages)) in
+      let* answered = Lwt.pick [ Lwt.map (fun () -> `Taken) taken; Lwt.map (fun () -> `Silent) (Lwt_unix.sleep 30.) ] in
+      match answered with `Taken -> write socket connection | `Silent -> Socket.close socket
+    in
     match (t.connection = connection, t.pending) with
     | false, _ -> Lwt.return_unit
-    | true, [] ->
-        let* () = Lwt_condition.wait t.queued in
-        write socket connection
+    | true, [] -> (
+        let* woken = Lwt.pick [ Lwt.map (fun () -> `Queued) (Lwt_condition.wait t.queued); Lwt.map (fun () -> `Quiet) (Lwt_unix.sleep 20.) ] in
+        match (woken, t.connection = connection) with `Queued, _ | `Quiet, false -> write socket connection | `Quiet, true -> batch [])
     | true, pending ->
         t.pending <- [];
         Lwt_condition.broadcast t.room ();
-        let taken, told = Lwt.wait () in
-        t.taken <- Some told;
-        let* () = Socket.send socket (Yojson.Safe.to_string (Cloud_wire.Link.Up.batch_to_json (List.rev pending))) in
-        let* () = taken in
-        write socket connection
+        batch (List.rev pending)
   in
   let serve core ~path ~known (carrier : Tunnel.carrier) =
     let* answered = Tunnel.answer credentials ~known carrier in

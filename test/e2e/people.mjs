@@ -9,7 +9,7 @@
 // bar, "<Owner>’s TeaIDE · one chat"); nothing of the first chat or of other files ever reaches her page, and the
 // other chat and a file outside hers are refused in plain words. Together (typing, queued): while the agent works, the
 // owner sees "Asya is typing…"; her words queue under her name, his under You (hers under the owner's name on her page);
-// the owner moves one up and she removes another, each page following; once the agent is free the rest land in the
+// the owner moves one up and she removes another, each page following with no error; once the agent is free the rest land in the
 // thread in that order, each under its author, never looking like the reader's own. Here now lists the chat's agent
 // after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
 // a scratch home.
@@ -352,6 +352,8 @@ try {
     "she removes her first, and the owner's queue drops it",
     await settled(owner, (words) => [...document.querySelectorAll(".ch-queued li .ch-queued-text")].map((text) => text.textContent).join("|") === words, [third, mine].join("|")),
   );
+  const refused = async (page) => (await page.locator("body").innerText()).includes("was not confirmed");
+  check("moving and removing raise no error on either page", !(await refused(owner)) && !(await refused(asya)));
   const order = await inThread(owner, mine, 60000);
   const thread = await owner.locator(".ch-thread").innerText();
   check("the queued words reach the thread in the new order once the agent is free", order && thread.indexOf(third) >= 0 && thread.indexOf(third) < thread.indexOf(mine));
@@ -364,7 +366,10 @@ try {
     JSON.stringify(ownerLabels),
   );
   check("the removed message never reached the agent", !thread.includes(first));
-  check("the agent's turns carry its own label", (await owner.locator(".ch-thread > .ch-who[data-who]").count()) > 0);
+  check(
+    "the agent's turns carry its own label, its unknown model (replay) a neutral agent face, never a letter",
+    await owner.locator(".ch-thread > .ch-who[data-who=Agent]").evaluateAll((labels) => labels.length > 0 && labels.every((label) => label.querySelector(".hs-face .hs-face-mark") && label.querySelector(".hs-face").textContent === "")),
+  );
   await inThread(asya, mine, 30000);
   const hersLabels = await labelled(asya);
   check(
@@ -400,6 +405,9 @@ try {
   await shoot(owner, "e2e-here-agents-1440");
   await narrow(owner, "e2e-here-agents");
   await closeSheet();
+  const claudeTurns = () => [...document.querySelectorAll(".ch-thread > .ch-who[data-who=Claude]")].some((label) => label.querySelector('.hs-face[data-ink="cyan"] .hs-face-mark'));
+  check("the chat's model labels its turns Claude with Claude's mark for the owner", await settled(owner, claudeTurns));
+  check("and for her", await settled(asya, claudeTurns));
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

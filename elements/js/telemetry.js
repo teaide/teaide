@@ -8,8 +8,7 @@ import { WebTracerProvider } from "@opentelemetry/sdk-trace-web";
 const slowRender = 50;
 const slowElement = 8;
 
-const install = () => {
-  const token = new URLSearchParams(location.search).get("token") ?? "";
+const install = (token) => {
   const provider = new WebTracerProvider({
     resource: resourceFromAttributes({ "service.name": "teaide-shell" }),
     spanProcessors: [
@@ -109,7 +108,8 @@ const parsed = (text) => {
 };
 
 try {
-  install();
+  const token = new URLSearchParams(location.search).get("token");
+  if (token) install(token);
 } catch (failure) {
   console.warn("teaide telemetry is off", failure);
 }
