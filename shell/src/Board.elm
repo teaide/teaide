@@ -990,6 +990,9 @@ settle ts body board =
         RoomTurnEnded _ ->
             board
 
+        RoomCaughtUp _ ->
+            board
+
         RoomCheckpoint _ ->
             board
 

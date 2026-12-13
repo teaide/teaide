@@ -1958,6 +1958,21 @@ signOut : Task Problem ()
 revoke : Device -> Task Problem ()
 ```
 
+### Room
+
+The rooms of the person's chats, where several agents work at once, each in its own lane: `Room.listen GotRoom` in subscriptions gives each kind of a room's events as a list of `{ seq, kind, payload }` (`room.opened`, `room.claimed`, `room.said`, `room.checkpoint`, …), the events the built-in chat draws its lanes, plan and checkpoints from. It needs a `chat` section with `"reads": "words"` in app.json and the person's Allow.
+
+```elm
+module Room exposing (Happened, listen)
+
+{-| One event of a room: its number in the log, its kind such as "room.checkpoint", and its fields.
+-}
+type alias Happened =
+    { seq : Int, kind : String, payload : Decode.Value }
+
+listen : (List Happened -> msg) -> Sub msg
+```
+
 ### Fetch
 
 The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.

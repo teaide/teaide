@@ -24,10 +24,9 @@ val lane : room -> name:string -> (lane, [> `Lanes of error ]) result Lwt.t
 val folder : lane -> string
 val lane_branch : lane -> string
 
-(** A commit's author (the person the work is for) and email, its committer (the owner's TeaIDE), the agent that did
-    the work (its [TeaIDE-Agent] trailer, and whom a merged definition is credited to), its first line, and its other
-    trailers. *)
-type signature = { author : string; email : string; committer : string; agent : string; summary : string; trailers : (string * string) list }
+(** A commit's author and committer (the owner of the agent that did the work) and their email, that agent (its
+    [TeaIDE-Agent] trailer, and whom a merged definition is credited to), its first line, and its other trailers. *)
+type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list }
 
 type committed = Committed of string | Unchanged
 
@@ -58,8 +57,8 @@ type merged =
     of its own the room lacks, move up to the new head. *)
 val merged : room -> lane -> others:lane list -> signature -> (merged, [> `Lanes of error ]) result Lwt.t
 
-(** Whether a lane has the room's head: [Current], or [Behind] it. *)
-val standing : room -> lane -> ([ `Current | `Behind ], [> `Lanes of error ]) result Lwt.t
+(** Moves a lane with no work of its own up to the room's head, when it lacks it: [Moved] to that head, or [Stayed]. *)
+val caught_up : room -> lane -> ([ `Moved of string | `Stayed ], [> `Lanes of error ]) result Lwt.t
 
 (** What git shows of a commit on the room's branch, as a person would ask it: commands, each followed by its output. *)
 val shown : room -> string -> (string list, [> `Lanes of error ]) result Lwt.t

@@ -61,6 +61,7 @@ module Ui.Os exposing
     , entry
     , colour
     , person
+    , drawn
     , choice
     , pair
     , linkField
@@ -752,6 +753,16 @@ colour name =
 person : FaceSize -> Person -> Html msg
 person size someone =
     faceOn size someone [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
+
+
+drawn : FaceSize -> Face -> Html msg
+drawn size shown =
+    case shown of
+        Lettered someone ->
+            person size someone
+
+        Marked marked ->
+            faceOn size marked.person [ Html.span [ class "hs-face-mark", attribute "style" ("--mark: url(/icons/models/" ++ marked.mark ++ ".svg)") ] [] ]
 
 
 faceOn : FaceSize -> Person -> List (Html msg) -> Html msg
@@ -1931,12 +1942,7 @@ hereNow present =
         (List.map
             (\each ->
                 Html.span []
-                    [ case each.face of
-                        Lettered someone ->
-                            person Face24 someone
-
-                        Marked marked ->
-                            faceOn Face24 marked.person [ Html.span [ class "hs-face-mark", attribute "style" ("--mark: url(/icons/models/" ++ marked.mark ++ ".svg)") ] [] ]
+                    [ drawn Face24 each.face
                     , Html.text each.words
                     ]
             )

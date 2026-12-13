@@ -7225,6 +7225,7 @@ type Body
     | RoomEdited { conversation : ConversationId, agent : String, path : String, added : Int, removed : Int }
     | RoomSpoke { conversation : ConversationId, agent : String, answering : Maybe RoomParty, text : String }
     | RoomTurnEnded { conversation : ConversationId, agent : String, failure : Maybe String }
+    | RoomCaughtUp { conversation : ConversationId, agent : String, head : String }
     | RoomCheckpoint { conversation : ConversationId, agent : String, number : Int, commit : String, files : Int, turn : Int, outcome : CheckpointOutcome, git : List String }
     | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
     | Unknown String
@@ -8265,6 +8266,12 @@ bodyDecoder kind =
                 (Decode.field "conversation" (Decode.map ConversationId Decode.string))
                 (Decode.field "agent" Decode.string)
                 (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "room.caught_up" ->
+            Decode.map3
+                (\conversation agent head -> RoomCaughtUp { conversation = conversation, agent = agent, head = head })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "head" Decode.string)
         "room.checkpoint" ->
             Decode.map8
                 (\conversation agent number commit files turn outcome git -> RoomCheckpoint { conversation = conversation, agent = agent, number = number, commit = commit, files = files, turn = turn, outcome = outcome, git = git })

@@ -406,7 +406,8 @@ let data bus source =
   | _
     when Manifest.feeds bus.manifest = No_feeds
          && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
-         && not (String.starts_with ~prefix:"mcp:" source) ->
+         && (not (String.starts_with ~prefix:"mcp:" source))
+         && not (String.starts_with ~prefix:"room." source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
@@ -599,6 +600,19 @@ let data bus source =
               { chat = Chat_api.Presence.chat host.presence; minutes = Chat_api.Presence.minutes host.presence ~at ~minute:host.minute; turn = snd !(host.turned) }
         | In_chats { listening = Deaf; _ } | Not_in_chats ->
             `Assoc [ ("error", `String "no access to chats: the person has not let this widget into their chats (app.json chat.listens, then their Allow)") ])
+  | _ when String.starts_with ~prefix:"room." source ->
+      Some
+        (match Manifest.chat bus.manifest with
+        | In_chats { listening = Listening { reading = Words; _ }; _ } ->
+            `List
+              (List.filter_map
+                 (fun event ->
+                   match Protocol.event_to_json event with
+                   | `Assoc fields when List.assoc_opt "kind" fields = Some (`String source) -> Some (`Assoc fields)
+                   | _ -> None)
+                 (Log.since bus.host.log 0))
+        | In_chats { listening = Listening { reading = Blind; _ } | Deaf; _ } | Not_in_chats ->
+            `Assoc [ ("error", `String "no right to follow rooms: app.json chat.reads \"words\", then the person's Allow") ])
   | _ when source = "chat.opened" ->
       let (Protocol.Widget_id name) = bus.widget in
       Some
@@ -1069,7 +1083,7 @@ let moved t name (running : running) =
     (listened t name running.manifest running.program running.live running.fed)
 
 let libraries sources =
-  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat) ] in
+  let optional = [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ] in
   let imports text =
     List.filter_map
       (fun line -> match String.split_on_char ' ' (String.trim line) with "import" :: module_name :: _ -> Some module_name | _ -> None)
@@ -1495,7 +1509,7 @@ let run (t : t) =
                    (fun module_name ->
                      module_name
                      :: Option.fold ~none:[] ~some:imports
-                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat) ]))
+                          (List.assoc_opt module_name [ ("GitHubKit", Library.github_kit); ("Desktop", Library.desktop); ("Layer", Layers.Library.layer); ("Chat", Library.chat); ("Room", Library.room) ]))
                    (List.concat_map (fun (_, source) -> imports source) modules))
             in
             let key =

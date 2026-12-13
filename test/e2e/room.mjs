@@ -215,7 +215,7 @@ try {
 
   await say(asya, joinWords);
   check("Asya calls Codex and it joins in her lane", await inThread(owner, joined, 60000));
-  check("the header shows both agents over their lane owners' ink", await settled(owner, () => document.querySelectorAll(".ch-head .ch-lane, .ch-title ~ * .ch-lane, [data-viewing] .ch-lane").length >= 2));
+  check("the header shows both agents over their lane owners' ink", await settled(owner, () => document.querySelectorAll("[data-viewing] .ch-lane").length >= 2));
   check("Codex's words read Asya's lane", await settled(owner, () => [...document.querySelectorAll('.ch-who[data-who="Codex"]')].some((who) => who.textContent.includes("Asya’s lane"))));
 
   await owner.locator(".ch-plan li").nth(1).getByRole("button", { name: "Reassign" }).click();
@@ -242,7 +242,7 @@ try {
   const merged = git("show", "fix-cte:lib/syntax.ml");
   check("the room's branch holds both lanes' edits", merged.includes("check_arity env a b") && merged.includes("let parse_cte ~columns name body ="), merged);
   const log = git("log", "--format=%an %s%n%b", "fix-cte");
-  check("each lane's checkpoint is on it, authored by the person it is for, with Assisted-by and our checkpoint id", log.includes("TeaIDE-Agent: Claude") && log.includes("TeaIDE-Agent: Codex") && log.includes(`${host} `) && log.includes("Asya ") && log.includes("Assisted-by: Codex/GPT-6.2 Astra") && log.includes("TeaIDE-Checkpoint: fix-cte/") && log.includes("TeaIDE-Claim:"), log);
+  check("each lane's checkpoint is on it, authored by its agent's owner, with Assisted-by, TeaIDE-Host and our checkpoint id", log.includes("TeaIDE-Agent: Claude") && log.includes("TeaIDE-Agent: Codex") && log.includes(`${host} `) && log.includes("Asya ") && log.includes("Assisted-by: Codex/GPT-6.2 Astra") && log.includes("TeaIDE-Host: ") && log.includes("TeaIDE-Checkpoint: fix-cte/") && log.includes("TeaIDE-Claim:"), log);
   check("Codex's word to Claude comes back answering Codex", await settled(owner, () => [...document.querySelectorAll('.ch-who[data-who="Claude"]')].some((who) => who.textContent.includes("answering Codex")), null, 60000) && (await inThread(owner, picked)));
   check("the header is back in sync with the room's head", await settled(owner, () => /fix-cte · head [0-9a-f]{7} · in sync/.test(document.querySelector(".ch-title")?.textContent ?? ""), null, 30000), await owner.locator(".ch-title").innerText());
   const show = owner.locator(".ch-act-git").last();
@@ -250,6 +250,19 @@ try {
   check("Show in git opens the room branch's log and the trailers", await settled(owner, () => [...document.querySelectorAll(".ch-git code")].some((line) => line.textContent.startsWith("$ git log --oneline -2 fix-cte"))));
   await owner.locator(".ch-thread").evaluate((thread) => thread.lastElementChild?.scrollIntoView({ block: "end" }));
   await shoot(owner, "e2e-room-driving-1440");
+  if (shots) {
+    const measured = await owner.evaluate(() => {
+      const parts = { who: ".ch-who", act: ".ch-line > .ch-act", by: ".ch-act-by", plan: ".ch-plan", row: ".ch-plan li", head: ".ch-plan-head", git: ".ch-git", lane: "[data-viewing] .ch-lane", subtitle: ".ch-title .ch-workspace" };
+      return Object.fromEntries(Object.entries(parts).map(([name, selector]) => {
+        const found = document.querySelector(selector);
+        if (!found) return [name, null];
+        const style = getComputedStyle(found);
+        const box = found.getBoundingClientRect();
+        return [name, { height: Math.round(box.height), font: style.fontSize, line: style.lineHeight, family: style.fontFamily.split(",")[0], colour: style.color, padding: style.padding, radius: style.borderRadius, background: style.backgroundColor }];
+      }));
+    });
+    writeFileSync(join(shots, "e2e-room-measured.json"), JSON.stringify(measured, null, 1));
+  }
   await narrow(owner, "e2e-room-driving");
   await show.click();
 

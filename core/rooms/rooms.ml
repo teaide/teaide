@@ -59,6 +59,13 @@ let explained (problem : Protocol.problem) =
   | Room_hops_spent { hops } -> Printf.sprintf "room_hops_spent: this message passed %d agents already; answer the person instead" hops
   | other -> Yojson.Safe.to_string (Protocol.problem_to_json other)
 
+let caught t conversation ~repo ~lane ~key =
+  Lwt.map
+    (function
+      | Ok (`Moved head) -> append t (Room_caught_up { conversation; agent = key; head })
+      | Ok `Stayed | Error (`Lanes (_ : Lanes.Repo.error)) -> ())
+    (Lanes.Repo.caught_up repo lane)
+
 let rec enqueue t conversation (agent : string) message =
   let key = keyed conversation ^ "\000" ^ agent in
   match Hashtbl.find_opt t.queues key with
@@ -114,6 +121,7 @@ and turn t conversation key message =
           ended (Some why);
           Lwt.return_unit
       | Ok (repo, lane) -> (
+          let* () = caught t conversation ~repo ~lane ~key in
           let who (agent : Protocol.room_agent) = Printf.sprintf "%s (%s's)" agent.name agent.owner.name in
           let party = function Protocol.Party_person { by } -> by.name | Party_agent { agent } -> Option.fold ~none:agent ~some:who (Lanes.Room.agent room agent) in
           let tasks =
@@ -196,7 +204,7 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
        (fun (change : Lanes.Repo.change) -> append t (Room_edited { conversation; agent = key; path = change.path; added = change.added; removed = change.removed }))
        changes;
      match (found t conversation, changes) with
-     | None, _ | Some _, [] -> Lwt.return_ok ()
+     | None, _ | Some _, [] -> Lwt.map Result.ok (caught t conversation ~repo ~lane ~key)
      | Some room, _ :: _ -> (
          match Lanes.Room.agent room key with
          | None -> Lwt.return_ok ()
@@ -210,15 +218,15 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
              let number = room.checkpoints + 1 in
              let signature summary : Lanes.Repo.signature =
                {
-                 author = for_.name;
-                 email = for_.person ^ "@people.teaide.invalid";
-                 committer = room.owner.name ^ "'s TeaIDE";
+                 author = agent.owner.name;
+                 email = agent.owner.person ^ "@people.teaide.invalid";
                  agent = agent.name;
                  summary;
                  trailers =
                    [
                      ("TeaIDE-For", for_.name);
                      ("Assisted-by", agent.name ^ "/" ^ agent.model);
+                     ("TeaIDE-Host", Unix.gethostname ());
                      ("TeaIDE-Checkpoint", Printf.sprintf "%s/%d" room.branch number);
                      ("TeaIDE-Room", room.branch);
                      ("TeaIDE-Turn", string_of_int room.turns);

@@ -231,7 +231,7 @@ type alias Access msg =
 {-| Who a room's line is from: a face, the person whose lane it works in (an agent's), and whom it answers.
 -}
 type alias Speaker =
-    { face : Ui.Os.Person, lane : Maybe Ui.Os.Person, answering : Maybe String }
+    { face : Ui.Os.Face, lane : Maybe Ui.Os.Person, answering : Maybe String }
 
 
 {-| What git holds of a checkpoint: behind Show in git, or shown, each command (starting `$`) with what it printed.
@@ -250,7 +250,7 @@ type alias Task msg =
 {-| An agent's face in a room's header, over its lane owner's ink, and what pressing it opens.
 -}
 type alias Lane msg =
-    { agent : Ui.Os.Person, lane : Ui.Os.Person, open : msg }
+    { agent : Ui.Os.Face, lane : Ui.Os.Person, open : msg }
 
 
 {-| A room under a chat's title: its branch, how many agents work now, its head, the lanes that lack it, and its agents.
@@ -603,15 +603,15 @@ thread shown =
                             Agent
 
                         By speaker _ ->
-                            Spoken (String.join "\u{0000}" [ speaker.face.name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
+                            Spoken (String.join "\u{0000}" [ (facePerson speaker.face).name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
 
                         _ ->
                             Aside
 
         speakerWho speaker =
-            Html.p [ class "ch-who", attribute "data-ink" (inkOf speaker.face.colour), attribute "data-who" speaker.face.name ]
-                ([ Ui.Os.person Ui.Os.Face20 speaker.face
-                 , Html.text speaker.face.name
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf (facePerson speaker.face).colour), attribute "data-who" (facePerson speaker.face).name ]
+                ([ Ui.Os.drawn Ui.Os.Face20 speaker.face
+                 , Html.text (facePerson speaker.face).name
                  ]
                     ++ Maybe.withDefault [] (Maybe.map (\lane -> [ Html.span [ class "ch-who-lane", attribute "data-ink" (inkOf lane.colour) ] [ Html.text ("· " ++ lane.name ++ "’s lane") ] ]) speaker.lane)
                     ++ Maybe.withDefault [] (Maybe.map (\whom -> [ Html.span [ class "ch-who-to" ] [ Html.text ("· answering " ++ whom) ] ]) speaker.answering)
@@ -1177,19 +1177,21 @@ thread shown =
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone workspace) ] []
                             , Html.text
                                 (workspace.name
-                                    ++ " · "
-                                    ++ (case workspace.checkout of
-                                            MainFolder (Just branch) ->
-                                                "Main folder · branch " ++ branch
+                                    ++ (case ( shown.room, workspace.checkout ) of
+                                            ( Just _, _ ) ->
+                                                ""
 
-                                            MainFolder Nothing ->
-                                                "Main folder"
+                                            ( Nothing, MainFolder (Just branch) ) ->
+                                                " · Main folder · branch " ++ branch
 
-                                            Worktree worktree ->
-                                                "Worktree " ++ worktree.name ++ " · branch " ++ worktree.branch
+                                            ( Nothing, MainFolder Nothing ) ->
+                                                " · Main folder"
 
-                                            Scratch ->
-                                                "No project"
+                                            ( Nothing, Worktree worktree ) ->
+                                                " · Worktree " ++ worktree.name ++ " · branch " ++ worktree.branch
+
+                                            ( Nothing, Scratch ) ->
+                                                " · No project"
                                        )
                                 )
                             ]
@@ -1215,9 +1217,8 @@ thread shown =
                                                     many ->
                                                         " · " ++ String.fromInt many ++ " agents working"
                                                )
-                                            ++ " · head "
-                                            ++ String.left 7 room.head
                                         )
+                                    , Html.span [ class "ch-room-head" ] [ Html.text (" · head " ++ String.left 7 room.head) ]
                                     , Html.span [ class "ch-sync" ]
                                         [ Html.text
                                             (case room.behind of
@@ -1264,11 +1265,11 @@ thread shown =
                                                     [ class "ch-lane"
                                                     , attribute "type" "button"
                                                     , attribute "data-ink" (inkOf lane.lane.colour)
-                                                    , attribute "data-agent" lane.agent.name
-                                                    , attribute "aria-label" (lane.agent.name ++ " (" ++ lane.lane.name ++ ")")
+                                                    , attribute "data-agent" (facePerson lane.agent).name
+                                                    , attribute "aria-label" ((facePerson lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
                                                     , Html.Events.onClick lane.open
                                                     ]
-                                                    [ Ui.Os.person Ui.Os.Face20 lane.agent ]
+                                                    [ Ui.Os.drawn Ui.Os.Face20 lane.agent ]
                                             )
                                             room.lanes
                                     )
@@ -1314,14 +1315,35 @@ thread shown =
                         shown.onToggle
                     )
             )
-        , if together then
-            Html.p [ class "ch-presence", attribute "data-presence" "" ]
-                [ Html.span [ class "ch-presence-words" ] [ Html.text presenceWords ]
-                , Html.span [ class "ch-presence-agent" ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
-                ]
+        , case ( together, shown.room ) of
+            ( _, Just room ) ->
+                Html.p [ class "ch-presence", attribute "data-presence" "" ]
+                    [ Html.span [ class "ch-presence-words" ] [ Html.text presenceWords ]
+                    , Html.span [ class "ch-presence-agent" ]
+                        (List.map
+                            (\lane ->
+                                Html.button
+                                    [ class "ch-lane"
+                                    , attribute "type" "button"
+                                    , attribute "data-ink" (inkOf lane.lane.colour)
+                                    , attribute "aria-label" ((facePerson lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
+                                    , Html.Events.onClick lane.open
+                                    ]
+                                    [ Ui.Os.drawn Ui.Os.Face20 lane.agent ]
+                            )
+                            room.lanes
+                            ++ [ Html.text (String.join ", " (List.map (\lane -> (facePerson lane.agent).name) room.lanes)) ]
+                        )
+                    ]
 
-          else
-            Html.text ""
+            ( True, Nothing ) ->
+                Html.p [ class "ch-presence", attribute "data-presence" "" ]
+                    [ Html.span [ class "ch-presence-words" ] [ Html.text presenceWords ]
+                    , Html.span [ class "ch-presence-agent" ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
+                    ]
+
+            ( False, Nothing ) ->
+                Html.text ""
         , Html.div [ class "ch-scroll" ]
             [ Html.div [ class "ch-thread" ]
                 (labelled
@@ -1355,6 +1377,16 @@ type Speaking
     | Agent
     | Aside
     | Spoken String
+
+
+facePerson : Ui.Os.Face -> Ui.Os.Person
+facePerson shown =
+    case shown of
+        Ui.Os.Lettered someone ->
+            someone
+
+        Ui.Os.Marked marked ->
+            marked.person
 
 
 inkOf : Ui.Os.Colour -> String
