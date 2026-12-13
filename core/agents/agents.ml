@@ -3823,6 +3823,10 @@ type lane = {
   room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
   stepped : string -> unit;
   acted : Protocol.chat_action -> unit;
+  chat : string;
+  next : Native_session.next;
+  settled : Native_session.place -> unit;
+  steering : (string -> (unit, string) result Lwt.t) option -> unit;
 }
 
 let lane t (lane : lane) =
@@ -3848,12 +3852,29 @@ let lane t (lane : lane) =
   in
   let performed result state = Handler.Performed (result, state) in
   let room_calls (inner : Handler.Overlay.t Handler.t) =
+    let local tool sources state =
+      let began = Unix.gettimeofday () in
+      Lwt.map
+        (fun performed ->
+          (match performed with
+          | Handler.Performed (result, _) -> Option.iter lane.acted (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
+          | Blocked | Exhausted -> ());
+          performed)
+        (inner.perform tool sources state)
+    in
     {
       Handler.perform =
         (fun tool sources state ->
           match tool with
           | Call { name; argument } -> (
               match Integration.Hub.bound t.hub ~name argument with
+              | Some { integration = "lane"; tool = file_tool; arguments; _ } -> (
+                  let text field = match Yojson.Safe.Util.member field arguments with `String text -> text | _ -> "" in
+                  match file_tool with
+                  | "read" -> local (Value.Read (text "path")) sources state
+                  | "write" -> local (Value.Write { path = text "path"; content = text "content" }) sources state
+                  | "edit" -> local (Value.Edit { path = text "path"; old = text "old"; new_ = text "new" }) sources state
+                  | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
               | Some { integration = "room"; tool; arguments; _ } ->
                   Lwt.map
                     (fun result ->
@@ -3870,18 +3891,66 @@ let lane t (lane : lane) =
               | Some { access = Changes; integration; tool; _ } ->
                   Lwt.return (performed (Error (Device.refused ~name (Printf.sprintf "%s.%s changes something outside this lane" integration tool))) state)
               | None -> inner.perform tool sources state)
-          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ ->
-              let began = Unix.gettimeofday () in
-              Lwt.map
-                (fun performed ->
-                  (match performed with
-                  | Handler.Performed (result, _) -> Option.iter lane.acted (Acted.of_tool tool result ~seconds:(Unix.gettimeofday () -. began))
-                  | Blocked | Exhausted -> ());
-                  performed)
-                (inner.perform tool sources state));
+          | Read _ | Write _ | Edit _ | Grep _ | Shell _ | Enter _ | Leave | Merge _ | Open _ | Duplicate _ | Send _ | Receive _ -> local tool sources state);
     }
   in
   let budget = ref Budget.start in
+  let native () =
+    let overlay = ref Handler.Overlay.empty in
+    let handler = guarded t budget (room_calls (Handler.staged workspace Contained)) in
+    let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this lane is running") in
+    let performing (entry : Integration.Surface.entry) arguments =
+      Lwt.map
+        (function
+          | Handler.Performed (result, state) ->
+              overlay := state;
+              result
+          | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
+        (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] !overlay)
+    in
+    let current =
+      Option.value
+        (Hashtbl.find_opt t.performers (Protocol.Conversation_id lane.chat))
+        ~default:
+          (let fresh = ref refusing in
+           Hashtbl.replace t.performers (Protocol.Conversation_id lane.chat) fresh;
+           fresh)
+    in
+    current := performing;
+    let chat =
+      {
+        Model.live = t.live;
+        conversation = lane.chat;
+        next = lane.next;
+        settled = lane.settled;
+        tools =
+          (fun () ->
+            Lwt.map
+              (Result.map (fun hosted ->
+                   let command, args = Integration.Mcp_host.relay hosted in
+                   ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+              (Integration.Mcp_host.opened (Integration.Hub.surface t.hub ~skipped:[]) (fun entry arguments -> !current entry arguments)));
+      }
+    in
+    Lwt.finalize
+      (fun () ->
+        let* replied =
+          Servers.Meter.turn meter ~cue:(Asking { question = lane.text }) ~control:lane.steering ~chat ~system:""
+            [ { Llm.role = User; parts = [ Text (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) ] } ]
+        in
+        match replied with
+        | Error (`Model fault) -> Lwt.return_error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
+        | Error (`Killed why) -> Lwt.return_error why
+        | Ok (reply : Llm.reply) ->
+            Lwt.map
+              (function
+                | Ok () -> Ok reply.text
+                | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Error why)
+              (Tools.commit workspace (Handler.Overlay.changes !overlay)))
+      (fun () ->
+        current := refusing;
+        Lwt.return_unit)
+  in
   let world =
     {
       Driver.ask =
@@ -3906,6 +3975,9 @@ let lane t (lane : lane) =
   Lwt.finalize
     (fun () ->
       let* () = Integration.Hub.connected t.hub in
+      match Model.chat_transport model with
+      | Native -> native ()
+      | Hosted ->
       let+ report = Session.within job world ~on (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
       Result.map_error
         (function

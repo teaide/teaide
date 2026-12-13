@@ -13,6 +13,8 @@ type t = {
   places : (string, chat) Hashtbl.t;  (** A room's chat as it started here, by its chat. *)
   queues : (string, message Queue.t) Hashtbl.t;  (** An agent's waiting messages, while it works. *)
   merging : (string, Lwt_mutex.t) Hashtbl.t;  (** One checkpoint at a time, by chat. *)
+  sessions : (string, Native_session.place) Hashtbl.t;  (** Where each lane's runtime session stands, by lane. *)
+  steers : (string, string -> (unit, string) result Lwt.t) Hashtbl.t;  (** How a lane's running turn takes a message. *)
 }
 
 type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
@@ -20,7 +22,7 @@ type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 let hops_allowed = 6
 
 let create log ~session ~agents ~project =
-  { log; session; agents; project; places = Hashtbl.create 8; queues = Hashtbl.create 8; merging = Hashtbl.create 8 }
+  { log; session; agents; project; places = Hashtbl.create 8; queues = Hashtbl.create 8; merging = Hashtbl.create 8; sessions = Hashtbl.create 8; steers = Hashtbl.create 8 }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let found t conversation = Lanes.Room.find (Lanes.Room.of_events (Log.since t.log 0)) conversation
@@ -60,7 +62,20 @@ let explained (problem : Protocol.problem) =
 let rec enqueue t conversation (agent : string) message =
   let key = keyed conversation ^ "\000" ^ agent in
   match Hashtbl.find_opt t.queues key with
-  | Some queue -> Queue.push message queue
+  | Some queue ->
+      Option.fold
+        ~none:(Queue.push message queue)
+        ~some:(fun steer ->
+          let from = match message.answering with Protocol.Party_person { by } -> by.name | Party_agent { agent } -> agent in
+          Lwt.async (fun () ->
+              Lwt.map
+                (function
+                  | Ok () -> ()
+                  | Error _ ->
+                      Hashtbl.remove t.steers key;
+                      enqueue t conversation agent message)
+                (steer (Printf.sprintf "From %s, while you work: %s" from message.text))))
+        (Hashtbl.find_opt t.steers key)
   | None ->
       let queue = Queue.create () in
       Queue.push message queue;
@@ -141,6 +156,15 @@ and turn t conversation key message =
                 room = (fun ~tool arguments -> Lwt.map (Result.map_error explained) (called t conversation (Party_agent { agent = key }) ~hops:message.hops ~tool arguments));
                 stepped = (fun step -> append t (Room_stepped { conversation; agent = key; step }));
                 acted = (fun action -> append t (Room_acted { conversation; agent = key; action }));
+                chat = keyed conversation ^ "/" ^ key;
+                next = Option.fold ~none:Native_session.Opening ~some:(fun place -> Native_session.Continuing place) (Hashtbl.find_opt t.sessions (keyed conversation ^ "/" ^ key));
+                settled = (fun place -> Hashtbl.replace t.sessions (keyed conversation ^ "/" ^ key) place);
+                steering =
+                  (fun steer ->
+                    Option.fold
+                      ~none:(Hashtbl.remove t.steers (keyed conversation ^ "\000" ^ key))
+                      ~some:(Hashtbl.replace t.steers (keyed conversation ^ "\000" ^ key))
+                      steer);
               }
           in
           Result.iter (fun text -> append t (Room_spoke { conversation; agent = key; answering = Some message.answering; text })) answer;
@@ -359,6 +383,21 @@ let host t hub =
           | _ -> Lwt.return_error (`Assoc [ ("problem", Protocol.problem_to_json Room_owner_only) ]));
     }
   in
+  let file name about (access : Integration.Client.access) properties : Integration.Hub.served =
+    {
+      tool = { name; about; access; schema = schema properties (List.map (fun (key, _, _) -> key) properties); answer = None };
+      serve = (fun _ -> Lwt.return_error (`String ("lane." ^ name ^ " works only in a room agent's turn, inside its lane")));
+    }
+  in
+  Result.bind
+    (Integration.Hub.host hub ~name:"lane" ~title:"Lane" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 3600.)
+       [
+         file "read" "Read a file of your lane." Reads [ ("path", "string", "The file, relative to the lane.") ];
+         file "write" "Write a file of your lane, its whole text." Changes [ ("path", "string", "The file, relative to the lane."); ("content", "string", "Its whole text.") ];
+         file "edit" "Replace one exact piece of a file of your lane." Changes
+           [ ("path", "string", "The file, relative to the lane."); ("old", "string", "The text there now, exactly once."); ("new", "string", "What replaces it.") ];
+       ])
+  @@ fun () ->
   Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 3600.)
     [
       tool "say" "Speak to another agent of this room; it answers in a turn of its own." Changes

@@ -630,6 +630,12 @@ let () =
             match uploaded uploads with
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
+            let delivery =
+              match (delivery, session) with
+              | Some Protocol.After_turn, Some (Protocol.Thread_session { conversation }) ->
+                  Option.fold ~none:delivery ~some:(fun _ -> Some Protocol.Send_now) (Rooms.found rooms conversation)
+              | _ -> delivery
+            in
             let waiting chat = List.filter (fun (item : Chats.Delivery.message) -> item.chat = chat) (queued ()) in
             let requeued chat =
               Option.fold

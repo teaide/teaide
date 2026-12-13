@@ -121,9 +121,15 @@ type lane = {
   room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
   stepped : string -> unit;
   acted : Protocol.chat_action -> unit;
+  chat : string;  (** The lane's key among the live runtime processes. *)
+  next : Native_session.next;  (** How its turn meets a runtime that keeps sessions. *)
+  settled : Native_session.place -> unit;  (** Where the turn left that session. *)
+  steering : (string -> (unit, string) result Lwt.t) option -> unit;
+      (** The running turn's way to take a message mid-turn ([turn/steer], Claude Code's stdin), and its end. *)
 }
 
-(** Runs the turn as a teagent session that reads and writes the lane's files; its answer, or why it gave none. *)
+(** Runs the turn in the lane: natively in its live runtime process (Codex, Claude Code), writing through TeaIDE's
+    [lane] tools, or as a teagent session; its answer, or why it gave none. *)
 val lane : t -> lane -> (string, string) result Lwt.t
 
 (** Where a goal stands as the log tells it, and whether it can go on with a larger budget. *)

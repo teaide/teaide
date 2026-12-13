@@ -1,14 +1,19 @@
 (** The rooms of a project's chats, run on this machine: a person calls an agent into a chat by name ([@Codex …]), and
     from then on the chat is a room. Each agent works in its own lane (a worktree, [Lanes.Repo]); every turn ends in a
     checkpoint the room's branch merges by definition; the plan's tasks are claimed by lease ([Lanes.Tasks]); and an
-    agent speaks to another with [Room.say], which joins the other's queue under its name. All of it is in the log, so
+    agent speaks to another with [Room.say]: a running turn takes it through its runtime's own verb ([turn/steer],
+    Claude Code's stdin), otherwise it joins the other's queue under its name. All of it is in the log, so
     the thread shows it through [Lanes.Room]. *)
 
 type t
 
 val create : Log.t -> session:Protocol.session_id -> agents:Agents.t -> project:string -> t
 
-(** Hosts the [room] integration: say, plan, retitle, claim, give, roles and narrow. People's calls carry their
+(** The chat's room, when it is one. *)
+val found : t -> Protocol.conversation_id -> Lanes.Room.t option
+
+(** Hosts the [lane] integration, the files of a room agent's own lane for runtimes that write through TeaIDE, and the
+    [room] integration (say, plan, retitle, claim, give, roles and narrow). People's calls carry their
     [caller]; the room's agents' calls come through their own turns. *)
 val host : t -> Integration.Hub.t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
