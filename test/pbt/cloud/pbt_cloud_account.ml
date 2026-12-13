@@ -87,6 +87,35 @@ let () =
               && List.length names = again + 2
               && List.mem "gleb-mac" names
               && List.mem (Printf.sprintf "gleb-mac %d" (again + 1)) names));
+      Test.make ~name:"any number of sign-ins from one core, at once or one after another, leave exactly one device for its key"
+        ~count:(Pbt.count 6) ~print:Print.(pair int int) Gen.(pair (int_range 1 6) (int_range 0 3))
+        (fun (together, after) ->
+          served (fun origin ->
+              let open Lwt.Syntax in
+              let config = folder () in
+              let mac = Cloud.Account.create ~config ~server:(Some origin) ~device:(named "gleb-mac") ~changed:ignore in
+              let* _ = Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "iPhone") in
+              let* at_once = Lwt_list.map_p (fun _ -> Cloud.Account.sign_in mac (named "Gleb")) (List.init together Fun.id) in
+              let+ one_by_one = Lwt_list.map_s (fun _ -> Cloud.Account.sign_in mac (named "Gleb")) (List.init after Fun.id) in
+              let signed = List.filter_map Result.to_option (at_once @ one_by_one) in
+              let own = match Cloud.Credentials.read ~config with Ok (Signed_in credentials) -> Some credentials | Ok Signed_out | Error _ -> None in
+              let keyed =
+                List.filter
+                  (fun (device : Cloud_wire.Device.t) ->
+                    Option.fold ~none:false
+                      ~some:(fun (credentials : Cloud.Credentials.t) ->
+                        String.equal (Cloud_wire.Public_key.Sign.to_octets device.sign) (Cloud_wire.Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key credentials.keys)))
+                      own)
+                  (Cloud.Account.devices mac)
+              in
+              List.length signed = together + after
+              && List.length (Cloud.Account.devices mac) = 2
+              && List.length keyed = 1
+              && List.for_all
+                   (fun ({ credentials; naming } : Cloud.Client.login) ->
+                     naming = As_asked && Cloud_wire.Name.to_string credentials.device.name = "gleb-mac"
+                     && List.for_all (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Device.Id.equal device.id credentials.device.id) keyed)
+                   signed));
       Test.make ~name:"signing out forgets the sign-in and takes this computer off the account" ~count:1 Gen.unit (fun () ->
           served (fun origin ->
               let open Lwt.Syntax in

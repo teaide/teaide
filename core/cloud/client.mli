@@ -10,7 +10,7 @@ val devices : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> (Cloud_wire.Devic
 val revoke : Cloud_wire.Origin.t -> _ Cloud_wire.Session.t -> Cloud_wire.Device.Id.t -> (Cloud_wire.Device.Id.t, [> `Client of error ]) result Lwt.t
 val session : Credentials.t -> (Cloud_wire.Proof.answer, [> `Client of error ]) result Lwt.t
 
-(** The name this device was enrolled under: the one asked for, or the next free one beside the live device that holds it. *)
+(** The name this device was enrolled under: the one asked for, or the next free one beside the live device with other keys that holds it. *)
 type naming = As_asked | Beside of Cloud_wire.Device.t
 
 type login = { credentials : Credentials.t; naming : naming }

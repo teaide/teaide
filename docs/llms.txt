@@ -1859,10 +1859,10 @@ wifi : Switch -> Task Problem ()
 
 ### Cloud
 
-This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
+This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). `Cloud.waiting GotWaiting` lists this widget's calls waiting for the person's answer on a consent card (`WaitingToSignIn`, `WaitingToSignOut`, `WaitingToRevoke id`), to say so while one waits. One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), account, devices, revoke, signIn, signOut)
+module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, revoke, signIn, signOut, waiting)
 
 {-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
 computer's device name.
@@ -1884,6 +1884,14 @@ type Kind
     = ThisDevice
     | OnTheAccount
     | PairedHere
+
+{-| A call of this widget's that waits for the person's answer on a consent card: a sign-in, a sign-out, or removing
+the device of that id.
+-}
+type Waiting
+    = WaitingToSignIn
+    | WaitingToSignOut
+    | WaitingToRevoke String
 
 {-| A device: its id, its name and what it is to this computer.
 -}
@@ -1911,6 +1919,8 @@ type Problem
 account : (Account -> msg) -> Sub msg
 
 devices : (List Device -> msg) -> Sub msg
+
+waiting : (List Waiting -> msg) -> Sub msg
 
 signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 

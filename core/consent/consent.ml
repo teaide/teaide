@@ -147,11 +147,24 @@ let asked log ~session (asker : Protocol.asker) ~who ~control question =
     | Plain call -> (call, None, Option.bind (scope asker) (fun scope -> Option.bind (key call) (fun key -> List.find_opt (( = ) (scope, key)) granted)))
     | Steered { call; by = first, rest } -> (call, Some { Protocol.by = first :: rest }, None)
   in
+  let waiting =
+    match asker with
+    | For_widget _ ->
+        let answered = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; _ } -> Some consent | _ -> None) events in
+        List.find_map
+          (fun (event : Protocol.event) ->
+            match event.body with
+            | Consent_asked { consent; asker = known; call = same; steered = alike; _ } when known = asker && same = call && alike = steered && not (List.mem consent answered) ->
+                Some consent
+            | _ -> None)
+          events
+    | For_agent _ | For_review _ | For_teaide -> None
+  in
   match remembered with
   | Some _ -> Lwt.return Device.Agrees
   | None ->
       let from = Log.last log in
-      let consent = offered log ~session asker ~who:(who events) ~control call steered in
+      let consent = match waiting with Some consent -> consent | None -> offered log ~session asker ~who:(who events) ~control call steered in
       Log.awaited log ~from (function
         | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Device.Agrees
         | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Device.Declines

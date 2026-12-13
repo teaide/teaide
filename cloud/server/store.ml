@@ -91,13 +91,14 @@ let enrol db ~now ~random (account : Cloud_wire.Account.t) (asked : Cloud_wire.E
   guarded (fun () ->
       let owner = Cloud_wire.Account.Id.to_string account.id in
       let encode octets = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets in
-      match Db.live_device_named db ~account:owner ~name:(Cloud_wire.Name.to_string asked.name) with
-      | Some _ -> refused (Cloud_wire.Problem.Device_name_taken asked.name)
-      | None ->
+      let sign_key = encode (Cloud_wire.Public_key.Sign.to_octets asked.sign) in
+      match (Db.live_device_keyed db ~account:owner ~sign_key, Db.live_device_named db ~account:owner ~name:(Cloud_wire.Name.to_string asked.name)) with
+      | Some (id, name, sign_key, box_key), _ -> device_of_row ~id ~name ~sign_key ~box_key
+      | None, Some _ -> refused (Cloud_wire.Problem.Device_name_taken asked.name)
+      | None, None ->
           let device = { Cloud_wire.Device.id = Cloud_wire.Device.Id.fresh random; name = asked.name; sign = asked.sign; box = asked.box } in
           ignore
-            (Db.add_device db ~id:(Cloud_wire.Device.Id.to_string device.id) ~account:owner ~name:(Cloud_wire.Name.to_string device.name)
-               ~sign_key:(encode (Cloud_wire.Public_key.Sign.to_octets device.sign))
+            (Db.add_device db ~id:(Cloud_wire.Device.Id.to_string device.id) ~account:owner ~name:(Cloud_wire.Name.to_string device.name) ~sign_key
                ~box_key:(encode (Cloud_wire.Public_key.Box.to_octets device.box))
                ~enrolled:now);
           Ok device)

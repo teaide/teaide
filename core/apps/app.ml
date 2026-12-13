@@ -622,8 +622,8 @@ let sectioned people devices account =
       | Reach_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.test"; "phone.wifi" ])
     @ match account with
       | No_account -> []
-      | See_account -> [ "listen.cloud.account"; "listen.cloud.devices" ]
-      | Sign_in_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ])
+      | See_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting" ]
+      | Sign_in_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ])
 
 let grants rights =
   sectioned rights.people rights.devices rights.account

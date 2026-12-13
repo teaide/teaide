@@ -42,6 +42,12 @@ type Pane
     | Consent
 
 
+type Call
+    = SigningIn
+    | SigningOut
+    | Revoking String
+
+
 type alias Model =
     { standing : Standing
     , devices : List Cloud.Device
@@ -51,6 +57,8 @@ type alias Model =
     , asking : Asking
     , note : Note
     , pane : Pane
+    , pending : List Call
+    , waiting : List Cloud.Waiting
     }
 
 
@@ -58,6 +66,7 @@ type Msg
     = GotAccount Cloud.Account
     | GotDevices (List Cloud.Device)
     | GotReach Phone.Reachable
+    | GotWaiting (List Cloud.Waiting)
     | Typed String
     | SignIn String
     | SignedIn (Result Cloud.Problem { name : String, device : String, naming : Cloud.Naming })
@@ -66,7 +75,7 @@ type Msg
     | Ask String
     | Unask
     | Revoke Cloud.Device
-    | Revoked (Result Cloud.Problem ())
+    | Revoked Cloud.Device (Result Cloud.Problem ())
     | Test String
     | Tested (Result Phone.Problem ())
     | Pair
@@ -82,10 +91,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, name = "", code = NoCode, asking = NotAsking, note = Quiet, pane = Plain }, Cmd.none )
+        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, name = "", code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Phone.reach GotReach ]
         }
 
 
@@ -134,7 +143,7 @@ update msg model =
                     "Your devices has no right to do that here."
 
                 Cloud.Failed why ->
-                    "It did not work: " ++ why
+                    "TeaIDE could not finish it (" ++ why ++ "). Try again; if it keeps failing, restart TeaIDE."
 
         phoneSaid problem =
             case problem of
@@ -154,7 +163,17 @@ update msg model =
                     "Your devices has no right to do that here."
 
                 Phone.Failed why ->
-                    "It did not work: " ++ why
+                    "TeaIDE could not finish it (" ++ why ++ "). Try again; if it keeps failing, restart TeaIDE."
+
+        settled call =
+            List.filter (\other -> other /= call) model.pending
+
+        sending call next =
+            if List.member call model.pending then
+                ( model, Cmd.none )
+
+            else
+                next { model | pending = call :: model.pending, note = Quiet }
     in
     case msg of
         GotAccount account ->
@@ -166,15 +185,19 @@ update msg model =
         GotReach reach ->
             ( { model | reach = reach }, Cmd.none )
 
+        GotWaiting waiting ->
+            ( { model | waiting = waiting }, Cmd.none )
+
         Typed name ->
             ( { model | name = name }, Cmd.none )
 
         SignIn typed ->
-            ( { model | name = typed, note = Quiet }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) )
+            sending SigningIn (\sent -> ( { sent | name = typed }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) ))
 
         SignedIn (Ok signed) ->
             ( { model
-                | note =
+                | pending = settled SigningIn
+                , note =
                     case signed.naming of
                         Cloud.AsAsked ->
                             Quiet
@@ -186,16 +209,16 @@ update msg model =
             )
 
         SignedIn (Err problem) ->
-            ( { model | note = Told (said problem) }, Cmd.none )
+            ( { model | pending = settled SigningIn, note = Told (said problem) }, Cmd.none )
 
         SignOut ->
-            ( { model | note = Quiet, code = NoCode }, Live.attempt SignedOut Cloud.signOut )
+            sending SigningOut (\sent -> ( { sent | code = NoCode }, Live.attempt SignedOut Cloud.signOut ))
 
         SignedOut (Ok ()) ->
-            ( model, Cmd.none )
+            ( { model | pending = settled SigningOut }, Cmd.none )
 
         SignedOut (Err problem) ->
-            ( { model | note = Told (said problem) }, Cmd.none )
+            ( { model | pending = settled SigningOut, note = Told (said problem) }, Cmd.none )
 
         Ask device ->
             ( { model | asking = Asking device }, Cmd.none )
@@ -204,13 +227,13 @@ update msg model =
             ( { model | asking = NotAsking }, Cmd.none )
 
         Revoke device ->
-            ( { model | asking = NotAsking, note = Quiet }, Live.attempt Revoked (Cloud.revoke device) )
+            sending (Revoking device.id) (\sent -> ( { sent | asking = NotAsking }, Live.attempt (Revoked device) (Cloud.revoke device) ))
 
-        Revoked (Ok ()) ->
-            ( model, Cmd.none )
+        Revoked device (Ok ()) ->
+            ( { model | pending = settled (Revoking device.id), devices = List.filter (\listed -> listed.id /= device.id) model.devices }, Cmd.none )
 
-        Revoked (Err problem) ->
-            ( { model | note = Told (said problem) }, Cmd.none )
+        Revoked device (Err problem) ->
+            ( { model | pending = settled (Revoking device.id), note = Told (said problem) }, Cmd.none )
 
         Test device ->
             ( { model | note = Quiet }, Live.attempt Tested (Phone.test device) )
@@ -274,6 +297,28 @@ view model =
                 Noted words ->
                     [ Widget.lede words ]
 
+        sent call =
+            List.member call model.pending
+
+        progress call doing =
+            let
+                asked =
+                    case call of
+                        SigningIn ->
+                            Cloud.WaitingToSignIn
+
+                        SigningOut ->
+                            Cloud.WaitingToSignOut
+
+                        Revoking id ->
+                            Cloud.WaitingToRevoke id
+            in
+            if List.member asked model.waiting then
+                "Waiting for your answer…"
+
+            else
+                doing
+
         signIn =
             [ Widget.lede "One person for now: you. Your computer and your phone sign in as you and find each other."
             , Widget.entryField
@@ -282,8 +327,24 @@ view model =
                 , onInput = Typed
                 , onSubmit = SignIn
                 }
-            , Widget.presses [ { label = "Sign in", weight = Widget.Leading, onPress = SignIn model.name } ]
+            , Widget.presses
+                [ { label =
+                        if sent SigningIn then
+                            "Signing in…"
+
+                        else
+                            "Sign in"
+                  , weight = Widget.Leading
+                  , onPress = SignIn model.name
+                  }
+                ]
             ]
+                ++ (if sent SigningIn then
+                        [ Widget.lede (progress SigningIn "Signing in…") ]
+
+                    else
+                        []
+                   )
     in
     case model.standing of
         Unknown ->
@@ -338,20 +399,26 @@ view model =
                         }
 
                 listed device =
-                    case device.kind of
-                        Cloud.ThisDevice ->
+                    case ( device.kind, sent (Revoking device.id) ) of
+                        ( Cloud.ThisDevice, _ ) ->
                             Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = "This device", presses = [] }
 
-                        Cloud.OnTheAccount ->
+                        ( Cloud.OnTheAccount, False ) ->
                             Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = "Signed in as " ++ account.name, presses = [ { label = "Revoke", weight = Widget.Risky, onPress = Ask device.id } ] }
 
-                        Cloud.PairedHere ->
+                        ( Cloud.PairedHere, False ) ->
                             Widget.Listed
                                 { lead = Widget.LeadIcon Widget.MobileIcon
                                 , title = device.name
                                 , detail = "Paired " ++ over
                                 , presses = [ { label = "Test notification", weight = Widget.Quiet, onPress = Test device.id }, { label = "Revoke", weight = Widget.Risky, onPress = Ask device.id } ]
                                 }
+
+                        ( Cloud.OnTheAccount, True ) ->
+                            Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
+
+                        ( Cloud.PairedHere, True ) ->
+                            Widget.Listed { lead = Widget.LeadIcon Widget.MobileIcon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
 
                 others =
                     List.filter (\device -> device.kind /= Cloud.ThisDevice) model.devices
@@ -529,7 +596,13 @@ view model =
                         { opener = Widget.OpenedByFace account.name
                         , heading = "Your devices"
                         , body =
-                            Widget.listing [ Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ account.device ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] } ]
+                            Widget.listing
+                                [ if sent SigningOut then
+                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = progress SigningOut "Signing out…", presses = [ { label = "Signing out…", weight = Widget.Quiet, onPress = SignOut } ] }
+
+                                  else
+                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ account.device ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] }
+                                ]
                                 :: Widget.lede "Your phone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time."
                                 :: Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
                                 :: Widget.section "How your devices reach each other" reach

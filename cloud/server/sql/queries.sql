@@ -29,6 +29,9 @@ SELECT id, name, sign_key, box_key FROM devices WHERE account = @account AND rev
 -- @live_device_named
 SELECT id FROM devices WHERE account = @account AND name = @name AND revoked IS NULL LIMIT 1;
 
+-- @live_device_keyed
+SELECT id, name, sign_key, box_key FROM devices WHERE account = @account AND sign_key = @sign_key AND revoked IS NULL ORDER BY enrolled, id LIMIT 1;
+
 -- @device_standing
 SELECT account, name, sign_key, box_key, revoked FROM devices WHERE id = @id;
 

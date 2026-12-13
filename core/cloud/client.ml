@@ -58,14 +58,12 @@ let login ~config ~server ~name ~device =
   | Ok { account; session }, Ok standing -> (
       let* live = devices server session in
       let listed = Result.value ~default:[] live in
-      let kept =
+      let keys =
         match standing with
-        | Signed_in (known : Credentials.t) when known.server = server && Cloud_wire.Account.Id.equal known.account.id account.id ->
-            List.find_map
-              (fun (found : Cloud_wire.Device.t) -> match Cloud_wire.Device.Id.equal found.id known.device.id with true -> Some (found, known.keys) | false -> None)
-              listed
-        | Signed_out | Signed_in _ -> None
+        | Signed_in (known : Credentials.t) when known.server = server -> known.keys
+        | Signed_out | Signed_in _ -> Cloud_seal.Keys.generate ()
       in
+      let own = Cloud_wire.Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key keys) in
       let holder wanted = List.find_opt (fun (found : Cloud_wire.Device.t) -> Cloud_wire.Name.equal found.name wanted) listed in
       let named =
         Option.fold (holder device) ~none:(device, As_asked) ~some:(fun held ->
@@ -80,15 +78,14 @@ let login ~config ~server ~name ~device =
       let* enrolled =
         Option.fold
           ~none:
-            (let keys = Cloud_seal.Keys.generate () in
-             call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session)
+            (call server ~path:"/devices" ~authorization:(Cloud_wire.Session.authorization session)
                (Post (Cloud_wire.Enrol.to_json { name = fst named; sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys }))
-               (fun json -> Result.map (fun device -> (device, keys, snd named)) (Cloud_wire.Device.of_json json)))
-          ~some:(fun (device, keys) -> Lwt.return_ok (device, keys, As_asked))
-          kept
+               (fun json -> Result.map (fun found -> (found, snd named)) (Cloud_wire.Device.of_json json)))
+          ~some:(fun found -> Lwt.return_ok (found, As_asked))
+          (List.find_opt (fun (found : Cloud_wire.Device.t) -> String.equal (Cloud_wire.Public_key.Sign.to_octets found.sign) own) listed)
       in
       Lwt.return
-        (Result.bind enrolled (fun (device, keys, naming) ->
+        (Result.bind enrolled (fun (device, naming) ->
              let credentials = { Credentials.server; account; session; device; keys } in
              Result.map (fun () -> { credentials; naming }) (Credentials.write ~config credentials))))
 

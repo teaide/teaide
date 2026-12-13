@@ -13,9 +13,10 @@ type t = {
   changed : unit -> unit;
   mutable listed : Cloud_wire.Device.t list;
   mutable serving : serving;
+  signing : Lwt_mutex.t;
 }
 
-let create ~config ~server ~device ~changed = { config; server; device; changed; listed = []; serving = Unserved }
+let create ~config ~server ~device ~changed = { config; server; device; changed; listed = []; serving = Unserved; signing = Lwt_mutex.create () }
 
 let standing t =
   match Credentials.read ~config:t.config with
@@ -52,15 +53,16 @@ let read t (credentials : Credentials.t) =
   Result.iter (kept t) listed
 
 let sign_in t name =
-  match standing t with
-  | Unconfigured -> Lwt.return_error (`Account No_server)
-  | Signed_out server | Signed_in { server; _ } ->
-      let* signed = Client.login ~config:t.config ~server ~name ~device:t.device in
-      let* () = Result.fold ~ok:(fun (login : Client.login) -> read t login.credentials) ~error:(fun _ -> Lwt.return_unit) signed in
-      let* () = unlinked t in
-      linked t;
-      t.changed ();
-      Lwt.return signed
+  Lwt_mutex.with_lock t.signing (fun () ->
+      match standing t with
+      | Unconfigured -> Lwt.return_error (`Account No_server)
+      | Signed_out server | Signed_in { server; _ } ->
+          let* signed = Client.login ~config:t.config ~server ~name ~device:t.device in
+          let* () = Result.fold ~ok:(fun (login : Client.login) -> read t login.credentials) ~error:(fun _ -> Lwt.return_unit) signed in
+          let* () = unlinked t in
+          linked t;
+          t.changed ();
+          Lwt.return signed)
 
 let sign_out t =
   match standing t with
