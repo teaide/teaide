@@ -86,4 +86,6 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
 
 ## Known bugs (found by the maintainer, 2026-12-13)
 
+- **The server spins on a closed relay socket.** After about 8 hours one `/link` WebSocket peer went CLOSED, and the Lwt loop spun in `lwt_unix_writev` raising errors. No request was served, so the Your devices sheet showed Revoking… forever. `sample` showed the main thread in `writev` → `caml_unix_error`, with fd 8 CLOSED. Suspected cause: the websocket writer retrying on EPIPE (Dream/gluten). The fix should add a ping or idle timeout that drops dead links, find the writer loop, and add a regression test that kills a peer mid-send.
+- **A cloud call can hang in a widget.** While the cloud is silent, Revoking… never ends. Every Cloud call needs the same 10 s "no answer" ending that sign-in has.
 - **`pbt_chats` "a reply shows once" fails on seed 961590953** (`PBT_SEED=961590953 dune exec test/pbt/chats/pbt_chats.exe`); unrelated to the cloud, recorded here until it has a home.
