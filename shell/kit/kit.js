@@ -146,7 +146,6 @@ import "../../_build/default/elements/out/elements/x_files.mjs";
 import "../../_build/default/elements/out/elements/x_naming.mjs";
 import "../../_build/default/elements/out/elements/x_split.mjs";
 import "../../_build/default/elements/out/elements/x_review.mjs";
-import "../../_build/default/elements/out/elements/collab_people.mjs";
 import "../../_build/default/elements/out/elements/collab_watchers.mjs";
 import "../../_build/default/elements/out/elements/collab_comments.mjs";
 

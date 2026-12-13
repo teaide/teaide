@@ -273,7 +273,7 @@ let of_live events (seen : seen) =
       (fun pack ->
         drafted Pack pack
           ~title:(String.capitalize_ascii (Names.of_module pack))
-          ~own:(Option.value ~default:[] (List.assoc_opt pack [ ("classic-ide", [ "classic ide"; "classic" ]); ("tiled", [ "tiling wm"; "tiling"; "tiled" ]); ("tiles", [ "live tiles"; "tiles" ]); ("home", [ "home screen"; "home" ]) ]))
+          ~own:(Option.value ~default:[] (List.assoc_opt pack [ ("home", [ "home screen"; "home" ]) ]))
           ~derived:[ Names.of_module pack ] ~about:("the workspace pack " ^ pack) ~state:Closed Arrangement)
       (List.sort_uniq compare seen.packs)
   in

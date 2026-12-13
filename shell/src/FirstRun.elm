@@ -1,4 +1,4 @@
-module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, Wait(..), answered, blocked, waiting, checklist, draftOf, explain, explanation, fold, held, initializing, notice, onPhone, opened, opener, point, pointed, unpoint, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
+module FirstRun exposing (Facts, Msg(..), Source(..), Started(..), Suggestion, Wait(..), answered, blocked, waiting, checklist, draftOf, explain, explanation, fold, held, initializing, notice, opened, opener, point, pointed, unpoint, readyBar, refresh, refusal, repositoryBlock, sent, standing, suggestionsBlock, unread, whereFrom)
 
 {-| What comes before a project's first goal: its repository, the model its agents use, the goals its repository suggests.
 -}
@@ -604,24 +604,6 @@ notice draft facts =
 
         _ ->
             []
-
-
-onPhone : String -> Facts -> List (Html msg)
-onPhone draft facts =
-    case ( notice draft facts, blocked facts ) of
-        ( [], Just reason ) ->
-            [ Html.node "cds-inline-notification"
-                [ class "mobile-waits"
-                , attribute "kind" "info"
-                , attribute "low-contrast" ""
-                , attribute "hide-close-button" ""
-                , attribute "subtitle" ("What you write here waits until " ++ reason ++ " on your computer.")
-                ]
-                [ Ui.Notification.title "Goals wait for now" ]
-            ]
-
-        ( said, _ ) ->
-            said
 
 
 standing : (Msg -> msg) -> Facts -> List (Html msg)

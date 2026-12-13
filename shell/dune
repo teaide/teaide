@@ -18,9 +18,6 @@
   main.dartea.Devices.view.js
   main.dartea.Hosts.view.js
   main.dartea.Store.view.js
-  main.dartea.Mobile.alerts.js
-  main.dartea.Mobile.settings.js
-  main.dartea.Mobile.threads.js
   main.dartea.Notices.view.js
   main.dartea.Palette.view.js
   main.dartea.Portal.view.js

@@ -1,4 +1,4 @@
-module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Opener(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, glyph, icon, iconName, iconOf, liveTile, menuEntries, page, pageHeader, peek, refOf, sheetOf, stateWord, statusTag, surface, view, whole)
+module Widget exposing (Access(..), Act(..), Axis(..), Compositor, Density(..), Direction(..), Empty(..), Extent(..), Fold(..), Hooks(..), Icon(..), Launch(..), Loading(..), Local, Offer(..), Opener(..), Pick(..), Ref(..), Ruling(..), State(..), Support(..), Tone(..), Widget(..), Wiring, actionOf, untouched, afterFirst, beside, compact, fromWire, icon, iconName, iconOf, liveTile, page, pageHeader, peek, refOf, sheetOf, stateWord, statusTag, surface, view, whole)
 
 import Html exposing (Html)
 import Html.Attributes exposing (attribute, class, id, property)
@@ -13,7 +13,6 @@ import Drawing
 import Markdown
 import Protocol
 import Patch
-import Tiling
 import Typing
 import Ui
 import Ui.Button
@@ -404,7 +403,7 @@ type Launch
     | ListApps
 
 
-{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, wait for a leader sequence's next key, arrange the tiles of a tiled centre, act on a start screen.
+{-| What the shell does at once when the person presses something: show, hide or toggle a view of the desktop, open something, open the palette on a prefix, switch to a named layout, wait for a leader sequence's next key, act on the home screen.
 -}
 type Act
     = ShowView String
@@ -415,7 +414,6 @@ type Act
     | SwitchLayout String
     | Choose String String
     | Lead
-    | Arranging Tiling.Op
     | Launching Launch
     | InOrder (List Act)
     | Pointed String
@@ -2982,16 +2980,6 @@ peek widget =
             decodedNode
 
 
-menuEntries : Widget msg -> Maybe (List (Html msg))
-menuEntries widget =
-    case opened (Levels 1) widget of
-        OverflowMenu items ->
-            Just (List.map menuEntry items)
-
-        _ ->
-            Nothing
-
-
 menuEntry : MenuItem msg -> Html msg
 menuEntry item =
     case item of
@@ -4632,99 +4620,6 @@ actionOf wiring path =
 
         named make =
             Decode.index 1 Decode.string |> Decode.andThen (\name -> local (make name))
-
-        toward =
-            Decode.string
-                |> Decode.andThen
-                    (\way ->
-                        case way of
-                            "Leftward" ->
-                                Decode.succeed Tiling.Leftward
-
-                            "Rightward" ->
-                                Decode.succeed Tiling.Rightward
-
-                            "Upward" ->
-                                Decode.succeed Tiling.Upward
-
-                            "Downward" ->
-                                Decode.succeed Tiling.Downward
-
-                            _ ->
-                                Decode.fail ("unknown direction " ++ way)
-                    )
-
-        arrangement =
-            Decode.oneOf
-                [ Decode.string
-                    |> Decode.andThen
-                        (\tag ->
-                            case tag of
-                                "PromoteTile" ->
-                                    Decode.succeed Tiling.PromoteTile
-
-                                "NextLayout" ->
-                                    Decode.succeed Tiling.NextLayout
-
-                                "ToggleMonocle" ->
-                                    Decode.succeed Tiling.ToggleMonocle
-
-                                "TurnTiles" ->
-                                    Decode.succeed Tiling.TurnTiles
-
-                                "CloseTile" ->
-                                    Decode.succeed Tiling.CloseTile
-
-                                _ ->
-                                    Decode.fail ("unknown arrangement " ++ tag)
-                        )
-                , Decode.index 0 Decode.string
-                    |> Decode.andThen
-                        (\tag ->
-                            case tag of
-                                "FocusTile" ->
-                                    Decode.map Tiling.FocusTile (Decode.index 1 toward)
-
-                                "SwapTile" ->
-                                    Decode.map Tiling.SwapTile (Decode.index 1 toward)
-
-                                "ResizeTile" ->
-                                    Decode.map Tiling.ResizeTile (Decode.index 1 toward)
-
-                                "ShowSpace" ->
-                                    Decode.map Tiling.ShowSpace (Decode.index 1 Decode.int)
-
-                                "SendToSpace" ->
-                                    Decode.map Tiling.SendToSpace (Decode.index 1 Decode.int)
-
-                                "StepTile" ->
-                                    Decode.map Tiling.StepTile (Decode.index 1 Decode.int)
-
-                                "Lay" ->
-                                    Decode.index 1 Decode.string
-                                        |> Decode.andThen
-                                            (\tiler ->
-                                                case tiler of
-                                                    "Dwindle" ->
-                                                        Decode.succeed (Tiling.LayTiles Tiling.Dwindle)
-
-                                                    "Master" ->
-                                                        Decode.succeed (Tiling.LayTiles Tiling.Master)
-
-                                                    _ ->
-                                                        Decode.succeed (Tiling.LayTiles Tiling.Even)
-                                            )
-
-                                "Spawn" ->
-                                    Decode.map Tiling.Spawn (Decode.index 1 Decode.string)
-
-                                "NewTile" ->
-                                    Decode.map Tiling.NewTile (Decode.index 1 Decode.string)
-
-                                _ ->
-                                    Decode.fail ("unknown arrangement " ++ tag)
-                        )
-                ]
     in
     Decode.oneOf
         [ Decode.string
@@ -4742,8 +4637,7 @@ actionOf wiring path =
             (\tag ->
                 case tag of
                     "Arrange" ->
-                        Decode.oneOf
-                            [ Decode.index 1
+                        Decode.index 1
                                 (Decode.oneOf
                                     [ Decode.string
                                         |> Decode.andThen
@@ -4773,8 +4667,6 @@ actionOf wiring path =
                                     ]
                                 )
                                 |> Decode.andThen (\launched -> local (Launching launched))
-                            , Decode.index 1 arrangement |> Decode.andThen (\arranged -> local (Arranging arranged))
-                            ]
 
                     "Tell" ->
                         Decode.succeed (Just (hooks.press wiring.widget (path ++ [ Encode.int 1 ])))
@@ -5316,10 +5208,6 @@ supportName support =
             "error"
 
 
-
-
-
-
 stateWord : State -> String
 stateWord state =
     case state of
@@ -5393,4 +5281,3 @@ statusTag state label =
             ]
         , Html.span [ class "cds--tag__label" ] [ Html.text label ]
         ]
-

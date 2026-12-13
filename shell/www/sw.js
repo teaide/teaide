@@ -14,7 +14,7 @@ self.addEventListener("install", (event) => {
   event.waitUntil(
     caches
       .open(shell)
-      .then((cache) => cache.addAll(["offline.html", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Store.view.js", "main.Mobile.alerts.js", "main.Mobile.settings.js", "main.Mobile.threads.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "leader.js", "swipe.js", "ticker.js", "start.js", "home.js", "shot.js", "chat-attach.js", "chat-dictation.mjs", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "home.css", "mobile.css", "first-run.css", "canvas.css", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png", "icons/badge-96.png"]))
+      .then((cache) => cache.addAll(["offline.html", "main.js", "main.Conversation.view.js", "main.Devices.view.js", "main.Hosts.view.js", "main.Store.view.js", "main.Notices.view.js", "main.Palette.view.js", "main.Portal.view.js", "main.Queue.view.js", "main.Threads.view.js", "display.js", "layer.js", "drawing.js", "swipe.js", "ticker.js", "start.js", "home.js", "shot.js", "chat-attach.js", "chat-dictation.mjs", "connect.js", "kit.js", "kit.css", "shell.css", "workbench.css", "start.css", "home.css", "first-run.css", "canvas.css", "manifest.webmanifest", "icons/icon-192.png", "icons/apple-touch-icon.png", "icons/badge-96.png"]))
       .catch(() => null)
       .then(() => self.skipWaiting()),
   );

@@ -7,11 +7,10 @@
    48 px rail from md, over the 24 px status line. The regions run edge to edge (grid margin 0, condensed 1 px seams)
    and each scrolls on its own; Carbon's grid has no viewport-filling mode, hence these rules. */
 .wb { --x-editor-ground: var(--cds-background); --wb-row: var(--cds-spacing-06); --wb-bar: var(--cds-spacing-07); --wb-line: var(--cds-border-subtle-00); position: fixed; inset: 0; display: flex; flex-direction: column; padding-block-start: var(--cds-spacing-09); background: var(--cds-background); color: var(--cds-text-primary); }
-.wb-headless { padding-block-start: 0; }
 .wb.st { display: grid; padding-block-start: 0; }
 main.ui-ide { position: relative; flex: 1 1 auto; display: flex; flex-direction: column; min-block-size: 0; margin: 0; padding: 0; overflow: clip; }
 main.ui-ide cds-content-switcher[data-fronts] > cds-content-switcher-item { min-inline-size: 0; }
-@media (min-width: 42rem) { main.ui-ide--rail, main.ui-ide--rail ~ .wb-status { margin-inline-start: var(--cds-spacing-09); } }
+@media (min-width: 42rem) { main.ui-ide--rail { margin-inline-start: var(--cds-spacing-09); } }
 main.ui-ide .cds--css-grid { --cds-grid-margin: 0; }
 main.ui-ide .cds--page-header .cds--css-grid { --cds-grid-margin: var(--cds-spacing-05); }
 .ui-ide-grid, .ui-ide-split { flex: 1 1 auto; min-block-size: 0; grid-template-rows: minmax(0, 1fr); & > .cds--css-grid-column { min-inline-size: 0; min-block-size: 0; } }
@@ -27,20 +26,14 @@ main.ui-ide .cds--page-header .cds--css-grid { --cds-grid-margin: var(--cds-spac
 /* Below md the rail gives its 48 px back (the header's menu button opens the side nav over the page) and the header keeps
    five global actions: the review queue is on the status line, the code and panel toggles in the region switcher; under
    24 rem the product name goes too */
-@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]), :is(#queue-action, cds-tooltip:has(> :is(#queue-action))), [data-summon] { display: none; } }
+@media (max-width: 41.98rem) { cds-side-nav[collapse-mode="rail"]:not([expanded]),
+[data-summon] { display: none; } }
 cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { display: none; }
 .wb .cds--header__global { block-size: var(--cds-spacing-09); }
 @media (max-width: 23.98rem) { .wb cds-header-name { display: none; } }
 /* The Live tiles bar's search field and key chips, and the splits inside a region */
-.wb-command-centre-field { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: var(--cds-spacing-03); inline-size: 100%; block-size: var(--cds-spacing-07); padding-inline: var(--cds-spacing-05) var(--cds-spacing-03); background: var(--cds-field-01); color: var(--cds-text-secondary); cursor: text; overflow: hidden; }
-.wb-command-centre-field:hover { background: var(--cds-field-hover); }
-.wb-command-centre-field:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-.wb-command-centre-field > span:not(.wb-keys) { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-command-centre-icon { color: var(--cds-icon-secondary); }
 .wb-keys { display: inline-flex; gap: var(--cds-spacing-01); flex: none; }
 .wb-key { display: inline-flex; align-items: center; justify-content: center; min-inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); padding-inline: var(--cds-spacing-02); color: var(--cds-text-secondary); background: var(--cds-layer-02); border: 1px solid var(--cds-border-subtle-01); font-family: inherit; }
-.wb-people { display: flex; align-items: center; flex: none; padding-inline-end: var(--cds-spacing-03); }
-.wb-split { flex: 1 1 0; min-inline-size: 0; min-block-size: 0; }
 .wb-pane { display: flex; flex-direction: column; flex: 1 1 0; min-inline-size: 0; min-block-size: 0; overflow: hidden; }
 .wb .tone-caution { color: var(--cds-support-warning); }
 /* Controls are sm (32 px) in the workbench: what a widget or a view draws at Carbon's md (40 px), its fields, buttons and
@@ -94,7 +87,6 @@ cds-side-nav[collapse-mode="rail"]:not([expanded]) cds-header-side-nav-items { d
 .wb :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy, .ui-grid > .cds--subgrid > .cds--css-grid-column) > :is(.w-row, cds-accordion, .w-tree, x-files, .w-tab-nav, cds-contained-list, .cds--tile, cds-tile, .ui-grid, .w-split, .w-results, .wb-composer) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
 /* What a key area holds stays inside it, where its focus ring is: a game's board does not run past the area it plays in */
 .w-keys :is(.cds--stack-vertical) > :is(.w-row, .cds--tile, cds-tile, .ui-grid, .w-results) { margin-inline: 0; }
-/* A widget's tabs or switcher that runs to the edges: its panels are panes, its switcher keeps the inset */
 /* The built-in screens and the phone: the page's column is a flow too. Carbon's narrow grid keeps its 16 px margin at
    the left and its column gives up the 16 px gutter at the right, so the column's blocks sit 16 px from both edges of
    the place and a table, a list or a widget's tabs run to its edges like in a pane */
@@ -135,7 +127,6 @@ cds-checkbox-group > cds-checkbox:not(:last-child) { margin-block-end: var(--cds
 /* and so do a card's own cards and grids of cards there: they run to its edges, so their text keeps the card's edge
    instead of sitting 16 px in */
 .place :is(.cds--tile, cds-tile) :is(.cds--stack-vertical, .w-card-scroll, .w-card-scroll > x-lazy) > :is(.cds--tile, cds-tile) { margin-inline: calc(-1 * var(--wb-flow)); inline-size: auto; max-inline-size: none; }
-/* A document that opens on a grid of panes keeps the grid flush under its bar */
 /* A widget in a tab starts a full gutter under the tab strip, so a focused field's 2 px ring never meets the strip */
 .wb .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical { padding-block-start: var(--cds-spacing-05); }
 /* A widget's call waiting for the person's yes: the notice and its one action on the widget's gutters, a gutter under
@@ -144,11 +135,9 @@ cds-checkbox-group > cds-checkbox:not(:last-child) { margin-block-end: var(--cds
 .wb-waiting-for-you > cds-inline-notification { flex: 1 1 20rem; min-inline-size: 0; max-inline-size: none; margin: 0; }
 .wb-waiting-for-you > cds-button { flex: none; }
 .wb-document-page .w-page-body > .cds--css-grid-column > .cds--stack-vertical > .ui-grid:first-child { margin-block-start: calc(-1 * var(--cds-spacing-03)); }
-/* Steps in a table's place keep to the column: the first glyph on its edge */
 /* A tree's label keeps the inset its nodes have */
 .w-tree { display: grid; grid-template-columns: minmax(0, 1fr); }
 .w-tree-label { padding-inline: var(--wb-flow, 0px); }
-/* Lists keep the table's inset: their first and last cells 16 px from the list's edges */
 /* A widget made for a page, drawn in a dock: its grid is one column (the grid's own container query), and a horizontal
    stack of controls wraps (os.md 4.2); long words in text break, never in a label (DESIGN.md §4) */
 .wb-view { container: wb-view / inline-size; overflow-wrap: anywhere; }
@@ -241,11 +230,11 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .wb .w-row-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb .w-row-detail { color: var(--cds-text-secondary); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .wb .w-row-meta { color: var(--cds-text-secondary); white-space: nowrap; }
-.wb .w-row-icon, .wb-status-icon { color: var(--cds-icon-secondary); }
-.wb .w-row-icon.tone-good, .wb-status-icon.tone-good { color: var(--cds-support-success); }
-.wb .w-row-icon.tone-danger, .wb-status-icon.tone-danger { color: var(--cds-support-error); }
-.wb .w-row-icon.tone-accent, .wb-status-icon.tone-accent { color: var(--cds-support-info); }
-.wb .w-row-icon.tone-caution, .wb-status-icon.tone-caution { color: var(--cds-support-warning); }
+.wb .w-row-icon { color: var(--cds-icon-secondary); }
+.wb .w-row-icon.tone-good { color: var(--cds-support-success); }
+.wb .w-row-icon.tone-danger { color: var(--cds-support-error); }
+.wb .w-row-icon.tone-accent { color: var(--cds-support-info); }
+.wb .w-row-icon.tone-caution { color: var(--cds-support-warning); }
 /* A participant's row leads with its face: Carbon's user avatar in the participant's colour, its status icon a badge on
    the lower right, cut out of the avatar by a ring of whatever the row sits on (its hover or picked tint included). */
 .wb .w-row { --w-row-tint: transparent; }
@@ -264,11 +253,9 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 /* People's warm hues (Widget.Warm), from Carbon's palette: 40s on the dark theme, 70s on g10, each under dark or white
    text as the theme's inverse text is, as the agents' tag colours are. */
 :root { --w-warm-orange: #ff832b; --w-warm-rose: #ff7eb6; --w-warm-coral: #ff8389; --w-warm-gold: #f1c21b; --w-warm-clay: #ada8a8; }
-:root[data-theme=g10] { --w-warm-orange: #8a3800; --w-warm-rose: #9f1853; --w-warm-coral: #a2191f; --w-warm-gold: #684e00; --w-warm-clay: #726e6e; }
 /* Agents' cool hues from Carbon's palette (cyan 30, teal 40, blue 50, purple 40; 60-70 on g10): saturated and apart
    in lightness, so four agents tell apart at a glance, where the tag colours (20s) read as one pale wash. */
 :root { --w-cool-cyan: #82cfff; --w-cool-teal: #08bdba; --w-cool-blue: #4589ff; --w-cool-purple: #be95ff; --w-cool-gray: #a2a9b0; }
-:root[data-theme=g10] { --w-cool-cyan: #0072c3; --w-cool-teal: #005d5d; --w-cool-blue: #0043ce; --w-cool-purple: #6929c4; --w-cool-gray: #4d5358; }
 .w-face-mark[data-being="person"] { border-radius: 50%; }
 .w-face-circle { display: grid; place-items: center; box-sizing: border-box; inline-size: var(--w-face-size); block-size: var(--w-face-size); border-radius: 50%; background: var(--w-face-hue, var(--w-warm-orange)); color: var(--cds-text-inverse); font-size: var(--cds-heading-03-font-size, 1.25rem); font-weight: 600; line-height: 1; letter-spacing: 0; }
 .w-face-mark-sm > .w-face-circle { font-size: var(--cds-label-01-font-size, 0.75rem); }
@@ -386,14 +373,7 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .w-callout cds-button { max-inline-size: 100%; }
 
 /* The centre: the editor groups flush with the area, 32 px line tabs, a 24 px breadcrumb, no insets */
-.wb-editors { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); }
-.wb-code-body { gap: 0; }
-.wb-editors .code-groups { gap: 0; }
-.wb-editors .code-group { gap: 0; border-block-start: 0; }
-.wb-editors .code-group + .code-group { border-inline-start: 1px solid var(--wb-line); }
-.wb-editors .code-groups-below .code-group + .code-group { border-inline-start: 0; border-block-start: 1px solid var(--wb-line); }
 .wb-layer .code-editor { gap: 0; }
-.wb-editors .code-side { border-inline-start: 1px solid var(--wb-line); padding: var(--cds-spacing-03); }
 /* The editor's outline and the open files' problems as dock views: flush xs rows, a problem on one line, text insets */
 .code-docked { block-size: 100%; overflow: hidden auto; overscroll-behavior: contain; }
 /* A docked tree (the outline) starts 8 px under the pane header, as a view's column does */
@@ -402,8 +382,6 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .code-docked .code-problems .code-problem { display: flex; align-items: baseline; gap: var(--cds-spacing-03); min-inline-size: 0; }
 .code-docked .code-problem-message { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code-docked .code-problem-place { flex: 0 0 auto; }
-.wb-editors cds-tab[data-drop-before] { box-shadow: inset 2px 0 0 var(--cds-border-interactive); }
-.wb-editors cds-tabs[data-drop-before] { box-shadow: inset -2px 0 0 var(--cds-border-interactive); }
 .wb-document { overflow: hidden auto; overscroll-behavior: contain; }
 /* The shell's own places as documents: the agents board's canvas fills its tab; the gallery of widget cards and the
    projects scroll in it */
@@ -429,7 +407,6 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .threads-pane > cds-content-switcher { flex: 0 1 24rem; }
 .threads-pane > cds-dropdown { flex: 0 1 14rem; }
 .threads-pane > :is(#threads-list, #threads-empty) { flex: 1 1 100%; }
-.wb-watermark { flex: 1 1 0; display: flex; align-items: center; justify-content: center; color: var(--cds-text-helper); }
 .wb-watermark-list { display: grid; gap: var(--cds-spacing-04); }
 .wb-watermark-row { display: flex; align-items: center; justify-content: space-between; gap: var(--cds-spacing-07); }
 
@@ -437,27 +414,19 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
    the empty slot of its key by layer.js; a surface whose slot is gone or hidden is hidden, not destroyed. Docked
    surfaces sit under the sashes; floating panels over them, and floating views over their panels, all in one
    stacking context under the header */
-.wb-layer, .wb-floats { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.wb-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
 .wb-surface { position: absolute; inset-block-start: 0; inset-inline-start: 0; pointer-events: auto; display: flex; flex-direction: column; min-inline-size: 0; min-block-size: 0; }
 .wb-surface.wb-view { display: block; }
 .wb-surface.wb-view:has(> x-terminal), .wb-surface.wb-view:has(> .w-terminal) { display: flex; }
 .wb-surface:not([data-placed="here"]) { visibility: hidden; pointer-events: none; }
 .wb-surface[data-placed="away"] { content-visibility: hidden; }
-.wb-surface-floating { z-index: 3; }
 .wb-slot { display: block; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
 .wb-slot[hidden] { display: none; }
-.wb-float { position: absolute; z-index: 2; pointer-events: auto; display: flex; flex-direction: column; background: var(--cds-layer-01); border: 1px solid var(--cds-border-subtle-01); box-shadow: 0 var(--cds-spacing-01) var(--cds-spacing-03) rgb(0 0 0 / 30%); }
-.wb-float-grip { position: absolute; inset-block-end: 0; inset-inline-end: 0; inline-size: var(--cds-spacing-05); block-size: var(--cds-spacing-05); cursor: nwse-resize; z-index: 4; }
-.ui-ide-stack > [draggable="true"], .wb-float > [data-float-handle] { cursor: grab; }
+.ui-ide-stack > [draggable="true"] { cursor: grab; }
 /* Dropping a view: a dock's edge zones show while a view is dragged; the stack or zone it would land in is marked */
-.wb-drop-zones { position: absolute; inset: 0; pointer-events: none; display: none; z-index: 5; }
-:root[data-dragging="view"] .wb-drop-zones { display: block; }
-.wb-drop-zone { position: absolute; pointer-events: auto; background: transparent; }
 .wb-drop-zone-left { inset-block: 0; inset-inline-start: 0; inline-size: var(--cds-spacing-10); }
 .wb-drop-zone-right { inset-block: 0; inset-inline-end: 0; inline-size: var(--cds-spacing-10); }
 .wb-drop-zone-bottom { inset-inline: var(--cds-spacing-10); inset-block-end: 0; block-size: var(--cds-spacing-10); }
-.wb-drop-zone[data-drop-target] { background: var(--cds-highlight); box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
-.wb [data-view-drop][data-drop-target]:not(.wb-drop-zone) { box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
 
 /* A screen opened as a document: its page header becomes a 40 px bar (the tab names the screen; the header's own title
    when it says more, what it says at the left, its actions as sm buttons at the right), its grid a set of panes split
@@ -535,9 +504,7 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 /* Composer: the shell's goal composer, laid in a pane */
 .wb-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--cds-spacing-03); padding: var(--cds-spacing-04) var(--cds-spacing-05) var(--cds-spacing-05); border-block-start: 1px solid var(--wb-line); }
 /* In a pane the composer stays at the pane's foot and the thread above it scrolls on its own, never under it (Zed, Cursor, VS Code's chat) */
-.wb-view:not(.wb-canvas-surface):has(> .cds--stack-vertical > .cds--stack-vertical > .cds--stack-vertical > .w-row) { display: flex; flex-direction: column; overflow: hidden; }
 .wb-view > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) { box-sizing: border-box; flex: 1 1 auto; min-block-size: 100%; display: flex; flex-direction: column; }
-.wb-view:not(.wb-canvas-surface) > .cds--stack-vertical:has(> .cds--stack-vertical > .cds--stack-vertical > .w-row) > :not(.wb-composer) { flex: 1 1 auto; min-block-size: 0; align-content: start; overflow: hidden auto; overscroll-behavior: contain; }
 /* One box, as the start prompt is: the context's tags, the field, and a bar of @, the Goal/Ask switch and Send, all
    inside one $field-01 edge with Carbon's strong bottom edge; the focus is a 2 px $focus edge inside the box. The field
    grows with its text up to 40 % of the window; @ mentions open above the box. */
@@ -583,14 +550,6 @@ section[role="tabpanel"] { padding: var(--cds-spacing-05); }
 .wb-composer-bar cds-icon-button[kind="ghost"] x-icon { color: var(--cds-icon-secondary); fill: var(--cds-icon-secondary); }
 .wb-spacer { flex: 1 1 auto; }
 
-/* Status bar: label-01 items with the states of Carbon's header menu items */
-.wb-status { display: flex; align-items: stretch; justify-content: space-between; gap: var(--cds-spacing-05); padding-inline: var(--cds-spacing-03); border-block-start: 1px solid var(--wb-line); background: var(--cds-background); color: var(--cds-text-secondary); overflow: hidden; }
-.wb-status-side { display: flex; align-items: stretch; min-inline-size: 0; overflow: hidden; }
-.wb-status-item { all: unset; display: inline-flex; align-items: center; gap: var(--cds-spacing-02); padding-inline: var(--cds-spacing-03); white-space: nowrap; font-size: var(--cds-label-01-font-size); line-height: var(--cds-label-01-line-height); letter-spacing: var(--cds-label-01-letter-spacing); transition: background-color var(--cds-duration-fast-01) var(--cds-easing-standard-productive); }
-button.wb-status-item { cursor: pointer; }
-button.wb-status-item:hover { background: var(--cds-background-hover); color: var(--cds-text-primary); }
-.wb-status-item:focus-visible { outline: 2px solid var(--cds-focus); outline-offset: -2px; }
-
 /* Waiting for the pack, or a pack that did not build */
 .wb-waiting { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: var(--cds-spacing-07); background: var(--cds-background); }
 .wb-waiting > div { max-inline-size: 40rem; inline-size: 100%; }
@@ -607,7 +566,6 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .wb-palette { position: absolute; inset-block-start: calc(var(--cds-spacing-09) - var(--cds-spacing-02)); inset-inline-start: 50%; transform: translateX(-50%); box-sizing: border-box; inline-size: min(40rem, calc(100vw - var(--cds-spacing-07))); max-block-size: 70vh; display: flex; flex-direction: column; overflow: hidden; background: var(--cds-layer-01); color: var(--cds-text-primary); box-shadow: 0 2px 6px var(--cds-shadow); container-type: inline-size; animation: wb-palette-in var(--cds-duration-moderate-01) var(--cds-easing-entrance-productive); }
 @keyframes wb-palette-in { from { opacity: 0; transform: translate(-50%, calc(-1 * var(--cds-spacing-02))); } }
 @supports (anchor-name: --wb-command-centre) {
-  .wb-command-centre-field { anchor-name: --wb-command-centre; }
   .wb-palette { position: fixed; position-anchor: --wb-command-centre; inset-block-start: anchor(top, var(--cds-spacing-09)); inset-inline-start: anchor(left, var(--cds-spacing-05)); transform: none; inline-size: max(anchor-size(width, 40rem), 30rem); max-inline-size: calc(100vw - 2 * var(--cds-spacing-05)); position-try-fallbacks: --wb-palette-end, --wb-palette-gutters; animation-name: wb-palette-drop; }
   @keyframes wb-palette-drop { from { opacity: 0; translate: 0 calc(-1 * var(--cds-spacing-02)); } }
 }
@@ -637,85 +595,21 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 
 /* A routine event said in the status bar beside the bell, for 8 s, then faded in 110 ms (visual.md 2.14); errors stay
    toasts */
-.wb-status-said { display: inline-flex; align-items: stretch; min-inline-size: 0; }
-.wb-status-message { max-inline-size: 32rem; overflow: hidden; animation: wb-said var(--cds-duration-fast-02) var(--cds-easing-exit-productive) forwards; animation-delay: 8s; }
-.wb-status-message > span { overflow: hidden; text-overflow: ellipsis; }
 @keyframes wb-said { from { opacity: 1; } to { opacity: 0; visibility: hidden; } }
-/* A layout whose centre is a canvas has no status bar: the routine event floats over the canvas's foot instead */
-.wb-canvas-said { position: fixed; inset-block-end: var(--cds-spacing-05); inset-inline: var(--cds-spacing-05); z-index: 8; display: flex; justify-content: center; pointer-events: none; }
-.wb-canvas-said:empty { display: none; }
-.wb-canvas-said > .wb-status-message { display: block; max-inline-size: min(40rem, 100%); padding: var(--cds-spacing-03) var(--cds-spacing-05); background: var(--cds-layer-02); color: var(--cds-text-primary); box-shadow: 0 2px 6px rgb(0 0 0 / 30%); pointer-events: auto; }
-.wb-canvas-said > .wb-status-message > span { display: block; overflow-wrap: anywhere; }
-/* On a narrower window the message takes the room of the widget and token counts while it shows */
-@media (max-width: 80rem) { .wb-status-trailing:has(.wb-status-message) > :is([data-status="widgets"], [data-status="tokens"], cds-tooltip:has(> :is([data-status="widgets"], [data-status="tokens"]))) { display: none; } }
 
-/* The tiled preset (Desktop.Tiles): no header and no rail; the centre is a tiling of equal tiles, each a 24 px title
-   bar over its surface's slot, split by the same 1 px hairlines; the focused tile has a 1 px $border-interactive edge
-   and a 2 px one atop its bar, drawn over its surface. The status line is the only bar. */
-.wb.wb-headless { grid-template-rows: minmax(0, 1fr) var(--cds-spacing-06); }
-.wb-headless ~ .wb-palette-layer .wb-palette { inset-block-start: var(--cds-spacing-07); }
-.wb-tiles { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; display: flex; flex-direction: column; background: var(--cds-background); anchor-name: --wb-editors; }
-.wb-tiles > * { flex: 1 1 0; min-block-size: 0; min-inline-size: 0; }
-.wb-tile-pane { background: var(--cds-layer-01); }
-.wb-tile { position: relative; display: flex; flex-direction: column; flex: 1 1 0; min-block-size: 0; min-inline-size: 0; background: var(--cds-layer-01); }
-.wb-tile-bar { flex: none; display: flex; align-items: center; gap: var(--cds-spacing-03); block-size: var(--cds-spacing-06); padding-inline-start: var(--cds-spacing-04); background: var(--cds-background); border-block-end: 1px solid var(--wb-line); color: var(--cds-text-secondary); cursor: grab; user-select: none; min-inline-size: 0; }
-.wb-tile-focused > .wb-tile-bar { color: var(--cds-text-primary); box-shadow: inset 0 2px 0 var(--cds-border-interactive); }
-.wb-tile-icon { flex: none; color: var(--cds-icon-secondary); }
-.wb-tile-focused .wb-tile-icon { color: var(--cds-icon-primary); }
-.wb-tile-title { flex: 0 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.wb-tile-dirty { flex: none; color: var(--cds-icon-secondary); }
-.wb-tile-detail { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--cds-text-helper); }
-.wb-tile-actions { flex: none; display: flex; align-items: center; margin-inline-start: auto; }
-.wb-tile:not(.wb-tile-focused):not(:hover) .wb-tile-button { opacity: 0; }
-.wb-tile-button:focus-within { opacity: 1; }
-.wb-tile-edge { position: absolute; inset: 0; z-index: 4; pointer-events: none; }
-.wb-tile-focused > .wb-tile-edge { box-shadow: inset 0 0 0 1px var(--cds-border-interactive); }
 /* Dropping a tile: zones over every tile while one is dragged, its middle swaps, its edges put it beside */
-.wb-tile-drops { position: absolute; inset: var(--cds-spacing-06) 0 0; z-index: 5; display: none; }
-:root[data-dragging="tile"] .wb-tile-drops { display: block; }
-.wb-tile-drop { position: absolute; }
 .wb-tile-drop-middle { inset: 25%; }
 .wb-tile-drop-left { inset-block: 0; inset-inline-start: 0; inline-size: 25%; }
 .wb-tile-drop-right { inset-block: 0; inset-inline-end: 0; inline-size: 25%; }
 .wb-tile-drop-top { inset-inline: 25%; inset-block-start: 0; block-size: 25%; }
 .wb-tile-drop-bottom { inset-inline: 25%; inset-block-end: 0; block-size: 25%; }
-.wb-tile-drop[data-drop-target] { background: var(--cds-highlight); box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
 /* Monocle and a phone: one tile at a time under a strip of the workspace's tiles */
-.wb-tiles-monocle { display: flex; flex-direction: column; min-block-size: 0; }
-.wb-tile-switcher { flex: none; overflow-x: auto; background: var(--cds-background); border-block-end: 1px solid var(--wb-line); }
-.wb-tiles-empty, .wb-view > .wb-hints { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cds-spacing-05); color: var(--cds-text-helper); }
-.wb-tiles-empty { background: var(--cds-layer-01); }
-.wb-tiles-empty > p { margin: 0; color: var(--cds-text-secondary); }
+.wb-view > .wb-hints { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--cds-spacing-05); color: var(--cds-text-helper); }
 .wb-view > .wb-hints { min-block-size: 100%; padding: var(--cds-spacing-05); box-sizing: border-box; }
 .wb-hints .wb-watermark-row { gap: var(--cds-spacing-09); }
-/* The status line's workspaces: a tag each, the current one selected, a dot on one something landed on */
-.wb-tags { display: flex; align-items: stretch; min-inline-size: 0; }
-.wb-tag { position: relative; }
-.wb-tag-number { font-family: var(--cds-code-01-font-family); }
-.wb-tag-name { color: var(--cds-text-secondary); }
-.wb-tag-current { background: var(--cds-background-selected); color: var(--cds-text-primary); box-shadow: inset 0 -2px 0 var(--cds-border-interactive); }
-.wb-tag-current .wb-tag-name { color: var(--cds-text-primary); }
-.wb-tag-empty:not(.wb-tag-current) { color: var(--cds-text-disabled); }
-.wb-tag-urgent { inline-size: var(--cds-spacing-03); block-size: var(--cds-spacing-03); border-radius: 50%; background: var(--cds-support-warning); }
-.wb-tag[data-drop-target] { box-shadow: inset 0 0 0 2px var(--cds-border-interactive); }
-.wb-tiling-menu { align-self: center; flex: none; }
-.wb-tile-focus { min-inline-size: 0; max-inline-size: 24rem; }
-.wb-tile-focus > span { overflow: hidden; text-overflow: ellipsis; }
-.wb-status-commands .wb-keys { margin-inline-start: var(--cds-spacing-02); }
 /* The leader's next keys (which-key), over the tiles' bottom, while the leader waits */
-.wb-which-key { position: absolute; inset-block-end: var(--cds-spacing-05); inset-inline-start: 50%; transform: translateX(-50%); z-index: 6; display: grid; grid-template-columns: repeat(3, minmax(0, auto)); gap: var(--cds-spacing-02) var(--cds-spacing-06); max-inline-size: calc(100% - 2 * var(--cds-spacing-05)); padding: var(--cds-spacing-04) var(--cds-spacing-05); background: var(--cds-layer-01); color: var(--cds-text-primary); border: 1px solid var(--cds-border-subtle-01); box-shadow: 0 var(--cds-spacing-01) var(--cds-spacing-03) rgb(0 0 0 / 30%); }
-.wb-which-key-title { grid-column: 1 / -1; margin: 0; color: var(--cds-text-secondary); }
-.wb-which-key-row { display: flex; align-items: center; gap: var(--cds-spacing-03); min-inline-size: 0; white-space: nowrap; }
-@media (max-width: 64rem) { .wb-which-key { grid-template-columns: repeat(2, minmax(0, auto)); } }
-@media (max-width: 40rem) { .wb-which-key { grid-template-columns: minmax(0, auto); } .wb-tag-name { display: none; } }
+
 .wb-hints .wb-watermark-list { grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); column-gap: var(--cds-spacing-09); inline-size: min(100%, 44rem); }
-.wb-tiling-menu { --cds-link-primary: var(--cds-text-secondary); --cds-link-primary-hover: var(--cds-text-primary); }
-/* Under 90 rem the status line drops the focused tile's title (its bar names it), and while a message shows, the
-   branch and the command centre make room for it */
-@media (max-width: 89.99rem) {
-  .wb-tiled :is([data-status="focused"], cds-tooltip:has(> :is([data-status="focused"]))) { display: none; }
-  .wb-tiled .wb-status-trailing:has(.wb-status-message) > :is([data-status="branch"], [data-status="commands"], [data-status="problems"], cds-tooltip:has(> :is([data-status="branch"], [data-status="commands"], [data-status="problems"]))) { display: none; }
-}
 
 /* A calm live line under a running agent: what it does, its turn, and how long; only the text changes. */
 .w-since { display: flex; min-width: 0; margin: 0; color: var(--cds-text-secondary); }
@@ -735,7 +629,3 @@ button.wb-status-item:hover { background: var(--cds-background-hover); color: va
 .w-thought-thinking { color: var(--cds-text-secondary); font-style: italic; }
 .w-thought-said { color: var(--cds-text-primary); font-family: var(--cds-code-01-font-family, monospace); }
 
-/* A long text a widget drew (a raw decoder report, a payload): one line, the rest behind Show details. */
-
-/* Below md the status line keeps the branch, the problems, what waits, the core and the bell */
-.wb[data-span="narrow"] .wb-status :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"], cds-tooltip:has(> :is([data-status="sync"], [data-status="running"], [data-status="layers"], [data-status="model"], [data-status="cursor"], [data-status="encoding"], [data-status="language"], [data-status="widgets"], [data-status="tokens"]))) { display: none; }
