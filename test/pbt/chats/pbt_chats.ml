@@ -189,6 +189,64 @@ let () =
           in
           let rest = match texts with [] -> [] | _ :: rest -> rest in
           shown messages = texts && shown (messages @ [ started ]) = texts && shown (messages @ [ started; finished ]) = rest);
+      Test.make ~name:"chats: raising, sending now and removing queued messages keep every other message exactly once, with its author" ~count
+        Gen.(
+          pair
+            (list_size (int_range 1 10) (triple (int_range 0 1) (oneof_list [ "ada"; "bo" ]) (oneof_list [ "One"; "Two"; "Three" ])))
+            (list_size (int_range 0 16) (pair (int_range 0 2) (int_range 1 10))))
+        (fun (queued, changes) ->
+          let chats = [| Protocol.Goal_session { goal = goal 0 }; Protocol.Goal_session { goal = goal 1 } |] in
+          let steerer person : Protocol.steerer = { person; name = String.capitalize_ascii person } in
+          let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
+          let made = List.mapi (fun index (chat, person, text) -> (index + 1, chats.(chat), steerer person, text)) queued in
+          let opening = [ logged 0 (Goal_created { goal = goal 0; text = "A" }); logged 0 (Goal_created { goal = goal 1; text = "B" }) ] in
+          let messages = List.map (fun (number, chat, by, text) -> logged number (Chat_queued { chat; by; text; attachments = None })) made in
+          let by = steerer "cy" in
+          let later = List.length made in
+          let events, gone =
+            List.fold_left
+              (fun (events, gone) (index, (kind, number)) ->
+                let seq = later + 1 + (index * 2) in
+                match kind with
+                | 0 -> (events @ [ logged seq (Chat_queue_changed { number; change = Queue_raise; by }) ], gone)
+                | 1 -> (events @ [ logged seq (Chat_queue_changed { number; change = Queue_remove; by }) ], number :: gone)
+                | _ -> (events @ [ logged seq (Chat_queue_started { number }); logged (seq + 1) (Chat_queue_finished { number; failure = None }) ], number :: gone))
+              (opening @ messages, [])
+              (List.mapi (fun index change -> (index, change)) changes)
+          in
+          let t = Chats.of_events events [] in
+          let shown chat =
+            Option.value ~default:[] (Option.bind (Chats.shown t chat) (fun (thread : Protocol.chat_thread) -> thread.queued))
+            |> List.map (fun (entry : Protocol.queued_chat_message) -> (entry.number, entry.by, entry.text))
+          in
+          let all = List.concat_map shown (Array.to_list chats) in
+          let expected = List.filter_map (fun (number, _, by, text) -> if List.mem number gone then None else Some (number, by, text)) made in
+          List.sort compare all = List.sort compare expected
+          && List.for_all (fun (chat, listed) -> List.for_all (fun (number, _, _) -> List.exists (fun (made, at, _, _) -> made = number && at = chat) made) listed)
+               (List.map (fun chat -> (chat, shown chat)) (Array.to_list chats)));
+      Test.make ~name:"chats: Move up swaps a queued message with the one above it in its chat and moves nothing else" ~count
+        Gen.(pair (list_size (int_range 1 8) (int_range 0 1)) (int_range 1 8))
+        (fun (chats, number) ->
+          let sessions = [| Protocol.Goal_session { goal = goal 0 }; Protocol.Goal_session { goal = goal 1 } |] in
+          let by : Protocol.steerer = { person = "ada"; name = "Ada" } in
+          let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
+          let opening = [ logged 0 (Goal_created { goal = goal 0; text = "A" }); logged 0 (Goal_created { goal = goal 1; text = "B" }) ] in
+          let messages = List.mapi (fun index chat -> logged (index + 1) (Chat_queued { chat = sessions.(chat); by; text = string_of_int (index + 1); attachments = None })) chats in
+          let order events chat =
+            Option.value ~default:[] (Option.bind (Chats.shown (Chats.of_events events []) chat) (fun (thread : Protocol.chat_thread) -> thread.queued))
+            |> List.map (fun (entry : Protocol.queued_chat_message) -> entry.number)
+          in
+          let raised = opening @ messages @ [ logged 100 (Chat_queue_changed { number; change = Queue_raise; by }) ] in
+          Array.for_all
+            (fun chat ->
+              let before = order (opening @ messages) chat and after = order raised chat in
+              let rec swapped = function
+                | above :: moving :: rest when moving = number -> moving :: above :: rest
+                | first :: rest -> first :: swapped rest
+                | [] -> []
+              in
+              after = swapped before)
+            sessions);
       Test.make ~name:"chats: a chat moves into a project only when its one goal, its first words, opened it; a question never moves it" ~count ~print scenario
         (fun ((spoken, ops) as scenario) ->
           let threads, events = chats scenario in
@@ -342,7 +400,7 @@ let () =
             @ match answering with `Answered -> [ logged 99 (Question_answered { question; answer = "because"; sources = []; tokens = 1 }) ] | `Answering -> []
           in
           let expected =
-            Protocol.Chat_said { text = "why?"; attachments = None }
+            Protocol.Chat_said { text = "why?"; attachments = None; by = Some { person = "checkout:p1"; name = "Ada" } }
             :: List.map (fun path -> Protocol.Chat_acted { action = Action_read { path; lines = None } }) (List.concat reads)
           in
           Option.fold ~none:false

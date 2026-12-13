@@ -120,7 +120,7 @@ let protocol =
           fields = [ field "key" String; field "name" String; field "folder" String; field "kind" (Variant "project_kind"); field "checkouts" (List (Record "checkout")) ];
         };
         { name = "chat_location"; fields = [ field "project" String; field "name" String; field "kind" (Variant "project_kind"); field "checkout" (Record "checkout") ] };
-        { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String ] };
+        { name = "queued_chat_message"; fields = [ field "number" Int; field "text" String; field "by" (Record "steerer") ] };
         {
           name = "chat_change";
           fields =
@@ -568,6 +568,7 @@ let protocol =
         };
         { name = "session_pin"; cases = [ named "pinned" "pinned_session" []; named "unpinned" "unpinned_session" [] ] };
         { name = "chat_delivery"; cases = [ case "after_turn" []; case "send_now" []; case "send_queued" [ field "number" (Option Int) ] ] };
+        { name = "queue_change"; cases = [ named "raise" "queue_raise" []; named "remove" "queue_remove" [] ] };
         {
           name = "checkout_head";
           cases =
@@ -705,7 +706,7 @@ let protocol =
           name = "chat_entry";
           cases =
             [
-              named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))) ];
+              named "said" "chat_said" [ field "text" String; field "attachments" (Option (List (Record "chat_attachment"))); field "by" (Option (Record "steerer")) ];
               named "answered" "chat_answered" [ field "text" String ];
               named "acted" "chat_acted" [ field "action" (Variant "chat_action") ];
               named "unanswered" "chat_unanswered" [ field "fault" (Variant "question_fault") ];
@@ -1631,6 +1632,7 @@ let protocol =
             [ field "chat" (Variant "session_ref"); field "by" (Record "steerer"); field "text" String; field "attachments" (Option (List (Record "chat_attachment"))) ];
         };
         { kind = "chat.queue_started"; fields = [ field "number" Int ] };
+        { kind = "chat.queue_changed"; fields = [ field "number" Int; field "change" (Variant "queue_change"); field "by" (Record "steerer") ] };
         { kind = "chat.queue_finished"; fields = [ field "number" Int; field "failure" (Option String) ] };
         { kind = "chat.placed"; fields = [ field "session" (Variant "session_ref"); field "place" (Record "chat_location") ] };
         { kind = "chat.edits_chosen"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
@@ -1809,6 +1811,7 @@ let protocol =
         { kind = "chat.edits_choose"; fields = [ field "session" (Variant "session_ref"); field "choice" (Variant "edits_choice") ] };
         { kind = "chat.relay"; fields = [ field "project" String; field "command" Json ] };
         { kind = "chat.present"; fields = [ field "session" (Option (Variant "session_ref")) ] };
+        { kind = "chat.queue"; fields = [ field "session" (Variant "session_ref"); field "number" Int; field "change" (Variant "queue_change") ] };
         { kind = "chat.access_remove"; fields = [ field "app" String ] };
         { kind = "chat.opener"; fields = [ field "subject" (Variant "subject_kind"); field "widget" (Option (Id "widget")) ] };
         { kind = "chat.open"; fields = [ field "widget" (Id "widget"); field "subject" (Variant "chat_subject") ] };

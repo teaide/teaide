@@ -464,6 +464,10 @@ let () =
           in
           let send_chat ~(by : Protocol.steerer) ~text ~attachments ~session ~delivery ~reply =
             let opened session = reply (Protocol.Chat_opened { session }) in
+            let writer =
+              if String.equal by.person (Team.Handle.to_string (Team.Door.owner door).profile.handle) then owner
+              else Result.fold ~ok:(fun name -> author (Collab.Relay.welcome collab name)) ~error:(fun _ -> owner) (Collab.Person.Name.of_string by.name)
+            in
             let items =
               List.map
                 (fun (attachment : Protocol.chat_attachment) ->
@@ -482,13 +486,13 @@ let () =
               match (session : Protocol.session_ref option) with Some (Thread_session _) -> Conversation | None | Some (Goal_session _) -> Standalone
             in
             match (session, Sessions.Words.read ~scope text) with
-            | None, Question _ -> answered (Converse.ask converse ~author:owner ~context text)
+            | None, Question _ -> answered (Converse.ask converse ~author:writer ~context text)
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), _ -> (
                 let steering () =
                   match delivery with
-                  | None | Some Protocol.Send_now -> Converse.steer converse ~author:owner conversation text
+                  | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
                   | Some (After_turn | Send_queued _) -> None
                 in
                 match Converse.destination converse conversation with
@@ -499,7 +503,7 @@ let () =
                 | Answer -> (
                   match steering () with
                   | Some sent -> Lwt.bind sent (function Ok () -> opened session | Error problem -> refused problem)
-                  | None -> answered (Converse.reply converse ~author:owner ~context conversation text)))
+                  | None -> answered (Converse.reply converse ~author:writer ~context conversation text)))
             | Some (Goal_session { goal = Goal_id key as goal } as session), _ -> (
                 match Agents.send agents ~by:by.name ~author:(Some by) ~context:resolved ~to_:(Goal goal) ~mixed:Keep_here text with
                 | Error problem -> refused problem
@@ -625,6 +629,13 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit = (fun ~by ~text ~reply -> input_submit ~context:[] ~by ~text ~reply);
               chat_say;
+              chat_queue =
+                (fun ~by ~session ~number ~change ~reply ->
+                  match List.find_opt (fun (item : Chats.Delivery.message) -> item.number = number && item.chat = session && item.phase = Pending) (queued ()) with
+                  | None -> reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } })
+                  | Some _ ->
+                      delivery_log (Chat_queue_changed { number; change; by });
+                      reply (Protocol.Chat_opened { session }));
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
                   Lwt.bind (Converse.started converse ~by ~context:[] conversation text) (function

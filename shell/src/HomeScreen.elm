@@ -53,6 +53,7 @@ view :
         , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , chat : Maybe String
+        , draft : String
         , guest : Maybe { whose : String, onLeave : msg }
         }
     -> { screen : List (Html msg), system : Html msg }
@@ -424,6 +425,7 @@ view config drawn =
                 (Ui.Os.presence
                     { screen = Maybe.withDefault (Maybe.withDefault "home" (Maybe.map .key drawn.app)) (Maybe.map (\_ -> "chats") chatting)
                     , item = Maybe.andThen (\_ -> drawn.chat) chatting
+                    , draft = drawn.draft
                     , onGathered = \gathering -> event (Start.Gathered gathering)
                     }
                     :: peopleLayer

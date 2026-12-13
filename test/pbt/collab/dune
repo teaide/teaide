@@ -1,0 +1,3 @@
+(test
+ (name pbt_typing)
+ (libraries pbt collab protocol qcheck-core))

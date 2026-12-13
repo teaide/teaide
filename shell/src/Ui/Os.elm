@@ -273,10 +273,10 @@ type Seat
     | Guest
 
 
-{-| Someone else here now: their face, whether they own this TeaIDE, and the item they look at, if any.
+{-| Someone else here now: their face, whether they own this TeaIDE, the item they look at, and the item they type in, if any.
 -}
 type alias Present =
-    { person : Person, seat : Seat, item : Maybe String }
+    { person : Person, seat : Seat, item : Maybe String, typing : Maybe String }
 
 
 {-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work and Share; for a guest, whose TeaIDE and project it is, who is here and Leave.
@@ -784,12 +784,15 @@ person size someone =
         [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
 
 
-presence : { screen : String, item : Maybe String, onGathered : Gathering -> msg } -> Html msg
+presence : { screen : String, item : Maybe String, draft : String, onGathered : Gathering -> msg } -> Html msg
 presence here =
     let
+        named =
+            Json.Decode.map (\item -> if String.isEmpty item then Nothing else Just item) Json.Decode.string
+
         present =
-            Json.Decode.map5
-                (\who name ink seat item -> ( who, { person = { name = name, colour = colour ink }, seat = seat, item = item } ))
+            Json.Decode.map6
+                (\who name ink seat item typing -> ( who, { person = { name = name, colour = colour ink }, seat = seat, item = item, typing = typing } ))
                 (Json.Decode.field "me" Json.Decode.bool)
                 (Json.Decode.field "name" Json.Decode.string)
                 (Json.Decode.oneOf [ Json.Decode.field "colour" Json.Decode.string, Json.Decode.succeed "gray" ])
@@ -806,11 +809,13 @@ presence here =
                     , Json.Decode.succeed Guest
                     ]
                 )
-                (Json.Decode.oneOf [ Json.Decode.at [ "here", "item" ] (Json.Decode.map (\item -> if String.isEmpty item then Nothing else Just item) Json.Decode.string), Json.Decode.succeed Nothing ])
+                (Json.Decode.oneOf [ Json.Decode.at [ "here", "item" ] named, Json.Decode.succeed Nothing ])
+                (Json.Decode.oneOf [ Json.Decode.field "typing" named, Json.Decode.succeed Nothing ])
     in
     Html.node "x-presence"
         [ attribute "screen" here.screen
         , attribute "item" (Maybe.withDefault "" here.item)
+        , attribute "draft" here.draft
         , Html.Events.on "presence"
             (Json.Decode.field "detail"
                 (Json.Decode.list present

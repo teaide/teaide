@@ -5,7 +5,12 @@ type t = {
   mutable peers : peer list;
   states : (int, Awareness.entry * int) Hashtbl.t;
   mutable joined : int;
+  mutable typing : Typing.t;
+  mutable typists : (Person.t * string) list;  (** Who the room last told everyone is typing, and where. *)
+  mutable told : int;  (** The clock of the room's own awareness entry that carries who is typing. *)
 }
+
+let typists_client = 0x7ffffffe
 
 type refusal = Stale | Unshareable
 type left = Occupied | Deserted
@@ -40,7 +45,7 @@ let open_ ~dir doc =
             | exception Unix.Unix_error _ -> Error (`Room Stale))
         | Doc.File _, _ :: _ | Doc.Session, _ -> Ok ()
       in
-      Result.map (fun () -> { store; peers = []; states = Hashtbl.create 8; joined = 0 }) seeded)
+      Result.map (fun () -> { store; peers = []; states = Hashtbl.create 8; joined = 0; typing = Typing.empty; typists = []; told = 0 }) seeded)
 
 let message kind build =
   let out = Encoder.create () in
@@ -59,11 +64,41 @@ let deliver peer message = Lwt.catch (fun () -> Socket.send peer.socket message)
 let broadcast peers message =
   List.iter (fun peer -> Lwt.async (fun () -> deliver peer message)) peers
 
+let typists t : Awareness.entry =
+  {
+    client = typists_client;
+    clock = t.told;
+    presence =
+      Awareness.Present
+        (`Assoc
+           [
+             ( "typing",
+               `List
+                 (List.map
+                    (fun ((person : Person.t), item) ->
+                      match Person.to_json person with `Assoc fields -> `Assoc (fields @ [ ("item", `String item) ]) | other -> other)
+                    t.typists) );
+           ]);
+  }
+
 let present t =
   Hashtbl.fold
     (fun _ ((entry : Awareness.entry), _) found ->
       match entry.presence with Awareness.Present _ -> entry :: found | Awareness.Gone -> found)
-    t.states []
+    t.states
+    (if t.told = 0 then [] else [ typists t ])
+
+let rec settle t =
+  let at = Unix.gettimeofday () in
+  let now = Typing.current t.typing ~at in
+  if now <> t.typists then begin
+    t.typists <- now;
+    t.told <- t.told + 1;
+    broadcast t.peers (awareness [ typists t ])
+  end;
+  Option.iter
+    (fun lapses -> Lwt.async (fun () -> Lwt.map (fun () -> settle t) (Lwt_unix.sleep (lapses -. at +. 0.05))))
+    (Typing.lapses t.typing ~at)
 
 let join t person socket =
   t.joined <- t.joined + 1;
@@ -106,19 +141,31 @@ let receive t peer bytes =
   | Ok (`Aware bytes) ->
       Result.iter
         (fun entries ->
+          let at = Unix.gettimeofday () in
           match
             List.filter_map
               (fun (entry : Awareness.entry) ->
                 match Hashtbl.find_opt t.states entry.client with
+                | _ when entry.client = typists_client -> None
                 | Some (_, owner) when owner <> peer.number -> None
                 | Some _ | None ->
+                    let typing, entry =
+                      match entry.presence with
+                      | Awareness.Present (`Assoc fields) ->
+                          ( (match List.assoc_opt "typing" fields with Some (`String item) when item <> "" -> Some item | _ -> None),
+                            { entry with presence = Awareness.Present (`Assoc (List.remove_assoc "typing" fields)) } )
+                      | Awareness.Present _ | Awareness.Gone -> (None, entry)
+                    in
+                    t.typing <- Typing.heard t.typing peer.person ~at typing;
                     let stamped = Awareness.stamp peer.person entry in
                     Hashtbl.replace t.states entry.client (stamped, peer.number);
                     Some stamped)
               entries
           with
           | [] -> ()
-          | accepted -> broadcast t.peers (awareness accepted))
+          | accepted ->
+              broadcast t.peers (awareness accepted);
+              settle t)
         (Awareness.decode bytes);
       Lwt.return_unit
   | Ok `Queried -> deliver peer (awareness (present t))
@@ -134,6 +181,10 @@ let leave t peer =
   in
   List.iter (fun (entry : Awareness.entry) -> Hashtbl.remove t.states entry.client) departed;
   (match departed with [] -> () | entries -> broadcast t.peers (awareness entries));
+  if not (List.exists (fun (other : peer) -> other.person.id = peer.person.id) t.peers) then begin
+    t.typing <- Typing.heard t.typing peer.person ~at:(Unix.gettimeofday ()) None;
+    settle t
+  end;
   match t.peers with [] -> Deserted | _ :: _ -> Occupied
 
 let present_people t =

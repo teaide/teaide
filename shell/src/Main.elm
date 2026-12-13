@@ -5694,6 +5694,7 @@ packView model toasting =
                                                             }
                                             , screen = model.screen
                                             , chat = Chats.shownKey model.chats
+                                            , draft = model.chats.draft
                                             , guest =
                                                 case model.admission of
                                                     Invited invited _ ->

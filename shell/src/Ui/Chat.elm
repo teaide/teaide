@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -35,10 +35,23 @@ type Panel
     | PanelClosed
 
 
+{-| Whose words a message is: the person's at this screen, or someone else's in the chat, each with their face.
+-}
+type Voice
+    = Yours Ui.Os.Person
+    | Theirs Ui.Os.Person
+
+
+{-| A message waiting in the queue: its words, whose they are, and what Move up, Send now and Remove do.
+-}
+type alias Queued msg =
+    { text : String, from : Voice, raise : msg, send : msg, remove : msg }
+
+
 type Delivery msg
     = Ordinary
-    | WaitingQueue (List String)
-    | DuringWork { queued : List String, send : msg, stop : Maybe msg }
+    | WaitingQueue (List (Queued msg))
+    | DuringWork { queued : List (Queued msg), send : msg, stop : Maybe msg }
 
 
 {-| Chats show a status while work is active, waiting for the person, or failed.
@@ -216,7 +229,7 @@ type alias Access msg =
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a failure in plain words with its report under Details, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
-    = You { text : String, attached : List Attached }
+    = You { text : String, attached : List Attached, from : Voice }
     | Acted Action
     | Doing String
     | Stopped
@@ -484,9 +497,114 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, share : Maybe msg, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agent : Mark, share : Maybe msg, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
+        together =
+            not (List.isEmpty shown.viewing)
+                || List.any
+                    (\turn ->
+                        case turn of
+                            You { from } ->
+                                case from of
+                                    Theirs _ ->
+                                        True
+
+                                    Yours _ ->
+                                        False
+
+                            _ ->
+                                False
+                    )
+                    shown.turns
+
+        agent =
+            speaker shown.agent
+
+        agentWho =
+            Html.p [ class "ch-who", attribute "data-ink" agent.ink, attribute "data-who" agent.name ] [ agentFace shown.agent, Html.text agent.name ]
+
+        spoken piece =
+            case piece of
+                Steps.Folded _ ->
+                    Agent
+
+                Steps.Alone ( _, turn ) ->
+                    case turn of
+                        You _ ->
+                            Person
+
+                        Answer _ ->
+                            Agent
+
+                        Acted _ ->
+                            Agent
+
+                        Edited _ ->
+                            Agent
+
+                        Read _ ->
+                            Agent
+
+                        Changed _ ->
+                            Agent
+
+                        Made _ ->
+                            Agent
+
+                        Filed _ ->
+                            Agent
+
+                        _ ->
+                            Aside
+
+        labelled pieces =
+            List.foldl
+                (\piece ( before, drawnSoFar ) ->
+                    let
+                        now =
+                            spoken piece
+
+                        drawnPiece =
+                            case piece of
+                                Steps.Alone turn ->
+                                    drawn turn
+
+                                Steps.Folded folded ->
+                                    Html.node "details"
+                                        [ class "ch-steps", attribute "data-turn" ("steps-" ++ String.fromInt (Tuple.first folded.first)) ]
+                                        [ Html.node "summary" [] [ Html.text folded.summary ]
+                                        , Html.div [] (List.map drawn (folded.first :: folded.rest))
+                                        ]
+                    in
+                    ( now
+                    , drawnSoFar
+                        ++ (case ( together, now, before ) of
+                                ( True, Agent, Person ) ->
+                                    [ agentWho, drawnPiece ]
+
+                                ( True, Agent, Aside ) ->
+                                    [ agentWho, drawnPiece ]
+
+                                _ ->
+                                    [ drawnPiece ]
+                           )
+                    )
+                )
+                ( Aside, [] )
+                pieces
+                |> Tuple.second
+
+        presenceWords =
+            case ( shown.typing, shown.viewing ) of
+                ( first :: rest, _ ) ->
+                    Just (typingWords first rest)
+
+                ( [], first :: rest ) ->
+                    Just (viewingWords first rest)
+
+                ( [], [] ) ->
+                    Nothing
         button kind choice =
             Html.button [ class kind, attribute "type" "button", Html.Events.onClick choice.onPress ] [ Html.text choice.label ]
 
@@ -514,9 +632,34 @@ thread shown =
                     let
                         ( pictures, files ) =
                             List.partition (\attached -> String.startsWith "image/" attached.media) said.attached
+
+                        ( voice, someone, label ) =
+                            case said.from of
+                                Yours you ->
+                                    ( "yours", you, [ Html.text "You" ] )
+
+                                Theirs them ->
+                                    ( "theirs", them, [ Ui.Os.person Ui.Os.Face20 them, Html.text them.name ] )
+
+                        who =
+                            if together then
+                                [ Html.p [ class "ch-who", attribute "data-ink" (inkOf someone.colour), attribute "data-who" someone.name ] label ]
+
+                            else
+                                []
                     in
-                    Html.div [ class "ch-you-wrap", placed ]
-                        ((if List.isEmpty pictures then
+                    Html.div
+                        (class "ch-you-wrap"
+                            :: placed
+                            :: (if together then
+                                    [ attribute "data-voice" voice, attribute "data-ink" (inkOf someone.colour) ]
+
+                                else
+                                    []
+                               )
+                        )
+                        (who
+                            ++ (if List.isEmpty pictures then
                             []
 
                           else
@@ -529,6 +672,7 @@ thread shown =
                                 else
                                     [ Html.p [ class "ch-you" ] [ Html.text said.text ] ]
                                )
+                        )
                         )
 
                 Acted action ->
@@ -849,13 +993,11 @@ thread shown =
         )
         [ Html.div [ class "ch-head" ]
             ([ Html.div [ class "ch-head-lead" ]
-                (Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ]
-                    :: Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
-                )
+                [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", attribute "aria-label" "All chats", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.span [ class "ch-back-word" ] [ Html.text "All chats" ] ] ]
             , Html.div [ class "ch-title" ]
                 [ Html.h1 [] [ Html.text shown.title ]
                 , Html.span [ class "ch-workspace" ]
-                    (case shown.workspace of
+                    ((case shown.workspace of
                         Placed workspace ->
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" (tone workspace) ] []
                             , Html.text
@@ -880,6 +1022,13 @@ thread shown =
                         Unfiled ->
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
                     )
+                    ++ (if together then
+                            [ Html.span [ class "ch-sync" ] [ Html.text " · in sync" ] ]
+
+                        else
+                            []
+                       )
+                    )
                 ]
             ]
                 ++ (case shown.viewing of
@@ -889,20 +1038,11 @@ thread shown =
                         first :: rest ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
                                 [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest))
-                                , Html.text
-                                    (case rest of
-                                        [] ->
-                                            first.name ++ " is viewing"
-
-                                        [ second ] ->
-                                            first.name ++ " and " ++ second.name ++ " are viewing"
-
-                                        more ->
-                                            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
-                                    )
+                                , Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ]
                                 ]
                             ]
                    )
+                ++ Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
                 ++ [ Html.button
                        [ class "ch-back ch-panel-toggle"
                        , attribute "type" "button"
@@ -928,21 +1068,17 @@ thread shown =
                        ]
                    ]
             )
+        , if together then
+            Html.p [ class "ch-presence", attribute "data-presence" "" ]
+                [ Html.span [] [ Html.text (Maybe.withDefault "" presenceWords) ]
+                , Html.span [ class "ch-presence-agent" ] [ agentFace shown.agent, Html.text agent.name ]
+                ]
+
+          else
+            Html.text ""
         , Html.div [ class "ch-scroll" ]
             [ Html.div [ class "ch-thread" ]
-                (List.map
-                    (\piece ->
-                        case piece of
-                            Steps.Alone turn ->
-                                drawn turn
-
-                            Steps.Folded folded ->
-                                Html.node "details"
-                                    [ class "ch-steps", attribute "data-turn" ("steps-" ++ String.fromInt (Tuple.first folded.first)) ]
-                                    [ Html.node "summary" [] [ Html.text folded.summary ]
-                                    , Html.div [] (List.map drawn (folded.first :: folded.rest))
-                                    ]
-                    )
+                (labelled
                     (Steps.fold
                         (\( _, turn ) ->
                             case turn of
@@ -966,6 +1102,99 @@ thread shown =
         ]
 
 
+{-| Who a piece of the thread is from: a person, the agent, or neither (a card, a question, a live line).
+-}
+type Speaking
+    = Person
+    | Agent
+    | Aside
+
+
+speaker : Mark -> { name : String, ink : String, brand : String }
+speaker mark =
+    case mark of
+        Brand { brand } ->
+            case brand of
+                "claude" ->
+                    { name = "Claude", ink = "cyan", brand = brand }
+
+                "openai" ->
+                    { name = "Codex", ink = "green", brand = brand }
+
+                "qwen" ->
+                    { name = "Qwen", ink = "blue", brand = brand }
+
+                _ ->
+                    { name = "Agent", ink = "gray", brand = "plain" }
+
+        Plain ->
+            { name = "Agent", ink = "gray", brand = "plain" }
+
+
+agentFace : Mark -> Html msg
+agentFace mark =
+    let
+        agent =
+            speaker mark
+    in
+    Html.span [ class "hs-face hs-face-small ch-agent-face", attribute "data-ink" agent.ink, attribute "data-agent" agent.brand, attribute "role" "img", attribute "aria-label" agent.name ]
+        [ Html.span [ class "ch-agent-mark", attribute "aria-hidden" "true" ] [] ]
+
+
+inkOf : Ui.Os.Colour -> String
+inkOf colour =
+    case colour of
+        Ui.Os.Purple ->
+            "purple"
+
+        Ui.Os.Teal ->
+            "teal"
+
+        Ui.Os.Cyan ->
+            "cyan"
+
+        Ui.Os.Magenta ->
+            "magenta"
+
+        Ui.Os.Green ->
+            "green"
+
+        Ui.Os.Blue ->
+            "blue"
+
+        Ui.Os.Red ->
+            "red"
+
+        Ui.Os.Gray ->
+            "gray"
+
+
+viewingWords : Ui.Os.Person -> List Ui.Os.Person -> String
+viewingWords first rest =
+    case rest of
+        [] ->
+            first.name ++ " is viewing"
+
+        [ second ] ->
+            first.name ++ " and " ++ second.name ++ " are viewing"
+
+        more ->
+            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
+
+
+typingWords : Ui.Os.Person -> List Ui.Os.Person -> String
+typingWords first rest =
+    case rest of
+        [] ->
+            first.name ++ " is typing…"
+
+        [ second ] ->
+            first.name ++ " and " ++ second.name ++ " are typing…"
+
+        more ->
+            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are typing…"
+
+
 composer :
     { draft : String
     , attached : List Attached
@@ -981,34 +1210,76 @@ composer :
     , refusal : Maybe String
     , dictation : { microphone : Microphone, on : Dictated -> msg }
     , writer : Writer
+    , typing : List Ui.Os.Person
     }
     -> Html msg
 composer field =
     let
-        queued sendNow messages =
+        queued messages =
             if List.isEmpty messages then
                 []
 
             else
                 [ Html.section [ class "ch-queued", attribute "aria-label" "Message queue" ]
                     [ Html.div [ class "ch-queued-head" ]
-                        (Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
-                            :: Maybe.withDefault [] (Maybe.map (\send -> [ Html.button [ class "ch-send-now", attribute "type" "button", Html.Events.onClick send ] [ Html.text "Send now" ] ]) sendNow)
+                        [ Html.strong [] [ Html.text ("Queued · " ++ String.fromInt (List.length messages)) ]
+                        , Html.span [ class "ch-queued-note" ] [ Html.text "Anyone here can reorder, send now or remove" ]
+                        ]
+                    , Html.ol []
+                        (List.indexedMap
+                            (\at message ->
+                                let
+                                    ( name, someone ) =
+                                        case message.from of
+                                            Yours you ->
+                                                ( "You", you )
+
+                                            Theirs them ->
+                                                ( them.name, them )
+                                in
+                                Html.li [ attribute "data-ink" (inkOf someone.colour), attribute "data-queued-by" name ]
+                                    [ Html.strong [ class "ch-queued-by" ] [ Html.text name ]
+                                    , Html.span [ class "ch-queued-text" ] [ Html.text message.text ]
+                                    , Html.span [ class "ch-queued-actions" ]
+                                        ((if at == 0 then
+                                            []
+
+                                          else
+                                            [ Html.button [ class "ch-queued-icon", attribute "type" "button", attribute "aria-label" "Move up", Html.Events.onClick message.raise ] [ Ui.Os.glyph "arrow--up" ] ]
+                                         )
+                                            ++ [ Html.button [ class "ch-send-now", attribute "type" "button", Html.Events.onClick message.send ] [ Html.text "Send now" ]
+                                               , Html.button [ class "ch-queued-icon", attribute "type" "button", attribute "aria-label" "Remove", Html.Events.onClick message.remove ] [ Ui.Os.glyph "close" ]
+                                               ]
+                                        )
+                                    ]
+                            )
+                            messages
                         )
-                    , Html.ol [] (List.map (\text -> Html.li [] [ Html.text text ]) messages)
                     ]
                 ]
+
+        typingLine =
+            case field.typing of
+                [] ->
+                    []
+
+                first :: rest ->
+                    [ Html.p [ class "ch-typing", attribute "data-typing" "" ]
+                        [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest))
+                        , Html.text (typingWords first rest)
+                        ]
+                    ]
 
         messages =
             case field.delivery of
                 Ordinary ->
                     []
 
-                WaitingQueue texts ->
-                    queued Nothing texts
+                WaitingQueue waiting ->
+                    queued waiting
 
                 DuringWork working ->
-                    queued (Just working.send) working.queued
+                    queued working.queued
 
         enter =
             case field.delivery of
@@ -1298,20 +1569,37 @@ composer field =
     in
     Html.Keyed.node "div"
         [ class "ch-composer" ]
-        (List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
+        (List.indexedMap (\at line -> ( "typing" ++ String.fromInt at, line )) typingLine
+            ++ List.indexedMap (\at message -> ( "queue" ++ String.fromInt at, message )) messages
             ++ [ ( "box"
                  , Html.Keyed.node "x-chat-attach"
-                    [ class "ch-box", Html.Events.on "chat-attached" attaching ]
+                    [ class
+                        (case field.writer of
+                            Owning ->
+                                "ch-box"
+
+                            Visiting _ ->
+                                "ch-box ch-box-plain"
+                        )
+                    , Html.Events.on "chat-attached" attaching
+                    ]
                     (List.indexedMap (\at thumb -> ( "thumb" ++ String.fromInt at, thumb )) thumbs
                         ++ List.indexedMap (\at typing -> ( "say" ++ String.fromInt at, typing )) (List.concatMap typed [ ( "ch-say", placeholder, "wide" ), ( "ch-say-phone", placeholder, "narrow" ) ])
                         ++ [ ( "tools"
                              , Html.div [ class "ch-tools" ]
-                                ([ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
-                                 , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
-                                 , microphone
-                                 , Html.span [ class "ch-tools-gap" ] []
-                                 , Html.div [ class "ch-model" ] [ field.model, field.picker ]
-                                 , Maybe.withDefault
+                                ((case field.writer of
+                                    Owning ->
+                                        [ Html.button [ class "ch-tool", attribute "type" "button", attribute "data-attach" "", attribute "aria-label" "Attach files or images" ] [ Ui.Os.glyph "attachment" ]
+                                        , Html.input [ attribute "type" "file", attribute "multiple" "", attribute "hidden" "", attribute "data-attach-files" "" ] []
+                                        , microphone
+                                        , Html.span [ class "ch-tools-gap" ] []
+                                        , Html.div [ class "ch-model" ] [ field.model, field.picker ]
+                                        ]
+
+                                    Visiting _ ->
+                                        []
+                                 )
+                                    ++ [ Maybe.withDefault
                                     (Html.button
                                         [ class "ch-send"
                                         , attribute "type" "button"
@@ -1322,7 +1610,7 @@ composer field =
                                         [ Ui.Os.glyph "send" ]
                                     )
                                     sending
-                                 ]
+                                       ]
                                 )
                              )
                            ]
