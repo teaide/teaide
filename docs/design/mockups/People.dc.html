@@ -1212,14 +1212,14 @@ const hereLine = (st) => {
   const away = st.phase === 'offline' && other === 'gleb';
   const word = away ? 'Gleb’s computer is offline' : `${P[other].name} is viewing`;
   const people = inRoom(st).filter((id) => id !== st.as).map((id) => P[id].model ? tiredAv(id, st, 'sm') : av(id, `sm ${away && id === 'gleb' ? 'away' : ''}`, 'follow')).join('');
-  return `<div class="here"><span class="people">${people}<button class="av add" data-act="step" data-arg="agents-add" aria-label="Add an agent"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 15V8h-2v7H8v2h7v7h2v-7h7v-2z"/></svg></button></span><span>${word}</span>${st.widgets ? btnAct('gho sm', `${icon('widget')}2 widgets`, 'step', 'widgets') : ''}${at(st, 'driving') ? btnAct('gho sm', 'Rooms', 'step', 'rooms') : ''}${btnAct('gho sm', `${G.activity}Activity`, 'step', st.credit ? 'credit-spend' : 'log')}${menu}</div>`;
+  return `<div class="here"><span class="people">${people}<button class="av add" data-act="step" data-arg="${st.as === 'anna' ? 'agents-bring' : 'agents-add'}" aria-label="${st.as === 'anna' ? 'Bring your agent' : 'Add an agent'}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 15V8h-2v7H8v2h7v7h2v-7h7v-2z"/></svg></button></span><span>${word}</span>${st.widgets ? btnAct('gho sm', `${icon('widget')}2 widgets`, 'step', 'widgets') : ''}${at(st, 'driving') ? btnAct('gho sm', 'Rooms', 'step', 'rooms') : ''}${btnAct('gho sm', `${G.activity}Activity`, 'step', st.credit ? 'credit-spend' : 'log')}${menu}</div>`;
 };
 
 /* ---------- the desktop ---------- */
 const appBar = (st, title) => {
   const guest = st.as === 'anna';
   const room = inRoom(st);
-  const people = shared(st) || guest ? `<span class="people">${room.map((id) => av(id, '', P[id].model ? 'agent' : 'follow')).join('')}<button class="av add" data-act="step" data-arg="agents-add" aria-label="Add an agent"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 15V8h-2v7H8v2h7v7h2v-7h7v-2z"/></svg></button></span>` : '';
+  const people = shared(st) || guest ? `<span class="people">${room.map((id) => av(id, '', P[id].model ? 'agent' : 'follow')).join('')}<button class="av add" data-act="step" data-arg="${st.as === 'anna' ? 'agents-bring' : 'agents-add'}" aria-label="${st.as === 'anna' ? 'Bring your agent' : 'Add an agent'}"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M17 15V8h-2v7H8v2h7v7h2v-7h7v-2z"/></svg></button></span>` : '';
   const shareBtn = guest ? '<button class="gb line">Leave</button>'
     : st.entry === 'two' ? `<button class="gb" data-act="open-share" data-arg="phone" aria-label="Your phone">${G.mobile}</button><button class="gb line" data-act="open-share" data-arg="people">Invite</button>`
     : st.entry === 'words' ? ''
