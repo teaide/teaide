@@ -1,4 +1,4 @@
-module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, context, drafted, empty, encode, kindOf, label, listed, mentioning, answered, setMode, sourceLabel, suggestions, switcher, update, view, withItem)
+module Composer exposing (Composer, Item(..), Diagnosis, Mention, Msg(..), chosen, context, drafted, empty, encode, label, listed, mentioning, answered, setMode, sourceLabel, switcher, update, withItem)
 
 {-| The command line's composer: Ask or Goal, the context items the person attached, and the @-mention list that offers files, symbols, terminals, commits and problems.
 -}
@@ -439,8 +439,6 @@ spanned path first last =
         path ++ ":" ++ String.fromInt first ++ "–" ++ String.fromInt last
 
 
-
-
 switcher : (Msg -> msg) -> Composer -> Html msg
 switcher wrap composer =
     Html.node "cds-content-switcher"
@@ -493,28 +491,6 @@ switcher wrap composer =
                    )
             )
             [ Html.text "Ask" ]
-        ]
-
-
-view : List Diagnosis -> (Msg -> msg) -> Composer -> Html msg
-view problems wrap composer =
-    Html.div [ class "cds--layer-one command-panel", id "command-panel" ]
-        [ Html.div [ class "cds--stack-vertical cds--stack-scale-3" ]
-            (Html.div [ class "cds--stack-horizontal cds--stack-scale-3 command-panel-head" ]
-                [ switcher wrap composer
-                , Html.p [ class "cds--type-helper-text-01 tone-muted" ]
-                    [ Html.text
-                        (case composer.mode of
-                            GoalMode ->
-                                "Agents plan and change code; diffs come to the review queue. Type @ to add context."
-
-                            AskMode ->
-                                "A read-only answer with sources; nothing changes and no goal starts. Type @ to add context."
-                        )
-                    ]
-                ]
-                :: context problems wrap composer
-            )
         ]
 
 

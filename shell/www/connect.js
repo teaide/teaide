@@ -12,59 +12,20 @@ const viewer = (() => {
     return `v-${Math.random().toString(16).slice(2)}`;
   }
 })();
-const workspace = (() => {
-  const asked = params.get("workspace");
-  if (asked !== null) return asked;
-  try {
-    return localStorage.getItem("teaide-workspace") ?? "";
-  } catch {
-    return "";
-  }
-})();
 const permission = () => ("Notification" in window ? Notification.permission : "unsupported");
 const attention = () => (document.visibilityState === "visible" && document.hasFocus() ? "here" : "away");
 
 const coarse = matchMedia("(pointer: coarse)");
 const narrow = matchMedia("(max-width: 41.98rem)");
-// Under 770 px the workbench's rail, docks and editor area no longer fit at their least widths (48 + 160 + 320 + 240 and
-// two 1 px sashes): one region at a time.
-const cramped = matchMedia("(max-width: 48.12rem)");
 const pocketed = matchMedia("(max-width: 767.98px)");
-const light = matchMedia("(prefers-color-scheme: light)");
-const arrangement = () => {
-  const asked = params.get("arrangement");
-  if (asked === "mobile" || asked === "workbench") return asked;
-  if (params.get("launcher") === "1") return "workbench";
-  return coarse.matches || narrow.matches ? "mobile" : "workbench";
-};
 const form = () => {
   const asked = params.get("form");
   if (asked === "desktop" || asked === "tablet" || asked === "phone") return asked;
   return coarse.matches ? (narrow.matches ? "phone" : "tablet") : "desktop";
 };
-// Home and every app on it is the OS layer, dark in Carbon g100 only (home.css): a light system theme must not turn
-// the apps on it, the page behind it and the status bar light; g10 stays for the Mobile arrangement's own screens.
-const homeShown = () => document.querySelector(".wb-home, .hs-offline, .hs-phone-page, .hs-phone-screen") !== null;
-const theme = () => {
-  const asked = params.get("theme");
-  if (asked === "g10" || asked === "g100") return asked;
-  return arrangement() === "mobile" && light.matches && !homeShown() ? "g10" : "g100";
-};
-const dress = () => {
-  document.documentElement.dataset.arrangement = arrangement();
-  document.documentElement.dataset.theme = theme();
-  document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme() === "g10" ? "#f4f4f4" : "#161616");
-};
-dress();
-let dressing = false;
-new MutationObserver(() => {
-  if (dressing) return;
-  dressing = true;
-  requestAnimationFrame(() => {
-    dressing = false;
-    if (document.documentElement.dataset.theme !== theme()) dress();
-  });
-}).observe(document.body ?? document.documentElement, { childList: true, subtree: true });
+// Home and every app on it is the OS layer, dark in Carbon g100 only (home.css): a light system theme does not turn
+// the apps on it, the page behind it or the status bar light.
+document.documentElement.dataset.theme = "g100";
 
 const offered = () => {
   const code = location.hash.startsWith("#pair=") ? decodeURIComponent(location.hash.slice("#pair=".length)) : "";
@@ -82,22 +43,14 @@ TeaideDisplay.channel = channel;
 const launcher = params.get("launcher") === "1";
 const app = Dartea.Main.init({
   node: document.getElementById("main"),
-  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), workspace, launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), arrangement: arrangement(), alone: params.get("alone") ?? "", span: cramped.matches ? "narrow" : "wide", pages: pocketed.matches ? "pocketed" : "whole", session, screen: location.hash.startsWith("#/") ? location.hash : "" },
+  flags: { homeApp: params.get("home-app") ?? "", viewer, keyboard: globalThis.TeaideKeyboard.family, form: form(), launcher: launcher ? "1" : "", layout: params.get("layout") ?? "", safe: params.get("safe") === "1" ? "1" : "", permission: permission(), attention: attention(), alone: params.get("alone") ?? "", pages: pocketed.matches ? "pocketed" : "whole", session },
 });
 const tell = (message) => app.ports.inbound.send(message);
 const attended = () => tell({ tag: "attention", state: attention() });
 document.addEventListener("visibilitychange", attended);
 window.addEventListener("focus", attended);
 window.addEventListener("blur", attended);
-const rearranged = () => {
-  dress();
-  tell({ tag: "arrangement", value: arrangement() });
-};
-for (const query of [coarse, narrow]) query.addEventListener("change", rearranged);
-cramped.addEventListener("change", () => tell({ tag: "span", value: cramped.matches ? "narrow" : "wide" }));
 pocketed.addEventListener("change", () => tell({ tag: "pages", value: pocketed.matches ? "pocketed" : "whole" }));
-light.addEventListener("change", dress);
-window.addEventListener("popstate", () => tell({ tag: "screen", path: location.hash }));
 window.addEventListener("hashchange", () => {
   if (session === "device" && !paired && location.hash.startsWith("#pair=")) unpaired({ code: offered() });
 });
@@ -192,14 +145,7 @@ navigator.serviceWorker?.addEventListener("message", (event) => {
 
 let commandOrigin = null;
 app.ports.browser.subscribe(async (order) => {
-  if (order.action === "workspace") {
-    try {
-      localStorage.setItem("teaide-workspace", order.name);
-    } catch {}
-    const url = new URL(location.href);
-    url.searchParams.set("workspace", order.name);
-    history.replaceState(null, "", url);
-  } else if (order.action === "safe") {
+  if (order.action === "safe") {
     const url = new URL(location.href);
     if (order.mode === "safe") url.searchParams.set("safe", "1");
     else url.searchParams.delete("safe");
@@ -253,9 +199,7 @@ app.ports.browser.subscribe(async (order) => {
     };
     apply(0);
   } else if (order.action === "go" && /^http:\/\/(127\.0\.0\.1|localhost):\d+\//.test(order.url)) {
-    const next = new URL(order.url);
-    if (launcher) next.searchParams.set("workspace", "home");
-    location.assign(next);
+    location.assign(new URL(order.url));
   } else if (order.action === "notify" && "Notification" in window && Notification.permission === "granted") {
     const shown = new Notification(order.title, { body: order.body, tag: order.tag });
     shown.onclick = () => {
@@ -275,14 +219,9 @@ app.ports.browser.subscribe(async (order) => {
     window.dispatchEvent(new CustomEvent("teaide-follow", { detail: order.person }));
   } else if (order.action === "focus-surface") {
     globalThis.TeaideLayer?.focus(order.surface);
-  } else if (order.action === "nudge") {
-    const split = [...document.querySelectorAll("x-split[data-split]")].find((found) => found.dataset.split === order.split);
-    split?.dispatchEvent(new CustomEvent("split-nudge", { detail: { handle: order.handle, by: order.by } }));
   } else if (order.action === "command") {
     const editor = document.querySelector(order.selector);
     if (editor !== null) editor.command = { stamp: Date.now(), name: order.name };
-  } else if (order.action === "screen") {
-    if (location.hash !== order.path) history[order.mode === "replace" ? "replaceState" : "pushState"](null, "", order.path);
   } else if (order.action === "pair") {
     const answer = await fetch("/pair", {
       method: "POST",
@@ -291,7 +230,7 @@ app.ports.browser.subscribe(async (order) => {
       body: JSON.stringify({ code: order.code, name: order.name }),
     }).catch(() => null);
     if (answer?.ok) {
-      history.replaceState(null, "", location.pathname + location.search + "#/inbox");
+      history.replaceState(null, "", location.pathname + location.search);
       check();
     } else {
       const body = answer === null ? {} : await answer.json().catch(() => ({}));
@@ -309,21 +248,6 @@ app.ports.browser.subscribe(async (order) => {
     const made = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: bytes(key.key) }).catch(() => null);
     if (made === null) tell({ tag: "push", state: "unsupported", reason: "The browser's push service did not answer; try again later." });
     else tell({ tag: "push", state: "on", subscription: made.toJSON(), ...(key.note ? { note: key.note } : {}) });
-  } else if (order.action === "push-off") {
-    const known = await subscription();
-    if (known !== null) {
-      const endpoint = known.endpoint;
-      await known.unsubscribe().catch(() => null);
-      if (socket !== null && socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ kind: "push.unsubscribe", payload: { endpoint } }));
-    }
-    tell({ tag: "push", state: "off" });
-  } else if (order.action === "unpair") {
-    const known = await subscription().catch(() => null);
-    await known?.unsubscribe().catch(() => null);
-    await fetch("/unpair", { method: "POST", credentials: "same-origin" }).catch(() => null);
-    paired = false;
-    socket?.close();
-    unpaired({ code: "" });
   } else if (order.action === "feed") {
     window.dispatchEvent(new CustomEvent("teaide-feed-send", { detail: order.command }));
   } else if (order.action === "download") {
@@ -391,11 +315,5 @@ new MutationObserver((records) => {
   for (const record of records)
     if (record.target.id === "start-prompt") document.getElementById(record.target.getAttribute("aria-activedescendant") ?? "")?.scrollIntoView({ block: "nearest" });
 }).observe(document.body, { attributes: true, subtree: true, attributeFilter: ["aria-activedescendant"] });
-const wide = matchMedia("(min-width: 66rem)");
-const fold = () => {
-  for (const nav of document.querySelectorAll("cds-side-nav")) if (!wide.matches) nav.expanded = false;
-};
-wide.addEventListener("change", fold);
-document.addEventListener("click", (event) => event.target.closest?.("cds-side-nav-link") && fold());
 if (session === "device") check();
 else open();

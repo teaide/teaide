@@ -1,4 +1,4 @@
-module Unified exposing (Counts, Hunk, Line(..), counts, hunks, patch)
+module Unified exposing (Counts, Hunk, Line(..), counts, hunks)
 
 {-| A file's change as a unified diff: Myers' line diff of the text before and after, grouped into hunks with three lines of context, in the text form `Patch.view` draws.
 -}
@@ -113,30 +113,6 @@ hunks before after =
             { old = Maybe.withDefault 0 (List.head old), oldCount = List.length old, new = Maybe.withDefault 0 (List.head new), newCount = List.length new, lines = part }
     in
     List.map hunk spans
-
-
-patch : String -> String -> String
-patch before after =
-    String.join "\n"
-        (List.concatMap
-            (\hunk ->
-                ("@@ -" ++ String.fromInt hunk.old ++ "," ++ String.fromInt hunk.oldCount ++ " +" ++ String.fromInt hunk.new ++ "," ++ String.fromInt hunk.newCount ++ " @@")
-                    :: List.map
-                        (\line ->
-                            case line of
-                                Same _ _ text ->
-                                    " " ++ text
-
-                                Gone _ text ->
-                                    "-" ++ text
-
-                                Came _ text ->
-                                    "+" ++ text
-                        )
-                        hunk.lines
-            )
-            (hunks before after)
-        )
 
 
 lines : String -> String -> List Line

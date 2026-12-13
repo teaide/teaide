@@ -12,9 +12,6 @@
   main.Devices.view.js
   main.Hosts.view.js
   main.Store.view.js
-  main.Mobile.alerts.js
-  main.Mobile.settings.js
-  main.Mobile.threads.js
   main.Notices.view.js
   main.Palette.view.js
   main.Portal.view.js
@@ -40,14 +37,12 @@
   workbench.css
   start.css
   home.css
-  mobile.css
   first-run.css
   canvas.css
   connect.js
   display.js
   layer.js
   drawing.js
-  leader.js
   swipe.js
   ticker.js
   start.js
@@ -66,9 +61,6 @@
   main.Devices.view.js
   main.Hosts.view.js
   main.Store.view.js
-  main.Mobile.alerts.js
-  main.Mobile.settings.js
-  main.Mobile.threads.js
   main.Notices.view.js
   main.Palette.view.js
   main.Portal.view.js

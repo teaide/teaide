@@ -57,16 +57,12 @@ type Session
     | Unpaired Pairing
 
 
-{-| What the page heard from the browser side (connect.js): the device's standing, its push state, the arrangement the viewport asks for, whether the window is too narrow for the workbench's docks (under 770 px), and the screen the browser's history went to.
+{-| What the page heard from the browser side (connect.js): the device's standing, its push state, and whether the home screen's pages fit the window or fold into the phone's pocket.
 -}
 type Heard
     = Standing Session
     | PairRefused Problem
     | Pushed Pushing (Maybe Decode.Value)
-    | Arranged String
-    | Narrowed
-    | Widened
-    | Navigated String
     | Screened Springboard.Screen
 
 
@@ -160,27 +156,6 @@ heard =
                         Decode.map2 Pushed
                             (Decode.map3 pushing (Decode.field "state" Decode.string) (Decode.oneOf [ Decode.field "reason" Decode.string, Decode.succeed "" ]) note)
                             (Decode.oneOf [ Decode.field "subscription" (Decode.map Just Decode.value), Decode.succeed Nothing ])
-
-                    "arrangement" ->
-                        Decode.map Arranged (Decode.field "value" Decode.string)
-
-                    "span" ->
-                        Decode.field "value" Decode.string
-                            |> Decode.andThen
-                                (\span ->
-                                    case span of
-                                        "narrow" ->
-                                            Decode.succeed Narrowed
-
-                                        "wide" ->
-                                            Decode.succeed Widened
-
-                                        _ ->
-                                            Decode.fail span
-                                )
-
-                    "screen" ->
-                        Decode.map Navigated (Decode.field "path" Decode.string)
 
                     "pages" ->
                         Decode.field "value" Decode.string
