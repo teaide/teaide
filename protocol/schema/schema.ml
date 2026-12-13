@@ -174,7 +174,7 @@ let protocol =
         };
         { name = "room_task"; fields = [ field "number" Int; field "title" String; field "claim" (Variant "room_claim") ] };
         { name = "room_definition"; fields = [ field "name" String; field "agent" String ] };
-        { name = "room_work"; fields = [ field "agent" String; field "step" String ] };
+        { name = "room_work"; fields = [ field "agent" String; field "step" String; field "answering" (Variant "room_party") ] };
         {
           name = "room";
           fields =
@@ -777,8 +777,8 @@ let protocol =
               named "offered" "chat_offered" [ field "text" String ];
               named "moved" "chat_moved_line" [ field "into" String; field "kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
               named "agent_said" "chat_agent_said" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "text" String ];
-              named "agent_acted" "chat_agent_acted" [ field "agent" String; field "action" (Variant "chat_action") ];
-              named "agent_edited" "chat_agent_edited" [ field "agent" String; field "path" String; field "added" Int; field "removed" Int ];
+              named "agent_acted" "chat_agent_acted" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "action" (Variant "chat_action") ];
+              named "agent_edited" "chat_agent_edited" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "path" String; field "added" Int; field "removed" Int ];
               named "gave" "chat_gave" [ field "by" (Record "steerer"); field "task" Int; field "agent" String; field "before" (Option Int); field "lease" Int ];
               named "planned" "chat_planned" [];
               named "checkpoint" "chat_checkpoint"

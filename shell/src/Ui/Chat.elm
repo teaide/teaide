@@ -603,7 +603,7 @@ thread shown =
                             Agent
 
                         By speaker _ ->
-                            Spoken (speaker.face.name ++ "\u{0000}" ++ Maybe.withDefault "" (Maybe.map .name speaker.lane))
+                            Spoken (String.join "\u{0000}" [ speaker.face.name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
 
                         _ ->
                             Aside

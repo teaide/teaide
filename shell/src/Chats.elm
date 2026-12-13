@@ -246,14 +246,14 @@ roomed act model =
                 all
     in
     case act of
-        GitToggled commit ->
+        GitToggled checkpoint ->
             ( { model
                 | gits =
-                    if List.member commit model.gits then
-                        List.filter ((/=) commit) model.gits
+                    if List.member checkpoint model.gits then
+                        List.filter ((/=) checkpoint) model.gits
 
                     else
-                        commit :: model.gits
+                        checkpoint :: model.gits
               }
             , Nothing
             )
@@ -1819,18 +1819,15 @@ view event drawn =
 
         checkpointed point =
             let
-                short =
-                    String.left 7 point.commit
-
                 definedBy definitions =
                     String.join " and " (List.map (\definition -> definition.name ++ " (" ++ Maybe.withDefault definition.agent (Maybe.map .name (roomAgent definition.agent)) ++ ")") definitions)
 
                 git =
-                    if List.member point.commit model.gits then
-                        Ui.Chat.GitShown { lines = point.git, hide = event (Roomed (GitToggled point.commit)) }
+                    if List.member (String.fromInt point.number) model.gits then
+                        Ui.Chat.GitShown { lines = point.git, hide = event (Roomed (GitToggled (String.fromInt point.number))) }
 
                     else
-                        Ui.Chat.GitHidden (event (Roomed (GitToggled point.commit)))
+                        Ui.Chat.GitHidden (event (Roomed (GitToggled (String.fromInt point.number))))
 
                 files =
                     String.fromInt point.files
@@ -1846,8 +1843,6 @@ view event drawn =
                     { verb = "Checkpoint"
                     , target =
                         String.fromInt point.number
-                            ++ " "
-                            ++ short
                             ++ (case merged.definitions of
                                     [] ->
                                         " · merged · " ++ files
@@ -1866,7 +1861,7 @@ view event drawn =
 
                 Protocol.CheckpointConflicted conflicted ->
                     { verb = "Checkpoint"
-                    , target = String.fromInt point.number ++ " " ++ short ++ " · not merged: " ++ String.join ", " conflicted.files ++ " changed in both lanes"
+                    , target = String.fromInt point.number ++ " · not merged: " ++ String.join ", " conflicted.files ++ " changed in both lanes"
                     , counts = Nothing
                     , by = "both lanes kept · turn " ++ String.fromInt point.turn
                     , git = Just git
@@ -1874,7 +1869,7 @@ view event drawn =
 
                 Protocol.CheckpointClaimed claimed ->
                     { verb = "Checkpoint"
-                    , target = String.fromInt point.number ++ " " ++ short ++ " · not merged: " ++ agentNamed claimed.by ++ " holds " ++ String.join ", " claimed.held
+                    , target = String.fromInt point.number ++ " · not merged: " ++ agentNamed claimed.by ++ " holds " ++ String.join ", " claimed.held
                     , counts = Nothing
                     , by = "lease " ++ String.fromInt claimed.lease ++ " · kept in its lane"
                     , git = Just git
@@ -2367,10 +2362,10 @@ view event drawn =
                     [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (\_ -> Nothing) said.text)) ]
 
                 ChatAgentActed done ->
-                    [ spoken done.agent Nothing (Ui.Chat.Acted (acted done.action)) ]
+                    [ spoken done.agent done.answering (Ui.Chat.Acted (acted done.action)) ]
 
                 ChatAgentEdited edited ->
-                    [ spoken edited.agent Nothing (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
+                    [ spoken edited.agent edited.answering (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
 
                 ChatGave gave ->
                     [ Ui.Chat.By { face = personOf gave.by, lane = Nothing, answering = Nothing }

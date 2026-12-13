@@ -623,14 +623,15 @@ roomDefinitionDecoder =
         (Decode.field "agent" Decode.string)
 
 type alias RoomWork =
-    { agent : String, step : String }
+    { agent : String, step : String, answering : RoomParty }
 
 roomWorkDecoder : Decode.Decoder RoomWork
 roomWorkDecoder =
-    Decode.map2
-        (\agent step ->  { agent = agent, step = step })
+    Decode.map3
+        (\agent step answering ->  { agent = agent, step = step, answering = answering })
         (Decode.field "agent" Decode.string)
         (Decode.field "step" Decode.string)
+        (Decode.field "answering" roomPartyDecoder)
 
 type alias Room =
     { branch : String, head : String, owner : Steerer, agents : List RoomAgent, working : List RoomWork, plan : List RoomTask, behind : List String, nextLease : Int }
@@ -3287,8 +3288,8 @@ type ChatEntry
     | ChatOffered { text : String }
     | ChatMovedLine { into : String, kind : ProjectKind, by : ChatMover }
     | ChatAgentSaid { agent : String, answering : Maybe RoomParty, text : String }
-    | ChatAgentActed { agent : String, action : ChatAction }
-    | ChatAgentEdited { agent : String, path : String, added : Int, removed : Int }
+    | ChatAgentActed { agent : String, answering : Maybe RoomParty, action : ChatAction }
+    | ChatAgentEdited { agent : String, answering : Maybe RoomParty, path : String, added : Int, removed : Int }
     | ChatGave { by : Steerer, task : Int, agent : String, before : Maybe Int, lease : Int }
     | ChatPlanned
     | ChatCheckpoint { agent : String, number : Int, commit : String, files : Int, turn : Int, outcome : CheckpointOutcome, git : List String }
@@ -3364,15 +3365,17 @@ chatEntryDecoder =
                             (Decode.field "text" Decode.string)
 
                     "agent_acted" ->
-                        Decode.map2
-                            (\agent action -> ChatAgentActed { agent = agent, action = action })
+                        Decode.map3
+                            (\agent answering action -> ChatAgentActed { agent = agent, answering = answering, action = action })
                             (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
                             (Decode.field "action" chatActionDecoder)
 
                     "agent_edited" ->
-                        Decode.map4
-                            (\agent path added removed -> ChatAgentEdited { agent = agent, path = path, added = added, removed = removed })
+                        Decode.map5
+                            (\agent answering path added removed -> ChatAgentEdited { agent = agent, answering = answering, path = path, added = added, removed = removed })
                             (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
                             (Decode.field "path" Decode.string)
                             (Decode.field "added" Decode.int)
                             (Decode.field "removed" Decode.int)

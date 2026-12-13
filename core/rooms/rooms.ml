@@ -140,9 +140,10 @@ and turn t conversation key message =
                      (List.filter_map (fun (other : Protocol.room_agent) -> if other.key = key then None else Some (who other)) room.agents)
                  ^ ".";
                  "The plan:" ^ (match tasks with [] -> " no tasks yet." | _ :: _ -> "\n" ^ String.concat "\n" tasks);
-                 "Room.plan { title = \"...\" } writes a task; Room.claim { task = 1, holds = [ \"file or definition\" ], lease = 6 } takes an open \
-                  task, or sets what you hold of yours by its lease; Room.say { to = \"Name\", text = \"...\" } speaks to another agent here, \
-                  and its answer comes to you in a turn of its own.";
+                 "Room.plan { title = \"...\" } Room.planOptions writes a task; Room.claim { task = 1 } { thread = Nothing, holds = Just [ \"file \
+                  or definition\" ], lease = Just 6 } takes an open task (lease = Nothing), or sets what you hold of yours by its lease; \
+                  Room.say { to = \"Name\", text = \"...\" } Room.sayOptions speaks to another agent here, and its answer comes to you in a \
+                  turn of its own.";
                  Printf.sprintf "This message is from %s. End the turn with your answer in plain words." (party message.answering);
                ])
           in
@@ -169,7 +170,10 @@ and turn t conversation key message =
           in
           Result.iter (fun text -> append t (Room_spoke { conversation; agent = key; answering = Some message.answering; text })) answer;
           let summary = Option.value ~default:"" (List.nth_opt (String.split_on_char '\n' (Result.value ~default:"" answer)) 0) in
-          let* checked = checkpoint t conversation ~repo ~lane ~key ~summary in
+          let* checked =
+            checkpoint t conversation ~repo ~lane ~key ~summary
+              ~for_:(match message.answering with Protocol.Party_person { by } -> by | Party_agent _ -> agent.owner)
+          in
           match (answer, checked) with
           | Error why, _ | Ok _, Error why ->
               ended (Some why);
@@ -181,7 +185,7 @@ and turn t conversation key message =
       ended (Some "This agent has no model or lane on this machine now.");
       Lwt.return_unit
 
-and checkpoint t conversation ~repo ~lane ~key ~summary =
+and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steerer) =
   let mutex = Option.value ~default:(Lwt_mutex.create ()) (Hashtbl.find_opt t.merging (keyed conversation)) in
   Hashtbl.replace t.merging (keyed conversation) mutex;
   Lwt_mutex.with_lock mutex @@ fun () ->
@@ -206,15 +210,18 @@ and checkpoint t conversation ~repo ~lane ~key ~summary =
              let number = room.checkpoints + 1 in
              let signature summary : Lanes.Repo.signature =
                {
-                 author = agent.name;
-                 email = key ^ "@agents.teaide.invalid";
+                 author = for_.name;
+                 email = for_.person ^ "@people.teaide.invalid";
+                 committer = room.owner.name ^ "'s TeaIDE";
+                 agent = agent.name;
                  summary;
                  trailers =
                    [
+                     ("TeaIDE-For", for_.name);
+                     ("Assisted-by", agent.name ^ "/" ^ agent.model);
+                     ("TeaIDE-Checkpoint", Printf.sprintf "%s/%d" room.branch number);
                      ("TeaIDE-Room", room.branch);
                      ("TeaIDE-Turn", string_of_int room.turns);
-                     ("TeaIDE-Agent", agent.name);
-                     ("TeaIDE-For", agent.owner.name);
                      ("TeaIDE-Lane", agent.lane);
                    ]
                    @ List.map (fun (holds, (lease : Lanes.Lease.t)) -> ("TeaIDE-Claim", Printf.sprintf "%s %d" holds (lease :> int))) held;
@@ -250,7 +257,10 @@ and checkpoint t conversation ~repo ~lane ~key ~summary =
                          (fun lanes -> Ok (List.filter_map Result.to_option lanes))
                          (Lwt_list.map_s
                             (fun (other : Protocol.room_agent) -> Lanes.Repo.lane repo ~name:other.key)
-                            (List.filter (fun (other : Protocol.room_agent) -> other.key <> key) room.agents))
+                            (List.filter
+                               (fun (other : Protocol.room_agent) ->
+                                 other.key <> key && not (List.exists (fun (work : Protocol.room_work) -> work.agent = other.key) room.working))
+                               room.agents))
                      in
                      let* merged =
                        Lanes.Repo.merged repo lane ~others
@@ -368,10 +378,10 @@ let host t hub =
         ("required", `List (List.map (fun key -> `String key) required));
       ]
   in
-  let thread = ("thread", "string", "The chat of the room.") in
+  let thread = ("thread", "string", "The chat of the room; a room agent leaves it out, its own room is meant.") in
   let tool name about (access : Integration.Client.access) properties required : Integration.Hub.served =
     {
-      tool = { name; about; access; schema = schema (thread :: properties) ("thread" :: required); answer = None };
+      tool = { name; about; access; schema = schema (thread :: properties) required; answer = None };
       serve =
         (fun arguments ->
           let caller = Result.to_option (Protocol.steerer_of_json (Yojson.Safe.Util.member "caller" arguments)) in

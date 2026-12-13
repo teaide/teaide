@@ -533,7 +533,7 @@ let () =
                       ({
                          checkout = place.checkout;
                          title = place.title;
-                         owner = { person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = (Team.Door.owner door).profile.name };
+                         owner = { person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = shown_owner () };
                          agent = Model.chat_agent ~project:root_dir session;
                        }
                         : Rooms.chat))

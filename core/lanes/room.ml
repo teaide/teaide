@@ -21,6 +21,7 @@ let agent room key = List.find_opt (fun (agent : Protocol.room_agent) -> agent.k
 let step rooms (event : Protocol.event) =
   let changed conversation change = List.map (fun room -> if room.conversation = conversation then change room else room) rooms in
   let line room entry = { room with lines = room.lines @ [ (event.ts, entry) ] } in
+  let answering room agent = Option.map (fun (work : Protocol.room_work) -> work.answering) (List.find_opt (fun (work : Protocol.room_work) -> work.agent = agent) room.working) in
   let agents room key change = { room with agents = List.map (fun (agent : Protocol.room_agent) -> if agent.key = key then change agent else agent) room.agents } in
   match event.body with
   | Room_opened { conversation; branch; head; owner } -> (
@@ -54,16 +55,16 @@ let step rooms (event : Protocol.event) =
                   line { room with plan }
                     (Chat_gave { by; task; agent; before = Option.map (fun (lease : Lease.t) -> (lease :> int)) moved.before; lease = (moved.lease :> int) }))
                 (Tasks.given task ~agent ~seen room.plan))
-  | Room_said { conversation; from; addressed = _; text; hops = _ } ->
-      changed conversation (fun room -> line room (Chat_agent_said { agent = from; answering = None; text }))
-  | Room_turn_began { conversation; agent; answering = _; hops = _ } ->
+  | Room_said { conversation; from; addressed; text; hops = _ } ->
+      changed conversation (fun room -> line room (Chat_agent_said { agent = from; answering = Some (Party_agent { agent = addressed }); text }))
+  | Room_turn_began { conversation; agent; answering; hops = _ } ->
       changed conversation (fun room ->
-          { room with turns = room.turns + 1; working = List.filter (fun (work : Protocol.room_work) -> work.agent <> agent) room.working @ [ { agent; step = "" } ] })
+          { room with turns = room.turns + 1; working = List.filter (fun (work : Protocol.room_work) -> work.agent <> agent) room.working @ [ { agent; step = ""; answering } ] })
   | Room_stepped { conversation; agent; step } ->
       changed conversation (fun room ->
           { room with working = List.map (fun (work : Protocol.room_work) -> if work.agent = agent then { work with step } else work) room.working })
-  | Room_acted { conversation; agent; action } -> changed conversation (fun room -> line room (Chat_agent_acted { agent; action }))
-  | Room_edited { conversation; agent; path; added; removed } -> changed conversation (fun room -> line room (Chat_agent_edited { agent; path; added; removed }))
+  | Room_acted { conversation; agent; action } -> changed conversation (fun room -> line room (Chat_agent_acted { agent; answering = answering room agent; action }))
+  | Room_edited { conversation; agent; path; added; removed } -> changed conversation (fun room -> line room (Chat_agent_edited { agent; answering = answering room agent; path; added; removed }))
   | Room_spoke { conversation; agent; answering; text } -> changed conversation (fun room -> line room (Chat_agent_said { agent; answering; text }))
   | Room_turn_ended { conversation; agent; failure } ->
       changed conversation (fun room ->

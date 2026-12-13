@@ -3,7 +3,7 @@ open Lwt.Syntax
 type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
 type room = { top : string; branch : string }
 type lane = { folder : string; branch : string }
-type signature = { author : string; email : string; summary : string; trailers : (string * string) list }
+type signature = { author : string; email : string; committer : string; agent : string; summary : string; trailers : (string * string) list }
 type committed = Committed of string | Unchanged
 type definition = { name : string; author : string }
 type change = { path : string; added : int; removed : int }
@@ -32,12 +32,14 @@ let signed (signature : signature) =
   [
     ("GIT_AUTHOR_NAME", signature.author);
     ("GIT_AUTHOR_EMAIL", signature.email);
-    ("GIT_COMMITTER_NAME", "TeaIDE");
+    ("GIT_COMMITTER_NAME", signature.committer);
     ("GIT_COMMITTER_EMAIL", "rooms@teaide.invalid");
   ]
 
 let message (signature : signature) =
-  signature.summary ^ "\n\n" ^ String.concat "\n" (List.map (fun (key, value) -> key ^ ": " ^ value) signature.trailers) ^ "\n"
+  signature.summary ^ "\n\n"
+  ^ String.concat "\n" (List.map (fun (key, value) -> key ^ ": " ^ value) (("TeaIDE-Agent", signature.agent) :: signature.trailers))
+  ^ "\n"
 
 let room ~project ~branch =
   let open Lwt_result.Syntax in
@@ -138,28 +140,36 @@ let merged (room : room) (lane : lane) ~others (signature : signature) =
             let conflicted = List.sort_uniq String.compare conflicted in
             let* base = ok ~cwd [ "merge-base"; old; theirs ] in
             let shown rev path = Lwt.map (function 0, out, _ -> Some out | _ -> None) (git ~cwd [ "show"; rev ^ ":" ^ path ]) in
+            let* changed_here = ok ~cwd [ "diff"; "--name-only"; base; old ] in
+            let* changed_there = ok ~cwd [ "diff"; "--name-only"; base; theirs ] in
+            let both =
+              List.filter
+                (fun path -> path <> "" && List.mem path (String.split_on_char '\n' changed_there) && not (List.mem path conflicted))
+                (String.split_on_char '\n' changed_here)
+            in
+            let kept unresolved path = function `Textual -> unresolved @ [ path ] | `Clean -> unresolved in
             let rec settle resolved unresolved definitions = function
               | [] -> Lwt.return_ok (resolved, unresolved, definitions)
-              | path :: rest -> (
+              | (path, met) :: rest -> (
                   Lwt.bind (Lwt.all [ shown base path; shown old path; shown theirs path ]) @@ fun sides ->
                   match (Definitions.language path, sides) with
                   | Some language, [ Some base; Some ours; Some mine ] -> (
                       match Definitions.merged language ~base ~ours ~theirs:mine with
-                      | Conflicted _ -> settle resolved (unresolved @ [ path ]) definitions rest
+                      | Conflicted _ -> settle resolved (kept unresolved path met) definitions rest
                       | Merged { text; ours; theirs = brought } ->
                           let* blob = ok ~cwd ~input:text [ "hash-object"; "-w"; "--stdin" ] in
                           let* listed = ok ~cwd [ "ls-tree"; theirs; "--"; path ] in
                           let mode = Option.value ~default:"100644" (List.nth_opt (String.split_on_char ' ' listed) 0) in
-                          Lwt.bind (git ~cwd [ "log"; "-1"; "--no-merges"; "--format=%an"; old; "--"; path ]) @@ fun (code, out, _) ->
+                          Lwt.bind (git ~cwd [ "log"; "-1"; "--no-merges"; "--format=%(trailers:key=TeaIDE-Agent,valueonly)"; old; "--"; path ]) @@ fun (code, out, _) ->
                           let by = match (code, String.trim out) with 0, author when author <> "" -> author | _ -> "the room" in
                           settle
                             (resolved @ [ (path, mode, blob) ])
                             unresolved
-                            (definitions @ List.map (fun name -> { name; author = by }) ours @ List.map (fun name -> { name; author = signature.author }) brought)
+                            (definitions @ List.map (fun name -> { name; author = by }) ours @ List.map (fun name -> { name; author = signature.agent }) brought)
                             rest)
-                  | (Some _ | None), _ -> settle resolved (unresolved @ [ path ]) definitions rest)
+                  | (Some _ | None), _ -> settle resolved (kept unresolved path met) definitions rest)
             in
-            let* settled = settle [] [] [] conflicted in
+            let* settled = settle [] [] [] (List.map (fun path -> (path, `Textual)) conflicted @ List.map (fun path -> (path, `Clean)) both) in
             match settled with
             | _, (_ :: _ as unresolved), _ -> Lwt.return_ok (Conflicted unresolved)
             | resolved, [], definitions -> (

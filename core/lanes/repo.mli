@@ -24,8 +24,10 @@ val lane : room -> name:string -> (lane, [> `Lanes of error ]) result Lwt.t
 val folder : lane -> string
 val lane_branch : lane -> string
 
-(** Who signs a commit, its first line, and its trailers. *)
-type signature = { author : string; email : string; summary : string; trailers : (string * string) list }
+(** A commit's author (the person the work is for) and email, its committer (the owner's TeaIDE), the agent that did
+    the work (its [TeaIDE-Agent] trailer, and whom a merged definition is credited to), its first line, and its other
+    trailers. *)
+type signature = { author : string; email : string; committer : string; agent : string; summary : string; trailers : (string * string) list }
 
 type committed = Committed of string | Unchanged
 
@@ -47,8 +49,8 @@ type definition = { name : string; author : string }
 
 type merged =
   | Merged of { head : string; definitions : definition list; rebased : lane list }
-      (** The room's new head, a merge commit whose parents are the old head and the lane's; the definitions merged by
-          definition; the [others] that moved up to it. *)
+      (** The room's new head, a merge commit whose parents are the old head and the lane's; the definitions each
+          side changed in the files both changed, merged by definition; the [others] that moved up to it. *)
   | Conflicted of string list  (** The files git and the definitions could not settle; nothing moved. *)
   | Current  (** The room has all of the lane already. *)
 
