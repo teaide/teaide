@@ -1212,3 +1212,30 @@ x-chat-image button:focus-visible, .ch-act summary:focus-visible, .ch-steps > su
   .ch-presence-words { flex: 1; min-inline-size: 0; }
   .ch-presence-agent { display: inline-flex; align-items: center; gap: 8px; }
 }
+
+/* Rooms (board L, approved 2026-12-13): an agent's lane and whom it answers, act lines with Show in git, the plan, faces over their lane owner's ink. */
+.ch-who-lane { color: var(--ink); }
+.ch-who-to { color: #a8a8a8; }
+.ch-line { display: grid; gap: 6px; }
+.ch-line > .ch-act { display: flex; flex-wrap: wrap; align-items: center; column-gap: 4px; }
+.ch-act-by { color: #a8a8a8; font: 400 12px/20px "IBM Plex Sans", system-ui, sans-serif; }
+.ch-act-git { all: unset; cursor: pointer; margin-inline-start: 8px; color: #78a9ff; font: 400 12px/20px "IBM Plex Sans", system-ui, sans-serif; }
+.ch-act-git:hover { text-decoration: underline; }
+.ch-act-git:focus-visible { outline: 2px solid #f4f4f4; outline-offset: 2px; }
+.ch-git { display: grid; gap: 2px; margin-inline-start: 14px; padding: 10px 12px; border: 1px solid #393939; color: #c6c6c6; font: 400 12px/18px "IBM Plex Mono", monospace; overflow-wrap: anywhere; }
+.ch-git > code { font: inherit; padding-inline-start: 16px; }
+.ch-git > .ch-git-command { padding-inline-start: 0; color: #f4f4f4; }
+.ch-git > code:not(.ch-git-command) + .ch-git-command { margin-block-start: 6px; }
+.ch-plan { padding: 0 16px 4px; border-radius: 16px; background: #262626; }
+.ch-plan-head { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0; padding: 12px 0 8px; color: #c6c6c6; font-size: 12px; line-height: 16px; }
+.ch-plan-head strong { color: #f4f4f4; font-weight: 600; }
+.ch-plan ol { margin: 0; padding: 0; list-style: none; }
+.ch-plan li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 8px 0; border-block-start: 1px solid #393939; }
+.ch-plan li > p { flex: 1 1 240px; min-inline-size: 0; display: flex; flex-direction: column; gap: 2px; margin: 0; overflow-wrap: anywhere; }
+.ch-plan li small { color: #a8a8a8; font-size: 12px; line-height: 16px; }
+.ch-plan li small [data-ink] { color: var(--ink); }
+.ch-plan-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.ch-plan-actions .hs-ghost { block-size: 32px; color: #78a9ff; }
+.ch-lane { all: unset; cursor: pointer; display: inline-grid; gap: 2px; }
+.ch-lane::after { content: ""; block-size: 3px; background: var(--ink); }
+.ch-lane:focus-visible { outline: 2px solid #f4f4f4; outline-offset: 2px; }

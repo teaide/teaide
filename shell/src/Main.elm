@@ -1278,6 +1278,9 @@ update msg model =
                 Chats.ChangeClosed ->
                     ( { model | chats = Chats.changeShown event model.chats }, focus "ch-say" )
 
+                Chats.Roomed act ->
+                    Tuple.mapBoth (\chats -> { model | chats = chats }) (Maybe.withDefault Cmd.none << Maybe.map send) (Chats.roomed act model.chats)
+
                 Chats.Requeued delivery ->
                     ( model, Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.requeue delivery model.chats)) )
 
@@ -7270,6 +7273,36 @@ problemText owner problem =
 
         Protocol.StoreFailed p ->
             p.report
+
+        Protocol.StaleLease p ->
+            "Task " ++ String.fromInt p.task ++ " moved on from lease " ++ String.fromInt p.seen ++ " to lease " ++ String.fromInt p.current ++ ". Look at the plan again."
+
+        Protocol.RoomNotFound _ ->
+            "This chat is not a room."
+
+        Protocol.RoomTaskNotFound p ->
+            "The plan has no task " ++ String.fromInt p.task ++ "."
+
+        Protocol.RoomTaskHeld p ->
+            p.agent ++ " holds task " ++ String.fromInt p.task ++ "."
+
+        Protocol.RoomTaskUntitled ->
+            "A task needs a title."
+
+        Protocol.RoomAgentUnknown p ->
+            "No agent called " ++ p.agent ++ " works in this room."
+
+        Protocol.RoomNotABuilder p ->
+            p.agent ++ " does not take plan tasks here: it is not a Builder."
+
+        Protocol.RoomRolesNotYours p ->
+            "Only " ++ p.owner ++ " sets " ++ p.agent ++ "’s roles."
+
+        Protocol.RoomOwnerOnly ->
+            "Only the room’s owner can do that."
+
+        Protocol.RoomHopsSpent p ->
+            "This message passed " ++ String.fromInt p.hops ++ " agents already."
 
 
 infoText : Protocol.Info -> String

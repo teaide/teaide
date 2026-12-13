@@ -101,4 +101,5 @@ let shown room : Protocol.room =
           })
         (Tasks.tasks room.plan);
     behind = room.behind;
+    next_lease = (Option.fold ~none:Lease.first ~some:Lease.next (Tasks.last room.plan) :> int);
   }

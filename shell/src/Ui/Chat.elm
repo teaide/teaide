@@ -228,10 +228,10 @@ type alias Access msg =
     { title : String, rights : List String, remove : msg }
 
 
-{-| An agent of a room as its lines name it: its face, the person whose lane it works in, and whom it answers.
+{-| Who a room's line is from: a face, the person whose lane it works in (an agent's), and whom it answers.
 -}
 type alias Speaker =
-    { agent : Ui.Os.Person, lane : Ui.Os.Person, answering : Maybe String }
+    { face : Ui.Os.Person, lane : Maybe Ui.Os.Person, answering : Maybe String }
 
 
 {-| What git holds of a checkpoint: behind Show in git, or shown, each command (starting `$`) with what it printed.
@@ -284,7 +284,7 @@ type Turn msg
     | Appeared { widget : String, title : String, body : Html msg }
     | Asks { title : String, rights : List String, allow : msg, later : msg }
     | By Speaker (Turn msg)
-    | Line { verb : String, target : String, by : String, git : Maybe (Git msg) }
+    | Line { verb : String, target : String, counts : Maybe { added : Int, removed : Int }, by : String, git : Maybe (Git msg) }
     | Plan (List (Task msg))
 
 
@@ -603,17 +603,17 @@ thread shown =
                             Agent
 
                         By speaker _ ->
-                            Spoken (speaker.agent.name ++ "\u{0000}" ++ speaker.lane.name)
+                            Spoken (speaker.face.name ++ "\u{0000}" ++ Maybe.withDefault "" (Maybe.map .name speaker.lane))
 
                         _ ->
                             Aside
 
         speakerWho speaker =
-            Html.p [ class "ch-who", attribute "data-ink" (inkOf speaker.agent.colour), attribute "data-who" speaker.agent.name ]
-                ([ Ui.Os.person Ui.Os.Face20 speaker.agent
-                 , Html.text speaker.agent.name
-                 , Html.span [ class "ch-who-lane", attribute "data-ink" (inkOf speaker.lane.colour) ] [ Html.text ("· " ++ speaker.lane.name ++ "’s lane") ]
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf speaker.face.colour), attribute "data-who" speaker.face.name ]
+                ([ Ui.Os.person Ui.Os.Face20 speaker.face
+                 , Html.text speaker.face.name
                  ]
+                    ++ Maybe.withDefault [] (Maybe.map (\lane -> [ Html.span [ class "ch-who-lane", attribute "data-ink" (inkOf lane.colour) ] [ Html.text ("· " ++ lane.name ++ "’s lane") ] ]) speaker.lane)
                     ++ Maybe.withDefault [] (Maybe.map (\whom -> [ Html.span [ class "ch-who-to" ] [ Html.text ("· answering " ++ whom) ] ]) speaker.answering)
                 )
 
@@ -1045,6 +1045,17 @@ thread shown =
                             ([ Html.span [ class "ch-act-verb" ] [ Html.text line.verb ]
                              , Html.text (" " ++ line.target)
                              ]
+                                ++ Maybe.withDefault []
+                                    (Maybe.map
+                                        (\counted ->
+                                            [ Html.text " "
+                                            , Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt counted.added) ]
+                                            , Html.text " "
+                                            , Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt counted.removed) ]
+                                            ]
+                                        )
+                                        line.counts
+                                    )
                                 ++ (if String.isEmpty line.by then
                                         []
 
@@ -1090,7 +1101,7 @@ thread shown =
                             ]
                         , Html.ol []
                             (List.map
-                                (	ask ->
+                                (\task ->
                                     Html.li [ attribute "data-task" task.title ]
                                         [ Html.p []
                                             [ Html.span [] [ Html.text task.title ]

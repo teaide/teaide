@@ -633,12 +633,12 @@ roomWorkDecoder =
         (Decode.field "step" Decode.string)
 
 type alias Room =
-    { branch : String, head : String, owner : Steerer, agents : List RoomAgent, working : List RoomWork, plan : List RoomTask, behind : List String }
+    { branch : String, head : String, owner : Steerer, agents : List RoomAgent, working : List RoomWork, plan : List RoomTask, behind : List String, nextLease : Int }
 
 roomDecoder : Decode.Decoder Room
 roomDecoder =
-    Decode.map7
-        (\branch head owner agents working plan behind ->  { branch = branch, head = head, owner = owner, agents = agents, working = working, plan = plan, behind = behind })
+    Decode.map8
+        (\branch head owner agents working plan behind nextLease ->  { branch = branch, head = head, owner = owner, agents = agents, working = working, plan = plan, behind = behind, nextLease = nextLease })
         (Decode.field "branch" Decode.string)
         (Decode.field "head" Decode.string)
         (Decode.field "owner" steererDecoder)
@@ -646,6 +646,7 @@ roomDecoder =
         (Decode.field "working" (Decode.list roomWorkDecoder))
         (Decode.field "plan" (Decode.list roomTaskDecoder))
         (Decode.field "behind" (Decode.list Decode.string))
+        (Decode.field "next_lease" Decode.int)
 
 type alias ProjectModels =
     { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, dictation : DictationSetting }

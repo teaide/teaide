@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), Route(..), Seat(..), requeue, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), RoomAct, Route(..), Seat(..), requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -128,10 +128,31 @@ type Menu
     | MenuShown
 
 
+{-| What is open over a room's thread: nothing, Reassign (or Assign…) for a task with the lease seen and the agent picked, or an agent's card.
+-}
+type RoomSheet
+    = RoomBare
+    | Giving { task : Int, lease : Maybe Int, agent : Maybe String }
+    | Carded String
+
+
+{-| What the person did in a room: showed or hid a checkpoint's git, opened Reassign for a task, picked its agent, gave it, opened an agent's card, closed a sheet, set an agent's roles or narrowed them here.
+-}
+type RoomAct
+    = GitToggled String
+    | GiveOpened { task : Int, lease : Maybe Int }
+    | GivePicked String
+    | Gave String
+    | CardOpened String
+    | SheetClosed
+    | RolesSet { agent : String, roles : List Protocol.RoomRole }
+    | Narrowed { agent : String, allowed : Maybe (List Protocol.RoomRole) }
+
+
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), and the chat and draft Back to chat returns to after a project opened from it.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off.
@@ -170,11 +191,108 @@ type Event
     | AlwaysWith (Maybe String)
     | BesideClosed
     | Requeued Protocol.ChatDelivery
+    | Roomed RoomAct
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [] }
+
+
+roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
+roomed act model =
+    let
+        called tool fields =
+            Maybe.andThen
+                (\chat ->
+                    case chat.session of
+                        ThreadSession { conversation } ->
+                            let
+                                thread =
+                                    Protocol.conversationIdToString conversation
+                            in
+                            Just
+                                (Protocol.ToolCall
+                                    { call = "room:" ++ tool ++ ":" ++ thread
+                                    , integration = "room"
+                                    , tool = tool
+                                    , arguments = Encode.object (( "thread", Encode.string thread ) :: fields)
+                                    }
+                                )
+
+                        GoalSession _ ->
+                            Nothing
+                )
+                (selectedChat model)
+
+        roles all =
+            Encode.list
+                (\role ->
+                    Encode.string
+                        (case role of
+                            Protocol.RoomBuilder ->
+                                "builder"
+
+                            Protocol.RoomAnswerer ->
+                                "answerer"
+
+                            Protocol.RoomReviewer ->
+                                "reviewer"
+
+                            Protocol.RoomTester ->
+                                "tester"
+                        )
+                )
+                all
+    in
+    case act of
+        GitToggled commit ->
+            ( { model
+                | gits =
+                    if List.member commit model.gits then
+                        List.filter ((/=) commit) model.gits
+
+                    else
+                        commit :: model.gits
+              }
+            , Nothing
+            )
+
+        GiveOpened task ->
+            ( { model | roomSheet = Giving { task = task.task, lease = task.lease, agent = Nothing } }, Nothing )
+
+        GivePicked agentKey ->
+            case model.roomSheet of
+                Giving giving ->
+                    ( { model | roomSheet = Giving { giving | agent = Just agentKey } }, Nothing )
+
+                _ ->
+                    ( model, Nothing )
+
+        Gave agentKey ->
+            case model.roomSheet of
+                Giving giving ->
+                    ( { model | roomSheet = RoomBare }
+                    , called "give"
+                        ([ ( "task", Encode.int giving.task ), ( "agent", Encode.string agentKey ) ]
+                            ++ Maybe.withDefault [] (Maybe.map (\lease -> [ ( "lease", Encode.int lease ) ]) giving.lease)
+                        )
+                    )
+
+                _ ->
+                    ( model, Nothing )
+
+        CardOpened agentKey ->
+            ( { model | roomSheet = Carded agentKey }, Nothing )
+
+        SheetClosed ->
+            ( { model | roomSheet = RoomBare }, Nothing )
+
+        RolesSet set ->
+            ( model, called "roles" [ ( "agent", Encode.string set.agent ), ( "roles", roles set.roles ) ] )
+
+        Narrowed narrowed ->
+            ( model, called "narrow" (( "agent", Encode.string narrowed.agent ) :: Maybe.withDefault [] (Maybe.map (\allowed -> [ ( "allowed", roles allowed ) ]) narrowed.allowed)) )
 
 
 openWithToggled : String -> Model -> Model
@@ -1606,6 +1724,162 @@ view event drawn =
         surfaceNow =
             Maybe.map Surface.shown (Maybe.andThen .surface showing)
 
+        roomShown =
+            Maybe.andThen .room (Maybe.andThen .thread showing)
+
+        personOf steerer =
+            if steerer.name == drawn.you.name then
+                drawn.you
+
+            else
+                Maybe.withDefault { name = steerer.name, colour = Ui.Os.Gray }
+                    (List.head (List.filter (\someone -> someone.name == steerer.name) (List.map .person drawn.present)))
+
+        roomAgent key_ =
+            Maybe.andThen (\room -> List.head (List.filter (\found -> found.key == key_) room.agents)) roomShown
+
+        faceOf found =
+            { name = found.name
+            , colour =
+                case found.brand of
+                    "claude" ->
+                        Ui.Os.Cyan
+
+                    "openai" ->
+                        Ui.Os.Green
+
+                    "qwen" ->
+                        Ui.Os.Purple
+
+                    _ ->
+                        Ui.Os.Gray
+            }
+
+        agentNamed key_ =
+            Maybe.withDefault key_ (Maybe.map (\found -> found.name ++ " (" ++ found.owner.name ++ ")") (roomAgent key_))
+
+        partyNamed party =
+            case party of
+                Protocol.PartyPerson { by } ->
+                    if by.name == drawn.you.name then
+                        "you"
+
+                    else
+                        by.name
+
+                Protocol.PartyAgent found ->
+                    Maybe.withDefault found.agent (Maybe.map .name (roomAgent found.agent))
+
+        spoken key_ answering inner =
+            Maybe.withDefault inner
+                (Maybe.map (\found -> Ui.Chat.By { face = faceOf found, lane = Just (personOf found.owner), answering = Maybe.map partyNamed answering } inner) (roomAgent key_))
+
+        planned =
+            Maybe.withDefault []
+                (Maybe.map
+                    (\room ->
+                        [ Ui.Chat.Plan
+                            (List.map
+                                (\task ->
+                                    case task.claim of
+                                        Protocol.ClaimHeld held ->
+                                            { title = String.fromInt task.number ++ " · " ++ task.title
+                                            , holder = Maybe.map (\found -> { name = agentNamed held.agent, colour = (faceOf found).colour }) (roomAgent held.agent)
+                                            , detail =
+                                                (if List.any (\work -> work.agent == held.agent) room.working then
+                                                    "working · "
+
+                                                 else
+                                                    ""
+                                                )
+                                                    ++ (if List.isEmpty held.holds then
+                                                            ""
+
+                                                        else
+                                                            "holds " ++ String.join ", " held.holds ++ " · "
+                                                       )
+                                                    ++ "lease "
+                                                    ++ String.fromInt held.lease
+                                            , presses = [ { label = "Reassign", onPress = event (Roomed (GiveOpened { task = task.number, lease = Just held.lease })) } ]
+                                            }
+
+                                        Protocol.ClaimOpen ->
+                                            { title = String.fromInt task.number ++ " · " ++ task.title
+                                            , holder = Nothing
+                                            , detail = "open"
+                                            , presses = [ { label = "Assign…", onPress = event (Roomed (GiveOpened { task = task.number, lease = Nothing })) } ]
+                                            }
+                                )
+                                room.plan
+                            )
+                        ]
+                    )
+                    roomShown
+                )
+
+        checkpointed point =
+            let
+                short =
+                    String.left 7 point.commit
+
+                definedBy definitions =
+                    String.join " and " (List.map (\definition -> definition.name ++ " (" ++ Maybe.withDefault definition.agent (Maybe.map .name (roomAgent definition.agent)) ++ ")") definitions)
+
+                git =
+                    if List.member point.commit model.gits then
+                        Ui.Chat.GitShown { lines = point.git, hide = event (Roomed (GitToggled point.commit)) }
+
+                    else
+                        Ui.Chat.GitHidden (event (Roomed (GitToggled point.commit)))
+
+                files =
+                    String.fromInt point.files
+                        ++ (if point.files == 1 then
+                                " file"
+
+                            else
+                                " files"
+                           )
+            in
+            case point.outcome of
+                Protocol.CheckpointMerged merged ->
+                    { verb = "Checkpoint"
+                    , target =
+                        String.fromInt point.number
+                            ++ " "
+                            ++ short
+                            ++ (case merged.definitions of
+                                    [] ->
+                                        " · merged · " ++ files
+
+                                    definitions ->
+                                        " · merged by definition: " ++ definedBy definitions
+                               )
+                    , counts = Nothing
+                    , by =
+                        String.join " · "
+                            (("turn " ++ String.fromInt point.turn)
+                                :: List.map (\lane -> Maybe.withDefault lane (Maybe.map .name (roomAgent lane)) ++ "’s lane moved up") merged.rebased
+                            )
+                    , git = Just git
+                    }
+
+                Protocol.CheckpointConflicted conflicted ->
+                    { verb = "Checkpoint"
+                    , target = String.fromInt point.number ++ " " ++ short ++ " · not merged: " ++ String.join ", " conflicted.files ++ " changed in both lanes"
+                    , counts = Nothing
+                    , by = "both lanes kept · turn " ++ String.fromInt point.turn
+                    , git = Just git
+                    }
+
+                Protocol.CheckpointClaimed claimed ->
+                    { verb = "Checkpoint"
+                    , target = String.fromInt point.number ++ " " ++ short ++ " · not merged: " ++ agentNamed claimed.by ++ " holds " ++ String.join ", " claimed.held
+                    , counts = Nothing
+                    , by = "lease " ++ String.fromInt claimed.lease ++ " · kept in its lane"
+                    , git = Just git
+                    }
+
         lookingAt view_ =
             if surfaceNow == Just view_ then
                 Ui.Editor.Looked
@@ -2089,6 +2363,35 @@ view event drawn =
                 ChatOffered offered ->
                     [ Ui.Chat.Offer { label = "Do it", onPress = event (DidIt offered.text) } ]
 
+                ChatAgentSaid said ->
+                    [ spoken said.agent said.answering (Ui.Chat.Answer (Markdown.view (\_ -> Nothing) said.text)) ]
+
+                ChatAgentActed done ->
+                    [ spoken done.agent Nothing (Ui.Chat.Acted (acted done.action)) ]
+
+                ChatAgentEdited edited ->
+                    [ spoken edited.agent Nothing (Ui.Chat.Line { verb = "Edited", target = edited.path, counts = Just { added = edited.added, removed = edited.removed }, by = "", git = Nothing }) ]
+
+                ChatGave gave ->
+                    [ Ui.Chat.By { face = personOf gave.by, lane = Nothing, answering = Nothing }
+                        (Ui.Chat.Line
+                            { verb = "Gave"
+                            , target = "task " ++ String.fromInt gave.task ++ " to " ++ agentNamed gave.agent
+                            , counts = Nothing
+                            , by =
+                                Maybe.withDefault ("lease " ++ String.fromInt gave.lease)
+                                    (Maybe.map (\before -> "its claim moved, lease " ++ String.fromInt before ++ " → " ++ String.fromInt gave.lease) gave.before)
+                            , git = Nothing
+                            }
+                        )
+                    ]
+
+                ChatPlanned ->
+                    planned
+
+                ChatCheckpoint point ->
+                    [ spoken point.agent Nothing (Ui.Chat.Line (checkpointed point)) ]
+
                 ChatMade made ->
                     [ let
                           name =
@@ -2351,7 +2654,13 @@ view event drawn =
                                      )
                                         ++ built
                                     )
-                                    ++ stood thread.state
+                                    ++ (case ( thread.state, thread.room ) of
+                                            ( ChatWorking _, Just room ) ->
+                                                List.map (\work -> Ui.Chat.Doing (agentNamed work.agent ++ " · " ++ String.toLower (String.left 1 work.step) ++ String.dropLeft 1 work.step)) room.working
+
+                                            _ ->
+                                                stood thread.state
+                                       )
                                     ++ sayingTurns shown.saying
                                 )
                             )
@@ -2430,6 +2739,305 @@ view event drawn =
                             (Maybe.withDefault { name = steerer.name, colour = Ui.Os.Gray }
                                 (List.head (List.filter (\someone -> someone.name == steerer.name) (List.map .person drawn.present)))
                             )
+
+        roomSheets =
+            let
+                closed =
+                    event (Roomed SheetClosed)
+
+                chatTitle =
+                    Maybe.withDefault "this chat" (Maybe.map .title (selectedChat model))
+
+                effective found =
+                    Maybe.withDefault found.roles (Maybe.map (\allowed -> List.filter (\role -> List.member role allowed) found.roles) found.allowed)
+
+                roleWords role =
+                    case role of
+                        Protocol.RoomBuilder ->
+                            ( "Builder", "Takes plan tasks and writes code." )
+
+                        Protocol.RoomAnswerer ->
+                            ( "Answerer", "Answers questions in the room and never edits. Questions asked without @ go to it." )
+
+                        Protocol.RoomReviewer ->
+                            ( "Reviewer", "Checks every checkpoint of another agent before it merges: a cross-check." )
+
+                        Protocol.RoomTester ->
+                            ( "Tester", "Runs the tests and writes new ones for others’ work." )
+
+                listed words =
+                    case List.reverse words of
+                        [] ->
+                            "no role"
+
+                        [ one ] ->
+                            one
+
+                        last :: before ->
+                            String.join ", " (List.reverse before) ++ " and " ++ last
+            in
+            case ( model.roomSheet, roomShown ) of
+                ( Giving giving, Just room ) ->
+                    let
+                        task =
+                            List.head (List.filter (\found -> found.number == giving.task) room.plan)
+
+                        holder =
+                            Maybe.andThen
+                                (\found ->
+                                    case found.claim of
+                                        Protocol.ClaimHeld held ->
+                                            Just held
+
+                                        Protocol.ClaimOpen ->
+                                            Nothing
+                                )
+                                task
+
+                        builders =
+                            List.filter (\found -> List.member Protocol.RoomBuilder (effective found)) room.agents
+
+                        picked =
+                            Maybe.withDefault (Maybe.withDefault "" (Maybe.map .key (List.head (List.filter (\found -> Just found.key /= Maybe.map .agent holder) builders))))
+                                giving.agent
+
+                        pickedAgent =
+                            roomAgent picked
+
+                        before =
+                            List.filter (\found -> found.key /= picked) builders
+
+                        option found =
+                            Ui.Os.Choosable { label = agentNamed found.key, onPick = event (Roomed (GivePicked found.key)) }
+
+                        split =
+                            List.foldl
+                                (\found ( ahead, behind, seen ) ->
+                                    if found.key == picked then
+                                        ( ahead, behind, True )
+
+                                    else if seen then
+                                        ( ahead, behind ++ [ option found ], seen )
+
+                                    else
+                                        ( ahead ++ [ option found ], behind, seen )
+                                )
+                                ( [], [], False )
+                                builders
+
+                        ( optionsBefore, optionsAfter, _ ) =
+                            split
+                    in
+                    [ Ui.Os.widgetSheet
+                        { heading =
+                            "Give task "
+                                ++ String.fromInt giving.task
+                                ++ " to "
+                                ++ Maybe.withDefault "an agent" (Maybe.map (\found -> found.owner.name ++ "’s " ++ found.name) pickedAgent)
+                                ++ "?"
+                        , close = closed
+                        , body =
+                            [ Ui.Os.lede ("Plan · " ++ chatTitle)
+                            , Ui.Os.choice
+                                { chooser = Ui.Os.Radios
+                                , label = Maybe.withDefault "" (Maybe.map (\found -> String.fromInt found.number ++ " · " ++ found.title) task)
+                                , before = optionsBefore
+                                , picked = { label = agentNamed picked, onPick = event (Roomed (GivePicked picked)) }
+                                , after = optionsAfter
+                                , helper =
+                                    if List.length before > 0 then
+                                        "Both agents work at once, each in its own lane."
+
+                                    else
+                                        "Only builders take plan tasks."
+                                }
+                            , Ui.Os.section "What goes with it"
+                                [ Ui.Os.listing
+                                    (Maybe.withDefault []
+                                        (Maybe.map
+                                            (\held ->
+                                                [ Ui.Os.Lined
+                                                    { leader = Ui.Os.Glyphed "worktree"
+                                                    , title =
+                                                        "Its claim · "
+                                                            ++ (if List.isEmpty held.holds then
+                                                                    "nothing held yet"
+
+                                                                else
+                                                                    String.join ", " held.holds
+                                                               )
+                                                            ++ " · lease "
+                                                            ++ String.fromInt held.lease
+                                                            ++ " → "
+                                                            ++ String.fromInt room.nextLease
+                                                    , detail = agentNamed held.agent ++ " lets go of it; only " ++ Maybe.withDefault picked (Maybe.map .name pickedAgent) ++ " changes it from now on."
+                                                    , presses = []
+                                                    }
+                                                ]
+                                            )
+                                            holder
+                                        )
+                                        ++ Maybe.withDefault []
+                                            (Maybe.map
+                                                (\found ->
+                                                    [ Ui.Os.Lined
+                                                        { leader = Ui.Os.Glyphed "worktree"
+                                                        , title = found.name ++ "’s lane · " ++ found.lane
+                                                        , detail = "With " ++ found.owner.name ++ "’s model, from head " ++ String.left 7 room.head ++ ". Its claim starts at lease " ++ String.fromInt room.nextLease ++ "."
+                                                        , presses = []
+                                                        }
+                                                    ]
+                                                )
+                                                pickedAgent
+                                            )
+                                    )
+                                ]
+                            , Ui.Os.presses
+                                [ { weight = Ui.Os.Plain, label = "Cancel", onPress = closed }
+                                , { weight = Ui.Os.Lead
+                                  , label =
+                                        case holder of
+                                            Just _ ->
+                                                "Reassign"
+
+                                            Nothing ->
+                                                "Assign"
+                                  , onPress = event (Roomed (Gave picked))
+                                  }
+                                ]
+                            ]
+                        }
+                    ]
+
+                ( Carded agentKey, Just room ) ->
+                    Maybe.withDefault []
+                        (Maybe.map
+                            (\found ->
+                                let
+                                    owns =
+                                        found.owner.name == drawn.you.name
+
+                                    ownsRoom =
+                                        room.owner.name == drawn.you.name
+
+                                    roles =
+                                        [ Protocol.RoomBuilder, Protocol.RoomAnswerer, Protocol.RoomReviewer, Protocol.RoomTester ]
+
+                                    narrowedHere =
+                                        found.allowed == Just [ Protocol.RoomReviewer ]
+                                in
+                                [ Ui.Os.widgetSheet
+                                    { heading = agentNamed found.key
+                                    , close = closed
+                                    , body =
+                                        [ Ui.Os.lede (found.model ++ " · runs on " ++ found.owner.name ++ "’s computer · " ++ found.owner.name ++ "’s account pays · lane " ++ found.lane)
+                                        , Ui.Os.section
+                                            ("Roles · "
+                                                ++ (if owns then
+                                                        "you set them"
+
+                                                    else
+                                                        found.owner.name ++ " sets them"
+                                                   )
+                                            )
+                                            (Ui.Os.listing
+                                                (List.map
+                                                    (\role ->
+                                                        let
+                                                            ( title, detail ) =
+                                                                roleWords role
+
+                                                            has =
+                                                                List.member role found.roles
+                                                        in
+                                                        Ui.Os.Lined
+                                                            { leader =
+                                                                Ui.Os.Glyphed
+                                                                    (if has then
+                                                                        "checkbox-checked"
+
+                                                                     else
+                                                                        "checkbox"
+                                                                    )
+                                                            , title = title
+                                                            , detail = detail
+                                                            , presses =
+                                                                if owns then
+                                                                    [ { weight = Ui.Os.Light
+                                                                      , label =
+                                                                            if has then
+                                                                                "Remove"
+
+                                                                            else
+                                                                                "Add"
+                                                                      , onPress =
+                                                                            event
+                                                                                (Roomed
+                                                                                    (RolesSet
+                                                                                        { agent = found.key
+                                                                                        , roles =
+                                                                                            if has then
+                                                                                                List.filter ((/=) role) found.roles
+
+                                                                                            else
+                                                                                                List.filter (\each -> each == role || List.member each found.roles) roles
+                                                                                        }
+                                                                                    )
+                                                                                )
+                                                                      }
+                                                                    ]
+
+                                                                else
+                                                                    []
+                                                            }
+                                                    )
+                                                    roles
+                                                )
+                                                :: (if owns then
+                                                        []
+
+                                                    else
+                                                        [ Ui.Os.helper ("Only " ++ found.owner.name ++ " sets " ++ found.name ++ "’s roles: it runs on their account and their machine.") ]
+                                                   )
+                                            )
+                                        , Ui.Os.section "In this room"
+                                            ((if ownsRoom then
+                                                [ Ui.Os.choice
+                                                    { chooser = Ui.Os.Radios
+                                                    , label = "What " ++ found.name ++ " may do here"
+                                                    , before = []
+                                                    , picked =
+                                                        if narrowedHere then
+                                                            { label = "Reviewer only", onPick = closed }
+
+                                                        else
+                                                            { label = "Every role " ++ (if owns then "you give" else found.owner.name ++ " gives") ++ " it", onPick = closed }
+                                                    , after =
+                                                        [ if narrowedHere then
+                                                            Ui.Os.Choosable { label = "Every role " ++ (if owns then "you give" else found.owner.name ++ " gives") ++ " it", onPick = event (Roomed (Narrowed { agent = found.key, allowed = Nothing })) }
+
+                                                          else
+                                                            Ui.Os.Choosable { label = "Reviewer only", onPick = event (Roomed (Narrowed { agent = found.key, allowed = Just [ Protocol.RoomReviewer ] })) }
+                                                        ]
+                                                    , helper = "You own this room: you can narrow what " ++ (if owns then "you give" else found.owner.name ++ " gives") ++ " " ++ found.name ++ " here, never widen it."
+                                                    }
+                                                ]
+
+                                              else
+                                                [ Ui.Os.lede (room.owner.name ++ ", the room’s owner, can narrow these here, never widen them.") ]
+                                             )
+                                                ++ [ Ui.Os.helper ("In this room " ++ found.name ++ " is " ++ listed (List.map (Tuple.first << roleWords) (effective found)) ++ ".") ]
+                                            )
+                                        , Ui.Os.presses [ { weight = Ui.Os.Lead, label = "Done", onPress = closed } ]
+                                        ]
+                                    }
+                                ]
+                            )
+                            (roomAgent agentKey)
+                        )
+
+                _ ->
+                    []
 
         pickedSession =
             case model.pane of
@@ -2537,6 +3145,17 @@ view event drawn =
                 , viewing = Maybe.withDefault [] (Maybe.map (\shown -> viewersOf (chatKey shown)) showing)
                 , typing = Maybe.withDefault [] (Maybe.map (\shown -> typistsOf (chatKey shown)) showing)
                 , agents = Maybe.withDefault [] (Maybe.map List.singleton (agent drawn.chosen model))
+                , room =
+                    Maybe.map
+                        (\room ->
+                            { branch = room.branch
+                            , working = List.length (List.foldl (\work found -> if List.member work.agent found then found else work.agent :: found) [] room.working)
+                            , head = room.head
+                            , behind = List.length room.behind
+                            , lanes = List.map (\found -> { agent = faceOf found, lane = personOf found.owner, open = event (Roomed (CardOpened found.key)) }) room.agents
+                            }
+                        )
+                        roomShown
                 , share = drawn.share
                 , onChanges = Maybe.map (\_ -> event (Surfaced Surface.ToChanges)) showing
                 , onBack = whole (event Back)
@@ -2629,3 +3248,4 @@ view event drawn =
                 }
         }
     ]
+        ++ roomSheets

@@ -134,7 +134,7 @@ and turn t conversation key message =
                    "You work for %s in your own lane: a git worktree on the branch %s, made from the room's branch %s. Change files only here; when \
                     your turn ends TeaIDE commits what you changed as a checkpoint and merges it into %s definition by definition."
                    agent.owner.name (Lanes.Repo.lane_branch lane) room.branch room.branch;
-                 Printf.sprintf "Your roles here: %s." (String.concat ", " (List.map (fun role -> Yojson.Safe.to_string (Protocol.room_role_to_json role)) (effective agent)));
+                 Printf.sprintf "Your roles here: %s." (String.concat ", " (List.map (fun role -> Yojson.Safe.Util.(to_string (member "tag" (Protocol.room_role_to_json role)))) (effective agent)));
                  "Others in the room: "
                  ^ String.concat "; "
                      (List.filter_map (fun (other : Protocol.room_agent) -> if other.key = key then None else Some (who other)) room.agents)
@@ -341,9 +341,9 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
           | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "agent") })
           | Some agent when agent.owner.person <> by.person -> Error (Room_roles_not_yours { agent = agent.name; owner = agent.owner.name })
           | Some agent ->
-              let roles = List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`String role))) (listed "roles") in
+              let roles = List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`Assoc [ ("tag", `String role) ]))) (listed "roles") in
               append t (Room_roles { conversation; agent = agent.key; roles });
-              Ok (`Assoc [ ("roles", `List (List.map Protocol.room_role_to_json roles)) ]))
+              Ok (`Assoc [ ("roles", `List (List.map (fun role -> Yojson.Safe.Util.member "tag" (Protocol.room_role_to_json role)) roles)) ]))
       | "narrow", Party_person { by } -> (
           match named room (Option.value ~default:"" (text "agent")) with
           | None -> Error (Protocol.Room_agent_unknown { agent = Option.value ~default:"" (text "agent") })
@@ -351,7 +351,7 @@ and called t conversation (party : Protocol.room_party) ~hops ~tool arguments : 
           | Some agent ->
               let allowed =
                 match member "allowed" with
-                | `List _ -> Some (List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`String role))) (listed "allowed"))
+                | `List _ -> Some (List.filter_map (fun role -> Result.to_option (Protocol.room_role_of_json (`Assoc [ ("tag", `String role) ]))) (listed "allowed"))
                 | _ -> None
               in
               append t (Room_narrowed { conversation; agent = agent.key; allowed });

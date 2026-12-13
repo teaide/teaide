@@ -186,6 +186,7 @@ let protocol =
               field "working" (List (Record "room_work"));
               field "plan" (List (Record "room_task"));
               field "behind" (List String);
+              field "next_lease" Int;
             ];
         };
         {
