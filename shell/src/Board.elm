@@ -951,9 +951,6 @@ settle ts body board =
         ChatQueueStarted _ ->
             board
 
-        ChatQueueChanged _ ->
-            board
-
         ChatQueueFinished _ ->
             board
 

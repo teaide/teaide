@@ -111,7 +111,7 @@ let command held (command : Protocol.command) =
   | Comment_on_file { room; _ } -> Result.map (fun _ -> command) (room_file held room)
   | File_open { path } -> Result.map (fun _ -> command) (file held path)
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
-  | Chat_say { session = Some session; _ } | Chat_queue { session; _ } -> ours session
+  | Chat_say { session = Some session; _ } -> ours session
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
   | Conversation_reply { conversation; _ } -> ours (Thread_session { conversation })
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)

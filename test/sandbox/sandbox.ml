@@ -223,7 +223,6 @@ let () =
                   Lwt.async (fun () -> goal started text [ "Analyse: " ^ text; "Implement: " ^ text; "Tests: " ^ text ]);
                   reply (Protocol.Info { info = Goal_started { goal = started } }));
           chat_say = (fun ~by:_ ~text:_ ~attachments:_ ~session:_ ~delivery:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.say" } }));
-          chat_queue = (fun ~by:_ ~session:_ ~number:_ ~change:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.queue" } }));
           chat_start = (fun ~by:_ ~conversation:_ ~text:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.start" } }));
           chat_action = (fun ~action ~reply -> reply (Protocol.Problem { problem = Provider_action_unavailable { action } }));
           chat_new = (fun ~by:_ ~text:_ ~place:_ ~attachments:_ ~reply -> reply (Protocol.Problem { problem = Wrong_channel { kind = "chat.new" } }));

@@ -177,10 +177,10 @@ let () =
           let chat = Protocol.Goal_session { goal = goal 0 } in
           let by : Protocol.steerer = { person = "ada"; name = "Ada" } in
           let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
-          let messages = List.mapi (fun index text -> logged (index + 1) (Chat_queued { chat; by; text; attachments = None })) texts in
+          let messages = List.mapi (fun index text -> logged (index + 1) (Chat_queued { chat; by; text; attachments = None; before = None })) texts in
           let later seq body = logged (List.length texts + seq) body in
           let started = later 1 (Chat_queue_started { number = 1 }) in
-          let finished = later 2 (Chat_queue_finished { number = 1; failure = None }) in
+          let finished = later 2 (Chat_queue_finished { number = 1; failure = None; withdrawn = None }) in
           let shown messages =
             let events = logged 0 (Goal_created { goal = goal 0; text = "A chat" }) :: messages in
             Option.bind (Chats.shown (Chats.of_events events []) chat) (fun (thread : Protocol.chat_thread) -> thread.queued)
@@ -189,63 +189,72 @@ let () =
           in
           let rest = match texts with [] -> [] | _ :: rest -> rest in
           shown messages = texts && shown (messages @ [ started ]) = texts && shown (messages @ [ started; finished ]) = rest);
-      Test.make ~name:"chats: raising, sending now and removing queued messages keep every other message exactly once, with its author" ~count
+      Test.make ~name:"chats: Move up, Send now and Remove keep every other queued message exactly once, with its author" ~count
         Gen.(
           pair
-            (list_size (int_range 1 10) (triple (int_range 0 1) (oneof_list [ "ada"; "bo" ]) (oneof_list [ "One"; "Two"; "Three" ])))
-            (list_size (int_range 0 16) (pair (int_range 0 2) (int_range 1 10))))
+            (list_size (int_range 1 10) (pair (int_range 0 1) (oneof_list [ "ada"; "bo" ])))
+            (list_size (int_range 0 16) (pair (int_range 0 2) (int_range 1 40))))
         (fun (queued, changes) ->
           let chats = [| Protocol.Goal_session { goal = goal 0 }; Protocol.Goal_session { goal = goal 1 } |] in
           let steerer person : Protocol.steerer = { person; name = String.capitalize_ascii person } in
           let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
-          let made = List.mapi (fun index (chat, person, text) -> (index + 1, chats.(chat), steerer person, text)) queued in
+          let made = List.mapi (fun index (chat, person) -> (chats.(chat), steerer person, string_of_int (index + 1))) queued in
           let opening = [ logged 0 (Goal_created { goal = goal 0; text = "A" }); logged 0 (Goal_created { goal = goal 1; text = "B" }) ] in
-          let messages = List.map (fun (number, chat, by, text) -> logged number (Chat_queued { chat; by; text; attachments = None })) made in
+          let messages = List.mapi (fun index (chat, by, text) -> logged (index + 1) (Chat_queued { chat; by; text; attachments = None; before = None })) made in
           let by = steerer "cy" in
-          let later = List.length made in
           let events, gone =
             List.fold_left
-              (fun (events, gone) (index, (kind, number)) ->
-                let seq = later + 1 + (index * 2) in
+              (fun (events, gone) (kind, number) ->
+                let now = Chats.Delivery.of_events events in
+                let seq = List.length events + 1 in
+                let appended bodies = events @ List.mapi (fun at body -> logged (seq + at) body) bodies in
+                let text = Option.map (fun (item : Chats.Delivery.message) -> item.text) (List.find_opt (fun (item : Chats.Delivery.message) -> item.number = number && item.phase = Pending) now) in
                 match kind with
-                | 0 -> (events @ [ logged seq (Chat_queue_changed { number; change = Queue_raise; by }) ], gone)
-                | 1 -> (events @ [ logged seq (Chat_queue_changed { number; change = Queue_remove; by }) ], number :: gone)
-                | _ -> (events @ [ logged seq (Chat_queue_started { number }); logged (seq + 1) (Chat_queue_finished { number; failure = None }) ], number :: gone))
-              (opening @ messages, [])
-              (List.mapi (fun index change -> (index, change)) changes)
+                | 0 -> (Option.fold ~none:events ~some:appended (Chats.Delivery.raising ~by number now), gone)
+                | 1 -> (Option.fold ~none:events ~some:appended (Chats.Delivery.removing ~by number now), Option.to_list text @ gone)
+                | _ ->
+                    ( Option.fold ~none:events
+                        ~some:(fun _ -> appended [ Chat_queue_started { number }; Chat_queue_finished { number; failure = None; withdrawn = None } ])
+                        text,
+                      Option.to_list text @ gone ))
+              (opening @ messages, []) changes
           in
           let t = Chats.of_events events [] in
           let shown chat =
             Option.value ~default:[] (Option.bind (Chats.shown t chat) (fun (thread : Protocol.chat_thread) -> thread.queued))
-            |> List.map (fun (entry : Protocol.queued_chat_message) -> (entry.number, entry.by, entry.text))
+            |> List.map (fun (entry : Protocol.queued_chat_message) -> (chat, entry.by, entry.text))
           in
-          let all = List.concat_map shown (Array.to_list chats) in
-          let expected = List.filter_map (fun (number, _, by, text) -> if List.mem number gone then None else Some (number, by, text)) made in
-          List.sort compare all = List.sort compare expected
-          && List.for_all (fun (chat, listed) -> List.for_all (fun (number, _, _) -> List.exists (fun (made, at, _, _) -> made = number && at = chat) made) listed)
-               (List.map (fun chat -> (chat, shown chat)) (Array.to_list chats)));
+          List.sort compare (List.concat_map shown (Array.to_list chats))
+          = List.sort compare (List.filter (fun (_, _, text) -> not (List.mem text gone)) made));
       Test.make ~name:"chats: Move up swaps a queued message with the one above it in its chat and moves nothing else" ~count
-        Gen.(pair (list_size (int_range 1 8) (int_range 0 1)) (int_range 1 8))
+        Gen.(pair (list_size (int_range 1 8) (pair (int_range 0 1) (oneof_list [ "ada"; "bo" ]))) (int_range 1 8))
         (fun (chats, number) ->
           let sessions = [| Protocol.Goal_session { goal = goal 0 }; Protocol.Goal_session { goal = goal 1 } |] in
-          let by : Protocol.steerer = { person = "ada"; name = "Ada" } in
           let logged seq body : Protocol.event = { seq; ts = 2000. +. float_of_int seq; session = Session_id "s"; body } in
           let opening = [ logged 0 (Goal_created { goal = goal 0; text = "A" }); logged 0 (Goal_created { goal = goal 1; text = "B" }) ] in
-          let messages = List.mapi (fun index chat -> logged (index + 1) (Chat_queued { chat = sessions.(chat); by; text = string_of_int (index + 1); attachments = None })) chats in
+          let messages =
+            List.mapi
+              (fun index (chat, person) ->
+                logged (index + 1) (Chat_queued { chat = sessions.(chat); by = { person; name = person }; text = string_of_int (index + 1); attachments = None; before = None }))
+              chats
+          in
           let order events chat =
             Option.value ~default:[] (Option.bind (Chats.shown (Chats.of_events events []) chat) (fun (thread : Protocol.chat_thread) -> thread.queued))
-            |> List.map (fun (entry : Protocol.queued_chat_message) -> entry.number)
+            |> List.map (fun (entry : Protocol.queued_chat_message) -> (entry.text, entry.by))
           in
-          let raised = opening @ messages @ [ logged 100 (Chat_queue_changed { number; change = Queue_raise; by }) ] in
+          let raised =
+            Option.fold ~none:(opening @ messages)
+              ~some:(fun bodies -> opening @ messages @ List.mapi (fun at body -> logged (100 + at) body) bodies)
+              (Chats.Delivery.raising ~by:{ person = "cy"; name = "Cy" } number (Chats.Delivery.of_events (opening @ messages)))
+          in
           Array.for_all
             (fun chat ->
-              let before = order (opening @ messages) chat and after = order raised chat in
               let rec swapped = function
-                | above :: moving :: rest when moving = number -> moving :: above :: rest
+                | above :: (moving, by) :: rest when moving = string_of_int number -> (moving, by) :: above :: rest
                 | first :: rest -> first :: swapped rest
                 | [] -> []
               in
-              after = swapped before)
+              order raised chat = swapped (order (opening @ messages) chat))
             sessions);
       Test.make ~name:"chats: a chat moves into a project only when its one goal, its first words, opened it; a question never moves it" ~count ~print scenario
         (fun ((spoken, ops) as scenario) ->

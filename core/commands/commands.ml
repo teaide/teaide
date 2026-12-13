@@ -33,8 +33,6 @@ type elsewhere = {
     delivery:Protocol.chat_delivery option ->
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
-  chat_queue :
-    by:Protocol.steerer -> session:Protocol.session_ref -> number:int -> change:Protocol.queue_change -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_start : by:Protocol.steerer -> conversation:Protocol.conversation_id -> text:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_action : action:Protocol.provider_action -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   chat_new :
@@ -153,7 +151,6 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
       Lwt.return_unit
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
   | Chat_say { text; session; delivery; attachments } -> elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~reply
-  | Chat_queue { session; number; change } -> elsewhere.chat_queue ~by ~session ~number ~change ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply

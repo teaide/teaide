@@ -506,7 +506,7 @@ let () =
                 let steering () =
                   match delivery with
                   | None | Some Protocol.Send_now -> Converse.steer converse ~author:writer conversation text
-                  | Some (After_turn | Send_queued _) -> None
+                  | Some (After_turn | Send_queued _ | Raise_queued _ | Remove_queued _) -> None
                 in
                 match Converse.destination converse conversation with
                 | Steer goal -> (
@@ -527,7 +527,7 @@ let () =
           in
           let delivery_log body = ignore (Log.append log ~session body) in
           let queued () = Chats.Delivery.of_events (Log.since log 0) in
-          let queue_finished number failure = delivery_log (Chat_queue_finished { number; failure }) in
+          let queue_finished number failure = delivery_log (Chat_queue_finished { number; failure; withdrawn = None }) in
           let dispatch (item : Chats.Delivery.message) ~delivery ~reply =
             delivery_log (Chat_queue_started { number = item.number });
             let answered = ref (Protocol.Problem { problem = Correction_refused { report = "The core could not send this queued message." } }) in
@@ -591,6 +591,14 @@ let () =
             match uploaded uploads with
             | Error problem -> reply (Protocol.Problem { problem })
             | Ok attachments ->
+            let waiting chat = List.filter (fun (item : Chats.Delivery.message) -> item.chat = chat) (queued ()) in
+            let requeued chat =
+              Option.fold
+                ~none:(reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } }))
+                ~some:(fun bodies ->
+                  List.iter delivery_log bodies;
+                  reply (Protocol.Chat_opened { session = chat }))
+            in
             match (delivery, session) with
             | Some (Protocol.Send_queued { number }), Some chat ->
                 (match
@@ -602,7 +610,9 @@ let () =
                  with
                 | Some item -> dispatch item ~delivery:(Some Protocol.Send_now) ~reply
                 | None -> reply (Protocol.Chat_opened { session = chat }))
-            | Some (Protocol.Send_queued _), None -> reply (Protocol.Problem { problem = Turn_empty })
+            | Some (Protocol.Raise_queued { number }), Some chat -> requeued chat (Chats.Delivery.raising ~by number (waiting chat))
+            | Some (Protocol.Remove_queued { number }), Some chat -> requeued chat (Chats.Delivery.removing ~by number (waiting chat))
+            | Some (Protocol.Send_queued _ | Raise_queued _ | Remove_queued _), None -> reply (Protocol.Problem { problem = Turn_empty })
             | Some Protocol.After_turn, Some chat ->
                 let text = String.trim text in
                 (match (text, Converse.chat_state converse chat) with
@@ -616,7 +626,7 @@ let () =
                              (match chat with Goal_session { goal } -> Goal_not_found { goal } | Thread_session { conversation } -> Conversation_not_found { conversation });
                          })
                 | _, Some _ ->
-                    delivery_log (Chat_queued { chat; by; text; attachments = (match attachments with [] -> None | _ :: _ -> Some attachments) });
+                    delivery_log (Chat_queued { chat; by; text; attachments = (match attachments with [] -> None | _ :: _ -> Some attachments); before = None });
                     reply (Protocol.Chat_opened { session = chat }))
             | (None | Some Send_now), _ | Some After_turn, None -> send_chat ~by ~text ~attachments ~session ~delivery ~reply
           in
@@ -642,13 +652,6 @@ let () =
                     | Error error -> reply (Protocol.Tool_refused { call; problem = Integration.Hub.problem ~integration ~tool error })));
               input_submit = (fun ~by ~text ~reply -> input_submit ~context:[] ~by ~text ~reply);
               chat_say;
-              chat_queue =
-                (fun ~by ~session ~number ~change ~reply ->
-                  match List.find_opt (fun (item : Chats.Delivery.message) -> item.number = number && item.chat = session && item.phase = Pending) (queued ()) with
-                  | None -> reply (Protocol.Problem { problem = Correction_refused { report = "This message is no longer in the queue." } })
-                  | Some _ ->
-                      delivery_log (Chat_queue_changed { number; change; by });
-                      reply (Protocol.Chat_opened { session }));
               chat_start =
                 (fun ~by ~conversation ~text ~reply ->
                   Lwt.bind (Converse.started converse ~by ~context:[] conversation text) (function

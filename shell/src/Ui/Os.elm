@@ -1515,7 +1515,7 @@ sheet shown =
             [ Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
             , Html.p [ class "hs-sheet-label" ] [ word Asking shown.label ]
             , Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
-            , Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ Html.text "✕" ]
+            , Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ glyph "close" ]
             , Html.div [ class "hs-sheet-body" ] shown.body
             , Html.div [ class "hs-sheet-actions" ] (List.map press shown.presses)
             ]
@@ -1543,7 +1543,7 @@ widgetSheet shown =
         [ Html.div [ class "hs-sheet-scrim", attribute "aria-hidden" "true", tapped shown.close ] []
         , Html.section [ class "hs-sheet hs-sheet-blocks", id "hs-sheet", attribute "tabindex" "-1", attribute "role" "dialog", attribute "aria-modal" "true", attribute "aria-label" shown.heading ]
             (Html.span [ class "hs-sheet-handle", attribute "aria-hidden" "true" ] []
-                :: Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ Html.text "✕" ]
+                :: Html.button [ class "hs-sheet-close", attribute "type" "button", attribute "aria-label" "Close", tapped shown.close ] [ glyph "close" ]
                 :: Html.h2 [ class "hs-sheet-heading" ] [ Html.text shown.heading ]
                 :: shown.body
             )
@@ -1677,16 +1677,57 @@ fact shown =
 
 obstacle : { title : String, text : String, presses : List (Press msg) } -> Html msg
 obstacle shown =
+    let
+        ( links, buttons ) =
+            List.partition (\each -> each.weight == Light) shown.presses
+
+        phrased words =
+            List.indexedMap
+                (\at piece ->
+                    if modBy 2 at == 1 then
+                        Html.code [ class "hs-mono" ] [ Html.text piece ]
+
+                    else
+                        Html.text piece
+                )
+                (String.split "`" words)
+
+        linked =
+            List.concatMap (\each -> [ Html.text " ", Html.button [ class "hs-obstacle-link", attribute "type" "button", attribute "data-press" each.label, tapped each.onPress ] [ Html.text each.label ] ]) links
+
+        paragraphs =
+            case String.split "\n\n" shown.text of
+                [] ->
+                    [ Html.p [] (Html.b [] [ Html.text shown.title ] :: linked) ]
+
+                [ only ] ->
+                    [ Html.p [] (Html.b [] [ Html.text shown.title ] :: Html.text " " :: phrased only ++ linked) ]
+
+                first :: rest ->
+                    Html.p [] (Html.b [] [ Html.text shown.title ] :: Html.text " " :: phrased first)
+                        :: List.indexedMap
+                            (\at said ->
+                                Html.p []
+                                    (phrased said
+                                        ++ (if at == List.length rest - 1 then
+                                                linked
+
+                                            else
+                                                []
+                                           )
+                                    )
+                            )
+                            rest
+    in
     Html.div [ class "hs-obstacle" ]
         [ Html.node "x-icon" [ property "glyph" (Json.Encode.string "warning--filled"), class "hs-glyph hs-amber", attribute "aria-hidden" "true" ] []
         , Html.div [ class "hs-obstacle-text" ]
-            (Html.p [] [ Html.b [] [ Html.text shown.title ] ]
-                :: Html.p [] [ Html.text shown.text ]
-                :: (if List.isEmpty shown.presses then
+            (paragraphs
+                ++ (if List.isEmpty buttons then
                         []
 
                     else
-                        [ presses shown.presses ]
+                        [ presses buttons ]
                    )
             )
         ]

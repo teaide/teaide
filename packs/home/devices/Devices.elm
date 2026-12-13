@@ -494,18 +494,20 @@ view model =
                         ( Phone.NotReachable, Phone.WifiUnavailable why ) ->
                             [ Widget.obstacle
                                 { title = "Your phone can’t reach this computer yet."
-                                , text = "TeaIDE listens on this computer only, and it found no Wi-Fi address to open (" ++ why ++ "). For an encrypted way, start TeaIDE with TEAIDE_ORIGIN on Tailscale."
-                                , presses = []
+                                , text = "TeaIDE listens on this computer only, and it found no Wi-Fi address to open (" ++ why ++ ").\n\nFor an encrypted way, start TeaIDE with `TEAIDE_ORIGIN` on Tailscale."
+                                , presses = [ { label = "How", weight = Widget.Quiet, onPress = Show Ways } ]
                                 }
                             ]
+                                ++ ways
 
                         ( Phone.NotReachable, _ ) ->
                             [ Widget.obstacle
                                 { title = "Your phone can’t reach this computer yet."
-                                , text = "TeaIDE listens on this computer only. Phones on the same Wi-Fi can, once you allow it. For an encrypted way, start TeaIDE with TEAIDE_ORIGIN on Tailscale."
-                                , presses = [ { label = "Allow phones on this Wi-Fi…", weight = Widget.Leading, onPress = Show Consent } ]
+                                , text = "TeaIDE listens on this computer only.\n\nPhones on the same Wi-Fi can, once you allow it. For an encrypted way, start TeaIDE with `TEAIDE_ORIGIN` on Tailscale."
+                                , presses = [ { label = "How", weight = Widget.Quiet, onPress = Show Ways }, { label = "Allow phones on this Wi-Fi…", weight = Widget.Leading, onPress = Show Consent } ]
                                 }
                             ]
+                                ++ ways
 
                 opening =
                     case model.reach.wifi of
@@ -556,7 +558,7 @@ view model =
 
                                         _ ->
                                             "Try again in a moment."
-                                , presses = [ { label = "Try again", weight = Widget.Quiet, onPress = Pair } ]
+                                , presses = [ { label = "Try again", weight = Widget.Bordered, onPress = Pair } ]
                                 }
                             ]
 

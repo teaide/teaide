@@ -76,36 +76,44 @@ module Delivery = struct
     phase : phase;
   }
 
-  let raised number items =
-    let waiting chat item = item.chat = chat && item.phase = Pending in
-    match List.find_opt (fun item -> item.number = number && item.phase = Pending) items with
-    | None -> items
-    | Some moving ->
-        let rec walk before = function
-          | [] -> items
-          | item :: rest when item.number = number -> (
-              match List.find_opt (waiting moving.chat) before with
-              | None -> items
-              | Some above ->
-                  List.rev_append
-                    (List.map (fun earlier -> if earlier.number = above.number then moving else earlier) before)
-                    (above :: rest))
-          | item :: rest -> walk (item :: before) rest
+  let raising ~by number items : Protocol.body list option =
+    Option.bind (List.find_opt (fun item -> item.number = number && item.phase = Pending) items) (fun moving ->
+        let rec seek = function
+          | above :: next :: _ when next.number = number ->
+              Some
+                [
+                  Protocol.Chat_queue_finished { number; failure = None; withdrawn = Some by };
+                  Chat_queued
+                    {
+                      chat = moving.chat;
+                      by = moving.by;
+                      text = moving.text;
+                      attachments = (match moving.attachments with [] -> None | _ :: _ -> Some moving.attachments);
+                      before = Some above.number;
+                    };
+                ]
+          | _ :: rest -> seek rest
+          | [] -> None
         in
-        walk [] items
+        seek (List.filter (fun item -> item.chat = moving.chat && item.phase = Pending) items))
+
+  let removing ~by number items : Protocol.body list option =
+    Option.map
+      (fun _ -> [ Protocol.Chat_queue_finished { number; failure = None; withdrawn = Some by } ])
+      (List.find_opt (fun item -> item.number = number && item.phase = Pending) items)
 
   let of_events events =
     List.fold_left
       (fun items (event : Protocol.event) ->
         match event.body with
-        | Chat_queued { chat; by; text; attachments } ->
-            items @ [ { number = event.seq; chat; by; text; attachments = Option.value ~default:[] attachments; phase = Pending } ]
+        | Chat_queued { chat; by; text; attachments; before } ->
+            let item = { number = event.seq; chat; by; text; attachments = Option.value ~default:[] attachments; phase = Pending } in
+            Option.fold ~none:(items @ [ item ])
+              ~some:(fun at -> List.filteri (fun index _ -> index < at) items @ (item :: List.filteri (fun index _ -> index >= at) items))
+              (Option.bind before (fun ahead -> List.find_index (fun (other : message) -> other.number = ahead) items))
         | Chat_queue_started { number } ->
             List.map (fun item -> match item.phase with Pending when item.number = number -> { item with phase = Dispatching } | _ -> item) items
-        | Chat_queue_changed { number; change = Queue_raise; _ } -> raised number items
-        | Chat_queue_changed { number; change = Queue_remove; _ } ->
-            List.filter (fun item -> not (item.number = number && item.phase = Pending)) items
-        | Chat_queue_finished { number; failure } ->
+        | Chat_queue_finished { number; failure; _ } ->
             List.filter_map
               (fun item ->
                 if item.number <> number then Some item

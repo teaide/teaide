@@ -7,7 +7,11 @@
 // page stops reconnecting. Scope c: the owner opens a second chat and Share defaults to This chat; Asya's new link
 // opens a Join card titled with that chat and lands her in it alone (no list, no way back, the chat's title in the
 // bar, "<Owner>’s TeaIDE · one chat"); nothing of the first chat or of other files ever reaches her page, and the
-// other chat and a file outside hers are refused in plain words. No page errors. Replay only, a scratch home.
+// other chat and a file outside hers are refused in plain words. Together (typing, queued): while the agent works, the
+// owner sees "Asya is typing…"; her words queue under her name, his under You (hers under the owner's name on her page);
+// the owner moves one up and she removes another, each page following; once the agent is free the rest land in the
+// thread in that order, each under its author, never looking like the reader's own. No page errors. Replay only, a
+// scratch home.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -54,11 +58,18 @@ const second = "Where does sqlgg keep its tests?";
 const secondAnswer = "In the test folder, run by dune.";
 const said = (words) => ["```json", JSON.stringify({ target: "project", no_work: words }), "```"];
 const replay = join(repo, ".teaide", "replay.json");
-const asks = [request, asked, second];
-const answers = [answer, told, secondAnswer];
+const slow = "Run the tests and tell me what fails";
+const slowAnswer = "Nothing fails: all 212 tests pass.";
+const later = "Noted.";
+const first = "Does INTERSECT break the same way?";
+const mine = "Then add a test for both.";
+const third = "And EXCEPT too?";
+const asks = [request, asked, second, slow, first, mine, third];
+const answers = [answer, told, secondAnswer, slowAnswer, later, later, later];
+const replies = (at, words) => Array.from({ length: 8 }, () => (asks[at] === slow ? { reply: words(answers[at]), wait: 25 } : { reply: words(answers[at]) }));
 writeFileSync(replay, JSON.stringify({
-  questions: asks.map((question, at) => ({ question, turns: Array.from({ length: 3 }, () => ({ reply: answers[at] })) })),
-  goals: asks.map((goal, at) => ({ goal, planner: Array.from({ length: 3 }, () => ({ reply: said(answers[at]) })) })),
+  questions: asks.map((question, at) => ({ question, turns: replies(at, (words) => words) })),
+  goals: asks.map((goal, at) => ({ goal, planner: replies(at, said) })),
 }));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
@@ -285,6 +296,79 @@ try {
   check("nothing of the other chat or the outside file ever reaches her page", leaked === undefined, leaked?.slice(0, 300));
   await shoot(asya, "e2e-chat-in-1440");
   await narrow(asya, "e2e-chat-in");
+
+  // Together (board L: typing, queued, viewing). While the agent works on the owner's words, Asya types and writes;
+  // her words queue under her name, anyone reorders or removes them, and each lands in the thread under its author.
+  await owner.locator("#ch-say").fill(slow);
+  await owner.locator("#ch-say").press("Enter");
+  await owner.locator(".ch-thread").getByText(slow, { exact: true }).first().waitFor({ timeout: 30000 });
+  await asya.locator("#ch-say").pressSequentially(first.slice(0, 14), { delay: 60 });
+  check(
+    "the owner sees Asya is typing above the composer and in the presence strip",
+    await settled(owner, () => document.querySelector("[data-typing]")?.lastChild?.textContent === "Asya is typing…" && document.querySelector(".ch-presence-words")?.textContent === "Asya is typing…", null, 8000),
+  );
+  await shoot(owner, "e2e-typing-owner-1440");
+  await narrow(owner, "e2e-typing-owner");
+  await asya.locator("#ch-say").fill(first);
+  await asya.locator("#ch-say").press("Enter");
+  check("the typing line goes once she sends", await settled(owner, () => !document.querySelector("[data-typing]"), null, 8000));
+  const rows = (page) => page.locator(".ch-queued li").evaluateAll((items) => items.map((item) => [item.dataset.queuedBy, item.querySelector(".ch-queued-text")?.textContent]));
+  check("her message queues under her name", await settled(owner, (words) => [...document.querySelectorAll(".ch-queued li")].some((item) => item.dataset.queuedBy === "Asya" && item.textContent.includes(words)), first));
+  await owner.locator("#ch-say").fill(mine);
+  await owner.locator("#ch-say").press("Enter");
+  await asya.locator("#ch-say").fill(third);
+  await asya.locator("#ch-say").press("Enter");
+  const three = await settled(owner, () => document.querySelectorAll(".ch-queued li").length === 3);
+  check(
+    "the owner's queue reads Asya, You, Asya under Queued · 3 and who may change it",
+    three &&
+      JSON.stringify(await rows(owner)) === JSON.stringify([["Asya", first], ["You", mine], ["Asya", third]]) &&
+      (await owner.locator(".ch-queued-head").innerText()).replace(/\s+/g, " ") === "Queued · 3 Anyone here can reorder, send now or remove",
+    JSON.stringify(await rows(owner)),
+  );
+  check("hers reads You, the owner, You", await settled(asya, (host) => JSON.stringify([...document.querySelectorAll(".ch-queued li")].map((item) => item.dataset.queuedBy)) === JSON.stringify(["You", host, "You"]), host));
+  check(
+    "Move up is on every row but the first",
+    (await owner.locator(".ch-queued li").first().getByRole("button", { name: "Move up" }).count()) === 0 && (await owner.locator(".ch-queued li").nth(2).getByRole("button", { name: "Move up" }).count()) === 1,
+  );
+  await shoot(owner, "e2e-queued-owner-1440");
+  await narrow(owner, "e2e-queued-owner");
+  await shoot(asya, "e2e-queued-guest-1440");
+  await narrow(asya, "e2e-queued-guest");
+  await owner.locator(".ch-queued li").nth(2).getByRole("button", { name: "Move up" }).click();
+  check(
+    "the owner moves her second message up, and her page sees the new order",
+    await settled(asya, (words) => [...document.querySelectorAll(".ch-queued li .ch-queued-text")].map((text) => text.textContent).join("|") === words, [first, third, mine].join("|")),
+  );
+  await asya.locator(".ch-queued li").first().getByRole("button", { name: "Remove" }).click();
+  check(
+    "she removes her first, and the owner's queue drops it",
+    await settled(owner, (words) => [...document.querySelectorAll(".ch-queued li .ch-queued-text")].map((text) => text.textContent).join("|") === words, [third, mine].join("|")),
+  );
+  const order = await inThread(owner, mine, 60000);
+  const thread = await owner.locator(".ch-thread").innerText();
+  check("the queued words reach the thread in the new order once the agent is free", order && thread.indexOf(third) >= 0 && thread.indexOf(third) < thread.indexOf(mine));
+  const labelled = (page) =>
+    page.locator(".ch-thread .ch-you-wrap[data-voice]").evaluateAll((wraps) => wraps.map((wrap) => [wrap.dataset.voice, wrap.querySelector(".ch-who")?.lastChild?.textContent.trim(), wrap.querySelector(".ch-you")?.textContent]));
+  const ownerLabels = await labelled(owner);
+  check(
+    "in the owner's thread her words sit left under Asya, his right under You",
+    ownerLabels.some(([voice, who, text]) => voice === "theirs" && who === "Asya" && text === third) && ownerLabels.some(([voice, who, text]) => voice === "yours" && who === "You" && text === mine),
+    JSON.stringify(ownerLabels),
+  );
+  check("the removed message never reached the agent", !thread.includes(first));
+  check("the agent's turns carry its own label", (await owner.locator(".ch-thread > .ch-who[data-who]").count()) > 0);
+  await inThread(asya, mine, 30000);
+  const hersLabels = await labelled(asya);
+  check(
+    "on her page the owner's words never look like hers: they sit left under his name",
+    hersLabels.some(([voice, who, text]) => voice === "theirs" && who === host && text === mine) && hersLabels.some(([voice, who, text]) => voice === "yours" && who === "You" && text === third),
+    JSON.stringify(hersLabels),
+  );
+  await shoot(owner, "e2e-viewing-owner-1440");
+  await narrow(owner, "e2e-viewing-owner");
+  await shoot(asya, "e2e-viewing-guest-1440");
+  await narrow(asya, "e2e-viewing-guest");
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

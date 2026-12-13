@@ -2496,6 +2496,8 @@ type ChatDelivery
     = AfterTurn
     | SendNow
     | SendQueued { number : Maybe Int }
+    | RaiseQueued { number : Int }
+    | RemoveQueued { number : Int }
 
 chatDeliveryDecoder : Decode.Decoder ChatDelivery
 chatDeliveryDecoder =
@@ -2514,28 +2516,18 @@ chatDeliveryDecoder =
                             (\number -> SendQueued { number = number })
                             (Decode.oneOf [ Decode.field "number" (Decode.nullable Decode.int), Decode.succeed Nothing ])
 
+                    "raise_queued" ->
+                        Decode.map
+                            (\number -> RaiseQueued { number = number })
+                            (Decode.field "number" Decode.int)
+
+                    "remove_queued" ->
+                        Decode.map
+                            (\number -> RemoveQueued { number = number })
+                            (Decode.field "number" Decode.int)
+
                     _ ->
                         Decode.fail ("unknown chat_delivery " ++ tag)
-            )
-
-type QueueChange
-    = QueueRaise
-    | QueueRemove
-
-queueChangeDecoder : Decode.Decoder QueueChange
-queueChangeDecoder =
-    Decode.field "tag" Decode.string
-        |> Decode.andThen
-            (\tag ->
-                case tag of
-                    "raise" ->
-                        Decode.succeed QueueRaise
-
-                    "remove" ->
-                        Decode.succeed QueueRemove
-
-                    _ ->
-                        Decode.fail ("unknown queue_change " ++ tag)
             )
 
 type CheckoutHead
@@ -6377,15 +6369,11 @@ encodeChatDelivery value =
         SendQueued fields ->
             Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
+        RaiseQueued fields ->
+            Encode.object [ ( "tag", Encode.string "raise_queued" ), ( "number", Encode.int fields.number ) ]
 
-encodeQueueChange : QueueChange -> Encode.Value
-encodeQueueChange value =
-    case value of
-        QueueRaise ->
-            Encode.object [ ( "tag", Encode.string "raise" ) ]
-
-        QueueRemove ->
-            Encode.object [ ( "tag", Encode.string "remove" ) ]
+        RemoveQueued fields ->
+            Encode.object [ ( "tag", Encode.string "remove_queued" ), ( "number", Encode.int fields.number ) ]
 
 
 encodeSubjectKind : SubjectKind -> Encode.Value
@@ -6905,10 +6893,9 @@ type Body
     | WheelInterjected { goal : GoalId, interjection : InterjectionId, agent : Maybe AgentId, by : Steerer, text : String, source : InterjectionSource }
     | WheelLetIn { interjection : InterjectionId, by : LetInBy }
     | WheelReached { interjection : InterjectionId, agent : AgentId }
-    | ChatQueued { chat : SessionRef, by : Steerer, text : String, attachments : Maybe (List ChatAttachment) }
+    | ChatQueued { chat : SessionRef, by : Steerer, text : String, attachments : Maybe (List ChatAttachment), before : Maybe Int }
     | ChatQueueStarted { number : Int }
-    | ChatQueueChanged { number : Int, change : QueueChange, by : Steerer }
-    | ChatQueueFinished { number : Int, failure : Maybe String }
+    | ChatQueueFinished { number : Int, failure : Maybe String, withdrawn : Maybe Steerer }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatEditsChosen { session : SessionRef, choice : EditsChoice }
     | ChatMoved { session : SessionRef, into : String, by : ChatMover }
@@ -6999,7 +6986,6 @@ type Command
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
-    | ChatQueue { session : SessionRef, number : Int, change : QueueChange }
     | ChatAccessRemove { app : String }
     | ChatOpener { subject : SubjectKind, widget : Maybe WidgetId }
     | ChatOpen { widget : WidgetId, subject : ChatSubject }
@@ -7713,27 +7699,23 @@ bodyDecoder kind =
                 (Decode.field "interjection" (Decode.map InterjectionId Decode.string))
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
         "chat.queued" ->
-            Decode.map4
-                (\chat by text attachments -> ChatQueued { chat = chat, by = by, text = text, attachments = attachments })
+            Decode.map5
+                (\chat by text attachments before -> ChatQueued { chat = chat, by = by, text = text, attachments = attachments, before = before })
                 (Decode.field "chat" sessionRefDecoder)
                 (Decode.field "by" steererDecoder)
                 (Decode.field "text" Decode.string)
                 (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "before" (Decode.nullable Decode.int), Decode.succeed Nothing ])
         "chat.queue_started" ->
             Decode.map
                 (\number -> ChatQueueStarted { number = number })
                 (Decode.field "number" Decode.int)
-        "chat.queue_changed" ->
-            Decode.map3
-                (\number change by -> ChatQueueChanged { number = number, change = change, by = by })
-                (Decode.field "number" Decode.int)
-                (Decode.field "change" queueChangeDecoder)
-                (Decode.field "by" steererDecoder)
         "chat.queue_finished" ->
-            Decode.map2
-                (\number failure -> ChatQueueFinished { number = number, failure = failure })
+            Decode.map3
+                (\number failure withdrawn -> ChatQueueFinished { number = number, failure = failure, withdrawn = withdrawn })
                 (Decode.field "number" Decode.int)
                 (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "withdrawn" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
         "chat.placed" ->
             Decode.map2
                 (\session place -> ChatPlaced { session = session, place = place })
@@ -8355,11 +8337,6 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.present" )
                 , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
-                ]
-        ChatQueue payload ->
-            Encode.object
-                [ ( "kind", Encode.string "chat.queue" )
-                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "number", Encode.int payload.number ), ( "change", (encodeQueueChange payload.change) ) ] )
                 ]
         ChatAccessRemove payload ->
             Encode.object

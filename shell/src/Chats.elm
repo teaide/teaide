@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), Requeue(..), Route(..), Seat(..), requeue, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), Route(..), Seat(..), requeue, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -169,14 +169,7 @@ type Event
     | OpenedWith { widget : String, subject : Protocol.ChatSubject }
     | AlwaysWith (Maybe String)
     | BesideClosed
-    | Requeued Int Requeue
-
-
-{-| What a press on a queued message asks for: send it now, or move it up or out of the queue.
--}
-type Requeue
-    = SendItNow
-    | Changed Protocol.QueueChange
+    | Requeued Protocol.ChatDelivery
 
 
 empty : Model
@@ -323,9 +316,6 @@ routed model command =
 
                 Protocol.ChatPlace placed ->
                     about placed.session
-
-                Protocol.ChatQueue queue ->
-                    about queue.session
 
                 Protocol.ChatEditsChoose chosen ->
                     about chosen.session
@@ -664,18 +654,9 @@ newPlace target model =
                 )
 
 
-requeue : Int -> Requeue -> Model -> Maybe Protocol.Command
-requeue number how model =
-    Maybe.map
-        (\chat ->
-            case how of
-                SendItNow ->
-                    Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just (Protocol.SendQueued { number = Just number }) }
-
-                Changed change ->
-                    Protocol.ChatQueue { session = chat.session, number = number, change = change }
-        )
-        (selectedChat model)
+requeue : Protocol.ChatDelivery -> Model -> Maybe Protocol.Command
+requeue delivery model =
+    Maybe.map (\chat -> Protocol.ChatSay { text = "", session = Just chat.session, attachments = Nothing, delivery = Just delivery }) (selectedChat model)
 
 
 say : Protocol.ChatDelivery -> Model -> Maybe ( Model, Protocol.Command )
@@ -2613,9 +2594,9 @@ view event drawn =
                                                             (\message ->
                                                                 { text = message.text
                                                                 , from = voice (Just message.by)
-                                                                , raise = event (Requeued message.number (Changed Protocol.QueueRaise))
-                                                                , send = event (Requeued message.number SendItNow)
-                                                                , remove = event (Requeued message.number (Changed Protocol.QueueRemove))
+                                                                , raise = event (Requeued (Protocol.RaiseQueued { number = message.number }))
+                                                                , send = event (Requeued (Protocol.SendQueued { number = Just message.number }))
+                                                                , remove = event (Requeued (Protocol.RemoveQueued { number = message.number }))
                                                                 }
                                                             )
                                                             (Maybe.withDefault [] thread.queued)
@@ -2624,16 +2605,15 @@ view event drawn =
                                                     ChatWorking working ->
                                                         Ui.Chat.DuringWork
                                                             { queued = queued
-                                                            , send = event (Sent Protocol.SendNow)
                                                             , stop =
-                                                                case ( working.question, working.goal ) of
-                                                                    ( Just question, _ ) ->
+                                                                case ( drawn.seat, working.question, working.goal ) of
+                                                                    ( AtHome, Just question, _ ) ->
                                                                         Just (event (StopQuestion question))
 
-                                                                    ( Nothing, Just goal ) ->
+                                                                    ( AtHome, Nothing, Just goal ) ->
                                                                         Just (event (StopGoal goal))
 
-                                                                    ( Nothing, Nothing ) ->
+                                                                    _ ->
                                                                         Nothing
                                                             }
 

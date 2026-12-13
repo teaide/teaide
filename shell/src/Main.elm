@@ -1278,8 +1278,8 @@ update msg model =
                 Chats.ChangeClosed ->
                     ( { model | chats = Chats.changeShown event model.chats }, focus "ch-say" )
 
-                Chats.Requeued number how ->
-                    ( model, Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.requeue number how model.chats)) )
+                Chats.Requeued delivery ->
+                    ( model, Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.requeue delivery model.chats)) )
 
                 Chats.Placed change ->
                     Maybe.withDefault ( model, Cmd.none ) (Maybe.map (\( chats, command ) -> ( { model | chats = chats }, send (Chats.routed model.chats command) )) (Chats.placing change model.chats))
@@ -5742,10 +5742,7 @@ packView model toasting =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
-                                                        , you =
-                                                            { name = Maybe.withDefault "" (Maybe.map .name model.me)
-                                                            , colour = Maybe.withDefault Ui.Os.Gray (Maybe.map .colour model.start.here.you)
-                                                            }
+                                                        , you = Maybe.withDefault { name = Maybe.withDefault "" (Maybe.map .name model.me), colour = Ui.Os.Gray } model.start.here.you
                                                         , seat =
                                                             case model.admission of
                                                                 Invited invited _ ->

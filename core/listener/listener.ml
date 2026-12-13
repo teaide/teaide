@@ -631,7 +631,15 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in
         let member = who principal in
-        let speaker = { Protocol.person = Team.Handle.to_string member.profile.handle; name = member.profile.name } in
+        let speaker =
+          {
+            Protocol.person = Team.Handle.to_string member.profile.handle;
+            name =
+              (match principal with
+              | Member { person; _ } -> Collab.Person.Name.to_string person.name
+              | Launch | Phone _ -> String.capitalize_ascii member.profile.name);
+          }
+        in
         let following = ref Lwt.return_unit in
         let viewing ~device ~form : Layout.Store.viewer =
           match principal with

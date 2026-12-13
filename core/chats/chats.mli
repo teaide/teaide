@@ -36,4 +36,8 @@ module Delivery : sig
   }
 
   val of_events : Protocol.event list -> message list
+
+  val raising : by:Protocol.steerer -> int -> message list -> Protocol.body list option
+
+  val removing : by:Protocol.steerer -> int -> message list -> Protocol.body list option
 end

@@ -52,7 +52,7 @@ type alias Queued msg =
 type Delivery msg
     = Ordinary
     | WaitingQueue (List (Queued msg))
-    | DuringWork { queued : List (Queued msg), send : msg, stop : Maybe msg }
+    | DuringWork { queued : List (Queued msg), stop : Maybe msg }
 
 
 {-| Chats show a status while work is active, waiting for the person, or failed.
@@ -608,6 +608,17 @@ thread shown =
                 pieces
                 |> Tuple.second
 
+        viewingWords first rest =
+            case rest of
+                [] ->
+                    first.name ++ " is viewing"
+
+                [ second ] ->
+                    first.name ++ " and " ++ second.name ++ " are viewing"
+
+                more ->
+                    first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
+
         presenceWords =
             case ( shown.typing, shown.viewing ) of
                 ( first :: rest, _ ) ->
@@ -1160,19 +1171,6 @@ inkOf colour =
             "gray"
 
 
-viewingWords : Ui.Os.Person -> List Ui.Os.Person -> String
-viewingWords first rest =
-    case rest of
-        [] ->
-            first.name ++ " is viewing"
-
-        [ second ] ->
-            first.name ++ " and " ++ second.name ++ " are viewing"
-
-        more ->
-            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
-
-
 typingWords : Ui.Os.Person -> List Ui.Os.Person -> String
 typingWords first rest =
     case rest of
@@ -1271,18 +1269,6 @@ composer field =
 
                 DuringWork working ->
                     queued working.queued
-
-        enter =
-            case field.delivery of
-                DuringWork working ->
-                    if String.isEmpty (String.trim field.draft) && List.isEmpty field.attached then
-                        working.send
-
-                    else
-                        field.onSend
-
-                _ ->
-                    field.onSend
 
         thumbs =
             if List.isEmpty field.attached then
@@ -1455,7 +1441,7 @@ composer field =
                                         Json.Decode.succeed ( stop, True )
 
                                     ( "Enter", Nothing ) ->
-                                        Json.Decode.succeed ( enter, True )
+                                        Json.Decode.succeed ( field.onSend, True )
 
                                     _ ->
                                         Json.Decode.fail "Not a send key"
