@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The harness · runtimes used natively, TeaIDE around them · TeaIDE explainer</title>
+<link rel="stylesheet" href="mockups/fonts.css">
+<style>
+:root {
+  color-scheme: dark;
+  --bg: #161616; --l1: #262626; --l2: #393939; --line: #393939; --line1: #525252; --strong: #6f6f6f;
+  --text: #f4f4f4; --sec: #c6c6c6; --help: #a8a8a8; --accent: #4589ff; --link: #78a9ff;
+  --native: #be95ff; --acp: #82cfff; --ours: #4589ff; --kernel: #3ddbd9; --wire: #f1c21b; --ok: #42be65; --err: #ff8389;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 400 15px/24px 'IBM Plex Sans', system-ui, sans-serif; }
+a { color: var(--link); }
+h1, h2, h3, h4, p { margin: 0; }
+code, pre, .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+p code, li code, td code, .cap code, .box code { font-size: 13px; background: var(--l1); padding: 1px 4px; overflow-wrap: anywhere; }
+.wrap { max-width: 1360px; margin: 0 auto; padding: 0 24px; }
+header.top { border-bottom: 1px solid var(--line); padding: 32px 0 24px; }
+.eyebrow { color: var(--help); font-size: 13px; }
+header.top h1 { font-size: 36px; line-height: 44px; font-weight: 300; margin-top: 8px; }
+.lede { color: var(--sec); max-width: 920px; margin-top: 12px; font-size: 17px; line-height: 28px; }
+nav.toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+nav.toc a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border: 1px solid var(--line1); color: var(--text); text-decoration: none; font-size: 14px; }
+nav.toc a:hover { background: rgba(141,141,141,.16); }
+section { padding: 48px 0 32px; border-bottom: 1px solid var(--line); }
+section h2 { font-size: 28px; line-height: 36px; font-weight: 400; }
+section h2 .n { color: var(--help); margin-right: 12px; }
+.intro { color: var(--sec); max-width: 920px; margin-top: 12px; }
+h3 { font-size: 16px; line-height: 24px; font-weight: 600; }
+
+/* legend */
+.legend { display: flex; flex-wrap: wrap; gap: 8px 20px; margin-top: 20px; font-size: 13px; color: var(--sec); }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.sw { width: 12px; height: 12px; display: inline-block; }
+.sw.native { background: var(--native); } .sw.acp { background: var(--acp); } .sw.ours { background: var(--ours); }
+.sw.kernel { background: var(--kernel); } .sw.wire { background: var(--wire); }
+
+/* the two machines */
+.machines { display: grid; grid-template-columns: minmax(0, 1fr) 168px minmax(0, 1.25fr); gap: 0; margin-top: 24px; align-items: stretch; }
+.machine { background: var(--l1); border: 1px solid var(--line1); padding: 16px; display: grid; gap: 12px; align-content: start; min-width: 0; }
+.machine > h3 { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.machine > h3 small { color: var(--help); font-weight: 400; font-size: 13px; }
+.box { background: var(--bg); border: 1px solid var(--line1); border-left: 4px solid var(--line1); padding: 10px 12px; min-width: 0; }
+.box.native { border-left-color: var(--native); } .box.acp { border-left-color: var(--acp); }
+.box.ours { border-left-color: var(--ours); } .box.kernel { border-left-color: var(--kernel); }
+.box .k { font-size: 12px; line-height: 16px; color: var(--help); display: block; }
+.box b { font-weight: 600; }
+.box p { color: var(--sec); font-size: 13px; line-height: 20px; margin-top: 4px; }
+.box.off { opacity: .55; border-style: dashed; }
+.box.fork { outline: 2px solid var(--native); outline-offset: 2px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.channel { display: grid; align-content: center; justify-items: center; gap: 8px; padding: 16px 8px; position: relative; }
+.channel::before { content: ""; position: absolute; left: 0; right: 0; top: 50%; border-top: 2px dashed var(--wire); }
+.channel .tag { position: relative; background: var(--bg); border: 1px solid var(--wire); color: var(--wire); font-size: 12px; line-height: 16px; padding: 6px 8px; text-align: center; }
+.channel .arrow { position: relative; color: var(--wire); font-family: 'IBM Plex Mono', monospace; font-size: 13px; background: var(--bg); padding: 0 4px; }
+
+/* flow */
+ol.flow { list-style: none; margin: 24px 0 0; padding: 0; display: grid; gap: 0; counter-reset: step; }
+ol.flow > li { display: grid; grid-template-columns: 56px minmax(0, 360px) minmax(0, 1fr); gap: 12px 24px; padding: 20px 0; border-top: 1px solid var(--line); counter-increment: step; }
+ol.flow > li::before { content: counter(step); font-size: 28px; line-height: 32px; font-weight: 300; color: var(--help); }
+.where { display: inline-block; font-size: 12px; line-height: 16px; padding: 2px 8px; border: 1px solid var(--line1); color: var(--sec); margin-bottom: 6px; }
+.where.asya { border-color: var(--native); color: var(--native); }
+.where.gleb { border-color: var(--ours); color: var(--link); }
+.where.wire { border-color: var(--wire); color: var(--wire); }
+.step { min-width: 0; }
+.step p { color: var(--sec); }
+.step p + p { margin-top: 8px; }
+
+figure.code { margin: 0; min-width: 0; background: var(--l1); border-left: 3px solid var(--line1); }
+figure.code.real { border-left-color: var(--ok); }
+figure.code.sketch { border-left-color: var(--accent); }
+figure.code.wire { border-left-color: var(--wire); }
+figure.code figcaption { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 8px 12px 0; color: var(--help); font-size: 13px; }
+figure.code figcaption .kind { font-size: 11px; line-height: 16px; padding: 0 6px; border: 1px solid currentColor; }
+figure.code.real .kind { color: var(--ok); } figure.code.sketch .kind { color: var(--link); } figure.code.wire .kind { color: var(--wire); }
+figure.code figcaption code { font-size: 12px; overflow-wrap: anywhere; }
+figure.code pre { margin: 0; padding: 8px 12px 12px; overflow-x: auto; font-size: 12.5px; line-height: 20px; color: var(--text); }
+.codes { display: grid; gap: 12px; min-width: 0; }
+.c { color: var(--help); } .s { color: #a7f0ba; } .kw { color: #78a9ff; } .t { color: #be95ff; }
+
+/* fork */
+.fork-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; margin-top: 24px; }
+.timeline { background: var(--l1); border: 1px solid var(--line1); padding: 16px; min-width: 0; }
+.track { display: flex; align-items: center; gap: 0; margin-top: 12px; flex-wrap: nowrap; overflow-x: auto; padding-bottom: 4px; }
+.turn { flex: 0 0 auto; width: 32px; height: 32px; display: grid; place-items: center; font: 12px/16px 'IBM Plex Mono', monospace; border: 1px solid var(--line1); background: var(--bg); color: var(--sec); }
+.turn.cut { border-color: var(--native); color: var(--native); }
+.turn.new { border-color: var(--native); background: rgba(190,149,255,.14); color: var(--text); }
+.seg { flex: 0 0 12px; height: 2px; background: var(--line1); }
+.branch { margin-left: 0; display: flex; align-items: center; gap: 8px; margin-top: 8px; color: var(--native); font: 12px/16px 'IBM Plex Mono', monospace; flex-wrap: wrap; }
+.rows { display: grid; gap: 8px; margin-top: 16px; }
+.row { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; font-size: 13px; line-height: 20px; color: var(--sec); }
+.row b { color: var(--text); font-weight: 600; }
+
+/* map */
+.map { margin-top: 24px; display: grid; gap: 0; border-top: 1px solid var(--line); }
+.map .r { display: grid; grid-template-columns: 220px 120px minmax(0, 1fr); gap: 8px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); align-items: start; }
+.map .r.h { color: var(--help); font-size: 12px; line-height: 16px; }
+.map .cap { font-weight: 600; font-size: 14px; }
+.map .how { color: var(--sec); font-size: 13px; line-height: 20px; }
+.chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.chip { font-size: 11px; line-height: 16px; padding: 1px 6px; border: 1px solid; }
+.chip.native { color: var(--native); } .chip.acp { color: var(--acp); } .chip.ours { color: var(--link); } .chip.kernel { color: var(--kernel); }
+
+.compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; margin-top: 24px; }
+.compare h3 { margin-bottom: 8px; }
+.compare h3 .was { color: var(--err); font-weight: 400; } .compare h3 .is { color: var(--ok); font-weight: 400; }
+footer { padding: 32px 0 48px; color: var(--help); font-size: 13px; }
+
+@media (max-width: 1000px) {
+  .machines { grid-template-columns: minmax(0, 1fr); }
+  .channel { padding: 20px 0; grid-auto-flow: column; justify-content: center; }
+  .channel::before { left: 50%; right: auto; top: 0; bottom: 0; border-top: 0; border-left: 2px dashed var(--wire); }
+  ol.flow > li { grid-template-columns: 40px minmax(0, 1fr); }
+  ol.flow > li .codes { grid-column: 1 / -1; }
+  .fork-grid, .compare { grid-template-columns: minmax(0, 1fr); }
+  .map .r { grid-template-columns: minmax(0, 1fr) auto; }
+  .map .r .how { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .wrap { padding: 0 16px; }
+  header.top h1 { font-size: 28px; line-height: 36px; }
+  .lede { font-size: 15px; line-height: 24px; }
+  section h2 { font-size: 22px; line-height: 28px; }
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .row { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  figure.code pre { font-size: 12px; }
+  .map .r.h { display: none; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="wrap">
+    <div class="eyebrow">TeaIDE explainer · decision 2026-12-13 · <a href="../harness.md">docs/harness.md</a></div>
+    <h1>The harness: runtimes used natively, TeaIDE around them</h1>
+    <p class="lede">Claude Code, Codex and any ACP agent run their own loop: sessions, resume, fork, compaction, subagents. TeaIDE, with teagent as its kernel, is the harness around them: tools, lanes, the plan, rooms, consent, the journal and the money. The model runs where the payer is. The tools run on the owner's computer.</p>
+    <nav class="toc">
+      <a href="#machines">1 · Two machines</a>
+      <a href="#call">2 · One tool call</a>
+      <a href="#fork">3 · Where a fork happens</a>
+      <a href="#today">4 · Today and after</a>
+      <a href="#map">5 · The map</a>
+    </nav>
+  </div>
+</header>
+
+<section id="machines">
+  <div class="wrap">
+    <h2><span class="n">1</span>Asya's head, Gleb's hands</h2>
+    <p class="intro">Gleb owns sqlgg. Asya joins the chat, brings her Codex and pays for it. Her runtime and model run on her machine, with her login. Every file, shell and git effect happens on Gleb's machine, in her agent's lane, under his consent. The only thing between them is the MCP stream, sealed in the room's channel.</p>
+    <div class="legend">
+      <span><i class="sw native"></i>native runtime (theirs)</span>
+      <span><i class="sw acp"></i>ACP</span>
+      <span><i class="sw ours"></i>TeaIDE harness (ours)</span>
+      <span><i class="sw kernel"></i>teagent, the kernel</span>
+      <span><i class="sw wire"></i>the channel</span>
+    </div>
+    <div class="machines">
+      <div class="machine" aria-label="Asya's machine">
+        <h3>Asya's laptop <small>the payer · head</small></h3>
+        <div class="box native fork">
+          <span class="k">native · Codex app server, Apache-2.0</span>
+          <b>Her Codex</b>
+          <p>Her login and model. Threads, <code>thread/fork</code>, <code>turn/steer</code>, compaction and subagents happen here. The session's rollout lives on her disk.</p>
+        </div>
+        <div class="pair">
+          <div class="box acp">
+            <span class="k">ACP · any other agent</span>
+            <b>Gemini CLI, Qwen Code…</b>
+            <p><code>session/new</code>, <code>session/load</code>, <code>session/fork</code> (RFD).</p>
+          </div>
+          <div class="box native off">
+            <span class="k">native · switched off</span>
+            <b>Codex's own shell and edits</b>
+            <p><code>read-only</code> sandbox in an empty folder. Nothing native writes.</p>
+          </div>
+        </div>
+        <div class="box ours">
+          <span class="k">ours · her TeaIDE core</span>
+          <b>Runtime adapter, <code>teaide-mcp room</code>, the meter</b>
+          <p>Starts the runtime and binds the chat to the thread id. Carries MCP lines unread. Reports her tokens to the room's ledger under her name.</p>
+        </div>
+      </div>
+
+      <div class="channel" aria-label="The channel">
+        <span class="arrow">tools/call →</span>
+        <span class="tag">room channel<br>sealed end to end<br>relay or direct</span>
+        <span class="arrow">← result</span>
+      </div>
+
+      <div class="machine" aria-label="Gleb's machine">
+        <h3>Gleb's laptop <small>the owner · hands</small></h3>
+        <div class="box ours">
+          <span class="k">ours · his TeaIDE core</span>
+          <b>The room</b>
+          <p>People, roles, one-chat scope, the queue with authors, the plan with leases, the spend ledger, consent cards addressed to Gleb.</p>
+        </div>
+        <div class="pair">
+          <div class="box kernel">
+            <span class="k">teagent · job per agent</span>
+            <b><code>agent codex (Asya)</code></b>
+            <p>MCP served under a child job of the room. Its OS is the lane, narrowed to the chat. Every call is journaled, held to the quota and killable (R-T192).</p>
+          </div>
+          <div class="box ours">
+            <span class="k">ours · code organisation</span>
+            <b>Lanes and checkpoints</b>
+            <p><code>fix-cte/asya-codex</code> is a git worktree. A checkpoint commit follows each turn that wrote. When the tests pass it merges, and the other lanes rebase.</p>
+          </div>
+        </div>
+        <div class="box native">
+          <span class="k">native · Claude Code</span>
+          <b>His Claude, in his own lane</b>
+          <p>Same rule: <code>--tools ""</code>, only TeaIDE's MCP. Its session JSONL is under <code>~/.claude/projects/…</code> on his disk.</p>
+        </div>
+        <div class="box">
+          <span class="k">the project</span>
+          <b>sqlgg on disk</b>
+          <p>Files, git and the toolchain. Nothing reaches them except through the kernel.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="call">
+  <div class="wrap">
+    <h2><span class="n">2</span>One tool call, from Asya's Codex to Gleb's disk and back</h2>
+    <p class="intro">Green edges are code in the repo today. Blue edges are the design. Yellow edges are what crosses the wire.</p>
+    <ol class="flow">
+      <li>
+        <div class="step">
+          <span class="where asya">Asya's machine</span>
+          <h3>Her TeaIDE opens a thread that has no hands of its own</h3>
+          <p>The thread is not ephemeral, so the next turn resumes it. Today TeaIDE already gives Codex its MCP server. The new parts are keeping the thread and pointing the server at the room.</p>
+        </div>
+        <div class="codes">
+          <figure class="code real"><figcaption><span class="kind">today</span><code>core/model/codex_server.ml:128-141</code></figcaption>
+<pre>request <span class="s">"thread/start"</span>
+  (obj
+     [
+       (<span class="s">"cwd"</span>, str cwd);
+       (<span class="s">"model"</span>, str model);
+       (<span class="s">"approvalPolicy"</span>, str <span class="s">"never"</span>);
+       (<span class="s">"sandbox"</span>, str <span class="s">"read-only"</span>);
+       (<span class="s">"ephemeral"</span>, `Bool true);   <span class="c">(* thrown away after one turn *)</span>
+       ( <span class="s">"config"</span>, obj [ (<span class="s">"web_search"</span>, str <span class="s">"disabled"</span>); ( <span class="s">"mcp_servers"</span>, …</pre></figure>
+          <figure class="code wire"><figcaption><span class="kind">design</span>the same request for a room</figcaption>
+<pre>{ <span class="s">"method"</span>: <span class="s">"thread/start"</span>, <span class="s">"params"</span>: {
+    <span class="s">"cwd"</span>: <span class="s">"~/…/teaide/runtimes/&lt;chat&gt;"</span>,      <span class="c">// empty scratch</span>
+    <span class="s">"sandbox"</span>: <span class="s">"read-only"</span>, <span class="s">"approvalPolicy"</span>: <span class="s">"on-request"</span>,
+    <span class="s">"config"</span>: { <span class="s">"web_search"</span>: <span class="s">"disabled"</span>,
+      <span class="s">"mcp_servers"</span>: { <span class="s">"teaide"</span>: {
+        <span class="s">"command"</span>: <span class="s">"teaide-mcp"</span>,
+        <span class="s">"args"</span>: [<span class="s">"room"</span>, <span class="s">"sqlgg/fix-cte"</span>, <span class="s">"fix-cte/asya-codex"</span>],
+        <span class="s">"tool_timeout_sec"</span>: 3600 } } } } }</pre></figure>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <span class="where asya">Asya's machine</span>
+          <h3>Codex calls a TeaIDE tool</h3>
+          <p>It sees the same surface every model sees: the integrations and the file and shell calls, with the same names as the teagent call modules. The <code>mcpToolCall</code> item streams to both screens as an action line.</p>
+        </div>
+        <div class="codes">
+          <figure class="code wire"><figcaption><span class="kind">wire</span>stdio of <code>teaide-mcp room</code></figcaption>
+<pre>{<span class="s">"jsonrpc"</span>:<span class="s">"2.0"</span>,<span class="s">"id"</span>:7,<span class="s">"method"</span>:<span class="s">"tools/call"</span>,
+ <span class="s">"params"</span>:{<span class="s">"name"</span>:<span class="s">"edit"</span>,<span class="s">"arguments"</span>:{
+   <span class="s">"path"</span>:<span class="s">"lib/syntax.ml"</span>,
+   <span class="s">"old"</span>:<span class="s">"check_arity cols"</span>,<span class="s">"new"</span>:<span class="s">"check_arity ~nulls cols"</span>}}}</pre></figure>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <span class="where wire">the channel</span>
+          <h3>Her core forwards it, sealed and unread</h3>
+          <p>The line becomes a frame on the room's stream. The relay is the one from Cloud v0: it sees bytes, never text. Asya's core never resolves a path, because the call is only data for Gleb's core.</p>
+        </div>
+        <div class="codes">
+          <figure class="code wire"><figcaption><span class="kind">design</span>a frame on <code>/link</code> (docs/cloud.md)</figcaption>
+<pre>{ <span class="s">"stream"</span>: <span class="s">"room:sqlgg/fix-cte"</span>,
+  <span class="s">"frame"</span>: <span class="s">"base64url(seal(k_room, {agent: codex(asya), mcp: …}))"</span> }</pre></figure>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <span class="where gleb">Gleb's machine</span>
+          <h3>His core performs it through the agent's handler</h3>
+          <p>This path is real for a local Codex today. Each MCP call is read into a surface entry and performed by the same handler a teagent program's <code>Call</code> reaches, so every gate applies once. For a room, the handler belongs to the lane's child job.</p>
+        </div>
+        <div class="codes">
+          <figure class="code real"><figcaption><span class="kind">today</span><code>core/agents/agents.ml:3735-3744</code></figcaption>
+<pre>(Integration.Mcp_host.opened
+   (Integration.Hub.surface t.hub ~skipped:…)
+   (<span class="kw">fun</span> (entry : Integration.Surface.entry) arguments -&gt;
+     Lwt.map
+       (<span class="kw">function</span>
+         | Handler.Performed (result, _) -&gt; result
+         | Blocked | Exhausted -&gt; Error (Device.refused ~name:entry.call <span class="s">"TeaIDE did not perform this call"</span>))
+       (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)))</pre></figure>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <span class="where gleb">Gleb's machine</span>
+          <h3>Lease, consent, journal, lane</h3>
+          <p>The job checks the claim on <code>check_arity</code>. An irreversible call asks Gleb on his card, never Asya's runtime. Today teagent's MCP server would ask its client by elicitation, which is why R-T192 lets the host answer. The edit lands in the lane's overlay and is journaled. The turn's checkpoint commits it with its trailers.</p>
+        </div>
+        <div class="codes">
+          <figure class="code real"><figcaption><span class="kind">today, to change</span><code>vendor/teagent/lib/mcp/mcp.ml:29-49</code></figcaption>
+<pre><span class="kw">let</span> person question =
+  <span class="kw">match</span> !client <span class="kw">with</span>
+  | Mute -&gt; Lwt.return Device.Declines
+  | Elicits -&gt;
+      …
+      send (`Assoc [ …; (<span class="s">"method"</span>, `String <span class="s">"elicitation/create"</span>); …
+        (<span class="s">"teagent asks you, not the agent. Allow it to "</span> ^ Device.text question …</pre></figure>
+          <figure class="code sketch"><figcaption><span class="kind">request</span>R-T192, <code>docs/requests.md</code></figcaption>
+<pre>Mcp.start (Job.os lane_job) handler
+  ~job:lane_job            <span class="c">(* held, charged, killable *)</span>
+  ~person:card             <span class="c">(* Gleb's consent card *)</span>
+  ~settle:into_lane        <span class="c">(* changes → the lane's worktree *)</span>
+  ~extra:surface ~send ~on</pre></figure>
+        </div>
+      </li>
+      <li>
+        <div class="step">
+          <span class="where wire">back</span>
+          <h3>The result goes back the same way</h3>
+          <p>The <code>tools/call</code> result is sealed, relayed, unsealed and written to Codex's stdin. Codex never learns where the disk is. Asya's TeaIDE adds the turn's tokens to her line in the ledger. Gleb's job counted the tool steps.</p>
+        </div>
+        <div class="codes">
+          <figure class="code wire"><figcaption><span class="kind">wire</span>back to Codex</figcaption>
+<pre>{<span class="s">"jsonrpc"</span>:<span class="s">"2.0"</span>,<span class="s">"id"</span>:7,<span class="s">"result"</span>:{<span class="s">"content"</span>:[{<span class="s">"type"</span>:<span class="s">"text"</span>,
+  <span class="s">"text"</span>:<span class="s">"lib/syntax.ml: 1 hunk staged in fix-cte/asya-codex"</span>}]}}</pre></figure>
+        </div>
+      </li>
+    </ol>
+  </div>
+</section>
+
+<section id="fork">
+  <div class="wrap">
+    <h2><span class="n">3</span>Where a fork happens natively</h2>
+    <p class="intro">A fork happens where the session lives, in the runtime and on its owner's machine. The harness forks the code to match. A fork to another vendor or another person is a handover: a summary, the history, the head checkpoint and the open files.</p>
+    <div class="fork-grid">
+      <div class="timeline">
+        <h3>"Fork at message 14", then two attempts</h3>
+        <div class="track" aria-label="turns 11 to 16">
+          <span class="turn">11</span><span class="seg"></span><span class="turn">12</span><span class="seg"></span><span class="turn">13</span><span class="seg"></span><span class="turn cut">14</span><span class="seg"></span><span class="turn">15</span><span class="seg"></span><span class="turn">16</span>
+        </div>
+        <div class="branch">└─ fork after 14 → <span class="turn new">15′</span></div>
+        <div class="rows">
+          <div class="row"><b>Codex (Asya)</b><span><code>thread/fork { threadId, lastTurnId: "t14" }</code> on her app server: native, at a turn.</span></div>
+          <div class="row"><b>Claude (Gleb)</b><span><code>claude -p --resume &lt;id&gt; --fork-session</code>: native, at the tip. At a message: probe <code>resumeSessionAt</code>.</span></div>
+          <div class="row"><b>ACP agent</b><span><code>session/fork { sessionId, cursorId }</code>: RFD, unstable. Both adapters advertise <code>sessionCapabilities.fork</code>.</span></div>
+          <div class="row"><b>Hosted model</b><span>teagent <code>Session.forked log ~replies:n</code> (R-T13), then <code>Session.solve ~resumed</code>.</span></div>
+          <div class="row"><b>The code</b><span>A new lane, <code>git worktree add</code> at the checkpoint whose <code>TeaIDE-Turn</code> is 14. Ours.</span></div>
+          <div class="row"><b>The record</b><span>A <code>Forked</code> event and a copy of turns 1–14 in the chat journal. Built.</span></div>
+          <div class="row"><b>Compare</b><span>Two lanes from one checkpoint. Tests, lines, cost and time side by side. Ours.</span></div>
+        </div>
+      </div>
+      <div class="codes">
+        <figure class="code real"><figcaption><span class="kind">today</span><code>core/chat/fork.mli:1-10</code></figcaption>
+<pre><span class="c">(** A new conversation that starts where another
+    stood at one of its turns: a [Forked] event
+    naming the source and the turn, a title, then a
+    copy of every turn up to that one … *)</span>
+<span class="kw">val</span> events :
+  source:Conversation.t -&gt; through:Ulid.t -&gt;
+  author:Author.t -&gt; mint -&gt;
+  (Ulid.t * Event.t list, [&gt; `Fork <span class="kw">of</span> refusal ]) result</pre></figure>
+        <figure class="code real"><figcaption><span class="kind">today, hosted only</span><code>vendor/teagent/lib/session/session.mli:47</code></figcaption>
+<pre><span class="kw">val</span> forked : Driver.event list -&gt; replies:int -&gt; Driver.event list</pre></figure>
+        <figure class="code sketch"><figcaption><span class="kind">design</span>one adapter signature for every runtime</figcaption>
+<pre><span class="c">(** An agent runtime TeaIDE drives. *)</span>
+<span class="kw">type</span> runtime =
+  | Claude_code <span class="kw">of</span> { program : string }      <span class="c">(** stream-json both ways. *)</span>
+  | Codex_app_server <span class="kw">of</span> { program : string } <span class="c">(** JSON-RPC over stdio. *)</span>
+  | Acp <span class="kw">of</span> { command : string; args : string list }
+  | Hosted <span class="kw">of</span> Model.t                        <span class="c">(** teagent's own loop. *)</span>
+
+<span class="c">(** Where a session starts from. *)</span>
+<span class="kw">type</span> start =
+  | Fresh
+  | Resumed <span class="kw">of</span> session_id
+  | Forked <span class="kw">of</span> { from : session_id; after : point }
+
+<span class="c">(** Where in a session a fork cuts. *)</span>
+<span class="kw">and</span> point = Tip | Turn <span class="kw">of</span> string</pre></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="today">
+  <div class="wrap">
+    <h2><span class="n">4</span>Today and after</h2>
+    <p class="intro">Today Claude is used as a text model: no tools and no session. The whole chat is flattened into every prompt. Codex is half native: its loop and our MCP tools, but a fresh thread and process every turn.</p>
+    <div class="compare">
+      <div class="codes">
+        <h3><span class="was">today ·</span> Claude without a session</h3>
+        <figure class="code real"><figcaption><span class="kind">today</span><code>core/claude/claude.ml:47-63</code></figcaption>
+<pre><span class="kw">let</span> argv t file =
+  (t.program
+   :: [ <span class="s">"-p"</span>; <span class="s">"--safe-mode"</span>; <span class="s">"--setting-sources"</span>; <span class="s">""</span>;
+        <span class="s">"--strict-mcp-config"</span>; <span class="s">"--disable-slash-commands"</span>;
+        <span class="s">"--tools"</span>; <span class="s">""</span>;
+        <span class="s">"--no-session-persistence"</span>;
+        <span class="s">"--exclude-dynamic-system-prompt-sections"</span> ])
+  @ choices t
+  @ [ <span class="s">"--system-prompt-file"</span>; file ]
+  @ Streaming.Claude_code.flags</pre></figure>
+        <figure class="code real"><figcaption><span class="kind">today</span><code>core/claude/claude.ml:36-45</code>, the whole chat every turn</figcaption>
+<pre>String.concat <span class="s">"\n\n"</span>
+  (List.map (<span class="kw">fun</span> message -&gt;
+     (<span class="kw">match</span> message.role <span class="kw">with</span> User -&gt; <span class="s">"## The harness\n\n"</span> | Assistant -&gt; <span class="s">"## You\n\n"</span>) ^ words message) history
+   @ [ <span class="s">"## You"</span> ])</pre></figure>
+      </div>
+      <div class="codes">
+        <h3><span class="is">after ·</span> Claude Code native, our hands</h3>
+        <figure class="code sketch"><figcaption><span class="kind">design</span>one long process per live chat</figcaption>
+<pre>claude -p --safe-mode --setting-sources <span class="s">""</span> --disable-slash-commands
+  --session-id 5f1c…   <span class="c"># first turn; --resume 5f1c… after</span>
+  --tools <span class="s">""</span>            <span class="c"># built-in Read/Edit/Bash off</span>
+  --strict-mcp-config --mcp-config teaide.json
+  --allowedTools <span class="s">'mcp__teaide__*'</span>
+  --permission-prompt-tool mcp__teaide__approve
+  --input-format stream-json --output-format stream-json --verbose</pre></figure>
+        <figure class="code sketch"><figcaption><span class="kind">design</span>a queued message from Asya, mid-session</figcaption>
+<pre>{<span class="s">"type"</span>:<span class="s">"user"</span>,<span class="s">"message"</span>:{<span class="s">"role"</span>:<span class="s">"user"</span>,<span class="s">"content"</span>:
+  <span class="s">"From Asya: also cover EXCEPT with a NULL column."</span>}}</pre></figure>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="map">
+  <div class="wrap">
+    <h2><span class="n">5</span>The map</h2>
+    <p class="intro">Each capability on board L, and who provides it. The full table, with exact APIs, is in <a href="../harness.md">docs/harness.md</a> §3.</p>
+    <div class="map">
+      <div class="r h"><span>Capability</span><span>Who</span><span>How</span></div>
+      <div class="r"><span class="cap">Start or resume</span><span class="chips"><i class="chip native">native</i><i class="chip acp">ACP</i></span><span class="how"><code>--session-id</code>/<code>--resume</code> · <code>thread/start</code>/<code>thread/resume</code> · <code>session/new</code>/<code>session/resume</code>. The chat journal binds the session id.</span></div>
+      <div class="r"><span class="cap">Fork a chat</span><span class="chips"><i class="chip native">native</i><i class="chip ours">ours</i></span><span class="how"><code>--fork-session</code> · <code>thread/fork {lastTurnId}</code> · <code>session/fork</code> (RFD). Ours: the lane at the checkpoint, the handover across vendors.</span></div>
+      <div class="r"><span class="cap">Two attempts, compare</span><span class="chips"><i class="chip native">native</i><i class="chip ours">ours</i></span><span class="how">Two forks or two blind sessions. Two lanes from one checkpoint. Compare is ours.</span></div>
+      <div class="r"><span class="cap">Subagents</span><span class="chips"><i class="chip native">native</i></span><span class="how">The <code>Agent</code> tool, <code>parent_tool_use_id</code> · <code>collabToolCall</code>. They inherit the MCP server and its gates.</span></div>
+      <div class="r"><span class="cap">A second person's agent</span><span class="chips"><i class="chip native">native</i><i class="chip ours">ours</i></span><span class="how">Her runtime on her machine. The room's role, mark and MCP relay.</span></div>
+      <div class="r"><span class="cap">Head and hands apart</span><span class="chips"><i class="chip ours">ours</i><i class="chip kernel">R-T192</i></span><span class="how">Built-in tools off. MCP relayed over the room channel and served under the lane's job.</span></div>
+      <div class="r"><span class="cap">Tools to any model</span><span class="chips"><i class="chip ours">ours</i></span><span class="how">MCP for runtimes and programs for hosted models, from one <code>Integration.Surface</code>.</span></div>
+      <div class="r"><span class="cap">Lanes and worktrees</span><span class="chips"><i class="chip ours">ours</i></span><span class="how"><code>core/worktree</code> per lane, a checkpoint commit per turn, continuous merge, rebase.</span></div>
+      <div class="r"><span class="cap">Plan and leases</span><span class="chips"><i class="chip ours">ours</i></span><span class="how">The room's plan. A claim is a versioned lease. The runtime's own plan is only shown.</span></div>
+      <div class="r"><span class="cap">"Answering Claude"</span><span class="chips"><i class="chip ours">ours</i><i class="chip native">native</i></span><span class="how"><code>room.say {to}</code> joins the receiver's queue. Delivery by <code>turn/steer</code>, stdin or the next prompt. A hop budget.</span></div>
+      <div class="r"><span class="cap">Queue with authors</span><span class="chips"><i class="chip ours">ours</i></span><span class="how">Built 2026-12-13. Each runtime gets it through its own verb.</span></div>
+      <div class="r"><span class="cap">Consent, approvals</span><span class="chips"><i class="chip ours">ours</i><i class="chip kernel">R-T192</i></span><span class="how">The owner's card from teagent's question. Native approvals are declined, or go to the card through <code>--permission-prompt-tool</code> or <code>session/request_permission</code>.</span></div>
+      <div class="r"><span class="cap">Spend per person</span><span class="chips"><i class="chip ours">ours</i><i class="chip native">native</i></span><span class="how">A ledger fed by <code>total_cost_usd</code>, <code>thread/tokenUsage/updated</code> and <code>usage_update</code>.</span></div>
+      <div class="r"><span class="cap">Out of credit</span><span class="chips"><i class="chip ours">ours</i></span><span class="how">Rate-limit notices and errors. Native resume on the same vendor, the handover across vendors. Both people agree.</span></div>
+      <div class="r"><span class="cap">One-chat scope</span><span class="chips"><i class="chip ours">ours</i><i class="chip kernel">R-T189</i></span><span class="how"><code>Team.Sight</code> and <code>Asks</code>, built. The guest's agent's MCP narrowed to the chat's lane.</span></div>
+      <div class="r"><span class="cap">Replay for tests</span><span class="chips"><i class="chip ours">ours</i></span><span class="how">A wire tape per adapter, fake runtimes, and the tool side from teagent's journal.</span></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">Sources: code.claude.com Agent SDK and CLI docs; developers.openai.com/codex/app-server; agentclientprotocol.com; modelcontextprotocol.io (2026-07-28). Read on 2026-12-13. Licences: Codex, ACP and both adapters are Apache-2.0, MCP is MIT, Claude Code is the person's own install.</div>
+</footer>
+</body>
+</html>

@@ -1,0 +1,204 @@
+# The harness: runtimes used natively, TeaIDE around them
+
+Decision, 2026-12-13. The maintainer: "Take what is ready, build what is not; TeaIDE provides code organisation and the rest as the harness."
+
+The explainer is [`docs/design/harness.html`](design/harness.html): the two machines, the boxes, one tool call drawn end to end, and where a fork happens.
+
+## 0. In one page
+
+- **Runtimes are used natively.** Claude Code, Codex and any agent that speaks the Agent Client Protocol (ACP) run their own loop. That loop covers sessions, resume, fork, compaction, subagents and steering. TeaIDE stops re-sending a transcript every turn and stops throwing the session away after it.
+- **TeaIDE, with teagent as its kernel, is the harness around each runtime.** The harness covers:
+  - the tools;
+  - code organisation: lanes as git worktrees, checkpoints, merges, a plan with leases;
+  - rooms: people, roles, one-chat scope, the queue with authors;
+  - head on one machine, hands on another;
+  - consent and the journal;
+  - spend per person.
+- **One rule for hands.** A runtime's own file and shell tools are off. TeaIDE's MCP server is its only way to touch a project. Each call reaches the project owner's teagent handler, on the owner's machine. Consent, the journal, the lane, one-chat scope and the budget therefore apply once, in one place, to every model. When the runtime runs on another person's machine, the MCP stream is relayed over the room's encrypted channel. Remote hands are local hands with a longer wire.
+- **Models with no runtime keep teagent's loop.** These are the Anthropic API, an OpenAI-compatible endpoint (Qwen) and replay. teagent is their runtime: programs, `Session.solve`/`within`, fork (R-T13) and resume (R-T14). They get the same tools and the same harness (`docs/decisions.md`, 2026-12-11, every model first-class).
+
+## 1. How TeaIDE drives agents today
+
+| What | Today | Where |
+| --- | --- | --- |
+| Which runtimes | `claude -p` as a bare model, Codex's app server for chats, `codex exec --json` for other Codex turns. Also the Anthropic API, OpenAI-compatible endpoints, any command, and replay | `core/model/model.ml:32-53` (providers), `:86-97` (setup) |
+| Claude: how a turn starts | One `claude -p` process per turn, with `--safe-mode --setting-sources "" --strict-mcp-config --disable-slash-commands --tools "" --no-session-persistence`, a system prompt file and `stream-json` out. Claude gets **no tools** and keeps **no session** | `core/claude/claude.ml:47-63`, `core/streaming/claude_code.ml:1`, `core/model/model.ml:789-814` |
+| Claude: history | `Claude.transcript` flattens the whole conversation into one prompt every turn ("## The harness" / "## You") | `core/claude/claude.ml:36-45` |
+| Claude: tools | Through teagent. The model writes Elm programs, and `Session.within job world` runs them under a job (`Hosted` transport). The text of `invoke` blocks is cut out of the reply | `core/agents/agents.ml:3673-3684`, `core/model/model.ml:800-812` |
+| Codex: how a turn starts | One `codex app-server` process per turn (stdio JSON-RPC): `initialize`, then `thread/start` with `approvalPolicy: "never"`, `sandbox: "read-only"`, `ephemeral: true`, web search off, then `turn/start` or `review/start`. The process is killed when the turn ends | `core/model/codex_server.ml:11`, `:126-165`, `:184-196` |
+| Codex: history | The same flattened transcript, sent as the first `turn/start` text of a fresh ephemeral thread | `core/model/model.ml:776` |
+| Codex: tools | MCP. `Integration.Mcp_host` opens a server on a 0600 socket for the turn. Codex starts `teaide-mcp chat <socket>` from `mcp_servers.teaide`. Each `tools/call` is read by `Surface.called` and performed by the turn's own teagent handler, so the gates apply as for a program | `core/model/codex_server.ml:141-155`, `core/agents/agents.ml:3725-3749`, `core/integration/mcp_host.mli:1-3`, `core/integration/surface.mli:26` |
+| Codex: steering | `turn/steer` with `expectedTurnId`, exposed as the chat's control | `core/model/codex_server.ml:171-181`, `core/agents/agents.ml:3416-3440` |
+| Where history lives | TeaIDE's chat journal: `.teaide/chat/journal.jsonl`, plus `.teaide/threads/<chat>.jsonl` for shared chats, which git carries. A goal's agents keep teagent journals in `.teaide/log/goals/<goal>.jsonl`. Neither runtime keeps anything: Claude runs with `--no-session-persistence`, Codex with `ephemeral` | `core/chat/store.mli:1-4`, `core/servers/servers.mli:8-16` |
+| Fork of a chat | `Chat.Fork.events` copies every turn up to the chosen one into a new conversation with a `Forked` event. The model only sees the copy as a transcript on its next turn | `core/chat/fork.mli:1-10` |
+| Attempts and resume of agents | A goal's agent resumes by replaying its teagent journal (`world.recorded`, R-T14). `Session.forked` (R-T13) exists in teagent but nothing in TeaIDE calls it yet, so two attempts side by side are not built | `core/agents/agents.ml:1592-1631`, `:2041-2043`, `vendor/teagent/lib/session/session.mli:29-47`, `docs/collaboration.md:52` |
+| Subagents | Only in teagent programs (`spawn`, `Session.agent = Spawned`). A goal's planner splits work into parts, one agent and worktree each | `vendor/teagent/lib/session/session.mli:1-4`, `core/plan/plan.mli:20-26` |
+| Metering | `Servers.Meter` holds each turn against the job's token quota and charges what it used. For Codex, `thread/tokenUsage/updated` feeds it | `core/servers/servers.mli:57-88`, `core/model/codex_server.ml:71-75`, `core/agents/agents.ml:3443-3450` |
+| teagent as an MCP server | `teagent --mcp` serves `bash, read, write, edit, grep, run, fill, search, save` over stdio. Consent goes as MCP `elicitation/create` to the client, programs run unmetered, and changes are applied to disk directly | `vendor/teagent/bin/teagent.ml:76-78`, `vendor/teagent/lib/mcp/mcp.ml:29-57`, `:343-346` |
+| Replay | `Model.Replay` answers turns from a script. `TEAIDE_REPLAY_GOALS` answers from goal journals. A fake Codex app server in `test/e2e/fake-models.mjs` calls TeaIDE's MCP server | `core/model/model.ml:40-52`, `docs/kernel.md` §7 K2 |
+
+In short: Codex is half native (its loop and tools, but a fresh thread every turn). Claude is not native at all: TeaIDE uses it as a text model and drives its own loop with teagent.
+
+## 2. What is ready, from the primary docs
+
+Read on 2026-12-13.
+
+**Claude Code and the Claude Agent SDK**
+- Sources: [sessions](https://code.claude.com/docs/en/agent-sdk/sessions), [hooks](https://code.claude.com/docs/en/agent-sdk/hooks), [MCP](https://code.claude.com/docs/en/agent-sdk/mcp), [permissions](https://code.claude.com/docs/en/agent-sdk/permissions), [subagents](https://code.claude.com/docs/en/agent-sdk/subagents), [cost](https://code.claude.com/docs/en/agent-sdk/cost-tracking), [CLI](https://code.claude.com/docs/en/cli-reference), [commands](https://code.claude.com/docs/en/commands).
+- **Sessions.**
+  - Each session is a JSONL file under `~/.claude/projects/<cwd with non-alphanumerics as ->/`. `CLAUDE_CONFIG_DIR` moves the base.
+  - CLI flags: `--session-id <uuid>`, `--resume <id | name | path.jsonl>`, `--continue`, and `--fork-session`, which gives a new id with the copied history. The SDK's equivalents are `resume` and `forkSession` / `fork_session`.
+  - `session_id` is on the init `system` message and on the result.
+  - Resuming at a given message is not on the sessions page. The TS SDK's type definitions carry `resumeSessionAt`, which is to be probed before we rely on it.
+  - Interactive only: `/branch` branches and switches, and `/fork` copies into a background session.
+- **Streaming input.** `--input-format stream-json` takes user messages on stdin while a session runs. The SDK has `interrupt()`.
+- **MCP.**
+  - Servers come from `--mcp-config`, or from `mcpServers` in the SDK. Transports are stdio, `http` and `sse`.
+  - Tools are named `mcp__<server>__<tool>`.
+  - `--strict-mcp-config` drops the person's own servers.
+  - `--allowedTools mcp__teaide__*` auto-approves our tools.
+- **Hooks.**
+  - Events: `PreToolUse`, `PostToolUse`, `UserPromptSubmit`, `Stop`, `SubagentStart`, `SubagentStop`, `PreCompact`, `PostCompact`, `SessionStart`, `SessionEnd`, `PermissionRequest` and more.
+  - A `PreToolUse` hook may answer `permissionDecision: allow | deny | ask | defer` and may give an `updatedInput`.
+  - Claude Code also has `--permission-prompt-tool mcp__<server>__<tool>`, so permission prompts can go to an MCP tool.
+- **Subagents.** Defined in `agents` (`AgentDefinition`: `prompt`, `tools`, `mcpServers`, `model`, …) and called as the `Agent` tool (older: `Task`). Their messages carry `parent_tool_use_id`.
+- **Cost.**
+  - Per message: `usage` (input, output, cache creation, cache read).
+  - The result carries `total_cost_usd`, which counts subagents, and `modelUsage`. Both are the client's estimate, not billing.
+- **Licences.**
+  - Claude Code is under Anthropic's Commercial or Consumer Terms. We do not ship it; the person installs it and signs in themselves.
+  - The Python SDK is MIT.
+  - The TypeScript SDK's licence reads "All rights reserved, Commercial Terms". We do not need it, because we drive the CLI that the SDKs drive.
+
+**Codex app server**
+- Sources: [app server](https://developers.openai.com/codex/app-server), [config](https://developers.openai.com/codex/config-reference), [non-interactive](https://developers.openai.com/codex/noninteractive).
+- **Transport.**
+  - JSON-RPC as JSONL over stdio is the default.
+  - `--listen ws://IP:PORT` exists but is marked "experimental and unsupported". `unix://` also exists.
+  - The handshake is `initialize`, then `initialized`.
+- **Threads.**
+  - `thread/start`, `thread/resume {threadId}`, `thread/fork {threadId, lastTurnId, ephemeral}`. This forks at a turn natively.
+  - Also `thread/list`, `thread/read`, `thread/archive`, `thread/revert {beforeTurnId}`.
+  - Threads are stored as JSONL rollouts on disk.
+- **Turns.** `turn/start`, `turn/steer {expectedTurnId}`, `turn/interrupt`.
+- **Notifications.** `item/*`, `turn/plan/updated`, `turn/diff/updated`, `thread/tokenUsage/updated`, `account/rateLimits/updated`.
+- **Approvals.**
+  - Server requests: `item/commandExecution/requestApproval` and `item/fileChange/requestApproval`.
+  - Answers: `accept | acceptForSession | decline | cancel`.
+  - Policy: `approvalPolicy` (`on-request | never | granular`). Sandbox: `read-only | workspace-write | danger-full-access`.
+- **Tools.**
+  - MCP servers come from `mcp_servers.<name>` (`command`, `args`, `tool_timeout_sec`, `enabled_tools`, …).
+  - Experimental: `dynamicTools` with `item/tool/call`, and `thread/environment/attach`, which attaches an executor so commands run elsewhere.
+  - Shell and file edits otherwise run on the app server's own machine.
+- **Subagents and review.** `collabToolCall` items, thread sources `subAgent*`, and `review/start`.
+- **Licence and use.** Codex is Apache-2.0. The page says app-server authentication "has never been permitted for commercial or hosted services". A person's Codex therefore runs on that person's own device and login, never on a TeaIDE server.
+
+**Agent Client Protocol**
+- Sources: [spec](https://agentclientprotocol.com), [session setup](https://agentclientprotocol.com/protocol/v1/session-setup.md), [tool calls](https://agentclientprotocol.com/protocol/v1/tool-calls.md), [file system](https://agentclientprotocol.com/protocol/v1/file-system.md), [terminals](https://agentclientprotocol.com/protocol/v1/terminals.md), [fork RFD](https://agentclientprotocol.com/rfds/session-fork.md), [usage](https://agentclientprotocol.com/rfds/session-usage.md).
+- **Sessions.**
+  - `initialize` carries capabilities.
+  - `session/new {cwd, mcpServers}` and `session/load` (with `loadSession`; it replays the history as `session/update`).
+  - `session/resume` (with `sessionCapabilities.resume`; it does not replay), `session/list`, `session/close`.
+  - `session/fork {sessionId, cursorId?}` is an RFD, behind `unstable_session_fork` and `unstable_session_cursors`.
+- **Turns.** `session/prompt`, `session/cancel`, `session/update` (`tool_call`, `tool_call_update`, plan, `usage_update {used, size, cost}`, stable since 2026-06).
+- **Permissions.** `session/request_permission` with `allow_once | allow_always | reject_once | reject_always`. "Agents own remembered decisions."
+- **Client-side hands.**
+  - `fs/read_text_file`, `fs/write_text_file`, and `terminal/create | output | wait_for_exit | kill | release`.
+  - The *agent* asks the *client* to read, write and run.
+  - MCP servers the client passes in `session/new` (stdio or `http`).
+- **Licence.** Apache-2.0.
+- **Adapters.**
+  - [`claude-agent-acp`](https://github.com/agentclientprotocol/claude-agent-acp), Apache-2.0: load, resume, list, close, fork, terminals, permissions. It declares `fs/*` client calls; whether it routes Claude's own Read and Edit through them is to be probed.
+  - [`codex-acp`](https://github.com/agentclientprotocol/codex-acp), Apache-2.0, moved from zed-industries and archived there on 2026-07-22. It advertises `sessionCapabilities.fork`. Its README lists no load or resume.
+
+**MCP**
+- Source: [spec](https://modelcontextprotocol.io/specification), revision 2026-07-28.
+- Transports are stdio and Streamable HTTP. Methods `tools/list` and `tools/call`; `elicitation/create` exists.
+- The spec is MIT.
+- Every runtime above takes MCP servers, so MCP is the one way TeaIDE's tools reach every model.
+
+**Licences, together.** Everything we would depend on is MIT or Apache-2.0. Claude Code is the person's own install. Nothing is GPL, AGPL or LGPL (memory: no copyleft deps).
+
+## 3. The map
+
+**native** means the runtime's documented API. **ACP** means the protocol, for any other agent. **ours** means the harness. **teagent** means a request.
+
+| Capability | Native (Claude Code) | Native (Codex app server) | ACP agent | Ours (harness) | teagent |
+| --- | --- | --- | --- | --- | --- |
+| Start or resume a session | `--session-id <uuid>` on the first turn, `--resume <id>` after, `stream-json` both ways, one long process per live chat | `thread/start` (not `ephemeral`), then `thread/resume`; one app server per machine, many threads | `session/new`, `session/resume` or `session/load` | Bind chat → `(runtime, session id, machine)` as an event in the chat journal; the journal stays the people's record, the runtime's session is the model's memory | none (hosted models keep R-T14) |
+| Fork a chat | `--resume <id> --fork-session` (at the tip); at a message: probe `resumeSessionAt` | `thread/fork {threadId, lastTurnId}` | `session/fork` (unstable RFD; both adapters advertise it) | `Chat.Fork.events` keeps the record; the lane forks at that turn's checkpoint; a fork to another vendor or person is a handover (summary, history, head checkpoint, open files) | none (hosted: R-T13 `Session.forked`) |
+| Two attempts and compare | two forks from the turn before the task, or two fresh sessions blind to each other | two `thread/fork`s | two `session/fork`s or `session/new`s | two lanes from one checkpoint; Compare: tests, lines, cost, time | none |
+| Subagents | `agents` / the `Agent` tool; `parent_tool_use_id` labels their calls | `collabToolCall`, `subAgent*` threads | agent-specific | Subagents inherit the MCP server, so they get the same tools and gates; the journal names the parent call; spend counts them (`total_cost_usd` includes them) | none |
+| A second person's agent in a room | runs on her machine with her login | same | same | Room membership, role (driver, reviewer), the agent's mark; its MCP server is the room's, relayed to the owner | none |
+| Model on the payer's machine, tools on the owner's | built-in tools off (`--tools ""`), `--strict-mcp-config`, `--mcp-config` → `teaide-mcp room …` | `sandbox: read-only`, cwd an empty scratch folder, `mcp_servers.teaide` → `teaide-mcp room …`; `thread/environment/attach` later, when it is stable | MCP in `session/new`; `fs/*` and `terminal/*` answered by the same relay when an adapter uses them | The relay: the MCP stream over the room's end-to-end encrypted channel (`docs/cloud.md`), served on the owner's core by the lane's handler | R-T192 (MCP served by the host); R-T189 for grants mid-turn |
+| Tools to any model | MCP | MCP | MCP (session `mcpServers`) | One surface: `Integration.Surface` (built) plus teagent's file and shell calls on the lane's OS; hosted models call the same surface in programs | R-T192 |
+| Lanes and worktrees | runtime sees only MCP paths | same | same | `core/worktree` per lane; a checkpoint is a commit with `TeaIDE-Room`, `TeaIDE-Turn`, `TeaIDE-Claim` trailers after each turn that wrote; continuous merge when tests pass; other lanes rebase | none (`Os.moved` exists) |
+| Plan and leases | TodoWrite is shown, not trusted | `turn/plan/updated` shown | plan updates shown | The room's plan (`core/plan` grows tasks with owners); a lease is a claim on files or definitions with a version, compare-and-swap in the room store; the second claimant asks in the thread or waits | none |
+| Agent-to-agent ("answering Claude") | delivered as a user message on stdin (`stream-json`) | `turn/steer` mid-turn, else the next `turn/start` | next `session/prompt` | `room.say {to}` as an MCP tool; the message joins the receiver's queue under the sender's name; a hop budget per task stops loops | none |
+| Message queue with authors | stdin user messages | `turn/steer` / next turn | next prompt (no steer in ACP) | The queue with authors, Move up, Remove (built 2026-12-13, `core/chats`); delivery picks the runtime's verb | none |
+| Consent and approvals | Our tools are auto-allowed (`--allowedTools mcp__teaide__*`); `--permission-prompt-tool mcp__teaide__approve` as a backstop | native requests `decline`d, since nothing native may write; same-machine fast path later maps them to our card | `session/request_permission` → our card | The consent card on the owner's side, from teagent's `Device.question`; addressed to the owner for his machine, to the payer for her money | R-T192 (host answers, not `elicitation/create` to the runtime) |
+| Spend per person | `usage`, `total_cost_usd`, `modelUsage` | `thread/tokenUsage/updated`, `account/rateLimits/updated` | `usage_update {used, size, cost}` | A ledger per payer per room: tokens, and dollars where the provider gives them; plans show tokens only; tool steps charge the owner's job (`Job.charge`) | none |
+| Out-of-credit handoff | the result's error | rate limits notification (the 80% relay) | `usage_update` | Detect, say it once on every screen, offer the two ways on; same vendor: native resume from a carried session file (Claude's `--resume` takes a `.jsonl` path); other vendor: the handover; both agree (payer for her account, owner for what her model sees) | none |
+| One-chat scope | — | — | — | `Team.Sight`, `Team.Asks` (built); the guest's agent's MCP server is narrowed to the chat's lane and files | R-T189 to widen mid-turn |
+| Replay for tests | — | — | — | Each adapter records its wire (both directions, JSONL) to a tape; fake runtimes play it (`test/e2e/fake-models.mjs` already fakes Codex); the tool side replays from teagent's journal; tests set `CLAUDE_CONFIG_DIR` and `CODEX_HOME` to scratch folders | none |
+
+## 4. Head on Asya's machine, hands on Gleb's
+
+The scene from board L: Gleb owns sqlgg. Asya joins the chat from her phone or laptop, brings her Codex, and pays for it.
+
+1. **Asya's TeaIDE starts her runtime on her machine.** Example: `codex app-server` with `thread/start { cwd: <empty scratch>, sandbox: "read-only", approvalPolicy: "on-request", config.mcp_servers.teaide = teaide-mcp room <room> <lane> }`. Her login, her model, her rate limits. Her TeaIDE meters the turn and reports the usage to the room under her name.
+2. **Codex calls a tool.** For example `teaide__edit {path: "lib/syntax.ml", …}`. `teaide-mcp room` carries the JSON-RPC line into her core.
+3. **Her core forwards the call**, unread, over the room's channel to Gleb's core. The channel is the cloud relay's sealed stream, or a direct link (`docs/cloud.md`). Asya's core never resolves a path: the call is data for Gleb's core.
+4. **Gleb's core performs it.** The MCP server for that agent runs under a child job of the room (`agent codex (Asya), lane fix-cte/asya-codex`). The job's OS is the lane's worktree, narrowed to the chat's scope. `Surface.called` reads the call, and the lane's teagent handler performs it. On the way:
+   - the job checks the lease;
+   - consent: a question goes to Gleb's card, never to Asya's runtime;
+   - the journal writes the event;
+   - the edit lands in the lane's overlay.
+   
+   At the end of the turn the overlay becomes a checkpoint commit.
+5. **The result goes back** the same way, as the `tools/call` result. Codex never learns where the disk is.
+
+A **fork** happens in the runtime, where the session lives: `thread/fork` on Asya's machine for her Codex, `--fork-session` on Gleb's for his Claude. The harness forks the code to match: a new lane at the checkpoint of the forked turn. It also writes the `Forked` event in the chat journal.
+
+Why MCP and not the runtime's own tools, or ACP's `fs/*` and `terminal/*`:
+- MCP is the one channel every runtime has.
+- Codex's own shell always runs on the app server's machine.
+- ACP's client-side hands depend on whether each adapter routes its built-in tools through them.
+
+Where an adapter does use `fs/*` or `terminal/*`, TeaIDE as the ACP client answers them through the same relay and the same handler.
+
+## 5. What we built that native now covers
+
+| Ours today | Native replacement | Keep |
+| --- | --- | --- |
+| `claude -p --tools "" --no-session-persistence` and `Claude.transcript` every turn (`core/claude/claude.ml:36-63`, `core/model/model.ml:789-814`) | Claude Code sessions: `--session-id`, `--resume`, `--fork-session`, `stream-json` input, our MCP server; Claude moves from `Hosted` to `Native` | `Claude.run`'s environment filter and the switches that keep the person's CLAUDE.md and memory out |
+| Codex `ephemeral` thread per turn, a process per turn, the transcript as the first prompt (`core/model/codex_server.ml:11,136,163`, `core/model/model.ml:776`) | A long-lived app server; `thread/resume`; `thread/fork {lastTurnId}` | `turn/steer`, `review/start`, `Acted.of_codex` |
+| `codex exec --json` for planner and other turns (`core/model/model.ml:87-94`) | The same app-server thread | — |
+| Planned forks and attempts through teagent `Session.forked` (R-T13) and resume through journal replay (R-T14) for agents on Claude or Codex | Native fork and resume | R-T13 and R-T14 for hosted models; journal replay for the tool side |
+| Steering through the wheel's `steer` channel (R-T12) for every model | `turn/steer`, stdin messages | the channel for hosted models; the wheel's policy (who may interject) for all |
+| Estimated tokens for native turns in `Servers.Meter` | The runtime's reported usage and cost | the job's quota as the budget |
+| Subagents only as teagent `spawn` | The runtime's subagents | `spawn` for hosted models |
+| Two MCP listings in waiting: TeaIDE's `Mcp_host` (integrations) and `teagent --mcp` (files, shell, programs) | — (ours, merged) | One server per agent: the surface and teagent's tools, through R-T192 |
+
+**Order.**
+1. **A runtime adapter in core**, one signature for Claude Code, the Codex app server, ACP and hosted. Codex goes first, because it is the smallest step. Drop `ephemeral` and store the thread id in the chat journal, then resume and fork natively. Then one app server per machine.
+2. **Claude Code native.** A persistent `stream-json` process per live chat, the session id in the journal, `--resume`, `--fork-session`, and our MCP server with the built-in tools off. The queue's messages go to stdin. Probe `resumeSessionAt` for a fork at a message.
+3. **One tool surface.** teagent's file and shell calls join the MCP listing under the lane's job (R-T192). Meanwhile, `Mcp_host` lists them and performs them through the turn's handler.
+4. **Lanes, checkpoints and leases** in the room: a worktree per agent, a commit per turn that wrote, the plan's claims.
+5. **The relay: head and hands apart.** `teaide-mcp room` and the room channel carry MCP. The owner's core serves each remote agent under a child job.
+6. **ACP client** for every other agent (Gemini CLI, Qwen Code, Goose…), and as a second path to Claude and Codex through the adapters.
+7. **Spend ledger per person, and handoff**, from the runtimes' usage and rate-limit notifications.
+8. **Replay tapes per adapter.** Extend `test/e2e/fake-models.mjs` to Claude `stream-json` and ACP.
+
+## 6. teagent requests
+
+- **R-T192** (new): teagent's MCP server, served by the host. See `docs/requests.md`.
+- **R-T189** (prepared before): grants to a running session. The harness needs it for a room that widens what an agent may use mid-turn.
+- R-T13 and R-T14 stay, for hosted models only.
+
+## 7. To probe before building
+
+- Claude: `resumeSessionAt` (fork at a message), and `--resume <path.jsonl>` on another machine with another login (handoff).
+- `claude-agent-acp`: does it route Claude's Read, Write, Edit and Bash through ACP `fs/*` and `terminal/*` when the client offers them?
+- Codex: `thread/resume` from a rollout carried from another machine. When does `thread/environment/attach` become stable?
+- The latency of one relayed tool call, measured. The budget is that a relayed `read` adds under 150 ms at the median on the relay. A same-machine fast path, where the runtime's native read tools run in the lane, waits for that measurement (memory: optimization last).
