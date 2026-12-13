@@ -15,6 +15,9 @@ let of_integrations integrations =
 
 let entries t = t
 
+let keeping ~modules t =
+  List.filter (fun entry -> List.exists (fun module_name -> String.starts_with ~prefix:(String.lowercase_ascii module_name ^ ".") entry.call) modules) t
+
 let listed entry =
   `Assoc
     [

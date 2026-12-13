@@ -61,6 +61,17 @@ type elsewhere = {
   evidence_export : scope:Protocol.evidence_scope -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;
   widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_rule : by:Protocol.steerer -> conversation:Protocol.conversation_id -> Protocol.room_agents -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_pause :
+    by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> Protocol.brought_state -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_remove : by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_bring :
+    by:Protocol.steerer ->
+    conversation:Protocol.conversation_id ->
+    Protocol.brought_runtime ->
+    Protocol.brought_terms ->
+    reply:(Protocol.reply -> unit Lwt.t) ->
+    unit Lwt.t;
 }
 
 (** Why an asked thing cannot be acted on. *)
@@ -152,6 +163,10 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Input_submit { text } -> elsewhere.input_submit ~by ~text ~reply
   | Chat_say { text; session; delivery; attachments } -> elsewhere.chat_say ~by ~text ~attachments:(Option.value ~default:[] attachments) ~session ~delivery ~reply
   | Chat_start { conversation; text } -> elsewhere.chat_start ~by ~conversation ~text ~reply
+  | Room_agents_rule { conversation; agents } -> elsewhere.room_rule ~by ~conversation agents ~reply
+  | Room_agent_pause { conversation; agent; state } -> elsewhere.room_pause ~by ~conversation ~agent state ~reply
+  | Room_agent_remove { conversation; agent } -> elsewhere.room_remove ~by ~conversation ~agent ~reply
+  | Room_bring { conversation; runtime; terms } -> elsewhere.room_bring ~by ~conversation runtime terms ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply

@@ -193,6 +193,7 @@ let protocol =
           fields =
             [
               field "device" String;
+              field "email" String;
               field "runtime" (Variant "brought_runtime");
               field "terms" (Record "brought_terms");
               field "skills" (List String);
@@ -1981,7 +1982,7 @@ let protocol =
           fields = [ field "name" String; field "role" (Option (Variant "team_role")); field "hours" (Option Int); field "scope" (Option (Variant "invite_scope")) ];
         };
         { kind = "invite.revoke"; fields = [ field "invite" String ] };
-        { kind = "room.agents_set"; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents") ] };
+        { kind = "room.agents_rule"; fields = [ field "conversation" (Id "conversation"); field "agents" (Variant "room_agents") ] };
         { kind = "room.agent_pause"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "state" (Variant "brought_state") ] };
         { kind = "room.agent_remove"; fields = [ field "conversation" (Id "conversation"); field "agent" String ] };
         { kind = "room.bring"; fields = [ field "conversation" (Id "conversation"); field "runtime" (Variant "brought_runtime"); field "terms" (Record "brought_terms") ] };

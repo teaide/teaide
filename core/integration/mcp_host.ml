@@ -40,7 +40,7 @@ let answer surface perform message =
   | _, `String other -> failed (-32601) ("Method not found: " ^ other)
   | _, _ -> failed (-32600) "The request names no method."
 
-let opened surface perform =
+let forwarding answering =
   let socket =
     Filename.concat (Filename.get_temp_dir_name ())
       (Printf.sprintf "teaide-%s.sock" (String.sub (Digest.to_hex (Digest.string (Printf.sprintf "%d %.6f %d" (Unix.getpid ()) (Unix.gettimeofday ()) (Random.bits ())))) 0 12))
@@ -64,7 +64,7 @@ let opened surface perform =
               Lwt.async (fun () ->
                   let* answered =
                     match Yojson.Safe.from_string line with
-                    | message -> answer surface perform message
+                    | message -> answering message
                     | exception Yojson.Json_error report ->
                         Lwt.return_some
                           (`Assoc [ ("jsonrpc", `String "2.0"); ("id", `Null); ("error", `Assoc [ ("code", `Int (-32700)); ("message", `String report) ]) ])
@@ -85,6 +85,8 @@ let opened surface perform =
     (fun problem ->
       let* () = Lwt.catch (fun () -> Lwt_unix.close listening) (fun _ -> Lwt.return_unit) in
       Lwt.return_error (Printexc.to_string problem))
+
+let opened surface perform = forwarding (answer surface perform)
 
 let relay t =
   ( Option.value ~default:"teaide-mcp"

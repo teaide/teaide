@@ -168,7 +168,11 @@ let step held (body : Protocol.body) =
   | Room_spoke { conversation; _ }
   | Room_turn_ended { conversation; _ }
   | Room_caught_up { conversation; _ }
-  | Room_checkpoint { conversation; _ } ->
+  | Room_checkpoint { conversation; _ }
+  | Room_agents_set { conversation; _ }
+  | Room_agent_paused { conversation; _ }
+  | Room_agent_left { conversation; _ }
+  | Room_spent { conversation; _ } ->
       ours (Protocol.Thread_session { conversation }) held
   | Widget_installed { widget; _ }
   | Widget_failed { widget; _ }

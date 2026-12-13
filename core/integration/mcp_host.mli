@@ -13,6 +13,10 @@ val answer : Surface.t -> perform -> Yojson.Safe.t -> Yojson.Safe.t option Lwt.t
 (** A server listening on a new socket of the temporary folder, only for this user. *)
 val opened : Surface.t -> perform -> (t, string) result Lwt.t
 
+(** A server listening on a new socket, only for this user, that answers each JSON-RPC message as [answering] does:
+    a remote room's core, through a room link, for an agent brought from this device. *)
+val forwarding : (Yojson.Safe.t -> Yojson.Safe.t option Lwt.t) -> (t, string) result Lwt.t
+
 (** The program and arguments that carry an agent's stdio to this server: [teaide-mcp chat <socket>], found next to
     the core. *)
 val relay : t -> string * string list

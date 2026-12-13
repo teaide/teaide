@@ -454,7 +454,7 @@ let heard t ~by ~chat ~said conversation text =
                 {
                   conversation;
                   agent =
-                    { key; name = model.name; brand = model.brand; owner; lane = Lanes.Repo.lane_branch lane; model = model.label; roles = [ Room_builder; Room_answerer ]; allowed = None };
+                    { key; name = model.name; brand = model.brand; owner; lane = Lanes.Repo.lane_branch lane; model = model.label; roles = [ Room_builder; Room_answerer ]; allowed = None; host = None };
                 });
            Lwt.return_ok key
   in

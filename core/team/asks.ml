@@ -114,13 +114,14 @@ let command held (command : Protocol.command) =
   | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
   | Chat_say { session = Some session; _ } -> ours session
   | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
-  | Conversation_reply { conversation; _ } -> ours (Thread_session { conversation })
+  | Conversation_reply { conversation; _ } | Room_bring { conversation; _ } | Room_agent_pause { conversation; _ } | Room_agent_remove { conversation; _ } ->
+      ours (Thread_session { conversation })
   | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
   | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
   | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
   | File_list _ | Widget_event _ | Widget_pointer _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
   | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Wifi_set _
-  | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _
+  | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _ | Room_agents_rule _
   | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
   | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
   | Access_answer _ | Trust_grant _ | Trust_review _ | Evidence_export _ ->

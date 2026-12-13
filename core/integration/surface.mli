@@ -16,6 +16,9 @@ val of_integrations : (string * Client.tool list) list -> t
 
 val entries : t -> entry list
 
+(** Only the tools of the integrations called through these modules. *)
+val keeping : modules:string list -> t -> t
+
 (** The tool as MCP's [tools/list] answers it. *)
 val listed : entry -> Yojson.Safe.t
 
