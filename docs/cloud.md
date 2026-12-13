@@ -17,7 +17,7 @@ A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top
 
 ## What it does
 
-- **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and enrols, or reuses, this machine as a device. When another live device already has this machine's name (new keys on the same computer, say), it enrols beside it as `<name> 2` and says which device holds the name; the old one stays listed with Revoke and is never revoked silently. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
+- **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and reuses this machine's device: a core keeps its keys in `cloud.json` and signs in with them again, and the server answers an enrolment whose signing key a live device of the account already has with that device, so any number of sign-ins from one key leave one device (`test/pbt/cloud`). A core signs in once at a time. Only when another live device with *different* keys already has this machine's name (a fresh config folder on the same computer, say) does it enrol beside it as `<name> 2` and say which device holds the name; the old one stays listed with Revoke and is never revoked silently. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
 - **Sign-in is pseudo.** In v0, `Identity.Dev name` signs in with the name alone and no proof, for local testing only. `Identity.t` is a variant with a provider and a subject, so OAuth providers can be added as new constructors without changing the store.
 - **Devices.** `teaide cloud login` makes an Ed25519 key (to sign challenges) and an X25519 key (for end-to-end keys) on the machine. Only the public halves go to the server. The secrets stay in `<config>/cloud.json`, mode 0600.
 - **Device sessions.** These use challenge and response:
@@ -41,7 +41,7 @@ A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /signin {name}` | anyone | `{account, session}` (an account session, 30 days) |
-| `POST /devices {name, sign, box}` | account session | enrol a device; `device_name_taken` (409) if a live device has the name |
+| `POST /devices {name, sign, box}` | account session | enrol a device; a live device with the same `sign` key is answered as it is; else `device_name_taken` (409) if a live device has the name |
 | `GET /devices` | either session | the account's live devices |
 | `POST /devices/:id/revoke` | account session | revoke; the device's links are dropped |
 | `POST /challenge {device}`, `POST /session {device, challenge, signature}` | anyone | a device session |

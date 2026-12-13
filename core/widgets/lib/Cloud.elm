@@ -1,4 +1,4 @@
-module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), account, devices, revoke, signIn, signOut)
+module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, revoke, signIn, signOut, waiting)
 
 {-| This computer's TeaIDE account and its devices, for a widget whose app.json holds `"account": "see"` (the account
 and its devices) or `"account": "sign-in"` (also signing in and out, and removing a device) in its `rights`. A widget
@@ -20,7 +20,12 @@ phones and tablets paired with this computer over the same Wi-Fi or Tailscale wh
 is refused with `OneAccountOnly`); when another live device of the account already has this computer's name, it is
 enrolled beside it under the next free name (`Beside` names the device that holds it, which stays listed);
 `Cloud.signOut` removes this computer from the account. `Cloud.revoke` removes any
-listed device; a paired phone is unpaired, which needs `"devices": "pair"` too.
+listed device; a paired phone is unpaired, which needs `"devices": "pair"` too. Signing in again from this computer
+reuses its own device, however many times it is asked.
+
+A widget that TeaIDE does not ship asks the person on a consent card before each of these calls; `Cloud.waiting` lists
+this widget's calls that wait for that answer now, so the widget can say so. The same call asked again while its card
+is open shares that card.
 
 -}
 
@@ -52,6 +57,15 @@ type Kind
     = ThisDevice
     | OnTheAccount
     | PairedHere
+
+
+{-| A call of this widget's that waits for the person's answer on a consent card: a sign-in, a sign-out, or removing
+the device of that id.
+-}
+type Waiting
+    = WaitingToSignIn
+    | WaitingToSignOut
+    | WaitingToRevoke String
 
 
 {-| A device: its id, its name and what it is to this computer.
@@ -123,6 +137,30 @@ devices toMsg =
                 (Decode.field "kind" (Decode.map kind Decode.string))
     in
     Live.listen "cloud.devices" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
+
+
+waiting : (List Waiting -> msg) -> Sub msg
+waiting toMsg =
+    let
+        call =
+            Decode.field "call" Decode.string
+                |> Decode.andThen
+                    (\word ->
+                        case word of
+                            "sign_in" ->
+                                Decode.succeed WaitingToSignIn
+
+                            "sign_out" ->
+                                Decode.succeed WaitingToSignOut
+
+                            "revoke" ->
+                                Decode.map WaitingToRevoke (Decode.field "device" Decode.string)
+
+                            _ ->
+                                Decode.fail word
+                    )
+    in
+    Live.listen "cloud.waiting" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list call) value)))
 
 
 signIn : String -> Task Problem { name : String, device : String, naming : Naming }

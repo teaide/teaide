@@ -21,7 +21,7 @@ val reach : Protocol.consent_call -> Protocol.call_reach
 
 (** Where a widget's program comes from, as far as consent goes (docs/decisions.md, D103). *)
 type provenance =
-  | Shipped  (** A workspace pack TeaIDE was started with. *)
+  | Shipped  (** A workspace pack TeaIDE was started with, or a project's copy of one, the same byte for byte. *)
   | Made  (** The person's config folder, where the maker saves an LLM's widgets too: it asks like [Foreign]. *)
   | Foreign  (** The project's folders, a store app, or an app by someone else. *)
   | Serving of string
@@ -40,7 +40,7 @@ type cause =
 (** Who answers for a widget's call. *)
 type answerer =
   | Person of Protocol.steerer  (** The person whose own input in a [Shipped] widget made it: it runs as them, with no card. *)
-  | Card  (** A consent card at the control that asked, or at the widget when no input did. *)
+  | Card  (** A consent card at the control that asked, or at the widget; a widget's identical open question shares it. *)
 
 val answerer : provenance -> cause -> question -> answerer
 

@@ -7,13 +7,16 @@
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
 // without a code sees Not paired; revoking the phone shows it This phone was disconnected; Change lists the ways and
 // Turn off closes the address again. Revoke asks in the row and the iPhone leaves the list; Sign out unlinks and
-// brings Sign in back. Screenshots at 1440 and 390 when a folder is given. No page errors.
+// brings Sign in back. Then a second core opens a project whose packs/home/devices differs from the shipped copy, so the
+// widget is not Shipped and its calls ask on cards: Sign in pressed three times asks on one card and says it waits for
+// the answer, one Allow once signs in with exactly one device for the core and leaves no card, and revoking the iPad
+// asks on its card and its row goes. Screenshots at 1440 and 390 when a folder is given. No page errors.
 // Usage: node devices.mjs [build dir] [screenshots dir].
 import { chromium } from "playwright-core";
 import { execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
-import { mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { hostname, networkInterfaces, tmpdir } from "node:os";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -285,6 +288,80 @@ await press("Sign out");
 check("Sign out brings Sign in back", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in"));
 for (let tries = 0; tries < 25 && !/cloud: unlinked/.test(coreErr.text); tries++) await sleep(200);
 check("signing out unlinks the core from the cloud", /cloud: unlinked/.test(coreErr.text) && !/reconnecting/.test(coreErr.text.split("cloud: unlinked").pop()));
+
+// A project whose packs/home/devices differs from the shipped copy by a byte: that widget is not Shipped, so its calls ask on cards.
+const foreignProject = join(scratch, "foreign");
+mkdirSync(join(foreignProject, "packs", "home"), { recursive: true });
+execFileSync("git", ["init", "-q", foreignProject]);
+cpSync(join(root, "packs", "home", "devices"), join(foreignProject, "packs", "home", "devices"), { recursive: true });
+appendFileSync(join(foreignProject, "packs", "home", "devices", "Devices.elm"), "\n-- a project's own copy\n");
+const ipad = join(scratch, "ipad");
+mkdirSync(ipad);
+const enrolledIpad = spawnSync(teaide, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPad"], { env: { ...process.env, TEAIDE_CONFIG: ipad }, encoding: "utf8", timeout: 30000 });
+check("an iPad signs in from the command line", enrolledIpad.status === 0, enrolledIpad.stderr + enrolledIpad.stdout);
+const accountDevices = () => JSON.parse(spawnSync(teaide, ["cloud", "devices", "--json"], { env: { ...process.env, TEAIDE_CONFIG: ipad }, encoding: "utf8", timeout: 30000 }).stdout).devices;
+const foreignConfig = join(scratch, "foreign-config");
+const foreignHome = join(scratch, "foreign-home");
+mkdirSync(foreignConfig);
+mkdirSync(foreignHome);
+const foreignCore = start(teaide, [foreignProject, "--shell", join(build, "shell/www"), "--packs", join(root, "packs")], {
+  stdio: ["ignore", "pipe", "pipe"],
+  env: { ...process.env, TEAIDE_CONFIG: foreignConfig, TEAIDE_HOME: foreignHome, TEAIDE_CLOUD: cloud },
+});
+foreignCore.stderr.on("data", (chunk) => process.stderr.write(chunk));
+process.on("exit", () => foreignCore.kill());
+const foreignUrl = await new Promise((r) => createInterface({ input: foreignCore.stdout }).once("line", (line) => r(line.replace(/^TeaIDE: /, ""))));
+await page.goto(`${foreignUrl}&workspace=home`);
+const cards = () => page.evaluate(() => [...document.querySelectorAll('[data-held^="consent:"]')].map((card) => card.innerText.replace(/\s+/g, " ")));
+check("a project's own copy of Your devices loads: Home's top line says Sign in", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in", null, 60000));
+check(
+  "the copy's rights ask first on a card of their own; Allow answers it",
+  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /wants the rights of Your devices/.test(card.textContent))),
+);
+await page.locator('[data-held^="consent:"] [data-answer="Allow"]').first().click();
+await settled(() => document.querySelectorAll('[data-held^="consent:"]').length === 0);
+await account().click();
+await page.locator(".hs-entry-input").fill("Gleb");
+for (let presses = 0; presses < 3; presses++) await sheet().locator('[data-press^="Sign"]').first().click({ noWaitAfter: true });
+check(
+  "pressed three times, Sign in shows Signing in… and the sheet says it waits for your answer",
+  await settled(() => {
+    const blocks = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
+    return !!document.querySelector('.hs-sheet-blocks [data-press="Signing in…"]') && blocks.includes("Waiting for your answer…");
+  }),
+);
+await sleep(1500);
+const asked = await cards();
+check("three presses ask on one card, with nothing more behind it", asked.length === 1 && /Devices asks: sign this computer in/.test(asked[0]) && !/\+\d+ more/.test(asked[0]), JSON.stringify(asked));
+await shoot("foreign-signin-waiting-1440");
+await page.locator('[data-held^="consent:"] [data-answer="Allow once"]').first().click();
+check("answered once, the sheet becomes Your devices", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Your devices"));
+await sleep(2000);
+check("no card remains", (await cards()).length === 0, JSON.stringify(await cards()));
+const named = accountDevices().map((device) => device.name);
+check("the account has exactly one device for this core, under its own name", named.filter((name) => name.startsWith(computer)).length === 1 && named.includes(computer), JSON.stringify(named));
+check(
+  "the sheet lists this computer once, as This device, and the iPad",
+  await settled(
+    (name) => {
+      const rows = [...document.querySelectorAll(".hs-sheet-blocks .hs-row")].map((row) => row.textContent);
+      return rows.filter((row) => row.startsWith(name)).length === 1 && rows.some((row) => row.startsWith(name) && row.includes("This device")) && rows.some((row) => row.startsWith("iPad"));
+    },
+    computer,
+  ),
+);
+await page.locator('.hs-row[data-row="iPad"] [data-press="Revoke"]').click();
+await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
+check(
+  "Revoke asks on a card, and the iPad's row says it waits for your answer",
+  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /Devices asks: remove the device d_/.test(card.textContent)) && /Waiting for your answer…/.test(document.querySelector('.hs-row[data-row="iPad"]')?.textContent ?? "")),
+);
+await shoot("foreign-revoke-waiting-1440");
+await page.locator('[data-held^="consent:"] [data-answer="Allow once"]').first().click();
+check("allowed, the iPad's row goes", await settled(() => !document.querySelector('.hs-row[data-row="iPad"]')));
+check("and the account no longer has the iPad", !accountDevices().some((device) => device.name === "iPad"));
+await sleep(1000);
+check("no card remains after the revoke", (await cards()).length === 0, JSON.stringify(await cards()));
 check("no page errors", errors.length === 0, errors.join("\n"));
 await browser.close();
 const failed = results.filter((result) => !result.ok);

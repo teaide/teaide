@@ -100,6 +100,67 @@ let () =
                  let always = match (call.access, granted, call.answer, call.steering) with Changes, false, Always, Inside -> Option.to_list (key call) @ always | _ -> always in
                  (always, fine && Result.fold ~ok:(fun () -> true) ~error:(fun report -> Test.fail_reportf "%s: %s" (print call) report) verdict))
                ([], true) calls));
+      Test.make
+        ~name:
+          "a widget's identical questions share one open card; answering it settles exactly the calls that asked it, and a \
+           different call waiting behind it is never lost"
+        ~count:(Pbt.count 100)
+        ~print:
+          Print.(
+            list (function `Press nth -> Printf.sprintf "press %d" nth | `Answer (nth, grant) -> Printf.sprintf "answer card %d %s" nth (match grant with Protocol.Once -> "once" | Always -> "always" | Deny -> "deny")))
+        Gen.(
+          list_size (int_range 1 24)
+            (oneof_weighted [ (3, map (fun nth -> `Press nth) (int_range 0 2)); (2, map2 (fun nth grant -> `Answer (nth, grant)) (int_range 0 2) (oneof_list [ Protocol.Once; Deny ])) ]))
+        (fun steps ->
+          let log = Result.get_ok (Log.open_ ~dir:(Filename.temp_dir "teaide-pbt-twins" "")) in
+          let session = Protocol.Session_id "s1" and widget = Protocol.Widget_id "Devices" in
+          let questions =
+            [| "sign this computer in to your TeaIDE account as Gleb"; "remove the device d_1 from your TeaIDE account"; "remove the device d_2 from your TeaIDE account" |]
+          in
+          let cards () =
+            let events = Log.since log 0 in
+            let answered = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; _ } -> Some consent | _ -> None) events in
+            List.filter_map
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Consent_asked { consent; call = Teagent_question { question }; _ } when not (List.mem consent answered) -> Some (consent, question)
+                | _ -> None)
+              events
+          in
+          let pending calls = List.filter (fun (_, call) -> Lwt.state call = Lwt.Sleep) calls in
+          let fair calls =
+            let open_ = cards () in
+            List.length (List.sort_uniq compare (List.map snd open_)) = List.length open_
+            && List.for_all (fun (nth, _) -> List.exists (fun (_, question) -> String.equal question questions.(nth)) open_) (pending calls)
+          in
+          let answer calls (consent, question) grant =
+            let waiting = pending calls in
+            ignore (Log.append log ~session (Consent_answered { consent; grant; by = None }));
+            List.for_all
+              (fun (nth, call) ->
+                match (String.equal questions.(nth) question, Lwt.state call, grant) with
+                | true, Lwt.Return (Ok ()), (Protocol.Once | Always) | true, Lwt.Return (Error `Declined), Deny | false, Lwt.Sleep, _ -> true
+                | _, (Lwt.Return _ | Lwt.Sleep | Lwt.Fail _), _ -> false)
+              waiting
+          in
+          let calls, fine =
+            List.fold_left
+              (fun (calls, fine) step ->
+                match step with
+                | `Press nth ->
+                    let call =
+                      Consent.widget_gated log ~session { widget; title = "Your devices"; provenance = Foreign; cause = Unattended }
+                        (Plain (Teagent_question { question = questions.(nth) }))
+                        (fun () -> Lwt.return_unit)
+                    in
+                    let calls = (nth, call) :: calls in
+                    (calls, fine && fair calls)
+                | `Answer (nth, grant) ->
+                    (calls, fine && Option.fold ~none:true ~some:(fun card -> answer calls card grant && fair calls) (List.nth_opt (cards ()) nth)))
+              ([], true) steps
+          in
+          let settled = List.for_all (fun card -> answer calls card Protocol.Once) (cards ()) in
+          fine && settled && pending calls = []);
       Test.make ~name:"D112: Always for a typed command answers the same command with the same shape again, whatever its arguments, and no other"
         ~count:(Pbt.count 100)
         ~print:Print.(list (pair string string))

@@ -133,6 +133,7 @@ type t = {
   turned : (int * Chat_api.Activity.turn option) ref;  (** The newest turn of any chat, by the log's length it was found at. *)
   appearing : (string, appearing) Hashtbl.t;  (** Each widget that appears in chats, by its name. *)
   handed : (string, Protocol.chat_subject) Hashtbl.t;  (** What the person last opened with each widget from a chat line, by its name. *)
+  questions : (int * (Protocol.widget_id * string) list) ref;  (** Each widget's open consent questions, by the log's length they were folded at. *)
 }
 
 (** Who a widget's calls answer to: the person whose own input event they follow, at the control of that path, or
@@ -260,6 +261,7 @@ let create log ~hub ~core ~project ~session ~packs ~display ~workspace =
     turned = ref (-1, None);
     appearing = Hashtbl.create 2;
     handed = Hashtbl.create 2;
+    questions = ref (-1, []);
     log;
     hub;
     project;
@@ -384,6 +386,12 @@ let rows t =
 
 let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; widget = Protocol.Widget_id name; manifest }
 
+let cloud_question = function
+  | `Sign_in name -> "sign this computer in to your TeaIDE account as " ^ name
+  | `Sign_out -> "sign this computer out of your TeaIDE account; it leaves your devices"
+  | `Revoke device -> "remove the device " ^ device ^ " from your TeaIDE account; it stops working at once"
+  | `Unpair device -> "unpair the device " ^ device ^ "; its open sessions close"
+
 let role_word : Protocol.team_role -> string = function
   | Role_guest -> "guest"
   | Role_member -> "member"
@@ -394,7 +402,7 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting" ]))
          && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
@@ -406,7 +414,7 @@ let data bus source =
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
       Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
-  | _ when (source = "cloud.account" || source = "cloud.devices") && Manifest.account bus.manifest = No_account ->
+  | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting" ] && Manifest.account bus.manifest = No_account ->
       Some (`Assoc [ ("error", `String "no right to see the account: app.json grants no \"account\" in rights") ])
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
@@ -443,6 +451,35 @@ let data bus source =
                List.map
                  (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired")
                  (bus.host.workspace.paired ())))
+  | _ when source = "cloud.waiting" ->
+      let seen = Log.last bus.host.log in
+      if fst !(bus.host.questions) <> seen then
+        bus.host.questions :=
+          ( seen,
+            let events = Log.since bus.host.log 0 in
+            let answered = List.filter_map (fun (event : Protocol.event) -> match event.body with Consent_answered { consent; _ } -> Some consent | _ -> None) events in
+            List.filter_map
+              (fun (event : Protocol.event) ->
+                match event.body with
+                | Consent_asked { consent; asker = For_widget widget; call = Teagent_question { question }; _ } when not (List.mem consent answered) -> Some (widget, question)
+                | _ -> None)
+              events );
+      let calls =
+        (`Sign_out :: List.map (fun (enrolled : enrolled) -> `Revoke enrolled.device) (bus.host.workspace.enrolled ()))
+        @ List.map (fun ({ device = Protocol.Device_id device; _ } : paired) -> `Unpair device) (bus.host.workspace.paired ())
+      in
+      Some
+        (`List
+           (List.filter_map
+              (function
+                | widget, question when widget = bus.widget -> (
+                    match List.find_opt (fun call -> String.equal (cloud_question call) question) calls with
+                    | Some `Sign_out -> Some (`Assoc [ ("call", `String "sign_out") ])
+                    | Some (`Revoke device | `Unpair device) -> Some (`Assoc [ ("call", `String "revoke"); ("device", `String device) ])
+                    | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some (`Assoc [ ("call", `String "sign_in") ])
+                    | None -> None)
+                | _ -> None)
+              (snd !(bus.host.questions))))
   | _ when source = "people.invites" ->
       Some
         (`List
@@ -770,11 +807,11 @@ let ran bus program task =
                         (Option.value ~default:72 hours))
                | `Command (Invite_revoke { invite }) -> asked ("revoke the invite link " ^ invite ^ ", which then admits nobody")
                | `Command (Device_pair _) -> asked "pair a new phone or tablet with this computer: it gets your rights here"
-               | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) -> asked ("unpair the device " ^ device ^ "; its open sessions close")
+               | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) -> asked (cloud_question (`Unpair device))
                | `Command (Push_test { device = Device_id device }) -> asked ("send a test notification to the device " ^ device)
-               | `Command (Cloud_sign_in { name }) -> asked ("sign this computer in to your TeaIDE account as " ^ name)
-               | `Command Cloud_sign_out -> asked "sign this computer out of your TeaIDE account; it leaves your devices"
-               | `Command (Cloud_revoke { device }) -> asked ("remove the device " ^ device ^ " from your TeaIDE account; it stops working at once")
+               | `Command (Cloud_sign_in { name }) -> asked (cloud_question (`Sign_in name))
+               | `Command Cloud_sign_out -> asked (cloud_question `Sign_out)
+               | `Command (Cloud_revoke { device }) -> asked (cloud_question (`Revoke device))
                | `Command _ | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
@@ -1300,6 +1337,7 @@ let run (t : t) =
           found
     in
     let chatted : Manifest.chat -> string = function Not_in_chats -> "not-in-chats" | In_chats _ -> "in-chats" in
+    let packed = List.concat_map (fun (packs, folder) -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack { pack; folder })) (listed packs)) t.packs in
     let found =
       List.fold_left
         (fun found (name, making, origin) -> if List.exists (fun (known, _, _) -> known = name) found then found else found @ [ (name, making, origin) ])
@@ -1309,25 +1347,41 @@ let run (t : t) =
              match origin with
              | Pack { pack; _ } when List.mem pack t.workspace.starters && name = starter_module pack -> wanted t (pack, Layers.Stack.Owner)
              | Pack _ | Personal | Installed | Project -> true)
-           (List.concat_map
-              (fun (packs, folder) -> List.concat_map (fun pack -> files (Filename.concat packs pack) (Pack { pack; folder })) (listed packs))
-              t.packs))
+           packed)
       |> List.partition (fun (_, _, origin) -> match origin with Pack _ -> true | Project | Personal | Installed -> false)
       |> fun (packs, project) -> packs @ project
     in
     t.scanned <- Scanned (List.map (fun (name, _, _) -> name) found);
+    let program making =
+      let text path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
+      Option.map
+        (fun parts -> Digest.string (String.concat "\000" parts))
+        (match making with
+        | Alone path -> Option.map (fun source -> [ source ]) (text path)
+        | Entry { folder; _ } ->
+            List.fold_right
+              (fun (label, path) kept -> Option.bind kept (fun kept -> Option.map (fun source -> label :: source :: kept) (text path)))
+              (("app.json", Filename.concat folder "app.json") :: List.sort compare (elm folder))
+              (Some [])
+        | Unreadable _ -> None)
+    in
     List.iter
       (fun (name, making, origin) ->
         Hashtbl.replace t.provenances name
           (match (origin, making) with
           | Pack { folder = Shipped_packs; _ }, _ -> Consent.Shipped
+          | Pack { folder = Project_packs; pack }, _ ->
+              Option.fold ~none:Consent.Foreign
+                ~some:(fun _ -> Consent.Shipped)
+                (Option.bind (program making) (fun digest ->
+                     List.find_opt (fun (twin, shipped, from) -> twin = name && from = Pack { pack; folder = Shipped_packs } && program shipped = Some digest) packed))
           | Personal, Alone _ -> Made
           | Personal, Entry { app; _ } when List.mem app.author own_authors -> Made
           | Installed, Entry { app = { server = Some server; _ } as app; _ } -> (
               match Store.Installed.find ~config:t.workspace.config app.name with
               | Some { grant = Consented _; app = installed; _ } when installed = app -> Serving (Apps.App.Name.to_string server.name)
               | Some _ | None -> Foreign)
-          | Personal, (Entry _ | Unreadable _) | Installed, _ | Project, _ | Pack { folder = Project_packs; _ }, _ -> Foreign))
+          | Personal, (Entry _ | Unreadable _) | Installed, _ | Project, _ -> Foreign))
       found;
     let integrations =
       lazy

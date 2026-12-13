@@ -137,4 +137,39 @@ let one_account =
       Sys.remove path;
       match !failed with [] -> true | failed -> Test.fail_reportf "%s" (String.concat "; " (List.rev failed)))
 
-let () = Pbt.run [ one_account ]
+let one_device_per_key =
+  Test.make ~name:"any number of enrolments with one key leave exactly one live device for it, under its first name" ~count:(Pbt.count 40)
+    ~print:Print.(list (pair int string))
+    Gen.(list_size (int_range 1 12) (pair (int_range 0 2) (oneof_list [ "Mac"; "Mac"; "iPhone"; "iPad" ])))
+    (fun enrolments ->
+      let path = Filename.temp_file "teaide-cloud-store" ".sqlite" in
+      let store = Result.get_ok (Cloud_server.Store.open_ path) in
+      let random = Cloud_seal.Entropy.octets in
+      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))))).account in
+      let keys = Array.init 3 (fun _ -> Cloud_seal.Keys.generate ()) in
+      let sign nth = Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key keys.(nth)) in
+      let answers =
+        List.mapi
+          (fun index (nth, name) ->
+            ( index,
+              nth,
+              Cloud_server.Store.enrol store ~now:2. ~random account
+                { Enrol.name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys.(nth); box = Cloud_seal.Keys.box_key keys.(nth) } ))
+          enrolments
+      in
+      let live = Result.get_ok (Cloud_server.Store.devices store account.id) in
+      Cloud_server.Store.close store;
+      Sys.remove path;
+      let first nth = List.find_map (fun (index, asked, answer) -> match (asked = nth, answer) with true, Ok (device : Device.t) -> Some (index, device) | _ -> None) answers in
+      List.for_all
+        (fun (index, nth, answer) ->
+          let keyed = List.filter (fun (device : Device.t) -> String.equal (Public_key.Sign.to_octets device.sign) (sign nth)) live in
+          match (answer, first nth, keyed) with
+          | Ok (device : Device.t), Some (_, (earliest : Device.t)), [ only ] ->
+              Device.Id.equal device.id earliest.id && Device.Id.equal only.id earliest.id && Name.equal device.name earliest.name
+          | Error (`Store (Cloud_server.Store.Refused (Device_name_taken _))), Some (enrolled, (earliest : Device.t)), [ only ] -> index < enrolled && Device.Id.equal only.id earliest.id
+          | Error (`Store (Cloud_server.Store.Refused (Device_name_taken _))), None, [] -> true
+          | Ok _, _, _ | Error _, _, _ -> false)
+        answers)
+
+let () = Pbt.run [ one_account; one_device_per_key ]
