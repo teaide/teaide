@@ -242,6 +242,7 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
                      ("TeaIDE-Lane", agent.lane);
                    ]
                    @ List.map (fun (holds, (lease : Lanes.Lease.t)) -> ("TeaIDE-Claim", Printf.sprintf "%s %d" holds (lease :> int))) held;
+                 signing = Unsigned;
                }
              in
              let* committed = Lanes.Repo.committed lane (signature (match summary with "" -> Printf.sprintf "%s's turn %d" agent.name room.turns | line -> line)) in

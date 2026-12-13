@@ -1,4 +1,4 @@
-module Chats exposing (Chat, Event(..), Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
+module Chats exposing (BringAct(..), Chat, Event(..), bring, markedOf, offersAsked, roomOffered, Lookup(..), Model, Refusal(..), RoomAct, Roster, Route(..), Seat(..), called, mentionShut, readAgents, roster, requeue, roomed, WorkspaceFeedback(..), agent, first, actionStarted, besideShown, openWithToggled, inSurface, shut, surfaceAnswered, surfaceWidth, surfaced, answered, attached, back, changeShown, chatOf, dictated, doIt, missingWords, offered, transcribed, typed, unheard, place, placeRefused, placing, changed, takeWorkspace, empty, key, modelReady, opened, picked, refused, returned, returning, route, routed, landed, say, sources, started, startedIn, togglePanel, trustAsked, trustLater, trustReview, unattached, workspaceFeedback, told, trusted, selectedChat, shownKey, lookup, view, wrote)
 
 {-| The Chats app (the mock-ups G, the phone and Chats across projects): every goal and Ask thread as one chat, as the core lists them (`agents.chats`), grouped by project as folders (General first, then this project and the projects opened here, from `agents.projects`), each chat with the mark of the model that answered it and the checkout it runs in, and the chat picked in a column in the middle as the core reads it (`agents.chat`), read like a conversation: the person's words and pictures as bubbles, the answers as text, each action as one plain line that opens to its output or diff, one live line while it works, the decision its agent waits on as G's card, a widget made with Pin to home, and a composer at the bottom (Attach, the microphone, the model chip and Send) whose words the core routes. **New chat** at the top starts in General, and the model moves it into a project when its work is that project's; **Change** under the composer picks the checkout its next turns run in. What stops a chat from starting is said in place, with the way out; running the project's code is asked in the thread, naming the agent's commands. On a phone the list and the thread are two screens, the thread pushed in from the right with a way back.
 -}
@@ -146,7 +146,29 @@ type Mention
 {-| The chat on show as Share → Agents lists it: the project it works in, the agents here (with the lane owner of each in a room), and the project's set-up agents not in it yet with what adding one does.
 -}
 type alias Roster msg =
-    { project : String, here : List { face : Ui.Os.Face, name : String, lane : Maybe String }, callable : List { face : Ui.Os.Face, name : String, onAdd : msg } }
+    { project : String
+    , here : List { face : Ui.Os.Face, name : String, lane : Maybe String, brought : Maybe { device : String, state : Protocol.BroughtState, onPause : msg, onResume : msg, onRemove : msg } }
+    , callable : List { face : Ui.Os.Face, name : String, onAdd : msg }
+    , bringing : Maybe { device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents, terms : Protocol.BroughtTerms, runtime : Maybe Protocol.BroughtRuntime }
+    , onBring : BringAct -> msg
+    }
+
+
+{-| What this person's own device offers to bring into the chat on show, the room's rule for brought agents, and the terms and runtime picked so far.
+-}
+type alias Brings =
+    { offered : Maybe { conversation : Protocol.ConversationId, device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents }, terms : Protocol.BroughtTerms, runtime : Maybe Protocol.BroughtRuntime }
+
+
+{-| What the person did about brought agents: the room's owner set the rule, a guest set her terms or picked a runtime and brought it, or either paused, let work again or removed one.
+-}
+type BringAct
+    = Ruled Protocol.RoomAgents
+    | Termed Protocol.BroughtTerms
+    | RuntimePicked Protocol.BroughtRuntime
+    | Bring
+    | PausedBrought String Protocol.BroughtState
+    | RemovedBrought String
 
 
 {-| What the person did in a room: showed or hid a checkpoint's git, opened Reassign for a task, picked its agent, gave it, opened an agent's card, closed a sheet, set an agent's roles or narrowed them here.
@@ -165,7 +187,7 @@ type RoomAct
 {-| The chats of every project the window lists, the projects they can be in, the pane, the composer's words and files, the Change menu and the core's last refusal of a change, the decisions answered here that the core has not settled yet (decision and choice), the chat and draft Back to chat returns to after a project opened from it, the agents the project last read has set up, and the @ picker.
 -}
 type alias Model =
-    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention }
+    { rows : List ChatRow, projects : Maybe Projects, pane : Pane, panel : Ui.Chat.Panel, arrival : Arrival, draft : String, attached : List Protocol.ChatUpload, workspaceRequest : Maybe { session : SessionRef, text : String, from : Int }, workspaceStatus : Maybe ( SessionRef, WorkspaceFeedback ), drafts : Dict String String, answering : List ( String, String ), menu : Menu, refusal : Maybe String, return : Maybe { chat : Chat, draft : String }, dictation : Dictation, openWith : Maybe String, beside : Maybe String, roomSheet : RoomSheet, gits : List String, callable : List Protocol.CallableAgent, mention : Mention, bringing : Brings }
 
 
 {-| What the person did in Chats: picked a chat, went back to the list, started a new chat (anywhere, or in a project's folder), wrote in the composer, attached a file or took one off, sent it, answered a decision, pinned a widget to home or took it off, opened or closed Change and picked where the chat runs, kept a chat in General, allowed running the project's code or put it off, called an agent into the room by name, shut the @ picker.
@@ -207,11 +229,12 @@ type Event
     | Roomed RoomAct
     | Called String
     | MentionShut
+    | Bringing BringAct
 
 
 empty : Model
 empty =
-    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering }
+    { rows = [], projects = Nothing, pane = Unpicked, panel = Ui.Chat.PanelOpen, arrival = NewConversation, draft = "", attached = [], workspaceRequest = Nothing, workspaceStatus = Nothing, drafts = Dict.empty, answering = [], menu = MenuShut, refusal = Nothing, return = Nothing, dictation = Silent, openWith = Nothing, beside = Nothing, roomSheet = RoomBare, gits = [], callable = [], mention = Offering, bringing = { offered = Nothing, terms = { sight = Protocol.SightThisChat, requests = Protocol.RequestsAskMe, skills = Protocol.SkillsUsedNotShown, spend = 50000 }, runtime = Nothing } }
 
 
 roomed : RoomAct -> Model -> ( Model, Maybe Protocol.Command )
@@ -924,6 +947,69 @@ readAgents agents model =
     { model | callable = agents }
 
 
+shownConversation : Model -> Maybe Protocol.ConversationId
+shownConversation model =
+    Maybe.andThen
+        (\chat ->
+            case chat.session of
+                Protocol.ThreadSession thread ->
+                    Just thread.conversation
+
+                Protocol.GoalSession _ ->
+                    Nothing
+        )
+        (selectedChat model)
+
+
+offersAsked : Model -> Maybe Protocol.Command
+offersAsked model =
+    Maybe.map (\conversation -> Protocol.RoomOffers { conversation = conversation }) (shownConversation model)
+
+
+roomOffered : { conversation : Protocol.ConversationId, device : Maybe String, offers : List Protocol.AgentOffer, rules : Protocol.RoomAgents } -> Model -> Model
+roomOffered offered model =
+    let
+        bringing =
+            model.bringing
+    in
+    { model | bringing = { bringing | offered = Just offered } }
+
+
+bring : BringAct -> Model -> ( Model, Maybe Protocol.Command )
+bring act model =
+    let
+        bringing =
+            model.bringing
+
+        within command =
+            Maybe.map command (shownConversation model)
+    in
+    case act of
+        Ruled agents ->
+            ( { model | bringing = { bringing | offered = Maybe.map (\offered -> { offered | rules = agents }) bringing.offered } }
+            , within (\conversation -> Protocol.RoomAgentsRule { conversation = conversation, agents = agents })
+            )
+
+        Termed terms ->
+            ( { model | bringing = { bringing | terms = terms } }, Nothing )
+
+        RuntimePicked runtime ->
+            ( { model | bringing = { bringing | runtime = Just runtime } }, Nothing )
+
+        Bring ->
+            ( model
+            , Maybe.andThen
+                (\runtime -> within (\conversation -> Protocol.RoomBring { conversation = conversation, runtime = runtime, terms = bringing.terms }))
+                (Maybe.withDefault (Maybe.andThen (List.head << List.map .runtime << .offers) bringing.offered) (Maybe.map Just bringing.runtime))
+            )
+
+        PausedBrought agent state ->
+            ( model, within (\conversation -> Protocol.RoomAgentPause { conversation = conversation, agent = agent, state = state }) )
+
+        RemovedBrought agent ->
+            ( model, within (\conversation -> Protocol.RoomAgentRemove { conversation = conversation, agent = agent }) )
+
+
 called : String -> Model -> Maybe Protocol.Command
 called name model =
     Maybe.map
@@ -972,8 +1058,31 @@ roster event chosen model =
             let
                 here =
                     Maybe.withDefault
-                        (List.map (\face -> { face = face, name = (Ui.Os.whose face).name, lane = Nothing }) (Maybe.withDefault [] (Maybe.map List.singleton (agent chosen model))))
-                        (Maybe.map (\room -> List.map (\found -> { face = markedOf found, name = found.name, lane = Just found.owner.name }) room.agents) (Maybe.andThen .room shown.thread))
+                        (List.map (\face -> { face = face, name = (Ui.Os.whose face).name, lane = Nothing, brought = Nothing }) (Maybe.withDefault [] (Maybe.map List.singleton (agent chosen model))))
+                        (Maybe.map
+                            (\room ->
+                                List.map
+                                    (\found ->
+                                        { face = markedOf found
+                                        , name = found.name
+                                        , lane = Just found.owner.name
+                                        , brought =
+                                            Maybe.map
+                                                (\host ->
+                                                    { device = host.device
+                                                    , state = host.state
+                                                    , onPause = event (Bringing (PausedBrought found.key Protocol.BroughtPaused))
+                                                    , onResume = event (Bringing (PausedBrought found.key Protocol.BroughtWorking))
+                                                    , onRemove = event (Bringing (RemovedBrought found.key))
+                                                    }
+                                                )
+                                                found.host
+                                        }
+                                    )
+                                    room.agents
+                            )
+                            (Maybe.andThen .room shown.thread)
+                        )
 
                 named =
                     List.map (.name >> String.toLower) here
@@ -993,6 +1102,20 @@ roster event chosen model =
                                 Just { face = markedOf found, name = found.name, onAdd = event (Called found.name) }
                         )
                         model.callable
+                , bringing =
+                    Maybe.map
+                        (\offered -> { device = offered.device, offers = offered.offers, rules = offered.rules, terms = model.bringing.terms, runtime = model.bringing.runtime })
+                        (Maybe.andThen
+                            (\offered ->
+                                if Just offered.conversation == shownConversation model then
+                                    Just offered
+
+                                else
+                                    Nothing
+                            )
+                            model.bringing.offered
+                        )
+                , onBring = event << Bringing
                 }
 
         _ ->

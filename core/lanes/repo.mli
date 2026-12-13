@@ -26,7 +26,11 @@ val lane_branch : lane -> string
 
 (** A commit's author and committer (the owner of the agent that did the work) and their email, that agent (its
     [TeaIDE-Agent] trailer, and whom a merged definition is credited to), its first line, and its other trailers. *)
-type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list }
+type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list; signing : signing }
+
+(** How a checkpoint is signed. A brought agent's commits are its owner's, so only her device can sign them: that waits on a
+    signing request up the room link, a constructor to come beside this one. *)
+and signing = Unsigned  (** Plain git commits, as every checkpoint is today. *)
 
 type committed = Committed of string | Unchanged
 

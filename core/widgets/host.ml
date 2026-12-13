@@ -186,6 +186,15 @@ let hosted =
             ("people.invite", Value.Irreversible { question = "make an invite link to this project"; declined = Value.V_string "declined" });
             ("people.revoke", Value.Irreversible { question = "revoke an invite link to this project"; declined = Value.V_string "declined" });
           ];
+      Device.hosted ~name:"Brought" ~source:Library.brought
+        ~calls:
+          [
+            ("brought.rule", Value.Irreversible { question = "set whether people may bring their own agents into this chat, and their rules"; declined = Value.V_string "declined" });
+            ("brought.offers", Value.Pure);
+            ("brought.bring", Value.Irreversible { question = "bring your own agent into this chat, on your terms"; declined = Value.V_string "declined" });
+            ("brought.pause", Value.Irreversible { question = "pause or resume an agent in this chat"; declined = Value.V_string "declined" });
+            ("brought.remove", Value.Irreversible { question = "take an agent out of this chat"; declined = Value.V_string "declined" });
+          ];
       Device.hosted ~name:"Phone" ~source:Library.phone
         ~calls:
           [
@@ -660,9 +669,14 @@ let ran bus program task =
     | "phone.wifi", Ok (Wifi_set _ as command)
     | "cloud.sign_in", Ok (Cloud_sign_in _ as command)
     | "cloud.sign_out", Ok (Cloud_sign_out as command)
-    | "cloud.revoke", Ok (Cloud_revoke _ as command) ->
+    | "cloud.revoke", Ok (Cloud_revoke _ as command)
+    | "brought.rule", Ok (Room_agents_rule _ as command)
+    | "brought.offers", Ok (Room_offers _ as command)
+    | "brought.bring", Ok (Room_bring _ as command)
+    | "brought.pause", Ok (Room_agent_pause _ as command)
+    | "brought.remove", Ok (Room_agent_remove _ as command) ->
         `Command command
-    | ("people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
+    | ("brought.rule" | "brought.offers" | "brought.bring" | "brought.pause" | "brought.remove" | "people.invite" | "people.revoke" | "phone.pair" | "phone.revoke" | "phone.test" | "phone.wifi" | "cloud.sign_in" | "cloud.sign_out" | "cloud.revoke"), _ -> `Malformed
     | _ -> `Other
   in
   let asking : Consent.widget =

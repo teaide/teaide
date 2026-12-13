@@ -239,6 +239,11 @@
 .hs-row-text small, .hs-fact-text small { font-size: 12px; line-height: 16px; color: #c6c6c6; overflow-wrap: anywhere; }
 .hs-row-acts { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; }
 .hs-row-confirm { flex-wrap: wrap; padding: 12px; background: #393939; }
+.hs-row-ruled { flex-wrap: wrap; }
+.hs-field-mono { font: 13px/20px "IBM Plex Mono", ui-monospace, monospace; }
+.hs-field-small { inline-size: 96px; block-size: 40px; padding: 0 12px; }
+.hs-radios-stacked { display: grid; gap: 4px; }
+.hs-radios-stacked .hs-row-text small { font-size: 12px; line-height: 16px; color: #a8a8a8; }
 .hs-fact { display: flex; align-items: flex-start; gap: 12px; }
 .hs-fact > .hs-glyph, .hs-obstacle > .hs-glyph { margin-block-start: 2px; }
 .hs-amber { color: #f1c21b; }
@@ -403,6 +408,8 @@
 
 /* The phone (Phone.dc.html): the pill, two columns, the floating tray, the home indicator */
 @media (max-width: 767.98px) {
+  .hs-row-ruled > .hs-row-acts { inline-size: 100%; }
+  .hs-row-ruled .hs-cs { inline-size: 100%; }
   .wb-home { --hs-top: calc(54px + env(safe-area-inset-top, 0px)); }
   .wb-home:has(.ch-surfaced) { --hs-top: env(safe-area-inset-top, 0px); }
   .wb-home:has(.hs-app):not(:has(.hs-island)) { --hs-top: env(safe-area-inset-top, 0px); }

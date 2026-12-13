@@ -7,6 +7,7 @@ import Chats
 import Html exposing (Html)
 import Json.Encode as Encode
 import Mosaic
+import Protocol
 import Springboard
 import Start
 import System
@@ -413,69 +414,245 @@ view config drawn =
         unshare =
             event (Start.Shared Start.Unshared)
 
+        switch title detail label choices current onPick =
+            let
+                at =
+                    Maybe.withDefault 0 (List.head (List.filterMap (\( index, ( value, _ ) ) -> if value == current then Just index else Nothing) (List.indexedMap Tuple.pair choices)))
+
+                choosable ( value, shown ) =
+                    Ui.Os.Choosable { label = shown, onPick = onPick value }
+            in
+            Ui.Os.Switched
+                { title = title
+                , detail = detail
+                , label = label
+                , before = List.map choosable (List.take at choices)
+                , picked = Maybe.withDefault { label = "", onPick = onPick current } (Maybe.map (\( value, shown ) -> { label = shown, onPick = onPick value }) (List.head (List.drop at choices)))
+                , after = List.map choosable (List.drop (at + 1) choices)
+                }
+
+        tokensShown tokens =
+            if modBy 1000 tokens == 0 then
+                String.fromInt (tokens // 1000) ++ "k"
+
+            else
+                String.fromInt tokens
+
+        tokensOf typed =
+            case String.toLower (String.filter (\c -> c /= ' ' && c /= ',') typed) of
+                "" ->
+                    Nothing
+
+                plain ->
+                    if String.endsWith "k" plain then
+                        Maybe.map ((*) 1000) (String.toInt (String.dropRight 1 plain))
+
+                    else
+                        String.toInt plain
+
+        broughtRow you here =
+            Maybe.map
+                (\brought ->
+                    let
+                        owner =
+                            Maybe.withDefault "" here.lane
+
+                        mine =
+                            Just owner == you
+                    in
+                    Ui.Os.Lined
+                        { leader = Ui.Os.Pictured here.face
+                        , title =
+                            here.name
+                                ++ " · "
+                                ++ owner
+                                ++ (if mine then
+                                        " (you)"
+
+                                    else
+                                        ""
+                                   )
+                        , detail =
+                            "Thinks on "
+                                ++ brought.device
+                                ++ " · "
+                                ++ (if mine then
+                                        "you pay"
+
+                                    else
+                                        owner ++ " pays"
+                                   )
+                                ++ " · "
+                                ++ owner
+                                ++ "’s lane"
+                                ++ (case brought.state of
+                                        Protocol.BroughtWorking ->
+                                            ""
+
+                                        Protocol.BroughtPaused ->
+                                            " · paused"
+                                   )
+                        , presses =
+                            (case brought.state of
+                                Protocol.BroughtWorking ->
+                                    { weight = Ui.Os.Light, label = "Pause", onPress = brought.onPause }
+
+                                Protocol.BroughtPaused ->
+                                    { weight = Ui.Os.Light, label = "Resume", onPress = brought.onResume }
+                            )
+                                :: [ { weight = Ui.Os.Destroys
+                                     , label =
+                                        if mine then
+                                            "Take back"
+
+                                        else
+                                            "Remove"
+                                     , onPress = brought.onRemove
+                                     }
+                                   ]
+                        }
+                )
+                here.brought
+
         agentsBody adding =
             Maybe.withDefault [ Ui.Os.lede "Pick a chat to see who answers in it." ]
                 (Maybe.map
                     (\roster ->
-                        [ Ui.Os.lede ("Who answers in this room, where each agent thinks, and who pays. An agent always works in " ++ roster.project ++ " here, in its own lane.")
-                        , Ui.Os.section "Here now"
-                            (Ui.Os.listing
-                                (List.map
-                                    (\here ->
-                                        Ui.Os.Lined
-                                            { leader = Ui.Os.Pictured here.face
-                                            , title =
-                                                here.name
-                                                    ++ Maybe.withDefault ""
-                                                        (Maybe.map
-                                                            (\owner ->
-                                                                " · "
-                                                                    ++ owner
-                                                                    ++ (if Just owner == Maybe.map .name session.here.you then
-                                                                            " (you)"
+                        let
+                            you =
+                                Maybe.map .name session.here.you
 
-                                                                        else
-                                                                            ""
-                                                                       )
-                                                            )
-                                                            here.lane
-                                                        )
-                                            , detail = "Thinks on this Mac · you pay" ++ Maybe.withDefault "" (Maybe.map (\owner -> " · " ++ owner ++ "’s lane") here.lane)
-                                            , presses = []
-                                            }
-                                    )
-                                    roster.here
+                            rules =
+                                Maybe.map .rules roster.bringing
+
+                            ruled =
+                                roster.onBring << Chats.Ruled
+
+                            only =
+                                { label = "The room’s agent only", detail = "Your agent answers everyone; you pay.", onPick = ruled Protocol.RoomAgentOnly }
+
+                            opened =
+                                { running = Protocol.RunningAsksMe, projectSkills = Protocol.ProjectSkillsOn, ownSkills = Protocol.OwnSkillsAllowed, cap = Nothing }
+
+                            bringOwn brought =
+                                { label = "People may bring their own", detail = "Each brought agent thinks on its owner’s device, with their login, skills and memory; its owner pays.", onPick = ruled (Protocol.BringOwn { rules = brought }) }
+                        in
+                        Ui.Os.lede ("Who answers in this room, where each agent thinks, and who pays. An agent always works in " ++ roster.project ++ " here, in its own lane.")
+                            :: List.map
+                                (\agents ->
+                                    case agents of
+                                        Protocol.RoomAgentOnly ->
+                                            Ui.Os.options { label = "Agents in this room", before = [], picked = only, after = [ bringOwn opened ] }
+
+                                        Protocol.BringOwn brought ->
+                                            Ui.Os.options { label = "Agents in this room", before = [ only ], picked = bringOwn brought.rules, after = [] }
                                 )
-                                :: (case adding of
-                                        Start.Listing ->
-                                            [ Ui.Os.presses [ { weight = Ui.Os.Light, label = "Add an agent…", onPress = shareOn (Start.AgentsTab Start.Adding) } ] ]
+                                (Maybe.withDefault [] (Maybe.map List.singleton rules))
+                            ++ Ui.Os.section "Here now"
+                                (Ui.Os.listing
+                                    (List.map
+                                        (\here ->
+                                            Maybe.withDefault
+                                                (Ui.Os.Lined
+                                                    { leader = Ui.Os.Pictured here.face
+                                                    , title =
+                                                        here.name
+                                                            ++ Maybe.withDefault ""
+                                                                (Maybe.map
+                                                                    (\owner ->
+                                                                        " · "
+                                                                            ++ owner
+                                                                            ++ (if Just owner == you then
+                                                                                    " (you)"
 
-                                        Start.Adding ->
-                                            [ Ui.Os.section "Add one of yours"
-                                                (case roster.callable of
-                                                    [] ->
-                                                        [ Ui.Os.helper "Every agent set up here is in this chat already. Add a key or a local model in Settings → Models for another." ]
-
-                                                    first :: _ ->
-                                                        [ Ui.Os.listing
-                                                            (List.map
-                                                                (\callable ->
-                                                                    Ui.Os.Lined
-                                                                        { leader = Ui.Os.Pictured callable.face
-                                                                        , title = callable.name
-                                                                        , detail = "On this Mac · works in its own lane · you pay"
-                                                                        , presses = [ { weight = Ui.Os.Lead, label = "Add to this chat", onPress = callable.onAdd } ]
-                                                                        }
+                                                                                else
+                                                                                    ""
+                                                                               )
+                                                                    )
+                                                                    here.lane
                                                                 )
-                                                                roster.callable
-                                                            )
-                                                        , Ui.Os.helper ("Or type @ in the chat: @" ++ first.name ++ " calls it in, and it joins in its own lane.")
-                                                        ]
+                                                    , detail = "Thinks on this Mac · you pay" ++ Maybe.withDefault "" (Maybe.map (\owner -> " · " ++ owner ++ "’s lane") here.lane)
+                                                    , presses = []
+                                                    }
                                                 )
+                                                (broughtRow you here)
+                                        )
+                                        roster.here
+                                    )
+                                    :: (case adding of
+                                            Start.Listing ->
+                                                [ Ui.Os.presses [ { weight = Ui.Os.Light, label = "Add an agent…", onPress = shareOn (Start.AgentsTab Start.Adding) } ] ]
+
+                                            Start.Adding ->
+                                                [ Ui.Os.section "Add one of yours"
+                                                    (case roster.callable of
+                                                        [] ->
+                                                            [ Ui.Os.helper "Every agent set up here is in this chat already. Add a key or a local model in Settings → Models for another." ]
+
+                                                        first :: _ ->
+                                                            [ Ui.Os.listing
+                                                                (List.map
+                                                                    (\callable ->
+                                                                        Ui.Os.Lined
+                                                                            { leader = Ui.Os.Pictured callable.face
+                                                                            , title = callable.name
+                                                                            , detail = "On this Mac · works in its own lane · you pay"
+                                                                            , presses = [ { weight = Ui.Os.Lead, label = "Add to this chat", onPress = callable.onAdd } ]
+                                                                            }
+                                                                    )
+                                                                    roster.callable
+                                                                )
+                                                            , Ui.Os.helper ("Or type @ in the chat: @" ++ first.name ++ " calls it in, and it joins in its own lane.")
+                                                            ]
+                                                    )
+                                                ]
+                                       )
+                                )
+                            :: (case rules of
+                                    Just (Protocol.BringOwn brought) ->
+                                        let
+                                            set change =
+                                                ruled (Protocol.BringOwn { rules = change brought.rules })
+                                        in
+                                        [ Ui.Os.section "Rules for brought agents"
+                                            [ Ui.Os.listing
+                                                [ switch "Running code or leaving this computer"
+                                                    "Tests, scripts, a push"
+                                                    "Who answers"
+                                                    [ ( Protocol.RunningAsksMe, "Asks me" ), ( Protocol.RunningAsksItsOwner, "Asks its owner" ), ( Protocol.RunningAllowedInLane, "Allowed in its lane" ) ]
+                                                    brought.rules.running
+                                                    (\running -> set (\r -> { r | running = running }))
+                                                , switch (roster.project ++ "’s skills and AGENTS.md")
+                                                    "From the repository; every agent here gets them"
+                                                    "Project skills"
+                                                    [ ( Protocol.ProjectSkillsOn, "On" ), ( Protocol.ProjectSkillsOff, "Off" ) ]
+                                                    brought.rules.projectSkills
+                                                    (\skills -> set (\r -> { r | projectSkills = skills }))
+                                                , switch "People’s own skills"
+                                                    "They travel with their agent and stay on their device"
+                                                    "Own skills"
+                                                    [ ( Protocol.OwnSkillsAllowed, "Allowed" ), ( Protocol.OwnSkillsNotHere, "Not here" ) ]
+                                                    brought.rules.ownSkills
+                                                    (\skills -> set (\r -> { r | ownSkills = skills }))
+                                                , Ui.Os.Entered
+                                                    { title = "Spend per person"
+                                                    , detail = "Each owner’s account pays for its own agent, in tokens a day"
+                                                    , label = "Spend per person"
+                                                    , value = Maybe.withDefault "" (Maybe.map tokensShown brought.rules.cap)
+                                                    , placeholder = "no cap"
+                                                    , onInput = \typed -> set (\r -> { r | cap = tokensOf typed })
+                                                    }
+                                                ]
+                                            , Ui.Os.helper "A login can’t be lent: a brought agent always runs on its owner’s device, and its owner pays."
                                             ]
-                                   )
-                            )
-                        ]
+                                        ]
+
+                                    Just Protocol.RoomAgentOnly ->
+                                        []
+
+                                    Nothing ->
+                                        []
+                               )
                     )
                     drawn.roster
                 )
@@ -486,13 +663,181 @@ view config drawn =
                     []
 
                 ( Start.Sharing _, Just guest, _ ) ->
+                    let
+                        you =
+                            Maybe.map .name session.here.you
+
+                        lede =
+                            Ui.Os.lede ("Bring your own agent into " ++ guest.host ++ "’s room. It thinks on this device, with your login, your skills and your memory, and your account pays. Its hands are in " ++ guest.project ++ " on " ++ guest.host ++ "’s computer, in its own lane.")
+
+                        helperLine =
+                            Ui.Os.helper ("Your login and keys never leave this device. Only the model’s tool calls go to " ++ guest.host ++ "’s computer, and their results come back. Pause or take your agent back at any time.")
+
+                        runtimeName runtime =
+                            case runtime of
+                                Protocol.RuntimeCodex ->
+                                    "Codex"
+
+                                Protocol.RuntimeClaudeCode ->
+                                    "Claude Code"
+
+                        mine =
+                            Maybe.andThen (\roster -> List.head (List.filterMap (\here -> if here.lane == you then broughtRow you here else Nothing) roster.here)) drawn.roster
+
+                        terms bringing =
+                            let
+                                termed changed =
+                                    Maybe.withDefault unshare (Maybe.map (\roster -> roster.onBring (Chats.Termed changed)) drawn.roster)
+
+                                now =
+                                    bringing.terms
+                            in
+                            Ui.Os.section "Your rules for your agent"
+                                [ Ui.Os.listing
+                                    [ switch "What it sees" "Never more than you can see" "What it sees" [ ( Protocol.SightThisChat, "This chat" ), ( Protocol.SightEveryChat, "Every chat you see" ) ] now.sight (\sight -> termed { now | sight = sight })
+                                    , switch "Requests from others"
+                                        (guest.host ++ " or another agent asking yours for work")
+                                        "Requests"
+                                        [ ( Protocol.RequestsAskMe, "Ask me" ), ( Protocol.RequestsAllowed, "Allowed" ), ( Protocol.RequestsNotTaken, "Not taken" ) ]
+                                        now.requests
+                                        (\requests -> termed { now | requests = requests })
+                                    , switch "Your skills" "They stay on this device" "Skills" [ ( Protocol.SkillsUsedNotShown, "Used, not shown" ), ( Protocol.SkillsShared, "Shared in the room" ), ( Protocol.SkillsOff, "Off" ) ] now.skills (\skills -> termed { now | skills = skills })
+                                    , Ui.Os.Entered
+                                        { title = "Spend on your account"
+                                        , detail = "Tokens a day; it stops after the current call"
+                                        , label = "Spend on your account"
+                                        , value = tokensShown now.spend
+                                        , placeholder = ""
+                                        , onInput = \typed -> Maybe.withDefault (termed now) (Maybe.map (\spend -> termed { now | spend = spend }) (tokensOf typed))
+                                        }
+                                    ]
+                                ]
+
+                        offering bringing =
+                            Ui.Os.section "On this device"
+                                (case ( bringing.device, bringing.offers ) of
+                                    ( Nothing, _ ) ->
+                                        [ Ui.Os.paragraph [ Ui.Os.Prose "Your TeaIDE is not linked to this room yet. On your own computer, run ", Ui.Os.Mono "teaide bring", Ui.Os.Prose " with this room’s invite link, then come back here." ] ]
+
+                                    ( Just device, [] ) ->
+                                        [ Ui.Os.helper ("No agent is set up in your TeaIDE on " ++ device ++ ". Set up Codex or Claude Code there first.") ]
+
+                                    ( Just device, offers ) ->
+                                        let
+                                            chosen =
+                                                Maybe.withDefault (Maybe.map .runtime (List.head offers)) (Maybe.map Just bringing.runtime)
+                                        in
+                                        [ Ui.Os.listing
+                                            (List.map
+                                                (\offer ->
+                                                    Ui.Os.Lined
+                                                        { leader =
+                                                            Ui.Os.Pictured
+                                                                (Chats.markedOf
+                                                                    { name = runtimeName offer.runtime
+                                                                    , brand =
+                                                                        case offer.runtime of
+                                                                            Protocol.RuntimeCodex ->
+                                                                                "openai"
+
+                                                                            Protocol.RuntimeClaudeCode ->
+                                                                                "claude"
+                                                                    }
+                                                                )
+                                                        , title = runtimeName offer.runtime ++ Maybe.withDefault "" (Maybe.map (\login -> " · " ++ login) offer.login)
+                                                        , detail =
+                                                            "On "
+                                                                ++ device
+                                                                ++ (if List.isEmpty offer.skills then
+                                                                        " · memory stays here"
+
+                                                                    else
+                                                                        " · skills: " ++ String.join ", " offer.skills
+                                                                   )
+                                                                ++ (if Just offer.runtime == chosen then
+                                                                        " · chosen"
+
+                                                                    else
+                                                                        ""
+                                                                   )
+                                                        , presses =
+                                                            if Just offer.runtime == chosen then
+                                                                []
+
+                                                            else
+                                                                Maybe.withDefault [] (Maybe.map (\roster -> [ { weight = Ui.Os.Light, label = "Choose", onPress = roster.onBring (Chats.RuntimePicked offer.runtime) } ]) drawn.roster)
+                                                        }
+                                                )
+                                                offers
+                                            )
+                                        ]
+                                )
+
+                        roomRules bringing =
+                            Ui.Os.section (guest.host ++ "’s rules for this room")
+                                [ Ui.Os.listing
+                                    (case bringing.rules of
+                                        Protocol.RoomAgentOnly ->
+                                            [ Ui.Os.Lined { leader = Ui.Os.Unled, title = "This room takes only its own agent", detail = guest.host ++ " has not opened it to brought agents", presses = [] } ]
+
+                                        Protocol.BringOwn brought ->
+                                            [ Ui.Os.Lined
+                                                { leader = Ui.Os.Unled
+                                                , title =
+                                                    case brought.rules.running of
+                                                        Protocol.RunningAsksMe ->
+                                                            "Running code or leaving " ++ guest.host ++ "’s computer asks " ++ guest.host
+
+                                                        Protocol.RunningAsksItsOwner ->
+                                                            "Running code or leaving " ++ guest.host ++ "’s computer asks you"
+
+                                                        Protocol.RunningAllowedInLane ->
+                                                            "Your agent may run code in its own lane"
+                                                , detail = "Tests, scripts, a push"
+                                                , presses = []
+                                                }
+                                            , Ui.Os.Lined
+                                                { leader = Ui.Os.Unled
+                                                , title =
+                                                    case brought.rules.projectSkills of
+                                                        Protocol.ProjectSkillsOn ->
+                                                            guest.project ++ "’s skills and AGENTS.md apply to your agent"
+
+                                                        Protocol.ProjectSkillsOff ->
+                                                            guest.project ++ "’s skills are off for brought agents"
+                                                , detail = "From the repository"
+                                                , presses = []
+                                                }
+                                            ]
+                                                ++ Maybe.withDefault [] (Maybe.map (\cap -> [ Ui.Os.Lined { leader = Ui.Os.Unled, title = "At most " ++ String.fromInt cap ++ " tokens a day per person", detail = "Your account pays; this caps it here", presses = [] } ]) brought.rules.cap)
+                                    )
+                                ]
+                    in
                     [ Ui.Os.widgetSheet
                         { heading = "Your agent"
                         , close = unshare
                         , body =
-                            [ Ui.Os.lede ("Bring your own agent into " ++ guest.host ++ "’s room. It thinks on this device, with your login, your skills and your memory, and your account pays. Its hands are in " ++ guest.project ++ " on " ++ guest.host ++ "’s computer, in its own lane.")
-                            , Ui.Os.helper ("Your login and keys never leave this device. Only the model’s tool calls go to " ++ guest.host ++ "’s computer, and their results come back. Pause or take your agent back at any time.")
-                            ]
+                            case ( mine, Maybe.andThen .bringing drawn.roster ) of
+                                ( Just row, _ ) ->
+                                    [ lede, Ui.Os.section "Here now" [ Ui.Os.listing [ row ] ], helperLine ]
+
+                                ( Nothing, Just bringing ) ->
+                                    [ lede, offering bringing, roomRules bringing, terms bringing ]
+                                        ++ (case ( bringing.rules, bringing.offers ) of
+                                                ( Protocol.BringOwn _, _ :: _ ) ->
+                                                    [ Ui.Os.presses
+                                                        (Maybe.withDefault [ { weight = Ui.Os.Plain, label = "Not now", onPress = unshare } ]
+                                                            (Maybe.map (\roster -> [ { weight = Ui.Os.Plain, label = "Not now", onPress = unshare }, { weight = Ui.Os.Lead, label = "Bring on these terms", onPress = roster.onBring Chats.Bring } ]) drawn.roster)
+                                                        )
+                                                    ]
+
+                                                _ ->
+                                                    [ Ui.Os.presses [ { weight = Ui.Os.Plain, label = "Not now", onPress = unshare } ] ]
+                                           )
+                                        ++ [ helperLine ]
+
+                                ( Nothing, Nothing ) ->
+                                    [ lede, helperLine ]
                         }
                     ]
 

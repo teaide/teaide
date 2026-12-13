@@ -32,6 +32,7 @@ module Ui.Os exposing
     , More(..)
     , Notice
     , Offer
+    , Option
     , Pill(..)
     , Place
     , Press
@@ -82,6 +83,7 @@ module Ui.Os exposing
     , notice
     , noticed
     , obstacle
+    , options
     , paragraph
     , field
     , phoneCard
@@ -389,6 +391,14 @@ type Hue
 type Line msg
     = Lined { leader : Leader, title : String, detail : String, presses : List (Press msg) }
     | Confirm { question : String, detail : String, presses : List (Press msg) }
+    | Switched { title : String, detail : String, label : String, before : List (Choice msg), picked : { label : String, onPick : msg }, after : List (Choice msg) }
+    | Entered { title : String, detail : String, label : String, value : String, placeholder : String, onInput : String -> msg }
+
+
+{-| One of several a sheet offers, with a line under it: its label, that line, and what picking it does.
+-}
+type alias Option msg =
+    { label : String, detail : String, onPick : msg }
 
 
 {-| A sheet's button: its weight, its label and what pressing it does.
@@ -1722,6 +1732,14 @@ section title body =
 listing : List (Line msg) -> Html msg
 listing lines =
     let
+        switched option =
+            case option of
+                Choosable offered ->
+                    Html.button [ attribute "type" "button", attribute "role" "radio", attribute "aria-checked" "false", tapped offered.onPick ] [ Html.text offered.label ]
+
+                Unavailable label ->
+                    Html.button [ attribute "type" "button", attribute "role" "radio", attribute "aria-checked" "false", attribute "disabled" "" ] [ Html.text label ]
+
         texts title detail =
             Html.span [ class "hs-row-text" ]
                 (Html.span [] [ Html.text title ]
@@ -1768,6 +1786,34 @@ listing lines =
 
                     Confirm asked ->
                         Html.div [ class "hs-row hs-row-confirm", attribute "data-row" asked.question ] (texts asked.question asked.detail :: acts asked.presses)
+
+                    Switched row ->
+                        Html.div [ class "hs-row hs-row-ruled", attribute "data-row" row.title ]
+                            [ texts row.title row.detail
+                            , Html.span [ class "hs-row-acts" ]
+                                [ Html.div [ class "hs-cs", attribute "role" "radiogroup", attribute "aria-label" row.label ]
+                                    (List.map switched row.before
+                                        ++ Html.button [ attribute "type" "button", attribute "role" "radio", attribute "aria-checked" "true", tapped row.picked.onPick ] [ Html.text row.picked.label ]
+                                        :: List.map switched row.after
+                                    )
+                                ]
+                            ]
+
+                    Entered row ->
+                        Html.div [ class "hs-row hs-row-ruled", attribute "data-row" row.title ]
+                            [ texts row.title row.detail
+                            , Html.span [ class "hs-row-acts" ]
+                                [ Html.input
+                                    [ class "hs-field-input hs-field-mono hs-field-small"
+                                    , attribute "type" "text"
+                                    , attribute "aria-label" row.label
+                                    , attribute "placeholder" row.placeholder
+                                    , property "value" (Json.Encode.string row.value)
+                                    , Html.Events.onInput row.onInput
+                                    ]
+                                    []
+                                ]
+                            ]
             )
             lines
         )
@@ -2020,6 +2066,22 @@ choice shown =
                     [ Html.span [ class "hs-helper" ] [ Html.text shown.helper ] ]
                )
         )
+
+
+options : { label : String, before : List (Option msg), picked : Option msg, after : List (Option msg) } -> Html msg
+options shown =
+    let
+        drawn checked option =
+            Html.button [ class "hs-radio", attribute "type" "button", attribute "role" "radio", attribute "aria-checked" checked, attribute "data-pick" option.label, tapped option.onPick ]
+                [ Html.span [ class "hs-radio-dot", attribute "aria-hidden" "true" ] []
+                , Html.span [ class "hs-row-text" ] [ Html.span [] [ Html.text option.label ], Html.small [] [ Html.text option.detail ] ]
+                ]
+    in
+    Html.div [ class "hs-choice" ]
+        [ Html.span [ class "hs-choice-label" ] [ Html.text shown.label ]
+        , Html.div [ class "hs-radios hs-radios-stacked", attribute "role" "radiogroup", attribute "aria-label" shown.label ]
+            (List.map (drawn "false") shown.before ++ drawn "true" shown.picked :: List.map (drawn "false") shown.after)
+        ]
 
 
 pair : Html msg -> Html msg -> Html msg

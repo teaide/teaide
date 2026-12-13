@@ -3816,7 +3816,7 @@ let ask t ~where ~thread ~recalled ~context ?action text =
     model
 
 type thinker = Here of Model.t | Afar of afar
-and afar = { think : string -> (string, string) result Lwt.t; runs : asked:(unit -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t }
+and afar = { think : string -> (string, string) result Lwt.t; runs : string -> Device.consent Lwt.t }
 
 type lane = {
   folder : string;
@@ -3893,11 +3893,13 @@ let lane t (lane : lane) =
                   | "write" -> inside (fun path -> Value.Write { path; content = text "content" })
                   | "edit" -> inside (fun path -> Value.Edit { path; old = text "old"; new_ = text "new" })
                   | "run" -> (
-                      let asked () =
-                        Consent.ask t.log ~session:t.session For_teaide
-                          (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String (text "command")); ("lane", `String (Filename.basename lane.folder)) ] }))
+                      let* allowed =
+                        match lane.thinks with
+                        | Afar afar -> afar.runs (text "command")
+                        | Here _ ->
+                            Consent.ask t.log ~session:t.session For_teaide
+                              (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String (text "command")); ("lane", `String (Filename.basename lane.folder)) ] }))
                       in
-                      let* allowed = match lane.thinks with Afar afar -> afar.runs ~asked (text "command") | Here _ -> asked () in
                       match allowed with
                       | Agrees -> local (Value.Shell (text "command")) sources state
                       | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))

@@ -960,6 +960,18 @@ settle ts body board =
         RoomNarrowed _ ->
             board
 
+        RoomAgentsSet _ ->
+            board
+
+        RoomAgentPaused _ ->
+            board
+
+        RoomAgentLeft _ ->
+            board
+
+        RoomSpent _ ->
+            board
+
         RoomTaskWritten _ ->
             board
 

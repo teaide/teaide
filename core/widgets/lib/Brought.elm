@@ -1,0 +1,385 @@
+module Brought exposing (Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, bring, offers, pause, remove, rule)
+
+{-| Agents people bring into a room (board L), as the person running the widget, with that person's rights:
+`Brought.rule` sets whether people may bring their own agent and the rules for those agents (the room's owner only),
+`Brought.offers` tells the runtimes this device can bring and the room's rule, `Brought.bring` brings one on the
+person's own terms, and `Brought.pause` and `Brought.remove` pause, resume or take back an agent by its key. Every
+one of them asks the person first. A brought agent's rights are the narrowest of the room's rules, the person's role
+and their terms. The room's events (`room.agents_set`, `room.agent_paused`, `room.agent_left`, `room.spent`) come
+through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
+
+    update msg model =
+        case msg of
+            Bring ->
+                ( model
+                , Live.attempt Brought
+                    (Brought.bring "c1" Brought.Codex { sight = Brought.ThisChat, requests = Brought.AskMe, skills = Brought.UsedNotShown, spend = 50000 })
+                )
+
+-}
+
+import Agent exposing (Task)
+import Json.Decode as Decode
+import Json.Encode as Encode
+
+
+{-| Who answers running code for a brought agent: the room's owner, the agent's owner, or nobody inside its lane.
+-}
+type Running
+    = AsksMe
+    | AsksItsOwner
+    | AllowedInItsLane
+
+
+{-| Whether the project's skills and AGENTS.md apply to brought agents.
+-}
+type ProjectSkills
+    = ProjectSkillsOn
+    | ProjectSkillsOff
+
+
+{-| Whether people's own skills travel with their agents.
+-}
+type OwnSkills
+    = OwnSkillsAllowed
+    | OwnSkillsNotHere
+
+
+{-| The room owner's rules for brought agents; `cap` is tokens a day per person, `Nothing` for no cap.
+-}
+type alias Rules =
+    { running : Running, projectSkills : ProjectSkills, ownSkills : OwnSkills, cap : Maybe Int }
+
+
+{-| Who answers in a room: its own agent only, or also agents people bring on these rules.
+-}
+type Room
+    = RoomAgentOnly
+    | BringOwn Rules
+
+
+{-| A runtime that thinks on the person's device.
+-}
+type Runtime
+    = Codex
+    | ClaudeCode
+
+
+{-| What a brought agent sees.
+-}
+type Sight
+    = ThisChat
+    | EveryChat
+
+
+{-| What happens when someone else asks a brought agent for work.
+-}
+type Requests
+    = AskMe
+    | Allowed
+    | NotTaken
+
+
+{-| What happens to the person's own skills.
+-}
+type Skills
+    = UsedNotShown
+    | Shared
+    | SkillsOff
+
+
+{-| The person's terms for their agent; `spend` is tokens a day on their account.
+-}
+type alias Terms =
+    { sight : Sight, requests : Requests, skills : Skills, spend : Int }
+
+
+{-| A runtime this device can bring, the login it uses when told, and its skills.
+-}
+type alias Offer =
+    { runtime : Runtime, login : Maybe String, skills : List String }
+
+
+{-| What this device offers for a room, and the room's rule.
+-}
+type alias Offered =
+    { device : Maybe String, offers : List Offer, room : Room }
+
+
+{-| Whether a brought agent works or waits.
+-}
+type State
+    = Working
+    | Paused
+
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | Refused String
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+
+rule : String -> Room -> Task Problem ()
+rule conversation room =
+    let
+        tag word fields =
+            Encode.object (( "tag", Encode.string word ) :: fields)
+
+        agents =
+            case room of
+                RoomAgentOnly ->
+                    tag "room_agent_only" []
+
+                BringOwn rules ->
+                    tag "bring_own"
+                        [ ( "rules"
+                          , Encode.object
+                                [ ( "running"
+                                  , tag
+                                        (case rules.running of
+                                            AsksMe ->
+                                                "asks_me"
+
+                                            AsksItsOwner ->
+                                                "asks_its_owner"
+
+                                            AllowedInItsLane ->
+                                                "allowed_in_lane"
+                                        )
+                                        []
+                                  )
+                                , ( "project_skills"
+                                  , tag
+                                        (case rules.projectSkills of
+                                            ProjectSkillsOn ->
+                                                "on"
+
+                                            ProjectSkillsOff ->
+                                                "off"
+                                        )
+                                        []
+                                  )
+                                , ( "own_skills"
+                                  , tag
+                                        (case rules.ownSkills of
+                                            OwnSkillsAllowed ->
+                                                "allowed"
+
+                                            OwnSkillsNotHere ->
+                                                "not_here"
+                                        )
+                                        []
+                                  )
+                                , ( "cap", Maybe.withDefault Encode.null (Maybe.map Encode.int rules.cap) )
+                                ]
+                          )
+                        ]
+    in
+    Elm.Kernel.Agent.call "brought.rule"
+        (Encode.object [ ( "kind", Encode.string "room.agents_rule" ), ( "payload", Encode.object [ ( "conversation", Encode.string conversation ), ( "agents", agents ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+offers : String -> Task Problem Offered
+offers conversation =
+    let
+        tagged cases =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen (\word -> Maybe.withDefault (Decode.fail word) (Maybe.map Decode.succeed (List.head (List.filterMap (\( name, value ) -> if name == word then Just value else Nothing) cases))))
+
+        runtime =
+            tagged [ ( "codex", Codex ), ( "claude_code", ClaudeCode ) ]
+
+        rules =
+            Decode.map4 (\running projectSkills ownSkills cap -> { running = running, projectSkills = projectSkills, ownSkills = ownSkills, cap = cap })
+                (Decode.field "running" (tagged [ ( "asks_me", AsksMe ), ( "asks_its_owner", AsksItsOwner ), ( "allowed_in_lane", AllowedInItsLane ) ]))
+                (Decode.field "project_skills" (tagged [ ( "on", ProjectSkillsOn ), ( "off", ProjectSkillsOff ) ]))
+                (Decode.field "own_skills" (tagged [ ( "allowed", OwnSkillsAllowed ), ( "not_here", OwnSkillsNotHere ) ]))
+                (Decode.oneOf [ Decode.field "cap" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+
+        room =
+            Decode.field "tag" Decode.string
+                |> Decode.andThen
+                    (\word ->
+                        if word == "bring_own" then
+                            Decode.map BringOwn (Decode.field "rules" rules)
+
+                        else
+                            Decode.succeed RoomAgentOnly
+                    )
+
+        offer =
+            Decode.map3 (\made login skills -> { runtime = made, login = login, skills = skills })
+                (Decode.field "runtime" runtime)
+                (Decode.oneOf [ Decode.field "login" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "skills" (Decode.list Decode.string), Decode.succeed [] ])
+
+        offered =
+            Decode.field "kind" Decode.string
+                |> Decode.andThen
+                    (\kind ->
+                        if kind == "room.offered" then
+                            Decode.field "payload"
+                                (Decode.map3 (\device made shared -> { device = device, offers = made, room = shared })
+                                    (Decode.oneOf [ Decode.field "device" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                                    (Decode.field "offers" (Decode.list offer))
+                                    (Decode.field "rules" room)
+                                )
+
+                        else
+                            Decode.fail kind
+                    )
+    in
+    Elm.Kernel.Agent.call "brought.offers" (Encode.object [ ( "kind", Encode.string "room.offers" ), ( "payload", Encode.object [ ( "conversation", Encode.string conversation ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.andThen
+            (\answer ->
+                case Decode.decodeValue (Decode.index 0 offered) answer of
+                    Ok told ->
+                        Agent.succeed told
+
+                    Err _ ->
+                        Agent.fail (Failed "no offers came back")
+            )
+
+
+bring : String -> Runtime -> Terms -> Task Problem ()
+bring conversation runtime terms =
+    let
+        tag word =
+            Encode.object [ ( "tag", Encode.string word ) ]
+    in
+    Elm.Kernel.Agent.call "brought.bring"
+        (Encode.object
+            [ ( "kind", Encode.string "room.bring" )
+            , ( "payload"
+              , Encode.object
+                    [ ( "conversation", Encode.string conversation )
+                    , ( "runtime"
+                      , tag
+                            (case runtime of
+                                Codex ->
+                                    "codex"
+
+                                ClaudeCode ->
+                                    "claude_code"
+                            )
+                      )
+                    , ( "terms"
+                      , Encode.object
+                            [ ( "sight"
+                              , tag
+                                    (case terms.sight of
+                                        ThisChat ->
+                                            "this_chat"
+
+                                        EveryChat ->
+                                            "every_chat"
+                                    )
+                              )
+                            , ( "requests"
+                              , tag
+                                    (case terms.requests of
+                                        AskMe ->
+                                            "ask_me"
+
+                                        Allowed ->
+                                            "allowed"
+
+                                        NotTaken ->
+                                            "not_taken"
+                                    )
+                              )
+                            , ( "skills"
+                              , tag
+                                    (case terms.skills of
+                                        UsedNotShown ->
+                                            "used_not_shown"
+
+                                        Shared ->
+                                            "shared"
+
+                                        SkillsOff ->
+                                            "off"
+                                    )
+                              )
+                            , ( "spend", Encode.int terms.spend )
+                            ]
+                      )
+                    ]
+              )
+            ]
+        )
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+pause : String -> String -> State -> Task Problem ()
+pause conversation agent state =
+    Elm.Kernel.Agent.call "brought.pause"
+        (Encode.object
+            [ ( "kind", Encode.string "room.agent_pause" )
+            , ( "payload"
+              , Encode.object
+                    [ ( "conversation", Encode.string conversation )
+                    , ( "agent", Encode.string agent )
+                    , ( "state"
+                      , Encode.object
+                            [ ( "tag"
+                              , Encode.string
+                                    (case state of
+                                        Working ->
+                                            "working"
+
+                                        Paused ->
+                                            "paused"
+                                    )
+                              )
+                            ]
+                      )
+                    ]
+              )
+            ]
+        )
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+remove : String -> String -> Task Problem ()
+remove conversation agent =
+    Elm.Kernel.Agent.call "brought.remove"
+        (Encode.object [ ( "kind", Encode.string "room.agent_remove" ), ( "payload", Encode.object [ ( "conversation", Encode.string conversation ), ( "agent", Encode.string agent ) ] ) ])
+        |> Agent.mapErr problem
+        |> Agent.map (\_ -> ())
+
+
+problem : String -> Problem
+problem said =
+    case said of
+        "not_permitted" ->
+            NotAllowed
+
+        "owner_only" ->
+            NotAllowed
+
+        "room_bring_refused" ->
+            Refused said
+
+        "unattended" ->
+            NobodyPressed
+
+        "declined" ->
+            Declined
+
+        _ ->
+            if String.startsWith "the manifest does not grant" said then
+                NotGranted
+
+            else
+                Failed said

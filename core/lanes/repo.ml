@@ -3,7 +3,8 @@ open Lwt.Syntax
 type error = Not_a_repository of string | Git_failed of { arguments : string list; code : int; output : string }
 type room = { top : string; branch : string }
 type lane = { folder : string; branch : string }
-type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list }
+type signature = { author : string; email : string; agent : string; summary : string; trailers : (string * string) list; signing : signing }
+and signing = Unsigned
 type committed = Committed of string | Unchanged
 type definition = { name : string; author : string }
 type change = { path : string; added : int; removed : int }
@@ -29,12 +30,14 @@ let ok ?env ?input ~cwd arguments =
     (git ?env ?input ~cwd arguments)
 
 let signed (signature : signature) =
-  [
-    ("GIT_AUTHOR_NAME", signature.author);
-    ("GIT_AUTHOR_EMAIL", signature.email);
-    ("GIT_COMMITTER_NAME", signature.author);
-    ("GIT_COMMITTER_EMAIL", signature.email);
-  ]
+  match signature.signing with
+  | Unsigned ->
+      [
+        ("GIT_AUTHOR_NAME", signature.author);
+        ("GIT_AUTHOR_EMAIL", signature.email);
+        ("GIT_COMMITTER_NAME", signature.author);
+        ("GIT_COMMITTER_EMAIL", signature.email);
+      ]
 
 let message (signature : signature) =
   signature.summary ^ "\n\n"

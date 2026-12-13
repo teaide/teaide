@@ -1974,6 +1974,111 @@ type alias Happened =
 listen : (List Happened -> msg) -> Sub msg
 ```
 
+### Brought
+
+Agents people bring into a room, as the person running the widget: `Brought.offers conversation` (the runtimes this device can bring and the room's rule), `Brought.rule conversation (Brought.BringOwn rules)` (the room's owner only), `Brought.bring conversation Brought.Codex terms`, `Brought.pause conversation agent Brought.Paused` and `Brought.remove conversation agent` as tasks; each one asks the person. A brought agent never gets more than the room's rules, the person's role and their terms allow. The room's events come through `Room.listen`. It needs `"brought": "acts"` in app.json's rights.modules.
+
+```elm
+module Brought exposing (Offer, Offered, OwnSkills(..), Problem(..), ProjectSkills(..), Requests(..), Room(..), Rules, Running(..), Runtime(..), Sight(..), Skills(..), State(..), Terms, bring, offers, pause, remove, rule)
+
+{-| Who answers running code for a brought agent: the room's owner, the agent's owner, or nobody inside its lane.
+-}
+type Running
+    = AsksMe
+    | AsksItsOwner
+    | AllowedInItsLane
+
+{-| Whether the project's skills and AGENTS.md apply to brought agents.
+-}
+type ProjectSkills
+    = ProjectSkillsOn
+    | ProjectSkillsOff
+
+{-| Whether people's own skills travel with their agents.
+-}
+type OwnSkills
+    = OwnSkillsAllowed
+    | OwnSkillsNotHere
+
+{-| The room owner's rules for brought agents; `cap` is tokens a day per person, `Nothing` for no cap.
+-}
+type alias Rules =
+    { running : Running, projectSkills : ProjectSkills, ownSkills : OwnSkills, cap : Maybe Int }
+
+{-| Who answers in a room: its own agent only, or also agents people bring on these rules.
+-}
+type Room
+    = RoomAgentOnly
+    | BringOwn Rules
+
+{-| A runtime that thinks on the person's device.
+-}
+type Runtime
+    = Codex
+    | ClaudeCode
+
+{-| What a brought agent sees.
+-}
+type Sight
+    = ThisChat
+    | EveryChat
+
+{-| What happens when someone else asks a brought agent for work.
+-}
+type Requests
+    = AskMe
+    | Allowed
+    | NotTaken
+
+{-| What happens to the person's own skills.
+-}
+type Skills
+    = UsedNotShown
+    | Shared
+    | SkillsOff
+
+{-| The person's terms for their agent; `spend` is tokens a day on their account.
+-}
+type alias Terms =
+    { sight : Sight, requests : Requests, skills : Skills, spend : Int }
+
+{-| A runtime this device can bring, the login it uses when told, and its skills.
+-}
+type alias Offer =
+    { runtime : Runtime, login : Maybe String, skills : List String }
+
+{-| What this device offers for a room, and the room's rule.
+-}
+type alias Offered =
+    { device : Maybe String, offers : List Offer, room : Room }
+
+{-| Whether a brought agent works or waits.
+-}
+type State
+    = Working
+    | Paused
+
+{-| Why a call did not happen.
+-}
+type Problem
+    = NotAllowed
+    | Refused String
+    | NobodyPressed
+    | Declined
+    | NotGranted
+    | Failed String
+
+rule : String -> Room -> Task Problem ()
+
+offers : String -> Task Problem Offered
+
+bring : String -> Runtime -> Terms -> Task Problem ()
+
+pause : String -> String -> State -> Task Problem ()
+
+remove : String -> String -> Task Problem ()
+```
+
 ### Fetch
 
 The network: `Fetch.get url` and `Fetch.post url body`, only to the hosts in app.json's `rights.network`, and only once the person allowed the app's rights. A host outside the list fails with `NotGranted` before anyone is asked; what comes back is text from outside.

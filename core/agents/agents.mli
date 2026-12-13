@@ -115,9 +115,8 @@ val ask :
 type thinker = Here of Model.t | Afar of afar
 
 (** A brought agent's runtime on its owner's device: [think] runs one turn there on the room's words, while each MCP
-    message the runtime sends comes back through {!answer}; [runs] answers for a command it would run, [asked] being the
-    room owner's consent card. *)
-and afar = { think : string -> (string, string) result Lwt.t; runs : asked:(unit -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t }
+    message the runtime sends comes back through {!answer}; [runs] answers for a command it would run in the lane. *)
+and afar = { think : string -> (string, string) result Lwt.t; runs : string -> Device.consent Lwt.t }
 
 (** One turn of a room's agent in its lane: the lane's folder, where its model thinks, the room as the agent should
     know it, the words it answers, its [Room.*] calls, and what it does as it goes. *)

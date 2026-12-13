@@ -87,6 +87,10 @@ let offered log ~session asker ~who ~control call steered =
                 who ^ " wants to run "
                 ^ (match lines with [ line ] -> line | _ -> Printf.sprintf "a %d-line shell script" (List.length lines))
                 ^ match Shell_reach.of_script (text "command") with Reads -> ", which only reads" | Changes change -> "; " ^ Shell_reach.said change)
+        | "lane", "run" -> (
+            match field "agent" with
+            | Some (`String agent) -> agent ^ " wants to run " ^ text "command" ^ " in its lane"
+            | _ -> who ^ " wants to run " ^ text "command" ^ " in a lane")
         | _ -> who ^ " wants to call " ^ integration ^ "." ^ tool)
     | Command_call { title; choices; input; reach; _ } ->
         who ^ " wants to run " ^ title

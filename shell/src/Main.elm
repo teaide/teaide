@@ -1084,7 +1084,7 @@ update msg model =
                         Cmd.none
                 , case model.room of
                     InProject ->
-                        send (Protocol.ModelSettings { session = Nothing })
+                        ownersOnly model (send (Protocol.ModelSettings { session = Nothing }))
 
                     InLauncher ->
                         Cmd.none
@@ -1196,7 +1196,7 @@ update msg model =
                         chats =
                             Chats.picked chat model.chats
                     in
-                    ( { model | chats = chats }, send (Chats.routed chats (Protocol.ModelSettings { session = Just chat.session })) )
+                    ( { model | chats = chats }, ownersOnly model (send (Chats.routed chats (Protocol.ModelSettings { session = Just chat.session }))) )
 
 
                 Chats.TogglePanel ->
@@ -1292,6 +1292,9 @@ update msg model =
 
                 Chats.MentionShut ->
                     ( { model | chats = Chats.mentionShut model.chats }, Cmd.none )
+
+                Chats.Bringing act ->
+                    Tuple.mapBoth (\chats -> { model | chats = chats }) (Maybe.withDefault Cmd.none << Maybe.map (send << Chats.routed model.chats)) (Chats.bring act model.chats)
 
                 Chats.Called name ->
                     Maybe.withDefault ( model, Cmd.none )
@@ -2212,6 +2215,9 @@ update msg model =
 
         FromSocket (Received (Replied (Protocol.DictationHeard heard))) ->
             ( { model | chats = Chats.transcribed heard model.chats }, Cmd.none )
+
+        FromSocket (Received (Replied (Protocol.RoomOffered offered))) ->
+            ( { model | chats = Chats.roomOffered offered model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (Protocol.ModelSettingsRead read))) ->
             ( { model | models = Ui.ModelSettings.changed read model.models, chats = Chats.readAgents read.agents model.chats }, Cmd.none )
@@ -3914,6 +3920,16 @@ startNow model =
         (desktopOf model)
 
 
+ownersOnly : Model -> Cmd Msg -> Cmd Msg
+ownersOnly model asked =
+    case model.admission of
+        Invited _ _ ->
+            Cmd.none
+
+        _ ->
+            asked
+
+
 startEvent : Start.Event -> Model -> ( Model, Cmd Msg )
 startEvent event model =
     Maybe.withDefault ( model, Cmd.none )
@@ -4154,7 +4170,17 @@ startEvent event model =
                         ( with { session | account = fold }, Cmd.none )
 
                     Start.Shared sharing ->
-                        ( with { session | share = sharing }, Cmd.none )
+                        ( with { session | share = sharing }
+                        , case ( sharing, model.admission ) of
+                            ( Start.Sharing (Start.AgentsTab _), _ ) ->
+                                Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.offersAsked model.chats))
+
+                            ( Start.Sharing Start.PeopleTab, Invited _ _ ) ->
+                                Maybe.withDefault Cmd.none (Maybe.map (send << Chats.routed model.chats) (Chats.offersAsked model.chats))
+
+                            _ ->
+                                Cmd.none
+                        )
 
                     Start.Gathered gathering ->
                         ( with { session | here = gathering }, Cmd.none )
