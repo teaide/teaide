@@ -208,7 +208,7 @@ let host log ~session ~project ~skills agents converse ~owner ~members hub =
               List.find_map
                 (fun (later : Protocol.event) ->
                   match later.body with
-                  | Question_answered { question = asked; answer; sources; tokens } when asked = question ->
+                  | Question_answered { question = asked; answer; sources; tokens; _ } when asked = question ->
                       Some
                         [
                           ("state", `String "answered");

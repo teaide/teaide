@@ -1,0 +1,28 @@
+(** A runtime's stdio as JSON lines: a process TeaIDE started, or a tape that plays one back. When [TEAIDE_WIRE_RECORD]
+    names a folder, every process's lines, both ways, are also written into a tape there. *)
+
+type t
+
+(** A line of a tape: one TeaIDE sends (the fields it must carry), or one the runtime sends. *)
+type line = To of Yojson.Safe.t | From of Yojson.Safe.t
+
+(** A runtime started as [program] with [args], in [cwd], with [environment] when given (else the core's). *)
+val spawned : ?cwd:string -> ?environment:string array -> name:string -> string -> string list -> t
+
+(** A tape played back: each line TeaIDE sends must carry every field of the next [To] line (JSON-RPC ids are mapped),
+    and then the [From] lines up to the next [To] come back. A line that does not fit fails the send. *)
+val taped : line list -> t
+
+(** A tape as a file writes it: one JSON object per line, [{"to": …}] or [{"from": …}]; other lines are notes. *)
+val tape_of_file : string -> line list
+
+val send : t -> Yojson.Safe.t -> unit Lwt.t
+
+(** The runtime's next line; [None] once it closed. *)
+val receive : t -> Yojson.Safe.t option Lwt.t
+
+(** Closes stdin, ends the process and waits for it. *)
+val close : t -> unit Lwt.t
+
+(** Every line sent so far, oldest first. *)
+val sent : t -> Yojson.Safe.t list

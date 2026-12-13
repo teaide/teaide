@@ -1,0 +1,284 @@
+open QCheck2
+
+let tape name = Runtimes.Wire.taped (Runtimes.Wire.tape_of_file (Filename.concat "tapes" name))
+let thread = "01a27065-b3f8-72e1-9f57-3e36f15650e8"
+let first_turn = "01a27065-b45d-7b31-b3f0-4f20f64cdb01"
+let fork_thread = "01a27065-bd0d-7e62-af2a-b16537dbb627"
+let settings = { Runtimes.Codex_server.cwd = "/work"; model = "gpt-fake"; effort = "low"; tools = Some ("teaide-mcp", [ "chat"; "/tmp/teaide.sock" ]) }
+let once name check = Test.make ~name ~count:1 Gen.unit (fun () -> check ())
+let said text = [ { Llm.role = User; parts = [ Text text ] } ]
+let field key = function `Assoc fields -> Option.value ~default:`Null (List.assoc_opt key fields) | _ -> `Null
+let methods wire = List.filter_map (fun line -> match field "method" line with `String name -> Some (name, field "params" line) | _ -> None) (Runtimes.Wire.sent wire)
+
+let steering () =
+  let steered = ref [] in
+  ( steered,
+    function
+    | None -> ()
+    | Some steer ->
+        Lwt.async (fun () ->
+            Lwt.map (fun outcome -> steered := outcome :: !steered) (steer "steered in")) )
+
+let codex_start () =
+  let wire = tape "codex-start.jsonl" in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Codex_server.opened wire) (function
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Ok server ->
+          let turn thread_is text = Runtimes.Codex_server.turn server settings ~thread:thread_is ~operation:(Prompt { text; images = [] }) ~heard:ignore ~control:ignore in
+          Lwt.bind (turn (Fresh Kept) "hello one") (fun one ->
+              Lwt.map
+                (fun two ->
+                  match (one, two) with
+                  | Ok (one : Runtimes.Codex_server.turned), Ok (two : Runtimes.Codex_server.turned) ->
+                      let started = List.assoc_opt "thread/start" (methods wire) in
+                      (Streaming.Reply.text one.reply = "Fake codex reply 1." || Test.fail_reportf "first reply %S" (Streaming.Reply.text one.reply))
+                      && (one.thread = thread && one.turn = first_turn || Test.fail_report "the first turn's thread or turn id")
+                      && (Streaming.Reply.text two.reply = "Fake codex reply 2." && two.thread = thread || Test.fail_report "the second turn left the thread")
+                      && (not (List.mem_assoc "thread/resume" (methods wire)) || Test.fail_report "a loaded thread was resumed again")
+                      && (Option.fold ~none:false ~some:(fun params -> field "ephemeral" params = `Null) started || Test.fail_report "a chat's thread was started ephemeral")
+                      && (Option.fold ~none:false ~some:(fun params -> field "mcp_servers" (field "config" params) <> `Null) started || Test.fail_report "TeaIDE's MCP server is not the thread's")
+                      && List.for_all
+                           (fun (turned : Runtimes.Codex_server.turned) ->
+                             Streaming.Reply.usage turned.reply = { Llm.input = 15; cached = 5; output = 7; written = 0 } || Test.fail_report "a turn's usage is not its own")
+                           [ one; two ]
+                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+                (turn (Resumed thread) "hello two"))))
+
+let codex_resume () =
+  let wire = tape "codex-resume.jsonl" in
+  let steered, control = steering () in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Codex_server.opened wire) (function
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Ok server ->
+          Lwt.bind
+            (Runtimes.Codex_server.turn server settings ~thread:(Resumed thread) ~operation:(Prompt { text = "slow resumed"; images = [] }) ~heard:ignore ~control)
+            (fun resumed ->
+              Lwt.map
+                (fun forked ->
+                  match (resumed, forked) with
+                  | Ok (resumed : Runtimes.Codex_server.turned), Ok (forked : Runtimes.Codex_server.turned) ->
+                      (Streaming.Reply.text resumed.reply = "Fake codex reply 4." && resumed.thread = thread || Test.fail_report "the resumed turn")
+                      && (!steered = [ Ok () ] || Test.fail_report "the steer was not confirmed")
+                      && (List.mem_assoc "thread/resume" (methods wire) || Test.fail_report "a new server did not resume the thread")
+                      && (forked.thread = fork_thread && forked.thread <> thread || Test.fail_report "the fork shares its parent's thread")
+                      && (Option.fold ~none:false ~some:(fun params -> field "lastTurnId" params = `String first_turn) (List.assoc_opt "thread/fork" (methods wire))
+                         || Test.fail_report "the fork is not through the chosen turn")
+                      && (Streaming.Reply.text forked.reply = "Fake codex reply 5." || Test.fail_report "the forked turn")
+                  | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+                (Runtimes.Codex_server.turn server settings ~thread:(Forked { parent = thread; through = first_turn }) ~operation:(Prompt { text = "after fork"; images = [] })
+                   ~heard:ignore ~control:ignore))))
+
+let claude_start () =
+  let wire = tape "claude-start.jsonl" in
+  let process = Runtimes.Claude_live.opened wire in
+  let tools = ref [] in
+  let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Claude_live.turn process (said "please use tool") ~heard ~control:ignore) (fun one ->
+         Lwt.map
+           (fun two ->
+             match (one, two) with
+             | Ok (one : Runtimes.Claude_live.turned), Ok (two : Runtimes.Claude_live.turned) ->
+                 (Streaming.Reply.text one.reply = "Fake reply 2." || Test.fail_reportf "first reply %S" (Streaming.Reply.text one.reply))
+                 && (one.session = "aaaaaaaa-2222-4333-8444-555555555555" || Test.fail_report "the session")
+                 && (one.mark = "19179bd2-a995-42e9-8b56-bc450953ec06" || Test.fail_reportf "the mark %s" one.mark)
+                 && (List.mem "mcp__teaide__node__find_project" !tools || Test.fail_report "the MCP call was not heard")
+                 && (Streaming.Reply.usage one.reply = { Llm.input = 42; output = 14; cached = 3; written = 4 } || Test.fail_report "the first turn's usage")
+                 && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0004686) < 1e-9) one.cost || Test.fail_report "the first turn's cost")
+                 && (Option.fold ~none:false ~some:(fun cost -> Float.abs (cost -. 0.0001686) < 1e-9) two.cost || Test.fail_report "the second turn's cost is not its own")
+                 && (Streaming.Reply.text two.reply = "Fake reply 3." && two.mark = "65b75cc2-c26e-4373-9264-da0bcbc7dbc9" || Test.fail_report "the second turn")
+             | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
+           (Runtimes.Claude_live.turn process (said "and then?") ~heard ~control:ignore)))
+
+let claude_resume () =
+  let process = Runtimes.Claude_live.opened (tape "claude-resume.jsonl") in
+  let steered, control = steering () in
+  match Lwt_main.run (Runtimes.Claude_live.turn process (said "slow resumed") ~heard:ignore ~control) with
+  | Ok turned ->
+      (!steered = [ Ok () ] || Test.fail_report "the queued message was not written")
+      && (Streaming.Reply.text turned.reply = "Fake reply 4.\n\nFake reply 5." || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
+      && (turned.mark = "e01c3b1c-c09a-4bb4-a38d-7193384ed61a" || Test.fail_report "the mark is not the queued message's answer")
+      && (Streaming.Reply.usage turned.reply = { Llm.input = 24; output = 10; cached = 6; written = 8 } || Test.fail_report "the usage of both answers")
+  | Error report -> Test.fail_reportf "the turn failed: %s" report
+
+let claude_fork () =
+  let process = Runtimes.Claude_live.opened (tape "claude-fork.jsonl") in
+  match Lwt_main.run (Runtimes.Claude_live.turn process (said "after fork") ~heard:ignore ~control:ignore) with
+  | Ok turned -> (turned.session = "bbbbbbbb-2222-4333-8444-555555555555" || Test.fail_report "the fork's session") && Streaming.Reply.text turned.reply = "Fake reply 6."
+  | Error report -> Test.fail_reportf "the turn failed: %s" report
+
+let recorded_argv name =
+  List.find_map
+    (fun line -> match Yojson.Safe.from_string line with `Assoc [ ("argv", `List argv) ] -> Some (List.filter_map Yojson.Safe.Util.to_string_option argv) | _ -> None)
+    (In_channel.with_open_text (Filename.concat "tapes" name) In_channel.input_lines)
+
+let flags_as_recorded () =
+  let id text = Option.get (Native_session.Id.of_string text) in
+  let claude = Claude.of_args ~program:"claude" [ "--model"; "claude-opus-5-5" ] in
+  let live session = (Claude.live claude ~folder:"/tmp/prompts" ~environment:[||] ~system:"You answer TeaIDE." ~tools:("teaide-mcp", [ "chat"; "/tmp/s" ]) session).argv in
+  List.for_all
+    (fun (tape, session) ->
+      let recorded = Option.value ~default:[] (recorded_argv tape) in
+      let ours = live session in
+      List.for_all
+        (fun flag -> (not (String.starts_with ~prefix:"--" flag)) || flag = "--system-prompt-file" || List.mem flag recorded || Test.fail_reportf "%s was not in the run the CLI accepted (%s)" flag tape)
+        ours
+      &&
+      let rec pairs = function flag :: value :: rest when String.starts_with ~prefix:"--" flag -> (flag, value) :: pairs (value :: rest) | _ :: rest -> pairs rest | [] -> [] in
+      List.for_all
+        (fun flag -> List.assoc_opt flag (pairs ours) = List.assoc_opt flag (pairs recorded) || Test.fail_reportf "%s differs from the run the CLI accepted" flag)
+        [ "--session-id"; "--resume"; "--resume-session-at"; "--allowedTools"; "--input-format"; "--output-format"; "--permission-prompts" ])
+    [
+      ("claude-start.jsonl", Claude.Opening (id "aaaaaaaa-2222-4333-8444-555555555555"));
+      ("claude-resume.jsonl", Resuming (id "aaaaaaaa-2222-4333-8444-555555555555"));
+      ( "claude-fork.jsonl",
+        Forking { parent = id "aaaaaaaa-2222-4333-8444-555555555555"; at = "19179bd2-a995-42e9-8b56-bc450953ec06"; session = id "bbbbbbbb-2222-4333-8444-555555555555" } );
+    ]
+
+let idle_server_stops () =
+  let started = ref 0 in
+  let live = Runtimes.Live.create ~idle:0.2 in
+  let wanted session = { Runtimes.Live.runtime = Claude_code; started_with = "claude"; session } in
+  let start () =
+    incr started;
+    Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened (tape "claude-start.jsonl")), fun () -> Lwt.return_unit)
+  in
+  let turn text = function
+    | Runtimes.Live.Codex _ -> Lwt.return_error "not Claude"
+    | Claude process ->
+        Lwt.map
+          (Result.map (fun (turned : Runtimes.Claude_live.turned) -> (turned, Option.get (Native_session.Id.of_string turned.session))))
+          (Runtimes.Claude_live.turn process (said text) ~heard:ignore ~control:ignore)
+  in
+  let session = Native_session.Id.of_string "aaaaaaaa-2222-4333-8444-555555555555" in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Live.using live ~chat:"c1" (wanted None) ~start (turn "please use tool")) (fun first ->
+         Lwt.bind (Runtimes.Live.using live ~chat:"c1" (wanted session) ~start (turn "and then?")) (fun second ->
+             let between = Runtimes.Live.running live in
+             Lwt.map
+               (fun () ->
+                 (Result.is_ok first && Result.is_ok second || Test.fail_report "a turn failed")
+                 && (!started = 1 || Test.fail_reportf "the live process was started %d times for one chat" !started)
+                 && (between = [ "c1" ] || Test.fail_report "the process was not live between turns")
+                 && (Runtimes.Live.running live = [] || Test.fail_report "an idle process kept running"))
+               (Lwt_unix.sleep 0.6))))
+
+(** What happens to a chat's process in the idle property: a turn begins or ends, or time passes and the clock is read. *)
+type moment = Begin | End | Wait of float
+
+let idle_policy =
+  Test.make ~name:"a chat's process stops exactly when it has been idle long enough, and never while a turn runs" ~count:(Pbt.count 500)
+    Gen.(pair (float_range 0.5 5.) (list_size (int_range 0 40) (oneof_weighted [ (2, pure Begin); (2, pure End); (3, map (fun dt -> Wait dt) (float_range 0. 4.)) ])))
+    (fun (idle, moments) ->
+      let rec walk state ~now ~running ~since = function
+        | [] -> true
+        | Begin :: rest -> (
+            match Runtimes.Live.Idle.step ~idle state Began with
+            | state, Keep -> walk state ~now ~running:(running + 1) ~since:None rest
+            | _, Stop -> Test.fail_report "stopped as a turn began")
+        | End :: rest when running = 0 -> walk state ~now ~running ~since rest
+        | End :: rest -> (
+            match Runtimes.Live.Idle.step ~idle state (Ended now) with
+            | state, Keep -> walk state ~now ~running:(running - 1) ~since:(match running with 1 -> Some now | _ -> since) rest
+            | _, Stop -> Test.fail_report "stopped as a turn ended")
+        | Wait dt :: rest -> (
+            let now = now +. dt in
+            let due = Option.fold ~none:`Busy ~some:(fun at -> match now -. at >= idle with true -> `Due | false -> `Early) since in
+            match (Runtimes.Live.Idle.step ~idle state (Checked now), due) with
+            | (_, Stop), `Due -> true
+            | (state, Keep), (`Busy | `Early) -> walk state ~now ~running ~since rest
+            | (_, Stop), `Busy -> Test.fail_reportf "stopped with %d turns running" running
+            | (_, Stop), `Early -> Test.fail_report "stopped before it was idle long enough"
+            | (_, Keep), `Due -> Test.fail_report "kept a process idle past its time")
+      in
+      walk (Runtimes.Live.Idle.started 0.) ~now:0. ~running:0 ~since:(Some 0.) moments)
+
+let author = Chat.Author.person ~key:"01JD000000000000000000000A:p1" ~name:"Ada" ~colour:"purple"
+
+(** One step of a chat in the bookkeeping property. *)
+type step = Asked | Answered_natively of Native_session.runtime | Answered_hosted | Fork_at of int
+
+let bookkeeping =
+  Test.make ~name:"a chat's runtime session survives a restart of the core, and a fork never takes its parent's session" ~count:(Pbt.count 200)
+    Gen.(
+      list_size (int_range 1 25)
+        (oneof_weighted
+           [ (3, pure Asked); (3, map (fun runtime -> Answered_natively runtime) (oneof_list [ Native_session.Claude_code; Codex ])); (1, pure Answered_hosted); (1, map (fun n -> Fork_at n) (int_range 0 30)) ]))
+    (fun steps ->
+      let home = Filename.concat (Filename.get_temp_dir_name ()) (Printf.sprintf "teaide-pbt-native-%d-%d" (Unix.getpid ()) (Random.bits ())) in
+      Sys.mkdir home 0o700;
+      let opened () = match Chat.Store.open_ ~home with Ok store -> store | Error _ -> Test.fail_report "the store did not open" in
+      let store = opened () in
+      let counter = ref 0 in
+      let mint () =
+        incr counter;
+        (Chat.Ulid.make ~time:(1_700_000_000_000 + !counter) ~entropy:(Printf.sprintf "%010d" !counter), Chat.Stamp.next (Chat.Store.stamp store) ~now:(1_700_000_000_000 + !counter))
+      in
+      let chat = fst (mint ()) in
+      let event change =
+        let id, stamp = mint () in
+        ({ id; conversation = chat; stamp; author; change } : Chat.Event.t)
+      in
+      let record events = match Chat.Store.record store events with Ok () -> () | Error _ -> Test.fail_report "the store did not write" in
+      let found id = Chat.Ledger.conversation (Chat.Store.ledger store) id in
+      let forks =
+        List.fold_left
+          (fun forks step ->
+            match step with
+            | Asked ->
+                record [ event (Turn { turn = Said { text = "q"; context = [] }; quoted = None }) ];
+                forks
+            | Answered_hosted ->
+                record [ event (Turn { turn = Answered { reply_to = chat; text = "a"; sources = []; tokens = 1 }; quoted = None }) ];
+                forks
+            | Answered_natively runtime ->
+                let reply = event (Turn { turn = Answered { reply_to = chat; text = "a"; sources = []; tokens = 1 }; quoted = None }) in
+                let session =
+                  Option.value ~default:(Native_session.Id.fresh ())
+                    (Option.bind (found chat) (fun (conversation : Chat.Conversation.t) ->
+                         match Native_session.towards runtime conversation.native with Continuing place -> Some place.session | Opening | Branching _ -> None))
+                in
+                record [ reply; event (Bound (Answered_in { place = { runtime; session; mark = string_of_int !counter }; reply = reply.id })) ];
+                forks
+            | Fork_at n -> (
+                match found chat with
+                | Some ({ turns = _ :: _ as turns; _ } as source) -> (
+                    match Chat.Fork.events ~source ~through:(List.nth turns (n mod List.length turns)).id ~author mint with
+                    | Ok (id, events) ->
+                        record events;
+                        (id, source) :: forks
+                    | Error _ -> Test.fail_report "a fork at a turn of the chat was refused")
+                | Some _ | None -> forks))
+          [] (Asked :: steps)
+      in
+      let before = List.map (fun id -> (id, Option.map (fun (c : Chat.Conversation.t) -> c.native) (found id))) (chat :: List.map fst forks) in
+      let reopened = opened () in
+      let after id = Option.map (fun (c : Chat.Conversation.t) -> c.native) (Chat.Ledger.conversation (Chat.Store.ledger reopened) id) in
+      List.for_all (fun (id, native) -> after id = native || Test.fail_report "a chat's session changed across the restart") before
+      && List.for_all
+           (fun (id, (source : Chat.Conversation.t)) ->
+             match after id with
+             | Some (Branching parent) ->
+                 (List.exists (fun (_, place) -> place = parent) source.answered_in || Test.fail_report "a fork forks a session its source never had")
+                 && (not (Native_session.Id.equal (Native_session.fresh_fork ~parent) parent.session) || Test.fail_report "a fork's new id is its parent's")
+                 && (Result.is_error (Native_session.forked ~parent parent.session) || Test.fail_report "a fork may take its parent's id")
+             | Some (Continuing _) -> Test.fail_report "a fork resumes its parent's session"
+             | Some Opening -> true
+             | None -> Test.fail_report "a fork is gone after the restart")
+           forks)
+
+let () =
+  Pbt.run
+    [
+      once "Codex tape: start a kept thread, a second turn on it without resuming, each turn's own usage" codex_start;
+      once "Codex tape: resume on a new server, steer the running turn, fork through the first turn" codex_resume;
+      once "Claude Code tape: a new session, an MCP call, a second turn in the same process, cost per turn" claude_start;
+      once "Claude Code tape: resume, a queued message to stdin answered within the same TeaIDE turn" claude_resume;
+      once "Claude Code tape: a fork at a message is a new session" claude_fork;
+      once "Claude Code's live flags are the ones the installed CLI accepted on tape" flags_as_recorded;
+      once "a chat's live process is reused between turns and stops once idle" idle_server_stops;
+      idle_policy;
+      bookkeeping;
+    ]

@@ -55,7 +55,7 @@ let journal =
     let body =
       oneof_list
         [
-          Protocol.Question_answered { question = Question_id "k1"; answer = "a"; sources = []; tokens = 1 };
+          Protocol.Question_answered { question = Question_id "k1"; answer = "a"; sources = []; tokens = 1; cost_usd = None };
           Goal_created { goal = Goal_id "g1"; text = "DREAM-12" };
           Diff_accepted { diff = Diff_id "d1" };
           Diff_merged { diff = Diff_id "d1"; goal = Goal_id "g1"; commit = "abc" };

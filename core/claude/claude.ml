@@ -64,20 +64,11 @@ let argv t file =
 
 let command t = argv t "<TeaIDE's system prompt>"
 
-let run t ~folder ~environment ?stable ~system history =
-  let images =
-    List.concat_map
-      (fun (message : Llm.message) ->
-        List.filter_map
-          (function
-            | Llm.Image { media; data } ->
-                Some (`Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ])
-            | Text _ -> None)
-          message.parts)
-      history
-  in
-  let text = match Option.value stable ~default:system with "" -> "You answer TeaIDE's harness." | text -> text in
-  let prefix = { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text } in
+let prefix_of ~folder text =
+  let text = match text with "" -> "You answer TeaIDE's harness." | text -> text in
+  { file = Filename.concat folder (Digest.to_hex (Digest.string text) ^ ".md"); text }
+
+let filtered environment =
   let switched = [ "CLAUDE_CODE_DISABLE_CLAUDE_MDS"; "CLAUDE_CODE_DISABLE_AUTO_MEMORY" ] in
   let passed =
     [
@@ -87,16 +78,28 @@ let run t ~folder ~environment ?stable ~system history =
       "ANTHROPIC_VERTEX_PROJECT_ID"; "CLOUD_ML_REGION"; "GOOGLE_APPLICATION_CREDENTIALS";
       "HTTP_PROXY"; "HTTPS_PROXY"; "NO_PROXY"; "ALL_PROXY"; "http_proxy"; "https_proxy"; "no_proxy"; "all_proxy"; "NODE_EXTRA_CA_CERTS"; "SSL_CERT_FILE"; "SSL_CERT_DIR";
     ] in
+  Array.of_list
+    (List.filter
+       (fun binding ->
+         let name = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
+         String.starts_with ~prefix:"LC_" name || List.mem name passed)
+       (Array.to_list environment)
+    @ List.map (fun name -> name ^ "=1") switched)
+
+let content (message : Llm.message) =
+  List.map
+    (function
+      | Llm.Text text -> `Assoc [ ("type", `String "text"); ("text", `String text) ]
+      | Image { media; data } ->
+          `Assoc [ ("type", `String "image"); ("source", `Assoc [ ("type", `String "base64"); ("media_type", `String media); ("data", `String data) ]) ])
+    message.parts
+
+let run t ~folder ~environment ?stable ~system history =
+  let images = List.concat_map (fun (message : Llm.message) -> List.filter (function `Assoc (("type", `String "image") :: _) -> true | _ -> false) (content message)) history in
+  let prefix = prefix_of ~folder (Option.value stable ~default:system) in
   {
     argv = (argv t prefix.file @ match images with [] -> [] | _ :: _ -> [ "--input-format"; "stream-json" ]);
-    environment =
-      Array.of_list
-        (List.filter
-           (fun binding ->
-             let name = Option.fold ~none:binding ~some:(fun at -> String.sub binding 0 at) (String.index_opt binding '=') in
-             String.starts_with ~prefix:"LC_" name || List.mem name passed)
-           (Array.to_list environment)
-        @ List.map (fun name -> name ^ "=1") switched);
+    environment = filtered environment;
     prefix;
     input =
       (let text = String.concat "\n\n" (List.filter (fun part -> part <> "") [ Option.fold ~none:"" ~some:(fun _ -> system) stable; transcript history ]) in
@@ -111,3 +114,49 @@ let run t ~folder ~environment ?stable ~system history =
                ])
            ^ "\n");
   }
+
+type session =
+  | Opening of Native_session.Id.t
+  | Resuming of Native_session.Id.t
+  | Forking of { parent : Native_session.Id.t; at : string; session : Native_session.Id.t }
+
+type live = { argv : string list; environment : string array; prefix : prefix }
+
+let live t ~folder ~environment ~system ~tools:(command, args) session =
+  let prefix = prefix_of ~folder system in
+  let id = Native_session.Id.to_string in
+  {
+    argv =
+    (t.program
+     :: [
+          "-p";
+          "--setting-sources";
+          "";
+          "--strict-mcp-config";
+          "--disable-slash-commands";
+          "--tools";
+          "";
+          "--mcp-config";
+          Yojson.Safe.to_string
+            (`Assoc
+              [
+                ( "mcpServers",
+                  `Assoc [ ("teaide", `Assoc [ ("type", `String "stdio"); ("command", `String command); ("args", `List (List.map (fun arg -> `String arg) args)) ]) ] );
+              ]);
+          "--allowedTools";
+          "mcp__teaide";
+          "--permission-prompts";
+          "none";
+        ])
+    @ choices t
+    @ [ "--system-prompt-file"; prefix.file; "--input-format"; "stream-json"; "--replay-user-messages" ]
+    @ Streaming.Claude_code.flags
+    @ (match session with
+      | Opening session -> [ "--session-id"; id session ]
+      | Resuming session -> [ "--resume"; id session ]
+      | Forking { parent; at; session } -> [ "--resume"; id parent; "--fork-session"; "--session-id"; id session; "--resume-session-at"; at ]);
+    environment = filtered environment;
+    prefix;
+  }
+
+let said history = `Assoc [ ("type", `String "user"); ("message", `Assoc [ ("role", `String "user"); ("content", `List (List.concat_map content history)) ]) ]

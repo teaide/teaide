@@ -17,6 +17,11 @@ type pin = Pinned | Unpinned
 type shelf = Active | Archived
 type visibility = Private | Shared
 
+(** A chat's session in a runtime that keeps its own, as a turn left it. *)
+type bound =
+  | Answered_in of { place : Native_session.place; reply : Ulid.t }  (** The turn [reply] was answered in this session. *)
+  | Fork_of of Native_session.place  (** A fork: its first turn forks this session in its runtime. *)
+
 type change =
   | Turn of { turn : turn; quoted : Ulid.t option }  (** [quoted]: the turn of another conversation this one copies. *)
   | Forked of { source : Ulid.t; through : Ulid.t }  (** The conversation copies [source]'s turns up to [through]. *)
@@ -28,6 +33,7 @@ type change =
   | Hidden  (** Hidden on this checkout; never published. *)
   | Placed of { project : Ulid.t; place : place }  (** Where it started: the project's identity and the worktree; the earliest counts. *)
   | Linked of place  (** A worktree a goal started from it works in. *)
+  | Bound of bound  (** This machine's own; never published. *)
 
 type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.t; change : change }
 
@@ -42,6 +48,7 @@ type refusal =
   | Bad_part of { field : string; fault : Protocol.fault }
   | Bad_place of string  (** A worktree path that is empty or absolute. *)
   | Unknown_change of string
+  | Bad_session  (** A runtime session that names no runtime, id or mark. *)
 
 val place : worktree:string -> branch:string option -> (place, [> `Event of refusal ]) result
 val compare : t -> t -> int

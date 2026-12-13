@@ -35,10 +35,24 @@ val working_in : t -> folder:string -> t
 (** TeaIDE's tools for a native turn: an MCP server the agent starts over stdio, a program and its arguments. *)
 type tools = { command : string; args : string list }
 
-(** How a chat's turn reaches TeaIDE's tools: as MCP calls of a CLI agent that runs natively (Codex's app server), or
-    as the calls of a teagent program (every other provider). *)
+(** A chat's turn on a runtime that keeps its own sessions: the live processes, the chat, how its next turn meets its
+    runtime, how to open TeaIDE's MCP server for a process that starts (and stop it with the process), and where the
+    turn left the session. *)
+type chat = {
+  live : Runtimes.Live.t;
+  conversation : string;
+  next : Native_session.next;
+  tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
+  settled : Native_session.place -> unit;
+}
+
+(** How a chat's turn reaches TeaIDE's tools: as MCP calls of a runtime that runs natively with its own sessions
+    (Claude Code, Codex's app server), or as the calls of a teagent program (every other provider). *)
 type chat_transport = Native | Hosted
 val chat_transport : t -> chat_transport
+
+(** The runtime that keeps this provider's sessions, if it has one. *)
+val runtime : t -> Native_session.runtime option
 val actions : t -> Protocol.provider_action list
 
 (** The same provider on the model of this name: the API's model, or the command's [--model] (added for [claude]);
@@ -53,12 +67,15 @@ val cache_life : t -> float
 (** Whether a turn's tokens are what the provider reported, or an estimate from the length of the text. *)
 type counted = Reported | Estimated
 
-(** A turn's reply, how its tokens were counted, and the thinking the model showed before it. *)
-type answer = { reply : Llm.reply; counted : counted; thinking : string }
+(** A turn's reply, how its tokens were counted, the thinking the model showed before it, and the dollars the runtime
+    estimated for it, when it says (Claude Code's [total_cost_usd]). *)
+type answer = { reply : Llm.reply; counted : counted; thinking : string; cost : float option }
 
 (** One turn, its reply cut at [limit] tokens written; [heard] gets its thinking and text as they stream. [stable] is
     the start of the system prompt that stays the same from one ask to the next, before [system]: the API caches it,
-    the conversation's first message and the conversation after it. [tools] is TeaIDE's MCP server for a native turn. *)
+    the conversation's first message and the conversation after it. [tools] is TeaIDE's MCP server for a native turn.
+    With [chat], a provider with a runtime runs the turn in the chat's live process and session; [history] is then what
+    the session has not heard yet, and [stable], for Claude Code, its system prompt. *)
 val turn :
   t ->
   cue:cue ->
@@ -67,6 +84,7 @@ val turn :
   ?control:((string -> (unit, string) result Lwt.t) option -> unit) ->
   ?action:Protocol.provider_action ->
   ?tools:tools ->
+  ?chat:chat ->
   limit:int ->
   system:string ->
   Llm.message list ->

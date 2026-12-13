@@ -6857,7 +6857,7 @@ type Body
     | QuestionTouched { question : QuestionId, read : List String }
     | QuestionMessage { question : QuestionId, text : String }
     | QuestionActed { question : QuestionId, action : ChatAction }
-    | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int }
+    | QuestionAnswered { question : QuestionId, answer : String, sources : List Citation, tokens : Int, costUsd : Maybe Float }
     | QuestionFailed { question : QuestionId, fault : QuestionFault }
     | ViewerSet { viewer : String, setting : ViewerSetting }
     | LayoutCommitted { viewer : String, layout : String, change : LayoutChange }
@@ -7469,12 +7469,13 @@ bodyDecoder kind =
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "action" chatActionDecoder)
         "question.answered" ->
-            Decode.map4
-                (\question answer sources tokens -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens })
+            Decode.map5
+                (\question answer sources tokens costUsd -> QuestionAnswered { question = question, answer = answer, sources = sources, tokens = tokens, costUsd = costUsd })
                 (Decode.field "question" (Decode.map QuestionId Decode.string))
                 (Decode.field "answer" Decode.string)
                 (Decode.field "sources" (Decode.list citationDecoder))
                 (Decode.field "tokens" Decode.int)
+                (Decode.oneOf [ Decode.field "cost_usd" (Decode.nullable Decode.float), Decode.succeed Nothing ])
         "question.failed" ->
             Decode.map2
                 (\question fault -> QuestionFailed { question = question, fault = fault })

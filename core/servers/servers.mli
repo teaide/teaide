@@ -64,8 +64,8 @@ module Meter : sig
   (** What a meter hears of a turn while it runs: that it began, each piece the model streams, that it is over. *)
   type heard = Began | Streamed of Streaming.Event.t | Over
 
-  (** What a charged turn took, what it was for and the model it ran on. *)
-  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
+  (** What a charged turn took, what it was for, the model it ran on and the dollars its runtime estimated, if it did. *)
+  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string; cost : float option }
 
   val charged : fresh:int -> cached:int -> output:int -> int
 
@@ -82,6 +82,7 @@ module Meter : sig
     ?control:((string -> (unit, string) result Lwt.t) option -> unit) ->
     ?action:Protocol.provider_action ->
     ?tools:Model.tools ->
+    ?chat:Model.chat ->
     system:string ->
     Llm.message list ->
     (Llm.reply, [> `Model of Protocol.model_fault | `Killed of string ]) result Lwt.t

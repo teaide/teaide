@@ -197,7 +197,7 @@ end
 
 module Meter = struct
   type heard = Began | Streamed of Streaming.Event.t | Over
-  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string }
+  type spent = { usage : Llm.usage; counted : Model.counted; thinking : string; seconds : float; cue : Model.cue; model : string; cost : float option }
 
   (** One conversation: teagent's server for it and the host's fault behind its last failed turn. *)
   type conversation = { served : Server.Model.t; fault : Protocol.model_fault option ref }
@@ -225,7 +225,7 @@ module Meter = struct
     metered ~select:(fun cue -> Option.map (fun model -> Model.named model name) (meter.select cue))
       (Model.named meter.model name) meter.job ~charged:meter.charged ~heard:meter.heard
 
-  let turn meter ?model ~cue ?stable ?control ?action ?tools ~system history =
+  let turn meter ?model ~cue ?stable ?control ?action ?tools ?chat ~system history =
     let model = match model with Some model -> model | None -> Option.value ~default:meter.model (meter.select cue) in
     let opening = Option.fold ~none:"" ~some:(fun stable -> stable ^ "\n\n") stable in
     let conversation =
@@ -241,14 +241,14 @@ module Meter = struct
                     let began = Unix.gettimeofday () in
                     Lwt.map
                       (function
-                        | Ok ({ reply; counted; thinking } : Model.answer) ->
+                        | Ok ({ reply; counted; thinking; cost } : Model.answer) ->
                             meter.charged
-                              { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began; cue; model = Model.chosen model };
+                              { usage = reply.usage; counted; thinking; seconds = Unix.gettimeofday () -. began; cue; model = Model.chosen model; cost };
                             Ok reply
                         | Error (`Model problem) ->
                             fault := Some problem;
                             Error (`Llm (Llm.Transport "model")))
-                      (Model.turn model ~cue ?stable ?control ?action ?tools
+                      (Model.turn model ~cue ?stable ?control ?action ?tools ?chat
                          ~heard:(fun event -> meter.heard (Streamed event))
                          ~limit
                          ~system:(String.sub system (String.length opening) (String.length system - String.length opening))
