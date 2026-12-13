@@ -12,19 +12,25 @@ module Code = struct
 end
 
 module Scope = struct
-  type t = Project | Chat of string
+  type t = Project | Chat of Room.t
   type error = Malformed of string
 
   let of_string text =
     match String.index_opt text ':' with
     | None when text = "project" -> Ok Project
-    | Some colon when String.sub text 0 colon = "chat" && colon + 1 < String.length text ->
-        Ok (Chat (String.sub text (colon + 1) (String.length text - colon - 1)))
+    | Some colon when String.sub text 0 colon = "chat" ->
+        Result.map_error
+          (fun (`Room (Room.Unknown_chat _)) -> `Scope (Malformed text))
+          (Result.map (fun room -> Chat room) (Room.of_key (String.sub text (colon + 1) (String.length text - colon - 1))))
     | None | Some _ -> Error (`Scope (Malformed text))
 
-  let to_string = function Project -> "project" | Chat chat -> "chat:" ^ chat
-  let of_protocol : Protocol.invite_scope -> t = function Scope_project -> Project | Scope_chat { chat } -> Chat chat
-  let to_protocol : t -> Protocol.invite_scope = function Project -> Scope_project | Chat chat -> Scope_chat { chat }
+  let to_string = function Project -> "project" | Chat room -> "chat:" ^ Room.to_key room
+
+  let of_protocol : Protocol.invite_scope -> (t, [> `Room of Room.error ]) result = function
+    | Scope_project -> Ok Project
+    | Scope_chat { chat } -> Result.map (fun room -> Chat room) (Room.of_key chat)
+
+  let to_protocol : t -> Protocol.invite_scope = function Project -> Scope_project | Chat room -> Scope_chat { chat = Room.to_key room }
 end
 
 type state = Live | Revoked of { by : Handle.t; at : float }

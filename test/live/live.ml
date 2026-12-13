@@ -62,6 +62,7 @@ let () =
                   };
                 standing = (fun () -> Trust.Trusted);
                 folder = project;
+                host = (fun () -> "Owner");
                 trusted = (fun () -> Lwt.return_ok ());
                 pages = [];
                 secret = (fun ~integration ~variable _ -> Lwt.return_error (Protocol.Secret_refused { integration; variable; report = "no integrations here" }));

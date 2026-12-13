@@ -1,4 +1,6 @@
-type peer = { socket : Socket.t; person : Person.t; number : int }
+type hand = Writes | Reads
+type sight = Everyone | Through of (Yojson.Safe.t -> Yojson.Safe.t option)
+type peer = { socket : Socket.t; person : Person.t; number : int; hand : hand; sight : sight }
 
 type t = {
   store : Store.t;
@@ -59,21 +61,27 @@ let deliver peer message = Lwt.catch (fun () -> Socket.send peer.socket message)
 let broadcast peers message =
   List.iter (fun peer -> Lwt.async (fun () -> deliver peer message)) peers
 
-let present t =
+let seen viewer ~owner (entry : Awareness.entry) =
+  match (viewer.sight, entry.presence) with
+  | Everyone, _ | Through _, Awareness.Gone -> entry
+  | Through _, Awareness.Present _ when owner = viewer.number -> entry
+  | Through lens, Awareness.Present state -> Option.fold ~none:{ entry with presence = Awareness.Gone } ~some:(fun _ -> entry) (lens state)
+
+let present t viewer =
   Hashtbl.fold
-    (fun _ ((entry : Awareness.entry), _) found ->
-      match entry.presence with Awareness.Present _ -> entry :: found | Awareness.Gone -> found)
+    (fun _ ((entry : Awareness.entry), owner) found ->
+      match entry.presence with Awareness.Present _ -> seen viewer ~owner entry :: found | Awareness.Gone -> found)
     t.states []
 
-let join t person socket =
+let join t person socket hand sight =
   t.joined <- t.joined + 1;
-  let peer = { socket; person; number = t.joined } in
+  let peer = { socket; person; number = t.joined; hand; sight } in
   t.peers <- peer :: t.peers;
   Lwt.bind
     (deliver peer (sync 0 (State_vector.encode (Store.state_vector t.store))))
     (fun () ->
       Lwt.map (fun () -> peer)
-        (match present t with [] -> Lwt.return_unit | entries -> deliver peer (awareness entries)))
+        (match present t peer with [] -> Lwt.return_unit | entries -> deliver peer (awareness entries)))
 
 let receive t peer bytes =
   let read cursor =
@@ -96,12 +104,15 @@ let receive t peer bytes =
         (Lwt_list.iter_s (fun update -> deliver peer (sync 2 (Update.to_string update))) (Store.updates t.store))
         (fun () -> deliver peer (sync 1 "\000\000"))
   | Ok (`Changed (Update.Changes update)) ->
+      (match peer.hand with
+      | Reads -> ()
+      | Writes ->
       Result.iter
         (fun () ->
           broadcast
             (List.filter (fun other -> other.number <> peer.number) t.peers)
             (sync 2 (Update.to_string update)))
-        (Store.append t.store update);
+        (Store.append t.store update));
       Lwt.return_unit
   | Ok (`Aware bytes) ->
       Result.iter
@@ -118,10 +129,10 @@ let receive t peer bytes =
               entries
           with
           | [] -> ()
-          | accepted -> broadcast t.peers (awareness accepted))
+          | accepted -> List.iter (fun viewer -> Lwt.async (fun () -> deliver viewer (awareness (List.map (seen viewer ~owner:peer.number) accepted)))) t.peers)
         (Awareness.decode bytes);
       Lwt.return_unit
-  | Ok `Queried -> deliver peer (awareness (present t))
+  | Ok `Queried -> deliver peer (awareness (present t peer))
 
 let leave t peer =
   t.peers <- List.filter (fun other -> other.number <> peer.number) t.peers;

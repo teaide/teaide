@@ -1,7 +1,46 @@
 (** Which logged events reach a socket. The owner and the owner's phones get them all; anyone else in the project never
-    gets the owner's own devices (pairings and their revocations). *)
+    gets the owner's own devices (pairings and their revocations); a guest held to one chat gets only what belongs to
+    it. Every kind of event is classified by name: a kind added to the protocol does not compile until it is. *)
+
+(** Something of a chat, by its id. *)
+type id =
+  | Goal of Protocol.goal_id
+  | Agent of Protocol.agent_id
+  | Diff of Protocol.diff_id
+  | Decision of Protocol.decision_id  (** Also a run or a capability it asks for. *)
+  | Consent of Protocol.consent_id
+  | Question of Protocol.question_id
+  | Thread of Protocol.comment_id  (** A comment, and the thread it starts. *)
+  | Interjection of Protocol.interjection_id
+  | Shot of Protocol.shot_id
+  | Attachment of string  (** An attached file, by its name in the attachments folder. *)
+
+(** What the log has shown so far of one chat a guest is held to: what belongs to it and the files it touched. *)
+type held
+
+val hold : Room.t -> held
+val room : held -> Room.t
 
 (** Who reads the feed. *)
-type reader = Owner | Guest
+type reader = Owner | Guest | Held of held
 
-val shown : reader -> Protocol.event -> Protocol.event option
+val shown : reader -> Protocol.event -> reader * Protocol.event option
+(** What of the event reaches the reader, and the reader after it. *)
+
+val seen : Room.t -> Protocol.event list -> held
+(** The chat as these events, read in order, show it. *)
+
+val holds : held -> id -> id option
+val desk : Protocol.widget_id -> Protocol.widget_id option
+
+(** A file the held chat touched, read or written: evidence that its guest may read it. *)
+module Touched : sig
+  type t
+
+  val path : t -> string
+end
+
+val touched : held -> string -> Touched.t option
+val files : held -> Touched.t list
+val title : held -> string option
+val branch : held -> string option

@@ -1721,10 +1721,10 @@ appear : Appearance msg -> Widget msg -> Widget msg
 
 ### People
 
-Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
+Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's), `People.zone GotZone` (the owner's clock in minutes east of UTC) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke)
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke, zone)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1734,7 +1734,7 @@ type Role
     | Drive
     | RunAndApprove
 
-{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1").
+{-| What an invite opens: this project, or one chat of it by its key (such as "goal:g1@sqlgg").
 -}
 type Scope
     = ThisProject
@@ -1771,7 +1771,7 @@ type alias Invite =
 type Problem
     = NotAllowed
     | AboveYourRole
-    | ChatScopeNotYet
+    | UnknownChat
     | NameEmpty
     | NameTooLong
     | NameNotText
@@ -1784,6 +1784,8 @@ type Problem
 here : (List Person -> msg) -> Sub msg
 
 project : (String -> msg) -> Sub msg
+
+zone : (Int -> msg) -> Sub msg
 
 invites : (List Invited -> msg) -> Sub msg
 

@@ -300,19 +300,32 @@ let () =
                          match Collab.Person.to_json presence.person with
                          | `Assoc fields -> `Assoc (fields @ [ ("here", presence.here) ])
                          | other -> other)
-                       (List.sort_uniq
-                          (fun (a : Collab.Room.presence) (b : Collab.Room.presence) -> compare a.person.id b.person.id)
-                          people))))
+                       (List.rev
+                          (List.fold_left
+                             (fun kept (presence : Collab.Room.presence) ->
+                               match kept with
+                               | (last : Collab.Room.presence) :: _ when last.person.id = presence.person.id -> kept
+                               | _ -> presence :: kept)
+                             []
+                             (List.stable_sort
+                                (fun (a : Collab.Room.presence) (b : Collab.Room.presence) ->
+                                  let placed (presence : Collab.Room.presence) =
+                                    match Yojson.Safe.Util.member "item" (match presence.here with `Assoc _ -> presence.here | _ -> `Assoc []) with
+                                    | `String _ -> 0
+                                    | _ -> 1
+                                  in
+                                  compare (a.person.id, placed a) (b.person.id, placed b))
+                                people))))))
               ~conversations:
                 { command = (fun person command -> Converse.command converse ~author:(author person) command); recorded = Converse.recorded converse }
               {
                 owner =
                   Option.value
                     (List.find_map
-                       (fun variable ->
+                       (fun (variable, written) ->
                          Option.bind (Sys.getenv_opt variable) (fun text ->
-                             Result.to_option (Collab.Person.Name.of_string text)))
-                       [ "TEAIDE_NAME"; "USER"; "LOGNAME" ])
+                             Result.to_option (Collab.Person.Name.of_string (written text))))
+                       [ ("TEAIDE_NAME", Fun.id); ("USER", String.capitalize_ascii); ("LOGNAME", String.capitalize_ascii) ])
                     ~default:(Result.get_ok (Collab.Person.Name.of_string "owner"));
                 remote =
                   Option.map
@@ -783,6 +796,11 @@ let () =
                     team;
                     standing;
                     folder = root_dir;
+                    host =
+                      (fun () ->
+                        match Cloud.Account.standing account with
+                        | Signed_in credentials -> Cloud_wire.Name.to_string credentials.account.name
+                        | Unconfigured | Signed_out _ -> String.capitalize_ascii (Team.Door.owner door).profile.name);
                     trusted =
                       (fun () ->
                         match Trust.grant ~project with

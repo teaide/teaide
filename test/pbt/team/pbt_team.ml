@@ -339,7 +339,13 @@ let isolation =
       ignore (Sys.command ("rm -rf " ^ Filename.quote project));
       isolated && counted && own_roles = ([ "Lead" ], [ "Backend" ]) && List.length surfaces = 3)
 
-let scope = Gen.(oneof [ return Team.Invite.Scope.Project; map (fun chat -> Team.Invite.Scope.Chat chat) (oneof_list [ "goal:g1"; "thread:t9"; "goal:g1:x"; "a" ]) ])
+let scope =
+  Gen.(
+    oneof
+      [
+        return Team.Invite.Scope.Project;
+        map (fun key -> Team.Invite.Scope.Chat (Result.get_ok (Team.Room.of_key key))) (oneof_list [ "goal:g1"; "thread:t9"; "goal:g1@sqlgg"; "goal:g1:x" ]);
+      ])
 
 let scopes =
   Test.make ~name:"an invite's scope reads back from its words, the protocol and the book, and nothing else reads as one"
@@ -350,17 +356,19 @@ let scopes =
         Team.Invite.mint Team.Invite.empty ~now:1_800_000_000. ~lifetime:60. ~by:(handle "ravi-patel") ~handle:(handle "maya-chen") ~name:"Maya Chen" ~role:Member ~scope ~entropy
       in
       Team.Invite.Scope.of_string (Team.Invite.Scope.to_string scope) = Ok scope
-      && Team.Invite.Scope.of_protocol (Team.Invite.Scope.to_protocol scope) = scope
-      && Result.map Team.Invite.Scope.of_protocol (Protocol.invite_scope_of_json (Protocol.invite_scope_to_json (Team.Invite.Scope.to_protocol scope))) = Ok scope
+      && Team.Invite.Scope.of_protocol (Team.Invite.Scope.to_protocol scope) = Ok scope
+      && Result.bind (Protocol.invite_scope_of_json (Protocol.invite_scope_to_json (Team.Invite.Scope.to_protocol scope))) Team.Invite.Scope.of_protocol = Ok scope
       && List.map (fun (invite : Team.Invite.t) -> invite.scope) (Team.Invite.invites (Result.get_ok (Team.Invite.of_json (Team.Invite.to_json book)))) = [ scope ]
       && (match Team.Invite.Scope.of_string noise with
          | Ok Project -> noise = "project"
-         | Ok (Chat chat) -> noise = "chat:" ^ chat && chat <> ""
-         | Error _ -> noise <> "project" && not (String.starts_with ~prefix:"chat:" noise && String.length noise > 5)))
+         | Ok (Chat room) -> noise = "chat:" ^ Team.Room.to_key room
+         | Error _ ->
+             noise <> "project"
+             && not (String.starts_with ~prefix:"chat:" noise && Result.is_ok (Team.Room.of_key (String.sub noise 5 (String.length noise - 5))))))
 
 let ceiling =
   Test.make
-    ~name:"an invite never brings in a role above its inviter's nor opens one chat alone, only an approver mints one, and a revoked one never admits"
+    ~name:"an invite never brings in a role above its inviter's, opens the project or the one chat it names, only an approver mints one, and a revoked one never admits"
     ~count:(Pbt.count 40)
     Gen.(quad role role scope (oneof_list [ `Kept; `Revoked ]))
     (fun (runner, asked, scope, fate) ->
@@ -375,16 +383,15 @@ let ceiling =
               | Ok permit -> (
                   match (Team.Door.invite door permit ~name:"Sam Okafor" ~role:asked ~hours:1 ~scope, scope) with
                   | Error (`Door (Team.Door.Above_inviter _)), _ -> Team.Role.rank asked > Team.Role.rank runner
-                  | Error (`Door (Team.Door.Unenforced_scope _)), Chat _ -> Team.Role.rank asked <= Team.Role.rank runner && Team.Door.invites door = []
-                  | Ok (invite, code), Project -> (
+                  | Ok (invite, code), _ -> (
                       Team.Role.rank invite.role <= Team.Role.rank runner
-                      && invite.scope = Project
+                      && invite.scope = scope
                       &&
                       let token = Team.Invite.Code.to_string code in
                       match fate with
                       | `Kept -> Option.is_some (Team.Door.enter door token)
                       | `Revoked -> Result.is_ok (Team.Door.revoke door permit invite.id) && Option.is_none (Team.Door.enter door token))
-                  | (Ok _ | Error _), _ -> false))))
+                  | Error _, _ -> false))))
 
 let sight =
   let session = Protocol.Session_id "s" in
@@ -402,8 +409,9 @@ let sight =
     ~count:(Pbt.count 300) (Gen.list_size (Gen.int_range 0 20) body)
     (fun bodies ->
       let events = List.mapi (fun seq body -> { Protocol.seq; ts = float_of_int seq; session; body }) bodies in
-      let guest = List.filter_map (Team.Sight.shown Guest) events in
-      List.filter_map (Team.Sight.shown Owner) events = events
+      let shown reader = List.filter_map (fun event -> snd (Team.Sight.shown reader event)) events in
+      let guest = shown Guest in
+      shown Owner = events
       && guest = List.filter (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) events
       && List.for_all (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) guest)
 

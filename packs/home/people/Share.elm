@@ -1,7 +1,8 @@
 module Share exposing (main)
 
 {-| People (board L, People.dc.html): the sheet the Share button in the Chats app's bar opens. It says who is here now,
-makes an invite link to the project (named by `People.project`) for a named person with a role and a lifetime, shows the link once with Copy, and
+makes an invite link for a named person, to this chat (the one the owner is in, as `People.here` says; the default) or
+to the whole project (named by `People.project`), with a role and a lifetime, shows the link once with Copy, and
 lists the links that still let people in, each revoked after it asks in its row. A factory widget: it uses only the
 public `People` and `Phone` modules and the rights in its app.json.
 -}
@@ -30,6 +31,11 @@ type Asking
     | Asking String
 
 
+type Where
+    = InThisChat
+    | InProject
+
+
 type Note
     = Quiet
     | Told { title : String, words : String }
@@ -38,11 +44,13 @@ type Note
 type alias Model =
     { here : List People.Person
     , project : String
+    , offset : Int
     , invites : List People.Invited
     , reach : Phone.Reach
     , name : String
     , role : People.Role
     , lasting : Lasting
+    , where_ : Where
     , stage : Stage
     , asking : Asking
     , note : Note
@@ -52,12 +60,14 @@ type alias Model =
 type Msg
     = GotHere (List People.Person)
     | GotProject String
+    | GotZone Int
     | GotInvites (List People.Invited)
     | GotReach Phone.Reachable
     | Typed String
     | Submitted String
     | Lasts Lasting
     | Gives People.Role
+    | Opens Where
     | Stays
     | Create
     | Created (Result People.Problem People.Invite)
@@ -65,16 +75,16 @@ type Msg
     | Ask String
     | Unask
     | Revoke String
-    | Revoked (Result People.Problem ())
+    | Revoked String (Result People.Problem ())
 
 
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], project = "this project", invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
+        { init = ( { here = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.project GotProject, People.invites GotInvites, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.project GotProject, People.zone GotZone, People.invites GotInvites, Phone.reach GotReach ]
         }
 
 
@@ -89,8 +99,8 @@ update msg model =
                 People.AboveYourRole ->
                     "You can’t give someone more than your own role."
 
-                People.ChatScopeNotYet ->
-                    "A link to one chat alone comes later. Invite to this project instead."
+                People.UnknownChat ->
+                    "That chat is gone. Open a chat and press Share again."
 
                 People.NameEmpty ->
                     "Type the person’s name first."
@@ -135,7 +145,16 @@ update msg model =
 
                             AWeek ->
                                 168
-                    , scope = People.ThisProject
+                    , scope =
+                        case ( scopeWhere model, chatOf model ) of
+                            ( InThisChat, Just chat ) ->
+                                People.ThisChat chat
+
+                            ( InThisChat, Nothing ) ->
+                                People.ThisProject
+
+                            ( InProject, _ ) ->
+                                People.ThisProject
                     }
                 )
             )
@@ -146,6 +165,9 @@ update msg model =
 
         GotProject project ->
             ( { model | project = project }, Cmd.none )
+
+        GotZone offset ->
+            ( { model | offset = offset }, Cmd.none )
 
         GotInvites invites ->
             ( { model | invites = invites }, Cmd.none )
@@ -164,6 +186,9 @@ update msg model =
 
         Gives role ->
             ( { model | role = role }, Cmd.none )
+
+        Opens where_ ->
+            ( { model | where_ = where_ }, Cmd.none )
 
         Stays ->
             ( model, Cmd.none )
@@ -187,12 +212,21 @@ update msg model =
             ( { model | asking = NotAsking }, Cmd.none )
 
         Revoke id ->
-            ( { model | asking = NotAsking, note = Quiet }, Live.attempt Revoked (People.revoke id) )
+            ( { model | asking = NotAsking, note = Quiet }, Live.attempt (Revoked id) (People.revoke id) )
 
-        Revoked (Ok ()) ->
-            ( model, Cmd.none )
+        Revoked id (Ok ()) ->
+            case model.stage of
+                Made made ->
+                    if made.id == id then
+                        ( { model | stage = Inviting, name = "" }, Cmd.none )
 
-        Revoked (Err problem) ->
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Revoked _ (Err problem) ->
             ( { model | note = Told { title = "The link still lets them in.", words = said problem } }, Cmd.none )
 
 
@@ -241,11 +275,14 @@ view model =
 
         until seconds =
             let
+                local =
+                    seconds + model.offset * 60
+
                 days =
-                    seconds // 86400
+                    local // 86400
 
                 minutes =
-                    modBy 1440 (seconds // 60)
+                    modBy 1440 (local // 60)
 
                 z =
                     days + 719468
@@ -277,7 +314,6 @@ view model =
                 ++ pad (minutes // 60)
                 ++ ":"
                 ++ pad (modBy 60 minutes)
-                ++ " UTC"
 
         here =
             case model.here of
@@ -292,15 +328,12 @@ view model =
                                     { name = person.name
                                     , color = colourOf person.colour
                                     , words =
-                                        person.name
-                                            ++ " · "
-                                            ++ (case person.standing of
-                                                    People.Owner ->
-                                                        "owner"
+                                        case person.standing of
+                                            People.Owner ->
+                                                person.name ++ " (you) · owner"
 
-                                                    People.Joined ->
-                                                        String.toLower (roleWords person.role)
-                                               )
+                                            People.Joined ->
+                                                person.name ++ " · " ++ roleWords person.role
                                     }
                                 )
                                 people
@@ -337,7 +370,7 @@ view model =
                 { lead =
                     Widget.LeadPerson
                         { name = invited.name
-                        , color = Maybe.withDefault Widget.Gray (List.head (List.filterMap (\person -> if person.name == invited.name then Just (colourOf person.colour) else Nothing) model.here))
+                        , color = Maybe.withDefault Widget.Teal (List.head (List.filterMap (\person -> if person.name == invited.name then Just (colourOf person.colour) else Nothing) model.here))
                         }
                 , title = invited.name ++ " · " ++ roleWords invited.role
                 , detail =
@@ -346,7 +379,7 @@ view model =
                             model.project
 
                         People.ThisChat _ ->
-                            "One chat"
+                            "This chat"
                     )
                         ++ " · until "
                         ++ until invited.expires
@@ -388,22 +421,15 @@ view model =
                 , helper = helper
                 }
 
-        gate =
-            case model.reach of
-                Phone.Tailscale ->
-                    "The link opens for people on your tailnet. "
-                        ++ (if String.isEmpty (String.trim model.name) then
-                                "Whoever you invite needs to be on it."
-
-                            else
-                                String.trim model.name ++ " needs to be on it."
-                           )
-
-                _ ->
-                    "The link opens on this computer only: TeaIDE has no Tailscale address yet."
-
         form making =
-            Widget.section ("Invite to " ++ model.project)
+            Widget.section
+                (case scopeWhere model of
+                    InThisChat ->
+                        "Invite to this chat"
+
+                    InProject ->
+                        "Invite to " ++ model.project
+                )
                 ([ Widget.pair
                     (Widget.entryField { label = "Name", helper = "", onInput = Typed, onSubmit = Submitted })
                     (oneOf Widget.AsDropdown
@@ -431,15 +457,42 @@ view model =
                         People.RunAndApprove ->
                             "Everything a driver does, and allows what runs or leaves this computer, and invites. Only for people you’d let use it."
                     )
-                 , Widget.oneOf
-                    { chooser = Widget.AsRadios
-                    , label = "Where"
-                    , before = []
-                    , picked = { label = "All of " ++ model.project, onPick = Stays }
-                    , after = [ Widget.Unavailable "This chat" ]
-                    , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. One chat alone comes later."
-                    }
-                 , Widget.helper gate
+                 , case chatOf model of
+                    Just _ ->
+                        oneOf Widget.AsRadios
+                            "Where"
+                            (around (scopeWhere model) [ ( InThisChat, { label = "This chat", onPick = Opens InThisChat } ), ( InProject, { label = "All of " ++ model.project, onPick = Opens InProject } ) ])
+                            (case scopeWhere model of
+                                InThisChat ->
+                                    "They see this chat, its changes and the files it touches. Nothing else of yours."
+
+                                InProject ->
+                                    "They see " ++ model.project ++ "’s chats and files. Not your other projects."
+                            )
+
+                    Nothing ->
+                        Widget.oneOf
+                            { chooser = Widget.AsRadios
+                            , label = "Where"
+                            , before = [ Widget.Unavailable "This chat" ]
+                            , picked = { label = "All of " ++ model.project, onPick = Stays }
+                            , after = []
+                            , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. To share one chat, open it and press Share."
+                            }
+                 , case model.reach of
+                    Phone.Tailscale ->
+                        Widget.helper
+                            ("The link opens for people on your tailnet. "
+                                ++ (if String.isEmpty (String.trim model.name) then
+                                        "Whoever you invite needs to be on it."
+
+                                    else
+                                        String.trim model.name ++ " needs to be on it."
+                                   )
+                            )
+
+                    _ ->
+                        Widget.notification Widget.Info "People can’t open a link yet." "Links work over Tailscale. The Wi-Fi switch is for your own phones. Until then the link opens on this computer only."
                  ]
                     ++ noted
                     ++ [ making ]
@@ -465,8 +518,13 @@ view model =
                                         ++ made.name
                                         ++ " and can "
                                         ++ String.toLower (roleWords made.role)
-                                        ++ " in "
-                                        ++ model.project
+                                        ++ (case made.scope of
+                                                People.ThisChat _ ->
+                                                    " in this chat"
+
+                                                People.ThisProject ->
+                                                    " in " ++ model.project
+                                           )
                                         ++ " until "
                                         ++ until made.expires
                                         ++ ". Send it only to "
@@ -486,3 +544,29 @@ view model =
                    )
                 ++ links
         }
+
+
+chatOf : Model -> Maybe String
+chatOf model =
+    List.head
+        (List.filterMap
+            (\person ->
+                case person.standing of
+                    People.Owner ->
+                        Maybe.andThen .item person.here
+
+                    People.Joined ->
+                        Nothing
+            )
+            model.here
+        )
+
+
+scopeWhere : Model -> Where
+scopeWhere model =
+    case chatOf model of
+        Just _ ->
+            model.where_
+
+        Nothing ->
+            InProject

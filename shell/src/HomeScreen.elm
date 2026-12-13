@@ -53,6 +53,7 @@ view :
         , account : { marker : Html msg, sheet : Maybe { badge : Ui.Os.Badge, heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , people : { marker : Html msg, sheet : Maybe { heading : String, body : List (Html msg), asks : Maybe { answers : List (Ui.Os.Press msg), dismiss : msg } } }
         , chat : Maybe String
+        , agents : List Ui.Os.Person
         , guest : Maybe { whose : String, onLeave : msg }
         }
     -> { screen : List (Html msg), system : Html msg }
@@ -522,7 +523,11 @@ view config drawn =
                     []
 
                 others ->
-                    Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person others
+                    let
+                        ( owners, guests ) =
+                            List.partition (\other -> other.seat == Ui.Os.Owner) others
+                    in
+                    List.map .person owners ++ Maybe.withDefault [] (Maybe.map List.singleton session.here.you) ++ List.map .person guests ++ drawn.agents
 
         appView app =
             [ Ui.Os.appBar

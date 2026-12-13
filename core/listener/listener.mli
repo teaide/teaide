@@ -39,6 +39,7 @@ type commands = {
   team : team;
   standing : unit -> Trust.standing;  (** Whether the owner trusts this folder ([Trust]); asked on the owner's sockets until they do. *)
   folder : string;  (** The folder the trust is asked for. *)
+  host : unit -> string;  (** The owner's name as guests read it: the cloud account's when signed in, else the system's, capitalised. *)
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;  (** Records the owner's trust and starts what it lets run. *)
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
       (** Keeps a secret an integration needs in the Keychain and starts that integration live with it; owner only. *)

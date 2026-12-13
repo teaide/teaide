@@ -1,14 +1,17 @@
-// People (board L, People.dc.html, scope b: the project): the owner opens a chat in sqlgg, presses Share and the People
-// sheet invites Asya to drive the agents; Create link (after the system sheet, if it asks) shows the link once. A
-// second browser opens it: the Join card names who invited her to sqlgg, her name read-only and when the link stops;
-// Join lands her in the chat the owner is in, under the top line "<owner>’s TeaIDE · sqlgg" with Leave, and the
-// composer says what she may do. The owner sees her face in the bar and "Asya is viewing". Leave brings the Join card
-// back. Her message reaches the owner's thread. The owner revokes the link in the sheet: she sees "This invite has
-// ended" and her page stops reconnecting. No page errors. Replay only, a scratch home.
+// People (board L, People.dc.html), scopes b and c. Scope b, before the owner has a chat: Share in the Chats app
+// invites Asya to all of sqlgg (This chat waits for a chat); her Join card names the owner (the system name,
+// capitalised) and sqlgg; after Join she reads "<Owner> hasn’t opened a chat yet. You’ll land in it when they do."
+// with no composer, New chat or +, under "<Owner>’s TeaIDE · sqlgg". The owner starts a chat and she lands in it
+// live. An owner-only command reaches her in plain words naming the owner. The owner sees her face and "Asya is
+// viewing"; Leave brings the Join card back; her message reaches the owner's thread; Revoke ends her invite and her
+// page stops reconnecting. Scope c: the owner opens a second chat and Share defaults to This chat; Asya's new link
+// opens a Join card titled with that chat and lands her in it alone (no list, no way back, the chat's title in the
+// bar, "<Owner>’s TeaIDE · one chat"); nothing of the first chat or of other files ever reaches her page, and the
+// other chat and a file outside hers are refused in plain words. No page errors. Replay only, a scratch home.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir, userInfo } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 
@@ -29,9 +32,9 @@ const env = {
 };
 const invoke = (args) => execFileSync(core, args, { env, encoding: "utf8", timeout: 25000 });
 setTimeout(() => {
-  console.log("FAIL  the run took more than four minutes");
+  console.log("FAIL  the run took more than six minutes");
   process.exit(1);
-}, 240000).unref();
+}, 360000).unref();
 
 const repo = join(scratch, "sqlgg");
 mkdirSync(repo);
@@ -47,11 +50,15 @@ const request = "Explain what sqlgg does";
 const answer = "sqlgg turns SQL queries into typed code.";
 const asked = "Which languages does it generate?";
 const told = "OCaml, C++, Java and more.";
+const second = "Where does sqlgg keep its tests?";
+const secondAnswer = "In the test folder, run by dune.";
 const said = (words) => ["```json", JSON.stringify({ target: "project", no_work: words }), "```"];
 const replay = join(repo, ".teaide", "replay.json");
+const asks = [request, asked, second];
+const answers = [answer, told, secondAnswer];
 writeFileSync(replay, JSON.stringify({
-  questions: [request, asked].map((question, at) => ({ question, turns: Array.from({ length: 3 }, () => ({ reply: [answer, told][at] })) })),
-  goals: [request, asked].map((goal, at) => ({ goal, planner: Array.from({ length: 3 }, () => ({ reply: said([answer, told][at]) })) })),
+  questions: asks.map((question, at) => ({ question, turns: Array.from({ length: 3 }, () => ({ reply: answers[at] })) })),
+  goals: asks.map((goal, at) => ({ goal, planner: Array.from({ length: 3 }, () => ({ reply: said(answers[at]) })) })),
 }));
 writeFileSync(join(repo, ".teaide", "model.json"), JSON.stringify({ provider: "replay", script: replay }));
 
@@ -92,22 +99,37 @@ try {
     }
     return false;
   };
+  const closeSheet = () => owner.locator(".hs-sheet-blocks .hs-sheet-close, .hs-sheet-blocks [aria-label=Close]").first().click().catch(() => owner.keyboard.press("Escape"));
+  const visitor = async (who) => {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
+    const page = await context.newPage();
+    page.on("pageerror", (error) => errors.push(`${who}: ${error}`));
+    const seen = { sockets: [], frames: [], core: undefined };
+    await page.routeWebSocket(/\/ws\?/, (socket) => {
+      seen.sockets.push({ url: socket.url(), at: Date.now() });
+      const server = socket.connectToServer();
+      seen.core = server;
+      server.onMessage((message) => {
+        seen.frames.push(message.toString());
+        socket.send(message);
+      });
+    });
+    return { page, seen, send: (kind, payload) => seen.core.send(JSON.stringify({ kind, payload })) };
+  };
+  const says = (page, words) => settled(page, (words) => document.body.innerText.includes(words), words);
+  const inThread = (page, words, timeout = 30000) => settled(page, (words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), words, timeout);
+  const system = userInfo().username;
+  const capitalised = system.charAt(0).toUpperCase() + system.slice(1);
 
   await owner.goto(url.href);
   await owner.locator('.hs-dock [data-dock="view:threads"]').click();
-  await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
-  await owner.locator("#ch-say").fill(request);
-  await owner.locator("#ch-say").press("Enter");
-  await owner.locator(".ch-thread").getByText(answer, { exact: true }).first().waitFor({ timeout: 60000 });
-  check("the owner has a chat in sqlgg with the agent's answer", true);
-
   await owner.locator(".hs-appbar [data-share]").click();
-  check("Share opens the People sheet", await settled(owner, () => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "People"));
+  check("Share opens the People sheet before the owner has a chat", await settled(owner, () => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "People"));
   check(
-    "the sheet invites to sqlgg by name, in the board's scope-b words",
+    "with no chat open it invites to sqlgg, and This chat waits for a chat",
     await settled(owner, () => {
       const text = document.querySelector(".hs-sheet-blocks")?.textContent ?? "";
-      return text.includes("Invite to sqlgg") && text.includes("All of sqlgg") && text.includes("They see sqlgg’s chats and files. Not your other projects.");
+      return text.includes("Invite to sqlgg") && text.includes("All of sqlgg") && text.includes("This chat") && text.includes("They see sqlgg’s chats and files. Not your other projects. To share one chat, open it and press Share.");
     }),
   );
   await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
@@ -120,18 +142,15 @@ try {
   check("its helper says she can drive the agents in sqlgg", /can drive the agents in sqlgg until/.test(await sheet.innerText()), await sheet.innerText());
   await shoot(owner, "e2e-owner-link-1440");
   await narrow(owner, "e2e-owner-link");
-  await owner.locator(".hs-sheet-blocks .hs-sheet-close, .hs-sheet-blocks [aria-label=Close]").first().click().catch(() => owner.keyboard.press("Escape"));
+  await closeSheet();
 
-  const guestContext = await browser.newContext({ viewport: { width: 1440, height: 900 }, colorScheme: "dark", reducedMotion: "reduce" });
-  const guest = await guestContext.newPage();
-  guest.on("pageerror", (error) => errors.push(`guest: ${error}`));
-  const sockets = [];
-  guest.on("websocket", (socket) => sockets.push({ url: socket.url(), at: Date.now() }));
+  const { page: guest, seen, send } = await visitor("guest");
   await guest.goto(`${link}&workspace=home`);
   await guest.locator("[data-join]").waitFor({ timeout: 60000 });
   const label = await guest.locator(".hs-guest-label").innerText();
   const host = (label.match(/^(.+) invited you to a project$/) ?? [])[1];
   check("the Join card says who invited her to a project", host !== undefined, label);
+  check("the owner goes by the system name, capitalised", host === capitalised, `${host} vs ${capitalised}`);
   check("its heading is sqlgg and its line names the folder", (await guest.locator(".hs-guest-card h2").innerText()) === "sqlgg" && /sqlgg · its chats and files$/.test(await guest.locator(".hs-guest-context").innerText()));
   check("the name is Asya and cannot be changed", (await guest.locator("[data-guest-name]").inputValue()) === "Asya" && (await guest.locator("[data-guest-name]").getAttribute("readonly")) !== null);
   const card = await guest.locator("[data-join]").innerText();
@@ -146,14 +165,28 @@ try {
   await narrow(guest, "e2e-guest-join");
 
   await guest.locator("#guest-join").click();
-  await guest.locator(".ch-thread").getByText(answer, { exact: true }).first().waitFor({ timeout: 30000 });
-  check("Join lands her in the chat the owner is in", true);
+  check("with no chat to land in she reads that the owner hasn't opened one", await says(guest, `${host} hasn’t opened a chat yet. You’ll land in it when they do.`));
   check("her top line is the owner's TeaIDE and sqlgg, with Leave and no Home", (await guest.locator("[data-host]").innerText()) === `${host}’s TeaIDE · sqlgg` && (await guest.locator("[data-leave]").count()) === 1 && (await guest.locator("[data-start-home], [data-share]").count()) === 0);
+  check("and nothing she can't use: no composer, no New chat, no +", (await guest.locator("#ch-say, #ch-say-phone, [data-chat-new], [data-chat-new-in]").count()) === 0);
+  await shoot(guest, "e2e-guest-waiting-1440");
+  await narrow(guest, "e2e-guest-waiting");
+
+  await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
+  await owner.locator("#ch-say").fill(request);
+  await owner.locator("#ch-say").press("Enter");
+  await owner.locator(".ch-thread").getByText(answer, { exact: true }).first().waitFor({ timeout: 60000 });
+  check("the owner starts a chat in sqlgg and the agent answers", true);
+  check("she lands in it live, without a reload", await inThread(guest, answer));
   check(
-    "her composer says what she may do",
+    "her composer says what she may do, without the owner's model chip",
     (await guest.locator("#ch-say").getAttribute("placeholder")) === "Message the agents…" &&
-      (await guest.locator("[data-guest-note]").innerText()) === `You can drive the agents. ${host} answers anything that runs code or leaves ${host}’s computer.`,
+      (await guest.locator("[data-guest-note]").innerText()) === `You can drive the agents. ${host} answers anything that runs code or leaves ${host}’s computer.` &&
+      (await guest.locator(".ch-model").count()) === 0,
   );
+  check("still no New chat or + for her", (await guest.locator("[data-chat-new], [data-chat-new-in]").count()) === 0);
+  send("dictation.prepare", {});
+  check("an owner-only command is refused in plain words naming the owner", await says(guest, `Only ${host} can do that.`));
+  check("the session jargon never reaches her", !(await guest.locator("body").innerText()).includes("owner of the session"));
   check("the owner sees Asya's face in the bar", await settled(owner, () => !!document.querySelector('.hs-appbar .hs-people [aria-label="Asya"]')));
   check("and Asya is viewing the chat", await settled(owner, () => document.querySelector("[data-viewing]")?.textContent.trim().endsWith("Asya is viewing")));
   await shoot(owner, "e2e-owner-viewing-1440");
@@ -168,7 +201,7 @@ try {
 
   await guest.locator("#ch-say").fill(asked);
   await guest.locator("#ch-say").press("Enter");
-  check("her message reaches the owner's thread", await settled(owner, (words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), asked, 30000));
+  check("her message reaches the owner's thread", await inThread(owner, asked));
 
   await owner.locator(".hs-appbar [data-share]").click();
   const row = sheet.locator(".hs-row").filter({ hasText: "Asya" });
@@ -181,10 +214,77 @@ try {
   check("in the owner's words", (await guest.locator("[data-ended]").innerText()).includes(`${host} ended it, or it ran out. Ask ${host} for a new link.`));
   const ended = Date.now();
   await guest.waitForTimeout(3000);
-  check("her page stops reconnecting", sockets.filter((socket) => socket.at > ended && socket.url.includes("/ws?")).length === 0, JSON.stringify(sockets.filter((socket) => socket.at > ended)));
+  check("her page stops reconnecting", seen.sockets.filter((socket) => socket.at > ended).length === 0, JSON.stringify(seen.sockets.filter((socket) => socket.at > ended)));
   check("and the card stays", (await guest.locator("[data-ended]").count()) === 1);
+  check("and the sheet drops the dead link", await settled(owner, () => !document.querySelector(".hs-sheet-blocks .hs-link-text")));
   await shoot(guest, "e2e-guest-ended-1440");
   await narrow(guest, "e2e-guest-ended");
+  await closeSheet();
+
+  const firstKey = await owner.locator(".ch-list [data-chat]").first().getAttribute("data-chat");
+  await owner.getByRole("button", { name: "New chat in sqlgg", exact: true }).click();
+  await owner.locator("#ch-say").fill(second);
+  await owner.locator("#ch-say").press("Enter");
+  await owner.locator(".ch-thread").getByText(secondAnswer, { exact: true }).first().waitFor({ timeout: 60000 });
+  const title = (await owner.locator(".ch-title h1").innerText()).trim();
+  const keys = await owner.locator(".ch-list [data-chat]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-chat")));
+  check("the owner now has two chats in sqlgg", keys.length === 2 && keys.includes(firstKey), JSON.stringify(keys));
+
+  await owner.locator(".hs-appbar [data-share]").click();
+  check(
+    "Share in a chat invites to this chat by default, in the board's scope-c words",
+    await settled(owner, () => {
+      const blocks = document.querySelector(".hs-sheet-blocks");
+      const text = blocks?.textContent ?? "";
+      return (
+        text.includes("Invite to this chat") &&
+        text.includes("All of sqlgg") &&
+        text.includes("They see this chat, its changes and the files it touches. Nothing else of yours.") &&
+        blocks.querySelector('[role=radio][data-pick="This chat"]')?.getAttribute("aria-checked") === "true"
+      );
+    }),
+  );
+  await owner.locator(".hs-sheet-blocks .hs-entry-input").fill("Asya");
+  await shoot(owner, "e2e-owner-chat-sheet-1440");
+  await narrow(owner, "e2e-owner-chat-sheet");
+  await sheet.locator('[data-press="Create link"]').click();
+  check("Create link shows a link to this chat", await allowIfAsked(async () => /can drive the agents in this chat until/.test(await sheet.innerText())), await sheet.innerText());
+  const chatLink = await owner.locator(".hs-link-text").inputValue();
+  check("its row says This chat", (await sheet.locator(".hs-row").filter({ hasText: "Asya" }).last().innerText()).includes("This chat"));
+  await closeSheet();
+
+  const { page: asya, seen: hers, send: sendHers } = await visitor("asya");
+  await asya.goto(`${chatLink}&workspace=home`);
+  await asya.locator("[data-join]").waitFor({ timeout: 60000 });
+  check("the Join card says the owner invited her to a chat", (await asya.locator(".hs-guest-label").innerText()) === `${host} invited you to a chat`);
+  check("its heading is the chat's title and its line the project", (await asya.locator(".hs-guest-card h2").innerText()) === title && (await asya.locator(".hs-guest-context").innerText()).trim().startsWith("sqlgg"), title);
+  check("everyone in the chat sees her name", (await asya.locator("[data-join]").innerText()).includes("Everyone in the chat sees this name."));
+  await shoot(asya, "e2e-chat-join-1440");
+  await narrow(asya, "e2e-chat-join");
+
+  await asya.locator("#guest-join").click();
+  check("Join lands her in that chat", await inThread(asya, secondAnswer), (await asya.locator("body").innerText()).slice(0, 400));
+  check("her top line says one chat", (await asya.locator("[data-host]").innerText()) === `${host}’s TeaIDE · one chat`);
+  check("the bar's title is the chat's title", (await asya.locator(".hs-appbar-title").innerText()).trim() === title, await asya.locator(".hs-appbar-title").innerText());
+  check(
+    "the chat stands alone: no list, no way back, no panel, no New chat",
+    !(await asya.locator(".ch-list").isVisible()) && (await asya.locator(".ch-thread-back, .ch-panel-toggle, [data-chat-new], [data-chat-new-in]").count()) === 0,
+  );
+  const listed = await asya.locator(".ch-list [data-chat]").evaluateAll((rows) => rows.map((row) => row.getAttribute("data-chat")));
+  check("her list holds only her chat", listed.length <= 1 && !listed.includes(firstKey), JSON.stringify(listed));
+  const [kind, rest] = firstKey.split(/:(.*)/s);
+  const id = rest.split("@")[0];
+  const session = kind === "goal" ? { tag: "goal", goal: id } : { tag: "thread", conversation: id };
+  sendHers("chat.say", { text: "Hello from outside", session, delivery: null, attachments: null });
+  check("writing in the other chat is refused in plain words", await says(asya, `You were invited to one chat. Other chats stay with ${host}.`));
+  sendHers("tool.call", { call: "peek", integration: "agents", tool: "chat", arguments: kind === "goal" ? { goal: id } : { thread: id } });
+  sendHers("file.open", { path: "README.md" });
+  check("a file outside her chat is refused in plain words", await says(asya, "README.md is outside this chat. You can open the files it touches."));
+  await asya.waitForTimeout(1500);
+  const leaked = hers.frames.find((frame) => [request, answer, asked, told, "a SQL code generator"].some((words) => frame.includes(words)));
+  check("nothing of the other chat or the outside file ever reaches her page", leaked === undefined, leaked?.slice(0, 300));
+  await shoot(asya, "e2e-chat-in-1440");
+  await narrow(asya, "e2e-chat-in");
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

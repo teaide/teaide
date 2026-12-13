@@ -286,6 +286,7 @@ let () =
                      });
                 standing = (fun () -> Trust.standing ~project);
                 folder = project;
+                host = (fun () -> "Owner");
                 trusted =
                   (fun () ->
                     match Trust.grant ~project with

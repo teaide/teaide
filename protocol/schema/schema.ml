@@ -58,9 +58,18 @@ let protocol =
       [
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
         { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
+        { name = "invited_chat"; fields = [ field "title" String; field "branch" (Option String) ] };
         {
           name = "invitation";
-          fields = [ field "host" String; field "project" String; field "folder" String; field "expires" Int; field "scope" (Variant "invite_scope") ];
+          fields =
+            [
+              field "host" String;
+              field "project" String;
+              field "folder" String;
+              field "expires" Int;
+              field "scope" (Variant "invite_scope");
+              field "chat" (Option (Record "invited_chat"));
+            ];
         };
         {
           name = "unshown_file";
@@ -274,6 +283,16 @@ let protocol =
         { name = "reach"; cases = [ case "remote" []; case "lan" []; case "local" [] ] };
         { name = "wifi_switch"; cases = [ named "on" "wifi_on" []; named "off" "wifi_off" [] ] };
         { name = "invite_scope"; cases = [ named "project" "scope_project" []; named "chat" "scope_chat" [ field "chat" String ] ] };
+        {
+          name = "beyond_chat";
+          cases =
+            [
+              named "chat" "beyond_other_chat" [];
+              named "file" "beyond_file" [ field "path" String ];
+              named "terminal" "beyond_terminal" [];
+              named "kind" "beyond_kind" [ field "kind" String ];
+            ];
+        };
         { name = "revoker"; cases = [ case "by_owner" []; case "by_device" [] ] };
         { name = "push_ending"; cases = [ case "turned_off" []; case "expired" []; case "revoked" [] ] };
         {
@@ -929,7 +948,8 @@ let protocol =
               case "invite_unknown" [ field "invite" String ];
               case "invite_role_unknown" [ field "role" String ];
               case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
-              case "invite_scope_unenforced" [ field "scope" (Variant "invite_scope") ];
+              case "invite_chat_unknown" [ field "chat" String ];
+              case "outside_chat" [ field "beyond" (Variant "beyond_chat") ];
               case "admission_ended" [];
               case "roster_unwritten" [ field "path" String; field "report" String ];
               case "evidence_unexported" [ field "report" String ];

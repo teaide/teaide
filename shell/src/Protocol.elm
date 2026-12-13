@@ -152,18 +152,29 @@ blobDecoder =
         (Decode.field "bytes" Decode.int)
         (Decode.field "digest" Decode.string)
 
+type alias InvitedChat =
+    { title : String, branch : Maybe String }
+
+invitedChatDecoder : Decode.Decoder InvitedChat
+invitedChatDecoder =
+    Decode.map2
+        (\title branch ->  { title = title, branch = branch })
+        (Decode.field "title" Decode.string)
+        (Decode.oneOf [ Decode.field "branch" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
 type alias Invitation =
-    { host : String, project : String, folder : String, expires : Int, scope : InviteScope }
+    { host : String, project : String, folder : String, expires : Int, scope : InviteScope, chat : Maybe InvitedChat }
 
 invitationDecoder : Decode.Decoder Invitation
 invitationDecoder =
-    Decode.map5
-        (\host project folder expires scope ->  { host = host, project = project, folder = folder, expires = expires, scope = scope })
+    Decode.map6
+        (\host project folder expires scope chat ->  { host = host, project = project, folder = folder, expires = expires, scope = scope, chat = chat })
         (Decode.field "host" Decode.string)
         (Decode.field "project" Decode.string)
         (Decode.field "folder" Decode.string)
         (Decode.field "expires" Decode.int)
         (Decode.field "scope" inviteScopeDecoder)
+        (Decode.oneOf [ Decode.field "chat" (Decode.nullable invitedChatDecoder), Decode.succeed Nothing ])
 
 type alias UnshownFile =
     { file : String, reason : Unshown, before : Maybe Blob, after : Maybe Blob }
@@ -1063,6 +1074,38 @@ inviteScopeDecoder =
 
                     _ ->
                         Decode.fail ("unknown invite_scope " ++ tag)
+            )
+
+type BeyondChat
+    = BeyondOtherChat
+    | BeyondFile { path : String }
+    | BeyondTerminal
+    | BeyondKind { kind : String }
+
+beyondChatDecoder : Decode.Decoder BeyondChat
+beyondChatDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "chat" ->
+                        Decode.succeed BeyondOtherChat
+
+                    "file" ->
+                        Decode.map
+                            (\path -> BeyondFile { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "terminal" ->
+                        Decode.succeed BeyondTerminal
+
+                    "kind" ->
+                        Decode.map
+                            (\kind -> BeyondKind { kind = kind })
+                            (Decode.field "kind" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown beyond_chat " ++ tag)
             )
 
 type Revoker
@@ -3771,7 +3814,8 @@ type Problem
     | InviteUnknown { invite : String }
     | InviteRoleUnknown { role : String }
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
-    | InviteScopeUnenforced { scope : InviteScope }
+    | InviteChatUnknown { chat : String }
+    | OutsideChat { beyond : BeyondChat }
     | AdmissionEnded
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
@@ -4490,10 +4534,15 @@ problemDecoder =
                             (Decode.field "role" teamRoleDecoder)
                             (Decode.field "inviter" teamRoleDecoder)
 
-                    "invite_scope_unenforced" ->
+                    "invite_chat_unknown" ->
                         Decode.map
-                            (\scope -> InviteScopeUnenforced { scope = scope })
-                            (Decode.field "scope" inviteScopeDecoder)
+                            (\chat -> InviteChatUnknown { chat = chat })
+                            (Decode.field "chat" Decode.string)
+
+                    "outside_chat" ->
+                        Decode.map
+                            (\beyond -> OutsideChat { beyond = beyond })
+                            (Decode.field "beyond" beyondChatDecoder)
 
                     "admission_ended" ->
                         Decode.succeed AdmissionEnded
