@@ -108,11 +108,12 @@ type Switch
     | Off
 
 
-{-| What opens a widget's sheet from Home's top line: a person's face and name, or words.
+{-| What opens a widget's sheet: a person's face and name or words in Home's top line, or Share in the Chats app's bar.
 -}
 type Opener
     = OpenedByFace String
     | OpenedByWords String
+    | OpenedByShare
 
 
 type Icon
@@ -3127,16 +3128,49 @@ decoded depth wiring path =
             nullary [ ( "Leading", Ui.Os.Lead ), ( "Plain", Ui.Os.Plain ), ( "Bordered", Ui.Os.Outlined ), ( "Quiet", Ui.Os.Light ), ( "Risky", Ui.Os.Risky ), ( "Destroying", Ui.Os.Destroys ) ]
 
         openerOf =
-            at 0 Decode.string
-                |> Decode.andThen
-                    (\tag ->
-                        case tag of
-                            "OpenedByFace" ->
-                                Decode.map OpenedByFace (at 1 Decode.string)
+            Decode.oneOf
+                [ nullary [ ( "OpenedByShare", OpenedByShare ) ]
+                , at 0 Decode.string
+                    |> Decode.andThen
+                        (\tag ->
+                            case tag of
+                                "OpenedByFace" ->
+                                    Decode.map OpenedByFace (at 1 Decode.string)
 
-                            _ ->
-                                Decode.map OpenedByWords (at 1 Decode.string)
-                    )
+                                _ ->
+                                    Decode.map OpenedByWords (at 1 Decode.string)
+                        )
+                ]
+
+        inkOf =
+            Decode.map
+                (\color ->
+                    case color of
+                        Red ->
+                            Ui.Os.Red
+
+                        Magenta ->
+                            Ui.Os.Magenta
+
+                        Purple ->
+                            Ui.Os.Purple
+
+                        Blue ->
+                            Ui.Os.Blue
+
+                        Cyan ->
+                            Ui.Os.Cyan
+
+                        Teal ->
+                            Ui.Os.Teal
+
+                        Green ->
+                            Ui.Os.Green
+
+                        _ ->
+                            Ui.Os.Gray
+                )
+                colorOf
 
         pressesAt steps =
             indexed (\index -> Decode.map2 (\label weight -> { label = label, weight = weight, onPress = pressed (steps ++ [ int index, key "onPress" ]) }) (text "label") (Decode.field "weight" weightOf))
@@ -3684,6 +3718,9 @@ decoded depth wiring path =
                                                                                         "LeadFace" ->
                                                                                             Decode.map Ui.Os.Faced (at 1 Decode.string)
 
+                                                                                        "LeadPerson" ->
+                                                                                            at 1 (Decode.map2 (\name ink -> Ui.Os.Personed { name = name, colour = ink }) (text "name") (Decode.field "color" inkOf))
+
                                                                                         _ ->
                                                                                             Decode.map (Ui.Os.Glyphed << iconName) (at 1 iconOf)
                                                                                 )
@@ -3760,6 +3797,56 @@ decoded depth wiring path =
                                 )
                                 (text "label")
                                 (text "helper")
+                            )
+
+                    "OneOf" ->
+                        let
+                            options steps =
+                                indexed
+                                    (\index ->
+                                        at 0 Decode.string
+                                            |> Decode.andThen
+                                                (\tag ->
+                                                    case tag of
+                                                        "Choosable" ->
+                                                            at 1 (Decode.map (\label -> Ui.Os.Choosable { label = label, onPick = pressed (steps ++ [ int index, int 1, key "onPick" ]) }) (text "label"))
+
+                                                        _ ->
+                                                            Decode.map Ui.Os.Unavailable (at 1 Decode.string)
+                                                )
+                                    )
+                        in
+                        at 1
+                            (Decode.map6
+                                (\chooser label before picked after helper ->
+                                    Native (Ui.Os.choice { chooser = chooser, label = label, before = before, picked = { label = picked, onPick = pressed [ int 1, key "picked", key "onPick" ] }, after = after, helper = helper })
+                                )
+                                (Decode.field "chooser" (nullary [ ( "AsSwitcher", Ui.Os.Switcher ), ( "AsDropdown", Ui.Os.Dropdown ), ( "AsRadios", Ui.Os.Radios ) ]))
+                                (text "label")
+                                (Decode.field "before" (options [ int 1, key "before" ]))
+                                (Decode.at [ "picked", "label" ] Decode.string)
+                                (Decode.field "after" (options [ int 1, key "after" ]))
+                                (text "helper")
+                            )
+
+                    "Pair" ->
+                        at 1 (Decode.map2 (\wide narrow -> Native (Ui.Os.pair (view wide) (view narrow))) (Decode.field "wide" (child [ int 1, key "wide" ])) (Decode.field "narrow" (child [ int 1, key "narrow" ])))
+
+                    "LinkField" ->
+                        at 1 (Decode.map2 (\label link -> Native (Ui.Os.linkField { label = label, link = link })) (text "label") (text "link"))
+
+                    "Helper" ->
+                        Decode.map (\words -> Native (Ui.Os.helper words)) (at 1 Decode.string)
+
+                    "HereNow" ->
+                        at 1
+                            (Decode.list
+                                (Decode.map3 (\name ink words -> { person = { name = name, colour = ink }, words = words })
+                                    (text "name")
+                                    (Decode.field "color" inkOf)
+                                    (text "words")
+                                )
+                                |> Decode.map (\people -> Native (Ui.Os.hereNow people))
                             )
 
                     "LiveTile" ->

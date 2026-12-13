@@ -6,7 +6,7 @@
     project's [.teaide/team] (the local organization). The owner is the roster's entry for them, at least an
     approver. An invite enrols its person in the roster with its role; an SSO sign-in enrols or updates the person by
     email; deprovisioning marks them departed, revokes their invites and forgets their sessions. [ended] resolves when
-    what admitted a person stops admitting them; [asked] journals who started a goal ([goal.asked]). *)
+    what admitted a person stops admitting them, and [lapsed] names the revoked or run-out invite whose code and secret a link still carries; [asked] journals who started a goal ([goal.asked]). *)
 
 (** How a person came in. *)
 type entry = Launch | By_invite of string | By_sso of string
@@ -30,6 +30,8 @@ val owner : t -> Member.t
 val roster : t -> Roster.t
 
 val enter : t -> string -> (Member.t * entry) option
+
+val lapsed : t -> string -> Invite.t option
 
 val invite : t -> Permit.t -> name:string -> role:Role.t -> hours:int -> scope:Invite.Scope.t -> (Invite.t * Invite.Code.t, [> `Door of error ]) result
 

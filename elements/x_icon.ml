@@ -72,6 +72,8 @@ end = struct
       "mobile/20";
       "mobile";
       "wifi";
+      "share";
+      "copy";
       "warning--filled";
       "arrow--left";
       "rule";

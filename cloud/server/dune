@@ -1,6 +1,6 @@
 (library
  (name cloud_server)
- (modules member store limit hub service)
+ (modules member store limit hub say service)
  (libraries
   cloud_wire
   cloud_seal
@@ -11,7 +11,9 @@
   digestif
   base64
   yojson
+  logs
   lwt
+  lwt.unix
   unix))
 
 (executable
@@ -19,4 +21,4 @@
  (public_name teaide-cloud)
  (package teaide)
  (modules main)
- (libraries cloud_server cloud_wire dream unix))
+ (libraries cloud_server cloud_wire dream logs lwt lwt.unix unix))

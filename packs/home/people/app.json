@@ -1,0 +1,17 @@
+{
+  "name": "people",
+  "title": "People",
+  "version": "0.1.0",
+  "author": "teaide",
+  "kinds": [ "view" ],
+  "rights": {
+    "modules": {},
+    "calls": [],
+    "files": "none",
+    "commands": "none",
+    "network": "none",
+    "people": "invite",
+    "devices": "see"
+  },
+  "entries": [ "Share" ]
+}

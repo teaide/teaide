@@ -152,29 +152,27 @@ type principal = Launch | Member of { member : Team.Member.t; person : Collab.Pe
 (** A WebSocket upgrade that passed the origin and credential checks. *)
 module Upgrade : sig
   type t = private { key : string; accept : string; principal : principal }
-  type refusal = Not_websocket | Wrong_origin | Wrong_token
+
+  (** Why a socket is not opened; [Lapsed] carries the accept key, to tell a lapsed invite so. *)
+  type refusal = Not_websocket | Wrong_origin | Wrong_token | Lapsed of string
 
   val admit :
-    origin:(string -> string option) -> principal:(Request.t -> principal option) -> Request.t -> (t, [> `Upgrade of refusal ]) result
+    origin:(string -> string option) ->
+    principal:(Request.t -> principal option) ->
+    lapsed:(Request.t -> Team.Invite.t option) ->
+    Request.t ->
+    (t, [> `Upgrade of refusal ]) result
 end = struct
   type t = { key : string; accept : string; principal : principal }
-  type refusal = Not_websocket | Wrong_origin | Wrong_token
+  type refusal = Not_websocket | Wrong_origin | Wrong_token | Lapsed of string
 
-  let admit ~origin ~principal (request : Request.t) =
+  let admit ~origin ~principal ~lapsed (request : Request.t) =
     let header name = List.assoc_opt name request.headers in
+    let accepted key = Digestif.SHA1.(to_raw_string (digest_string (key ^ "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"))) |> Base64.encode_exn in
     match (header "sec-websocket-key", Option.bind (header "origin") origin, principal request) with
-    | Some key, Some _, Some principal ->
-        Ok
-          {
-            key;
-            accept =
-              Digestif.SHA1.(
-                to_raw_string (digest_string (key ^ "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")))
-              |> Base64.encode_exn;
-            principal;
-          }
+    | Some key, Some _, Some principal -> Ok { key; accept = accepted key; principal }
     | Some _, None, _ -> Error (`Upgrade Wrong_origin)
-    | Some _, Some _, None -> Error (`Upgrade Wrong_token)
+    | Some key, Some _, None -> Error (`Upgrade (Option.fold (lapsed request) ~none:Wrong_token ~some:(fun _ -> Lapsed (accepted key))))
     | None, _, _ -> Error (`Upgrade Not_websocket)
 end
 
@@ -368,7 +366,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
           (Team.Permit.grant member right)
       in
       let may member command = permit member (Team.Right.needed command) in
-      let admission (admitted : Team.Member.t) =
+      let admission principal =
+        let admitted = who principal in
         Protocol.Member_admitted
           {
             person = Team.Handle.to_string admitted.profile.handle;
@@ -377,12 +376,30 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
             seat = Team.Seat.to_protocol admitted.seat;
             rights = List.map Team.Right.to_string (Team.Right.held admitted.role);
             github = admitted.profile.github;
+            invitation =
+              (match principal with
+              | Member { entry = By_invite id; _ } ->
+                  Option.map
+                    (fun (invite : Team.Invite.t) ->
+                      let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
+                      {
+                        Protocol.host = (Team.Door.owner commands.team.door).profile.name;
+                        project = Filename.basename commands.folder;
+                        folder =
+                          (match home <> "" && String.starts_with ~prefix:(home ^ "/") commands.folder with
+                          | true -> "~" ^ String.sub commands.folder (String.length home) (String.length commands.folder - String.length home)
+                          | false -> commands.folder);
+                        expires = int_of_float invite.expires;
+                        scope = Team.Invite.Scope.to_protocol invite.scope;
+                      })
+                    (List.find_opt (fun (invite : Team.Invite.t) -> invite.id = id) (Team.Door.invites commands.team.door))
+              | Member { entry = Launch | By_sso _; _ } | Launch | Phone _ -> None);
           }
       in
       let door principal local : Collab.Relay.door =
         let member = who principal in
         {
-          admitted = admission member;
+          admitted = admission principal;
           may = (fun command -> Result.map (fun _ -> ()) (may member command));
           invite =
             (fun ~name ~role ~hours ~scope ->
@@ -793,12 +810,8 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
         in
         let rec feed seq =
           Lwt.bind (Log.after log seq) (fun events ->
-              let owners_own (event : Protocol.event) =
-                match (principal, event.body) with
-                | Member _, (Device_paired _ | Device_revoked _) -> None
-                | (Launch | Phone _ | Member _), _ -> Some event
-              in
-              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.filter_map owners_own events)) (fun () ->
+              let reader = match principal with Member _ -> Team.Sight.Guest | Launch | Phone _ -> Team.Sight.Owner in
+              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.filter_map (Team.Sight.shown reader) events)) (fun () ->
                   feed (seq + List.length events)))
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
@@ -808,7 +821,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
             ~send:say ()
         in
         let greeting () =
-          Lwt.bind (say (admission member)) (fun () ->
+          Lwt.bind (say (admission principal)) (fun () ->
               match (principal, commands.standing ()) with
               | Launch, Untrusted runs -> say (Trust_asked { runs; folder = Some commands.folder })
               | Launch, Trusted | (Phone _ | Member _), (Trusted | Untrusted _) -> Lwt.return_unit)
@@ -863,7 +876,16 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
           (fun () ->
             Lwt.bind (Lwt_io.flush output) (fun () ->
                 Lwt.finalize
-                  (fun () -> Lwt.catch (fun () -> Lwt.bind (greeting ()) listen) (fun _ -> Lwt.return_unit))
+                  (fun () ->
+                    Lwt.catch
+                      (fun () ->
+                        Lwt.bind (greeting ()) (fun () ->
+                            match principal with
+                            | Member { member; entry; _ } ->
+                                Lwt.pick
+                                  [ listen (); Lwt.bind (Team.Door.ended commands.team.door member.profile.handle entry) (fun () -> problem Admission_ended) ]
+                            | Launch | Phone _ -> listen ()))
+                      (fun _ -> Lwt.return_unit))
                   (fun () ->
                     Lwt.cancel !feeding;
                     Lwt.cancel !watching;
@@ -938,7 +960,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                         | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
                         | None -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output))
                   | Some request -> (
-                      let admitted = Upgrade.admit ~origin:(origins side) ~principal:(principal side) request in
+                      let admitted =
+                        Upgrade.admit ~origin:(origins side) ~principal:(principal side)
+                          ~lapsed:(fun request ->
+                            match side with
+                            | Network -> None
+                            | Loopback -> Option.bind (List.assoc_opt "token" request.query) (Team.Door.lapsed commands.team.door))
+                          request
+                      in
                       match
                         ( Option.bind collab (fun relay ->
                               if String.starts_with ~prefix:"/collab/" request.path then Some relay else None),
@@ -965,6 +994,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                           match (side, permit (who upgrade.principal) Team.Right.Steer) with
                           | Loopback, Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
                           | Network, (Ok _ | Error _) | Loopback, Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
+                      | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream ~local upgrade.principal input output upgrade
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream ~local upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)
                       | None, _, Error (`Upgrade Upgrade.Not_websocket) -> (
@@ -977,7 +1007,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                                        page))
                                 (fun () -> Lwt_io.flush output)
                           | _ -> devices side output request)
-                      | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token)) ->
+                      | None, _, Error (`Upgrade (Upgrade.Lapsed accept)) when request.path = "/ws" ->
+                          Lwt.bind
+                            (Lwt_io.write output
+                               (Printf.sprintf "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: %s\r\n\r\n%s%s" accept
+                                  (Frame.text (Yojson.Safe.to_string (Protocol.inbound_to_json (Replied (Problem { problem = Admission_ended })))))
+                                  Frame.close))
+                            (fun () -> Lwt_io.flush output)
+                      | None, _, Error (`Upgrade (Upgrade.Wrong_origin | Upgrade.Wrong_token | Upgrade.Lapsed _)) ->
                           Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))))
               (fun _ -> Lwt.return_unit))
           (fun () -> Lwt.catch (fun () -> Lwt_unix.close fd) (fun _ -> Lwt.return_unit))

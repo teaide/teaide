@@ -40,12 +40,12 @@ let () =
               let open Lwt.Syntax in
               let mac = account origin "Mac" in
               let* signed = Cloud.Account.sign_in mac (named "Gleb") in
-              let own = Cloud_wire.Device.Id.to_string (Result.get_ok signed).device.id in
+              let own = Cloud_wire.Device.Id.to_string (Result.get_ok signed).credentials.device.id in
               let* enrolled =
                 Lwt_list.map_s
                   (fun index ->
                     Lwt.map
-                      (fun made -> Cloud_wire.Device.Id.to_string (Result.get_ok made : Cloud.Credentials.t).device.id)
+                      (fun made -> Cloud_wire.Device.Id.to_string (Result.get_ok made : Cloud.Client.login).credentials.device.id)
                       (Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named (Printf.sprintf "Phone %d" index))))
                   (List.init phones Fun.id)
               in
@@ -67,6 +67,26 @@ let () =
               | Ok _, true -> true
               | Error (`Client (Cloud.Client.Refused Cloud_wire.Problem.One_account_only)), false -> true
               | Ok _, false | Error _, (true | false) -> false));
+      Test.make ~name:"signing in again with fresh keys under a taken name enrols beside the device that has it, which stays listed"
+        ~count:(Pbt.count 4) Gen.(int_range 1 3)
+        (fun again ->
+          served (fun origin ->
+              let open Lwt.Syntax in
+              let* first = Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "gleb-mac") in
+              let old = (Result.get_ok first).credentials.device in
+              let* later = Lwt_list.map_s (fun _ -> Cloud.Client.login ~config:(folder ()) ~server:origin ~name:(named "Gleb") ~device:(named "gleb-mac")) (List.init again Fun.id) in
+              let fresh = Cloud.Account.create ~config:(folder ()) ~server:(Some origin) ~device:(named "gleb-mac") ~changed:ignore in
+              let+ signed = Cloud.Account.sign_in fresh (named "Gleb") in
+              let names = List.map (fun (device : Cloud_wire.Device.t) -> Cloud_wire.Name.to_string device.name) (Cloud.Account.devices fresh) in
+              List.for_all
+                (function
+                  | Ok ({ naming = Beside held; _ } : Cloud.Client.login) -> Cloud_wire.Device.Id.equal held.id old.id
+                  | Ok { naming = As_asked; _ } | Error _ -> false)
+                (later @ [ signed ])
+              && List.sort_uniq compare names = List.sort compare names
+              && List.length names = again + 2
+              && List.mem "gleb-mac" names
+              && List.mem (Printf.sprintf "gleb-mac %d" (again + 1)) names));
       Test.make ~name:"signing out forgets the sign-in and takes this computer off the account" ~count:1 Gen.unit (fun () ->
           served (fun origin ->
               let open Lwt.Syntax in

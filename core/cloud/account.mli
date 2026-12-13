@@ -24,7 +24,7 @@ val serve : t -> core:Cloud_wire.Origin.t -> say:(string -> unit) -> unit
 (** The account's live devices as last read: after a sign-in, a revoke, and every [watch] round. *)
 val devices : t -> Cloud_wire.Device.t list
 
-val sign_in : t -> Cloud_wire.Name.t -> (Credentials.t, [> `Account of error | `Client of Client.error | `Credentials of Credentials.error ]) result Lwt.t
+val sign_in : t -> Cloud_wire.Name.t -> (Client.login, [> `Account of error | `Client of Client.error | `Credentials of Credentials.error ]) result Lwt.t
 
 (** Removes this computer from the account, as far as the server answers, and forgets its sign-in. *)
 val sign_out : t -> (unit, [> `Account of error | `Credentials of Credentials.error ]) result Lwt.t

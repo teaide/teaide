@@ -31,3 +31,13 @@
   (run
    %{test}
    %{deps})))
+
+; The server keeps answering with its stderr piped and never read, and SIGTERM always stops it.
+
+(test
+ (name unread_output)
+ (modules unread_output)
+ (libraries unix)
+ (deps %{exe:../../../cloud/server/main.exe})
+ (action
+  (run %{test} %{exe:../../../cloud/server/main.exe})))

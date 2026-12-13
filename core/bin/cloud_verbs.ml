@@ -37,13 +37,18 @@ let run ~config = function
       let+ signed = Cloud.Client.login ~config ~server ~name ~device in
       match signed with
       | Error failure -> failed failure
-      | Ok credentials ->
+      | Ok { credentials; naming } ->
           print_endline
-            (Printf.sprintf "Signed in to %s as %s: a pseudo sign-in for local testing (one account, by name alone).\nThis device: %s (%s)"
+            (Printf.sprintf "Signed in to %s as %s: a pseudo sign-in for local testing (one account, by name alone).\nThis device: %s (%s)%s"
                (Cloud_wire.Origin.to_string credentials.server)
                (Cloud_wire.Name.to_string credentials.account.name)
                (Cloud_wire.Name.to_string credentials.device.name)
-               (Cloud_wire.Device.Id.to_string credentials.device.id));
+               (Cloud_wire.Device.Id.to_string credentials.device.id)
+               (match naming with
+               | As_asked -> ""
+               | Beside (held : Cloud_wire.Device.t) ->
+                   Printf.sprintf "\n%s (%s) already had the name %s and stays on the account; revoke it with teaide cloud revoke %s if it is gone."
+                     (Cloud_wire.Name.to_string held.name) (Cloud_wire.Device.Id.to_string held.id) (Cloud_wire.Name.to_string device) (Cloud_wire.Device.Id.to_string held.id)));
           Verbs.Done)
   | Devices output ->
       signed_in ~config (fun credentials ->
@@ -68,20 +73,31 @@ let run ~config = function
   | Revoke { device } ->
       signed_in ~config (fun credentials ->
           let* listed = Cloud.Client.devices credentials.server credentials.session in
+          let asked = Cloud_wire.Name.to_string device in
           match
-            Result.map (List.find_opt (fun (found : Cloud_wire.Device.t) -> Cloud_wire.Name.equal found.name device)) listed
+            Result.map
+              (List.find_opt (fun (found : Cloud_wire.Device.t) -> Cloud_wire.Name.equal found.name device || String.equal (Cloud_wire.Device.Id.to_string found.id) asked))
+              listed
           with
           | Error failure -> Lwt.return (failed failure)
           | Ok None ->
-              said ("the account has no device named " ^ Cloud_wire.Name.to_string device);
+              said ("the account has no device named or numbered " ^ asked ^ "; teaide cloud devices lists them");
               Lwt.return Verbs.Not_found
           | Ok (Some found) -> (
               let+ revoked = Cloud.Client.revoke credentials.server credentials.session found.id in
-              match revoked with
-              | Error failure -> failed failure
-              | Ok id ->
+              match (revoked, Cloud_wire.Device.Id.equal found.id credentials.device.id) with
+              | Error failure, _ -> failed failure
+              | Ok id, false ->
                   print_endline (Printf.sprintf "Revoked %s (%s)" (Cloud_wire.Name.to_string found.name) (Cloud_wire.Device.Id.to_string id));
-                  Verbs.Done))
+                  Verbs.Done
+              | Ok id, true -> (
+                  match Cloud.Credentials.forget ~config with
+                  | Error failure -> failed failure
+                  | Ok () ->
+                      print_endline
+                        (Printf.sprintf "Revoked %s (%s), this device: it is signed out of the cloud now" (Cloud_wire.Name.to_string found.name)
+                           (Cloud_wire.Device.Id.to_string id));
+                      Verbs.Done)))
   | Connect { device; route } ->
       signed_in ~config (fun credentials ->
           let* forwarding = Cloud.Forward.start credentials ~peer:device ~route ~say:said in
@@ -121,8 +137,14 @@ let served account =
         | Some name ->
             let+ signed = Cloud.Account.sign_in account name in
             Result.fold
-              ~ok:(fun (credentials : Cloud.Credentials.t) ->
-                Ok (Protocol.Cloud_signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }))
+              ~ok:(fun ({ credentials; naming } : Cloud.Client.login) ->
+                Ok
+                  (Protocol.Cloud_signed_in
+                     {
+                       name = Cloud_wire.Name.to_string credentials.account.name;
+                       device = Cloud_wire.Name.to_string credentials.device.name;
+                       beside = (match naming with As_asked -> None | Beside held -> Some (Cloud_wire.Name.to_string held.name));
+                     }))
               ~error:(fun failure -> Error (clouded failure))
               signed);
     sign_out = (fun () -> Lwt.map (Result.map_error clouded) (Cloud.Account.sign_out account));

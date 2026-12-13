@@ -128,7 +128,7 @@ type alias Parts msg =
 
 
 
-{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one, how much of a page a screen shows, the agents at work, what Edit home offers to add, the system layer's queue with Stop for an agent and the review queue for the rest, and the open app's way back and forward.
+{-| What only the shell knows of a home screen: its session, each widget's live face, the agents as live activities, the questions waiting (the first rises on the first page), the project's name when known, the prompt's words, the app on screen, the Chats app when it is the one and the key of its open chat, how much of a page a screen shows, the agents at work, what Edit home offers to add, the system layer's queue with Stop for an agent and the review queue for the rest, the open app's way back and forward, and for a guest whose TeaIDE it is and Leave.
 -}
 type alias HomeParts msg =
     { session : Start.Session
@@ -141,6 +141,7 @@ type alias HomeParts msg =
     , commandsKey : String
     , app : Maybe { key : String, surface : Maybe String, title : String, back : Maybe Start.Event }
     , chats : List (Html msg)
+    , chat : Maybe String
     , screen : Springboard.Screen
     , working : Int
     , offered : List Start.Entry
@@ -149,6 +150,7 @@ type alias HomeParts msg =
     , more : msg
     , history : { back : Maybe (Ui.Os.Action msg), forward : Maybe (Ui.Os.Action msg) }
     , nudge : Maybe { about : String, glyph : String, question : String, said : String, primary : Ui.Os.Action msg, secondary : Ui.Os.Action msg }
+    , guest : Maybe { whose : String, onLeave : msg }
     }
 
 
@@ -1033,6 +1035,8 @@ view handlers parts arrangement layout desktop =
                         , commandsKey = found.commandsKey
                         , app = found.app
                         , chats = found.chats
+                        , chat = found.chat
+                        , guest = found.guest
                         , working = found.working
                         , waiting = parts.waiting
                         , offered =
@@ -1068,21 +1072,36 @@ view handlers parts arrangement layout desktop =
                         , account =
                             { marker = Widget.surface "Devices"
                             , sheet =
-                            Maybe.map
-                                (\sheet ->
-                                    { badge =
-                                        case sheet.opener of
-                                            Widget.OpenedByFace name ->
-                                                Ui.Os.Named name
+                                Maybe.andThen
+                                    (\sheet ->
+                                        Maybe.map
+                                            (\badge -> { badge = badge, heading = sheet.heading, body = List.map Widget.view sheet.body, asks = sheet.asks })
+                                            (case sheet.opener of
+                                                Widget.OpenedByFace name ->
+                                                    Just (Ui.Os.Named name)
 
-                                            Widget.OpenedByWords words ->
-                                                Ui.Os.Worded words
-                                    , heading = sheet.heading
-                                    , body = List.map Widget.view sheet.body
-                                    , asks = sheet.asks
-                                    }
-                                )
-                                (Maybe.andThen Widget.sheetOf (parts.widget "Devices"))
+                                                Widget.OpenedByWords words ->
+                                                    Just (Ui.Os.Worded words)
+
+                                                Widget.OpenedByShare ->
+                                                    Nothing
+                                            )
+                                    )
+                                    (Maybe.andThen Widget.sheetOf (parts.widget "Devices"))
+                            }
+                        , people =
+                            { marker = Widget.surface "Share"
+                            , sheet =
+                                Maybe.andThen
+                                    (\sheet ->
+                                        case sheet.opener of
+                                            Widget.OpenedByShare ->
+                                                Just { heading = sheet.heading, body = List.map Widget.view sheet.body, asks = sheet.asks }
+
+                                            _ ->
+                                                Nothing
+                                    )
+                                    (Maybe.andThen Widget.sheetOf (parts.widget "Share"))
                             }
                         }
             in

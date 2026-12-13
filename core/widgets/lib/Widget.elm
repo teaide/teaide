@@ -27,6 +27,15 @@ module Widget exposing
     , scan
     , presses
     , entryField
+    , Chooser(..)
+    , Option(..)
+    , Offered
+    , Someone
+    , oneOf
+    , pair
+    , linkField
+    , helper
+    , hereNow
     , paragraph
     , sheet
     , asking
@@ -814,15 +823,26 @@ type Widget msg
     | Presses (List (Press msg))
       -- A sheet's labelled text field with its helper line; Enter submits what is typed.
     | EntryField { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg }
+      -- A sheet's choice of exactly one of several: how it is drawn, its label, the options before the picked one, the picked one, the options after it, and a helper line under it ("" for none).
+    | OneOf { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String }
+      -- Two blocks of a sheet side by side: a wide one and a 160 px one at its right; stacked on a phone.
+    | Pair { wide : Widget msg, narrow : Widget msg }
+      -- A link to hand on: its label, and the link in mono beside a Copy button that copies it.
+    | LinkField { label : String, link : String }
+      -- A sheet's helper line: small words in the helper colour.
+    | Helper String
+      -- The people here now on one line, each a face on their colour and the words after it.
+    | HereNow (List Someone)
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
 
 
-{-| What opens a sheet from Home's top line: a person's face and name, or words.
+{-| What opens a sheet: a person's face and name or words in Home's top line, or the Share button in the Chats app's bar.
 -}
 type Opener
     = OpenedByFace String
     | OpenedByWords String
+    | OpenedByShare
 
 
 {-| A phrase of a sheet's paragraph: plain words, or code drawn in mono.
@@ -832,10 +852,11 @@ type Phrase
     | Mono String
 
 
-{-| What leads a row of a sheet's list: a person's face by their name, an icon, or nothing.
+{-| What leads a row of a sheet's list: a person's face by their name, a person's face on their colour, an icon, or nothing.
 -}
 type Lead
     = LeadFace String
+    | LeadPerson { name : String, color : Color }
     | LeadIcon Icon
     | LeadNone
 
@@ -862,6 +883,58 @@ type alias Press msg =
 type Listed msg
     = Listed { lead : Lead, title : String, detail : String, presses : List (Press msg) }
     | Confirming { question : String, detail : String, presses : List (Press msg) }
+
+
+{-| How a sheet's choice of one of several is drawn: side by side as a content switcher, folded into a dropdown, or as radio buttons in a row.
+-}
+type Chooser
+    = AsSwitcher
+    | AsDropdown
+    | AsRadios
+
+
+{-| An option the person can pick: its label and what picking it does.
+-}
+type alias Offered msg =
+    { label : String, onPick : msg }
+
+
+{-| An option of a sheet's choice that is not picked: one the person can pick, or one shown but not available, drawn disabled.
+-}
+type Option msg
+    = Choosable (Offered msg)
+    | Unavailable String
+
+
+{-| A person drawn by face: their name (its first letter is the face), their colour, and the words beside the face.
+-}
+type alias Someone =
+    { name : String, color : Color, words : String }
+
+
+oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg
+oneOf spec =
+    OneOf spec
+
+
+pair : Widget msg -> Widget msg -> Widget msg
+pair wide narrow =
+    Pair { wide = wide, narrow = narrow }
+
+
+linkField : { label : String, link : String } -> Widget msg
+linkField spec =
+    LinkField spec
+
+
+helper : String -> Widget msg
+helper words =
+    Helper words
+
+
+hereNow : List Someone -> Widget msg
+hereNow people =
+    HereNow people
 
 
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
@@ -1937,8 +2010,8 @@ splitOn key axis panes toMsg =
                 (\value ->
                     toMsg
                         (List.filterMap
-                            (\pair ->
-                                case String.split "=" pair of
+                            (\kept ->
+                                case String.split "=" kept of
                                     [ pane, size ] ->
                                         Maybe.map (\pixels -> ( pane, pixels )) (String.toInt size)
 

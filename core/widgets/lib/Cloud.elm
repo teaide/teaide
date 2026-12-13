@@ -1,4 +1,4 @@
-module Cloud exposing (Account(..), Device, Kind(..), Problem(..), account, devices, revoke, signIn, signOut)
+module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), account, devices, revoke, signIn, signOut)
 
 {-| This computer's TeaIDE account and its devices, for a widget whose app.json holds `"account": "see"` (the account
 and its devices) or `"account": "sign-in"` (also signing in and out, and removing a device) in its `rights`. A widget
@@ -17,7 +17,9 @@ signs in.
 and under which device name. `Cloud.devices` lists this computer first, then the account's other devices, then the
 phones and tablets paired with this computer over the same Wi-Fi or Tailscale when app.json also grants `"devices"`.
 `Cloud.signIn` signs in by name (a local sign-in for testing: one account per server, by name alone, so another name
-is refused with `OneAccountOnly`); `Cloud.signOut` removes this computer from the account. `Cloud.revoke` removes any
+is refused with `OneAccountOnly`); when another live device of the account already has this computer's name, it is
+enrolled beside it under the next free name (`Beside` names the device that holds it, which stays listed);
+`Cloud.signOut` removes this computer from the account. `Cloud.revoke` removes any
 listed device; a paired phone is unpaired, which needs `"devices": "pair"` too.
 
 -}
@@ -35,6 +37,13 @@ type Account
     = Unconfigured
     | SignedOut
     | SignedIn { name : String, device : String }
+
+
+{-| The name this computer was enrolled under: the one asked for, or the next free one beside the device that has it.
+-}
+type Naming
+    = AsAsked
+    | Beside String
 
 
 {-| What a device is to this computer: itself, another device of the account, or a phone paired here.
@@ -116,7 +125,7 @@ devices toMsg =
     Live.listen "cloud.devices" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list device) value)))
 
 
-signIn : String -> Task Problem { name : String, device : String }
+signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 signIn name =
     let
         signed =
@@ -125,9 +134,10 @@ signIn name =
                     (\kind ->
                         if kind == "cloud.signed_in" then
                             Decode.field "payload"
-                                (Decode.map2 (\named device -> { name = named, device = device })
+                                (Decode.map3 (\named device naming -> { name = named, device = device, naming = naming })
                                     (Decode.field "name" Decode.string)
                                     (Decode.field "device" Decode.string)
+                                    (Decode.oneOf [ Decode.field "beside" (Decode.map Beside Decode.string), Decode.succeed AsAsked ])
                                 )
 
                         else

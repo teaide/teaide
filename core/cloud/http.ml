@@ -24,7 +24,11 @@ let connect (origin : Cloud_wire.Origin.t) =
       | failure -> Lwt.return_error (`Http (Unreachable (Printexc.to_string failure))))
 
 let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
-  let* connected = connect origin in
+  let limit = 10. in
+  Lwt.pick
+    [
+      Lwt.map (fun () -> Error (`Http (Unreachable (Printf.sprintf "no answer from %s:%d in %.0f s" origin.host origin.port limit)))) (Lwt_unix.sleep limit);
+      (let* connected = connect origin in
   match connected with
   | Error failure -> Lwt.return_error failure
   | Ok socket ->
@@ -76,7 +80,8 @@ let exchange (origin : Cloud_wire.Origin.t) ~path ?authorization request =
               | Unix.Unix_error (code, _, _) -> Lwt.return_error (`Http (Unreachable (Unix.error_message code)))
               | End_of_file -> Lwt.return_error (`Http (Garbled "the connection ended early"))
               | failure -> Lwt.fail failure))
-        (fun () -> Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit))
+        (fun () -> Lwt.catch (fun () -> Lwt_unix.close socket) (fun _ -> Lwt.return_unit)));
+    ]
 
 let json_of_error = function
   | Unreachable report -> `Assoc [ ("code", `String "cloud_unreachable"); ("report", `String report) ]

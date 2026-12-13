@@ -5,6 +5,7 @@ import "@teaide/facades/drag.js";
 import "@teaide/facades/menus.js";
 import "@teaide/facades/press.js";
 import "@teaide/facades/since.js";
+import "@teaide/facades/presence.js";
 import "@ibm/plex-sans/css/ibm-plex-sans-default.min.css";
 import "@ibm/plex-mono/css/ibm-plex-mono-default.min.css";
 import "@carbon/charts/styles.min.css";

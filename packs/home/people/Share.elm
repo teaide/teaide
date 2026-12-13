@@ -1,0 +1,488 @@
+module Share exposing (main)
+
+{-| People (board L, People.dc.html): the sheet the Share button in the Chats app's bar opens. It says who is here now,
+makes an invite link to the project (named by `People.project`) for a named person with a role and a lifetime, shows the link once with Copy, and
+lists the links that still let people in, each revoked after it asks in its row. A factory widget: it uses only the
+public `People` and `Phone` modules and the rights in its app.json.
+-}
+
+import Live
+import People
+import Phone
+import Widget exposing (Widget)
+
+
+type Lasting
+    = AnHour
+    | ADay
+    | ThreeDays
+    | AWeek
+
+
+type Stage
+    = Inviting
+    | Making
+    | Made People.Invite
+
+
+type Asking
+    = NotAsking
+    | Asking String
+
+
+type Note
+    = Quiet
+    | Told { title : String, words : String }
+
+
+type alias Model =
+    { here : List People.Person
+    , project : String
+    , invites : List People.Invited
+    , reach : Phone.Reach
+    , name : String
+    , role : People.Role
+    , lasting : Lasting
+    , stage : Stage
+    , asking : Asking
+    , note : Note
+    }
+
+
+type Msg
+    = GotHere (List People.Person)
+    | GotProject String
+    | GotInvites (List People.Invited)
+    | GotReach Phone.Reachable
+    | Typed String
+    | Submitted String
+    | Lasts Lasting
+    | Gives People.Role
+    | Stays
+    | Create
+    | Created (Result People.Problem People.Invite)
+    | Again
+    | Ask String
+    | Unask
+    | Revoke String
+    | Revoked (Result People.Problem ())
+
+
+main : Live.Program Model Msg (Widget Msg)
+main =
+    Live.program
+        { init = ( { here = [], project = "this project", invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
+        , update = update
+        , view = view
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.project GotProject, People.invites GotInvites, Phone.reach GotReach ]
+        }
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    let
+        said problem =
+            case problem of
+                People.NotAllowed ->
+                    "Only the owner, or someone who runs and approves, can do that."
+
+                People.AboveYourRole ->
+                    "You can’t give someone more than your own role."
+
+                People.ChatScopeNotYet ->
+                    "A link to one chat alone comes later. Invite to this project instead."
+
+                People.NameEmpty ->
+                    "Type the person’s name first."
+
+                People.NameTooLong ->
+                    "That name is too long."
+
+                People.NameNotText ->
+                    "A name is letters, digits and spaces."
+
+                People.UnknownInvite ->
+                    "That link is gone already."
+
+                People.NobodyPressed ->
+                    "Press the button yourself to do that."
+
+                People.Declined ->
+                    "You said no."
+
+                People.NotGranted ->
+                    "People has no right to do that here."
+
+                People.Failed why ->
+                    "It did not work: " ++ why
+
+        create typed =
+            ( { model | name = typed, stage = Making, note = Quiet }
+            , Live.attempt Created
+                (People.invite
+                    { name = String.trim typed
+                    , role = model.role
+                    , hours =
+                        case model.lasting of
+                            AnHour ->
+                                1
+
+                            ADay ->
+                                24
+
+                            ThreeDays ->
+                                72
+
+                            AWeek ->
+                                168
+                    , scope = People.ThisProject
+                    }
+                )
+            )
+    in
+    case msg of
+        GotHere people ->
+            ( { model | here = people }, Cmd.none )
+
+        GotProject project ->
+            ( { model | project = project }, Cmd.none )
+
+        GotInvites invites ->
+            ( { model | invites = invites }, Cmd.none )
+
+        GotReach reachable ->
+            ( { model | reach = reachable.reach }, Cmd.none )
+
+        Typed typed ->
+            ( { model | name = typed }, Cmd.none )
+
+        Submitted typed ->
+            create typed
+
+        Lasts lasting ->
+            ( { model | lasting = lasting }, Cmd.none )
+
+        Gives role ->
+            ( { model | role = role }, Cmd.none )
+
+        Stays ->
+            ( model, Cmd.none )
+
+        Create ->
+            create model.name
+
+        Created (Ok made) ->
+            ( { model | stage = Made made }, Cmd.none )
+
+        Created (Err problem) ->
+            ( { model | stage = Inviting, note = Told { title = "No link was made.", words = said problem } }, Cmd.none )
+
+        Again ->
+            ( { model | stage = Inviting, name = "", note = Quiet }, Cmd.none )
+
+        Ask id ->
+            ( { model | asking = Asking id }, Cmd.none )
+
+        Unask ->
+            ( { model | asking = NotAsking }, Cmd.none )
+
+        Revoke id ->
+            ( { model | asking = NotAsking, note = Quiet }, Live.attempt Revoked (People.revoke id) )
+
+        Revoked (Ok ()) ->
+            ( model, Cmd.none )
+
+        Revoked (Err problem) ->
+            ( { model | note = Told { title = "The link still lets them in.", words = said problem } }, Cmd.none )
+
+
+view : Model -> Widget Msg
+view model =
+    let
+        roleWords role =
+            case role of
+                People.Watch ->
+                    "Watch"
+
+                People.Comment ->
+                    "Comment"
+
+                People.Drive ->
+                    "Drive the agents"
+
+                People.RunAndApprove ->
+                    "Run and approve"
+
+        colourOf word =
+            case word of
+                "purple" ->
+                    Widget.Purple
+
+                "teal" ->
+                    Widget.Teal
+
+                "cyan" ->
+                    Widget.Cyan
+
+                "magenta" ->
+                    Widget.Magenta
+
+                "green" ->
+                    Widget.Green
+
+                "blue" ->
+                    Widget.Blue
+
+                "red" ->
+                    Widget.Red
+
+                _ ->
+                    Widget.Gray
+
+        until seconds =
+            let
+                days =
+                    seconds // 86400
+
+                minutes =
+                    modBy 1440 (seconds // 60)
+
+                z =
+                    days + 719468
+
+                era =
+                    z // 146097
+
+                doe =
+                    z - era * 146097
+
+                yoe =
+                    (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+
+                doy =
+                    doe - (365 * yoe + yoe // 4 - yoe // 100)
+
+                mp =
+                    (5 * doy + 2) // 153
+
+                pad number =
+                    String.padLeft 2 '0' (String.fromInt number)
+            in
+            Maybe.withDefault "" (List.head (List.drop (modBy 7 (days + 4)) [ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ]))
+                ++ " "
+                ++ String.fromInt (doy - (153 * mp + 2) // 5 + 1)
+                ++ " "
+                ++ Maybe.withDefault "" (List.head (List.drop (modBy 12 (mp + 2)) [ "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" ]))
+                ++ ", "
+                ++ pad (minutes // 60)
+                ++ ":"
+                ++ pad (modBy 60 minutes)
+                ++ " UTC"
+
+        here =
+            case model.here of
+                [] ->
+                    []
+
+                people ->
+                    [ Widget.section "Here now"
+                        [ Widget.hereNow
+                            (List.map
+                                (\person ->
+                                    { name = person.name
+                                    , color = colourOf person.colour
+                                    , words =
+                                        person.name
+                                            ++ " · "
+                                            ++ (case person.standing of
+                                                    People.Owner ->
+                                                        "owner"
+
+                                                    People.Joined ->
+                                                        String.toLower (roleWords person.role)
+                                               )
+                                    }
+                                )
+                                people
+                            )
+                        ]
+                    ]
+
+        noted =
+            case model.note of
+                Quiet ->
+                    []
+
+                Told told ->
+                    [ Widget.obstacle { title = told.title, text = told.words, presses = [] } ]
+
+        row invited =
+            case model.asking of
+                Asking id ->
+                    if id == invited.id then
+                        Widget.Confirming
+                            { question = "Revoke " ++ invited.name ++ "’s link?"
+                            , detail = "It stops working at once, and whoever came in with it leaves."
+                            , presses = [ { label = "Cancel", weight = Widget.Quiet, onPress = Unask }, { label = "Revoke", weight = Widget.Destroying, onPress = Revoke invited.id } ]
+                            }
+
+                    else
+                        listed invited
+
+                NotAsking ->
+                    listed invited
+
+        listed invited =
+            Widget.Listed
+                { lead =
+                    Widget.LeadPerson
+                        { name = invited.name
+                        , color = Maybe.withDefault Widget.Gray (List.head (List.filterMap (\person -> if person.name == invited.name then Just (colourOf person.colour) else Nothing) model.here))
+                        }
+                , title = invited.name ++ " · " ++ roleWords invited.role
+                , detail =
+                    (case invited.scope of
+                        People.ThisProject ->
+                            model.project
+
+                        People.ThisChat _ ->
+                            "One chat"
+                    )
+                        ++ " · until "
+                        ++ until invited.expires
+                , presses = [ { label = "Revoke", weight = Widget.Risky, onPress = Ask invited.id } ]
+                }
+
+        links =
+            case model.invites of
+                [] ->
+                    []
+
+                invites ->
+                    [ Widget.section "Links that still let people in" [ Widget.listing (List.map row invites) ] ]
+
+        around picked all =
+            List.foldl
+                (\each ( before, found, after ) ->
+                    case found of
+                        Nothing ->
+                            if Tuple.first each == picked then
+                                ( before, Just each, after )
+
+                            else
+                                ( before ++ [ each ], Nothing, after )
+
+                        Just _ ->
+                            ( before, found, after ++ [ each ] )
+                )
+                ( [], Nothing, [] )
+                all
+
+        oneOf chooser label ( before, found, after ) helper =
+            Widget.oneOf
+                { chooser = chooser
+                , label = label
+                , before = List.map Widget.Choosable (List.map Tuple.second before)
+                , picked = Maybe.withDefault { label = "", onPick = Stays } (Maybe.map Tuple.second found)
+                , after = List.map Widget.Choosable (List.map Tuple.second after)
+                , helper = helper
+                }
+
+        gate =
+            case model.reach of
+                Phone.Tailscale ->
+                    "The link opens for people on your tailnet. "
+                        ++ (if String.isEmpty (String.trim model.name) then
+                                "Whoever you invite needs to be on it."
+
+                            else
+                                String.trim model.name ++ " needs to be on it."
+                           )
+
+                _ ->
+                    "The link opens on this computer only: TeaIDE has no Tailscale address yet."
+
+        form making =
+            Widget.section ("Invite to " ++ model.project)
+                ([ Widget.pair
+                    (Widget.entryField { label = "Name", helper = "", onInput = Typed, onSubmit = Submitted })
+                    (oneOf Widget.AsDropdown
+                        "The link works for"
+                        (around model.lasting
+                            (List.map (\( lasting, words ) -> ( lasting, { label = words, onPick = Lasts lasting } ))
+                                [ ( AnHour, "1 hour" ), ( ADay, "1 day" ), ( ThreeDays, "3 days" ), ( AWeek, "1 week" ) ]
+                            )
+                        )
+                        ""
+                    )
+                 , oneOf Widget.AsSwitcher
+                    "What they can do"
+                    (around model.role (List.map (\role -> ( role, { label = roleWords role, onPick = Gives role } )) [ People.Watch, People.Comment, People.Drive, People.RunAndApprove ]))
+                    (case model.role of
+                        People.Watch ->
+                            "Sees the chat, the changes and who is here. Writes nothing."
+
+                        People.Comment ->
+                            "Writes in the chat and on lines. It waits in the queue for the agent it is for."
+
+                        People.Drive ->
+                            "Writes, steers the agents and brings their own, which works in its own lane. Can’t allow what runs or leaves this computer."
+
+                        People.RunAndApprove ->
+                            "Everything a driver does, and allows what runs or leaves this computer, and invites. Only for people you’d let use it."
+                    )
+                 , Widget.oneOf
+                    { chooser = Widget.AsRadios
+                    , label = "Where"
+                    , before = []
+                    , picked = { label = "All of " ++ model.project, onPick = Stays }
+                    , after = [ Widget.Unavailable "This chat" ]
+                    , helper = "They see " ++ model.project ++ "’s chats and files. Not your other projects. One chat alone comes later."
+                    }
+                 , Widget.helper gate
+                 ]
+                    ++ noted
+                    ++ [ making ]
+                )
+    in
+    Widget.sheet
+        { opener = Widget.OpenedByShare
+        , heading = "People"
+        , body =
+            here
+                ++ (case model.stage of
+                        Inviting ->
+                            [ form (Widget.presses [ { label = "Create link", weight = Widget.Leading, onPress = Create } ]) ]
+
+                        Making ->
+                            [ form (Widget.lede "Making the link…") ]
+
+                        Made made ->
+                            [ Widget.section ("Link for " ++ made.name)
+                                [ Widget.linkField { label = "Link for " ++ made.name, link = made.link }
+                                , Widget.helper
+                                    ("Whoever opens it joins as "
+                                        ++ made.name
+                                        ++ " and can "
+                                        ++ String.toLower (roleWords made.role)
+                                        ++ " in "
+                                        ++ model.project
+                                        ++ " until "
+                                        ++ until made.expires
+                                        ++ ". Send it only to "
+                                        ++ made.name
+                                        ++ "."
+                                    )
+                                , Widget.presses [ { label = "Invite someone else", weight = Widget.Quiet, onPress = Again } ]
+                                ]
+                            ]
+                   )
+                ++ (case model.stage of
+                        Made _ ->
+                            noted
+
+                        _ ->
+                            []
+                   )
+                ++ links
+        }

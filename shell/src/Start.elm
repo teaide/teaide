@@ -4,6 +4,7 @@ module Start exposing (Editing(..), Entry, Event(..), Face, Fold(..), Section, S
 -}
 
 import Html exposing (Html)
+import Ui.Os
 import Widget
 
 
@@ -28,22 +29,22 @@ type Editing
     | Editing
 
 
-{-| Whether something folded away on a home screen (the phone's pill of agents, the tray's other apps) is open.
+{-| Whether something folded away on a home screen (the phone's pill of agents, the tray's other apps, a widget's sheet) is open.
 -}
 type Fold
     = Folded
     | Unfolded
 
 
-{-| The home screen's session: the app on screen, the recent apps, the switcher, the chats seen with their turns, the page on show (0 is the prompt's), Edit home, the phone's pill, its tray's other apps and the account's sheet.
+{-| The home screen's session: the app on screen, the recent apps, the switcher, the chats seen with their turns, the page on show (0 is the prompt's), Edit home, the phone's pill, its tray's other apps, the account's sheet, the People sheet Share opens, and who is here now.
 -}
 type alias Session =
-    { showing : Showing, recent : List String, switching : Switching, seen : List ( String, Int ), page : Int, editing : Editing, island : Fold, tray : Fold, account : Fold }
+    { showing : Showing, recent : List String, switching : Switching, seen : List ( String, Int ), page : Int, editing : Editing, island : Fold, tray : Fold, account : Fold, share : Fold, here : Ui.Os.Gathering }
 
 
 idle : Session
 idle =
-    { showing = Home, recent = [], switching = Resting, seen = [], page = 0, editing = Using, island = Folded, tray = Folded, account = Folded }
+    { showing = Home, recent = [], switching = Resting, seen = [], page = 0, editing = Using, island = Folded, tray = Folded, account = Folded, share = Folded, here = { you = Nothing, others = [] } }
 
 
 documentKey : Widget.Ref -> Maybe String
@@ -146,7 +147,7 @@ type alias Section =
     { name : String, entries : List Entry }
 
 
-{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps or the account's sheet opened or closed; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
+{-| What the person did on the home screen: an app opened or left, the commands, the switcher stepped, a page turned, the prompt written and sent, a question answered (its id and the answer), Edit home turned on or off, the phone's pill, its tray's other apps, the account's sheet or the People sheet opened or closed, who is here now told; a widget taken off is `UnpinnedKey`, one put on `PinnedKey`.
 -}
 type Event
     = Opened String
@@ -168,3 +169,5 @@ type Event
     | Islanded Fold
     | Trayed Fold
     | Accounted Fold
+    | Shared Fold
+    | Gathered Ui.Os.Gathering

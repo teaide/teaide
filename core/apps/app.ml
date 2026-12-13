@@ -613,8 +613,8 @@ let sectioned people devices account =
     (fun call -> Handler.Ceiling.Call call)
     ((match people with
      | No_people -> []
-     | See_people -> [ "listen.people.here" ]
-     | Invite_people -> [ "listen.people.here"; "listen.people.invites"; "people.invite"; "people.revoke" ])
+     | See_people -> [ "listen.people.here"; "listen.people.project" ]
+     | Invite_people -> [ "listen.people.here"; "listen.people.project"; "listen.people.invites"; "people.invite"; "people.revoke" ])
     @ (match devices with
       | No_devices -> []
       | See_devices -> [ "listen.phone.paired"; "listen.phone.reach" ]

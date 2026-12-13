@@ -70,6 +70,12 @@ let enter t token =
       Option.bind (Hashtbl.find_opt t.sessions token) (fun (handle, issuer) ->
           Option.map (fun member -> (member, By_sso issuer)) (Result.to_option (Roster.admit (roster t) handle)))
 
+let lapsed t token =
+  Option.bind (Result.to_option (Invite.Code.of_string token)) (fun code ->
+      match Invite.admit t.book ~now:(Unix.gettimeofday ()) code with
+      | Error (`Invite (Invite.Expired_invite invite | Invite.Revoked_invite invite)) -> Some invite
+      | Ok _ | Error (`Invite Invite.Unknown_invite) -> None)
+
 let saved t book =
   match Invite.write ~path:t.invites book with
   | Ok () ->

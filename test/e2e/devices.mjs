@@ -1,7 +1,7 @@
 // Your devices (board L, People.dc.html) on the Home workspace, against a local cloud server: Home's top line says
 // Sign in; the sheet signs in by name (another name is refused in plain words, the server keeps one account) and the
 // core links to the cloud at once, without a restart; the name opens Your devices with this computer and the iPhone
-// enrolled before. A guest invited as a builder (Asya) gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
+// enrolled before. A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
 // phone can't reach this computer and its LAN address refuses; Allow phones on this Wi-Fi asks in a system sheet in the
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
@@ -150,6 +150,7 @@ const guest = await (await browser.newContext({ viewport: { width: 1440, height:
 const heard = [];
 guest.on("websocket", (socket) => socket.on("framereceived", (frame) => heard.push(String(frame.payload))));
 await guest.goto(`${link}&workspace=home`);
+await guest.locator("#guest-join").click({ timeout: 60000 });
 await guest.waitForSelector(".wb-home", { timeout: 60000 });
 await sleep(3000);
 check("a guest's Home shows no account button and no Your devices", (await guest.locator("[data-account]").count()) === 0 && !(await guest.evaluate(() => /Your devices/.test(document.body.textContent))));

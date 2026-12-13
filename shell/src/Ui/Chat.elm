@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Row, Runs(..), Standing(..), Touched, Turn(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -14,6 +14,13 @@ import Protocol
 import Steps
 import Ui.Editor
 import Ui.Os
+
+
+{-| Who writes in the composer: one of this computer's own people, or a guest, told what they may do here.
+-}
+type Writer
+    = Owning
+    | Visiting String
 
 
 {-| Which pane a phone shows: the list, or the thread pushed in over it.
@@ -104,10 +111,10 @@ type Mark
     | Plain
 
 
-{-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, and what picking it does.
+{-| A chat in the list: its key, its title, where it runs, how it stands, its model's mark, the others looking at it now, and what picking it does.
 -}
 type alias Row msg =
-    { key : String, title : String, place : Place, standing : Standing, mark : Mark, onPick : msg }
+    { key : String, title : String, place : Place, standing : Standing, mark : Mark, viewers : List Ui.Os.Person, onPick : msg }
 
 
 {-| A button of a card: its words and what pressing it does.
@@ -381,8 +388,8 @@ list shown =
                 , attribute "data-standing" standing
                 , Html.Events.onClick row.onPick
                 ]
-                [ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
-                , Html.span [ class "ch-row-word" ]
+                ([ Html.span [ class "ch-row-title" ] [ mark, Html.span [] [ Html.text row.title ] ]
+                 , Html.span [ class "ch-row-word" ]
                     (Html.text
                         (case row.place of
                             Unfiled ->
@@ -393,7 +400,15 @@ list shown =
                         )
                         :: status
                     )
-                ]
+                 ]
+                    ++ (case row.viewers of
+                            [] ->
+                                []
+
+                            viewers ->
+                                [ Html.span [ class "ch-row-people", attribute "aria-label" (String.join ", " (List.map .name viewers) ++ " looking") ] (List.map (Ui.Os.person Ui.Os.Face20) viewers) ]
+                       )
+                )
 
         folder found =
             Html.section [ attribute "data-project" found.workspace.project ]
@@ -469,7 +484,7 @@ cover shown =
         ]
 
 
-thread : { title : String, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, share : Maybe msg, onBack : msg, onToggle : msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         button kind choice =
@@ -833,8 +848,10 @@ thread shown =
                 )
         )
         [ Html.div [ class "ch-head" ]
-            [ Html.div []
-                [ Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ] ]
+            ([ Html.div [ class "ch-head-lead" ]
+                (Html.button [ class "ch-back ch-thread-back", attribute "type" "button", Html.Events.onClick shown.onBack ] [ Ui.Os.glyph "arrow--left", Html.text "All chats" ]
+                    :: Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
+                )
             , Html.div [ class "ch-title" ]
                 [ Html.h1 [] [ Html.text shown.title ]
                 , Html.span [ class "ch-workspace" ]
@@ -864,30 +881,53 @@ thread shown =
                             [ Html.span [ class "ch-workspace-mark", attribute "data-workspace-tone" "neutral" ] [], Html.text "Not in a project yet" ]
                     )
                 ]
-            , Html.button
-                [ class "ch-back ch-panel-toggle"
-                , attribute "type" "button"
-                , attribute "aria-expanded"
-                    (case shown.panel of
-                        PanelOpen ->
-                            "true"
-
-                        PanelClosed ->
-                            "false"
-                    )
-                , Html.Events.onClick shown.onToggle
-                ]
-                [ Ui.Os.glyph "open-panel--left"
-                , Html.text
-                    (case shown.panel of
-                        PanelOpen ->
-                            "Hide panel"
-
-                        PanelClosed ->
-                            "Show panel"
-                    )
-                ]
             ]
+                ++ (case shown.viewing of
+                        [] ->
+                            []
+
+                        first :: rest ->
+                            [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest))
+                                , Html.text
+                                    (case rest of
+                                        [] ->
+                                            first.name ++ " is viewing"
+
+                                        [ second ] ->
+                                            first.name ++ " and " ++ second.name ++ " are viewing"
+
+                                        more ->
+                                            first.name ++ " and " ++ String.fromInt (List.length more) ++ " others are viewing"
+                                    )
+                                ]
+                            ]
+                   )
+                ++ [ Html.button
+                       [ class "ch-back ch-panel-toggle"
+                       , attribute "type" "button"
+                       , attribute "aria-expanded"
+                           (case shown.panel of
+                               PanelOpen ->
+                                   "true"
+
+                               PanelClosed ->
+                                   "false"
+                           )
+                       , Html.Events.onClick shown.onToggle
+                       ]
+                       [ Ui.Os.glyph "open-panel--left"
+                       , Html.text
+                           (case shown.panel of
+                               PanelOpen ->
+                                   "Hide panel"
+
+                               PanelClosed ->
+                                   "Show panel"
+                           )
+                       ]
+                   ]
+            )
         , Html.div [ class "ch-scroll" ]
             [ Html.div [ class "ch-thread" ]
                 (List.map
@@ -940,6 +980,7 @@ composer :
     , change : Maybe (Change msg)
     , refusal : Maybe String
     , dictation : { microphone : Microphone, on : Dictated -> msg }
+    , writer : Writer
     }
     -> Html msg
 composer field =
@@ -1163,11 +1204,14 @@ composer field =
             ]
 
         placeholder =
-            case field.runs of
-                Unfiled ->
+            case ( field.writer, field.runs ) of
+                ( Visiting _, _ ) ->
+                    "Message the agents…"
+
+                ( Owning, Unfiled ) ->
                     "Ask anything, or say what to work on…"
 
-                Placed { checkout, name } ->
+                ( Owning, Placed { checkout, name } ) ->
                     case checkout of
                         Scratch ->
                             "Ask anything…"
@@ -1287,6 +1331,13 @@ composer field =
                ]
             ++ List.indexedMap (\at line -> ( "heard" ++ String.fromInt at, line )) heard
             ++ Maybe.withDefault [] (Maybe.map (\report -> [ ( "refusal", Html.p [ class "ch-runs", attribute "role" "alert" ] [ Ui.Os.word Ui.Os.Bad report ] ) ]) field.refusal)
+            ++ (case field.writer of
+                    Visiting words ->
+                        [ ( "guest", Html.p [ class "ch-runs ch-guest", attribute "data-guest-note" "" ] [ Html.text words ] ) ]
+
+                    Owning ->
+                        []
+               )
         )
 
 

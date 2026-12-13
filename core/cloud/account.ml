@@ -56,7 +56,7 @@ let sign_in t name =
   | Unconfigured -> Lwt.return_error (`Account No_server)
   | Signed_out server | Signed_in { server; _ } ->
       let* signed = Client.login ~config:t.config ~server ~name ~device:t.device in
-      let* () = Result.fold ~ok:(read t) ~error:(fun _ -> Lwt.return_unit) signed in
+      let* () = Result.fold ~ok:(fun (login : Client.login) -> read t login.credentials) ~error:(fun _ -> Lwt.return_unit) signed in
       let* () = unlinked t in
       linked t;
       t.changed ();

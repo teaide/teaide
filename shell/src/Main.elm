@@ -87,6 +87,22 @@ type Connection
     | Lost
 
 
+{-| How this page came in: as one of the computer's own people, by an invite link (its invitation, the name and role it brings, and where at its door), or by a link that has ended (and who made it, when the page heard).
+-}
+type Admission
+    = Seated
+    | Invited { invitation : Protocol.Invitation, name : String, role : Protocol.TeamRole } Door
+    | Lapsed (Maybe String)
+
+
+{-| Where a guest who came by a link stands: at its Join card, just joined on the way to the owner's chat, or inside.
+-}
+type Door
+    = AtTheDoor
+    | Landing
+    | Inside
+
+
 {-| How far the person's arrangement of a pack came back: not yet, read but its documents not opened (the pack had not drawn), or done.
 -}
 type Restoring
@@ -462,6 +478,8 @@ type alias Model =
     , fileVisits : Visits { path : String, line : Int }
     , chatVisits : Visits (Maybe Chats.Chat)
     , clock : Clock
+    , admission : Admission
+    , offset : Int
     }
 
 
@@ -474,6 +492,8 @@ type Clock
 
 type Msg
     = FromSocket Socket
+    | GuestJoined
+    | GuestLeft
     | Drafted String
     | Submitted
     | OpenQueue Int
@@ -663,6 +683,34 @@ main =
 
             else
                 { model | composing = composing reads }
+
+        landing ( moved, issued ) =
+            case moved.admission of
+                Invited invited Landing ->
+                    let
+                        inside =
+                            { moved | admission = Invited invited Inside }
+                    in
+                    case List.head (List.filter (\present -> present.seat == Ui.Os.Owner) moved.start.here.others) of
+                        Nothing ->
+                            ( moved, issued )
+
+                        Just owner ->
+                            case Maybe.map (\item -> Chats.lookup item moved.chats) owner.item of
+                                Nothing ->
+                                    ( inside, issued )
+
+                                Just Chats.Unread ->
+                                    ( moved, issued )
+
+                                Just Chats.NotListed ->
+                                    ( inside, issued )
+
+                                Just (Chats.Listed chat) ->
+                                    Tuple.mapSecond (\loading -> Cmd.batch [ issued, loading ]) (update (FromChats (Chats.Picked chat)) inside)
+
+                _ ->
+                    ( moved, issued )
 
         observed before ( moved, issued ) =
             let
@@ -995,10 +1043,12 @@ main =
                   , fileVisits = Visits.none
                   , chatVisits = Visits.none
                   , clock = Unstarted
+                  , admission = Seated
+                  , offset = Maybe.withDefault 0 (String.toInt (flag "offset" "0"))
                   }
                 , Cmd.none
                 )
-        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (update msg model)))
+        , update = \msg model -> Tuple.mapFirst (recomposed << startListed) (observed model (followed model (landing (update msg model))))
         , view = view
         , subscriptions = subscriptions
         }
@@ -1498,7 +1548,28 @@ update msg model =
                 ( { model | pins = Pin.drawn viewed.call viewed.tree model.pins }, Cmd.none )
 
         FromSocket Dropped ->
-            ( { model | connection = Lost }, reconnect () )
+            case model.admission of
+                Lapsed _ ->
+                    ( { model | connection = Lost }, Cmd.none )
+
+                _ ->
+                    ( { model | connection = Lost }, reconnect () )
+
+        GuestJoined ->
+            case model.admission of
+                Invited invited AtTheDoor ->
+                    startEvent (Start.Opened "view:threads") { model | admission = Invited invited Landing }
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GuestLeft ->
+            case model.admission of
+                Invited invited _ ->
+                    ( { model | admission = Invited invited AtTheDoor }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
 
         FromSocket (Received (Logged event)) ->
             let
@@ -1690,6 +1761,24 @@ update msg model =
 
         FromSocket (Received (Replied (Problem reply))) ->
             case reply.problem of
+                Protocol.AdmissionEnded ->
+                    ( { model
+                        | admission =
+                            Lapsed
+                                (case model.admission of
+                                    Invited invited _ ->
+                                        Just invited.invitation.host
+
+                                    Lapsed host ->
+                                        host
+
+                                    Seated ->
+                                        Nothing
+                                )
+                      }
+                    , Cmd.none
+                    )
+
                 Protocol.ChatPlaceRefused placeRefused ->
                     ( { model | chats = Chats.placeRefused placeRefused.report model.chats }, Cmd.none )
 
@@ -2133,7 +2222,24 @@ update msg model =
             ( { model | chats = Chats.opened chat.session model.chats }, Cmd.none )
 
         FromSocket (Received (Replied (MemberAdmitted admitted))) ->
-            ( { model | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github } }, Cmd.none )
+            ( { model
+                | me = Just { person = admitted.person, name = admitted.name, role = admitted.role, github = admitted.github }
+                , admission =
+                    case ( model.admission, admitted.invitation ) of
+                        ( Lapsed host, _ ) ->
+                            Lapsed host
+
+                        ( Invited _ door, Just invitation ) ->
+                            Invited { invitation = invitation, name = admitted.name, role = admitted.role } door
+
+                        ( Seated, Just invitation ) ->
+                            Invited { invitation = invitation, name = admitted.name, role = admitted.role } AtTheDoor
+
+                        ( _, Nothing ) ->
+                            Seated
+              }
+            , Cmd.none
+            )
 
         FromSocket (Received (Replied (PairingMinted minted))) ->
             case model.overlay of
@@ -4022,6 +4128,12 @@ startEvent event model =
 
                     Start.Accounted fold ->
                         ( with { session | account = fold }, Cmd.none )
+
+                    Start.Shared fold ->
+                        ( with { session | share = fold }, Cmd.none )
+
+                    Start.Gathered gathering ->
+                        ( with { session | here = gathering }, Cmd.none )
             )
             (startNow model)
         )
@@ -5581,10 +5693,61 @@ packView model toasting =
                                                                             (Maybe.map Just (Maybe.andThen (\link -> if link.app == key then Just Start.WentBackToChat else Nothing) model.modelLink))
                                                             }
                                             , screen = model.screen
+                                            , chat = Chats.shownKey model.chats
+                                            , guest =
+                                                case model.admission of
+                                                    Invited invited _ ->
+                                                        Just { whose = invited.invitation.host ++ "’s TeaIDE · " ++ invited.invitation.project, onLeave = GuestLeft }
+
+                                                    _ ->
+                                                        Nothing
                                             , chats =
                                                 if showing == Start.Showing "view:threads" then
                                                     Chats.view FromChats
                                                         { chats = model.chats
+                                                        , present = model.start.here.others
+                                                        , writer =
+                                                            case model.admission of
+                                                                Invited invited _ ->
+                                                                    let
+                                                                        host =
+                                                                            invited.invitation.host
+
+                                                                        leaves =
+                                                                            host ++ " answers anything that runs code or leaves " ++ host ++ "’s computer."
+                                                                    in
+                                                                    Ui.Chat.Visiting
+                                                                        (case invited.role of
+                                                                            Protocol.RoleGuest ->
+                                                                                "You can watch. Writing here needs " ++ host ++ " to give you more."
+
+                                                                            Protocol.RoleMember ->
+                                                                                "You can write; it waits for the agent it is for. " ++ leaves
+
+                                                                            Protocol.RoleBuilder ->
+                                                                                "You can drive the agents. " ++ leaves
+
+                                                                            Protocol.RoleApprover ->
+                                                                                "You can drive the agents and allow what runs code or leaves " ++ host ++ "’s computer."
+                                                                        )
+
+                                                                _ ->
+                                                                    Ui.Chat.Owning
+                                                        , share =
+                                                            Maybe.andThen
+                                                                (\hosted ->
+                                                                    Maybe.andThen
+                                                                        (\sheet ->
+                                                                            case sheet.opener of
+                                                                                Widget.OpenedByShare ->
+                                                                                    Just (FromStart (Start.Shared Start.Unfolded))
+
+                                                                                _ ->
+                                                                                    Nothing
+                                                                        )
+                                                                        (Widget.sheetOf (drawn (drawingFor hosted) ("w-" ++ widgetIdToString hosted.id) hosted))
+                                                                )
+                                                                (Dict.get "Share" model.board.hosted)
                                                         , chosen = \session -> Maybe.andThen identity (Maybe.map Tuple.second (List.head (List.filter (\( known, _ ) -> known == session) model.models.choices)))
                                                         , files = \diff -> Maybe.withDefault [] (Maybe.map .hunks (Dict.get (Protocol.diffIdToString diff) model.board.diffs))
                                                         , device = deviceOf model
@@ -7006,6 +7169,9 @@ problemText problem =
         Protocol.InviteScopeUnenforced _ ->
             "An invite to one chat alone is not possible yet: invite to the project."
 
+        Protocol.AdmissionEnded ->
+            "This invite has ended."
+
         Protocol.RosterUnwritten p ->
             "The organization's roster was not written to " ++ p.path ++ ": " ++ p.report
 
@@ -7626,7 +7792,93 @@ frame =
 
 view : Model -> Html Msg
 view model =
-    workbench model
+    case model.admission of
+        Invited invited AtTheDoor ->
+            let
+                host =
+                    invited.invitation.host
+
+                computer =
+                    host ++ "’s computer"
+
+                minutes =
+                    invited.invitation.expires // 60 + model.offset
+
+                days =
+                    minutes // 1440
+
+                era =
+                    (days + 719468) // 146097
+
+                dayOfEra =
+                    days + 719468 - era * 146097
+
+                yearOfEra =
+                    (dayOfEra - dayOfEra // 1460 + dayOfEra // 36524 - dayOfEra // 146096) // 365
+
+                dayOfYear =
+                    dayOfEra - (365 * yearOfEra + yearOfEra // 4 - yearOfEra // 100)
+
+                monthIndex =
+                    (5 * dayOfYear + 2) // 153
+
+                pad number =
+                    String.padLeft 2 '0' (String.fromInt number)
+
+                until =
+                    Maybe.withDefault "" (List.head (List.drop (modBy 7 (days + 4)) [ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" ]))
+                        ++ " "
+                        ++ String.fromInt (dayOfYear - (153 * monthIndex + 2) // 5 + 1)
+                        ++ " "
+                        ++ Maybe.withDefault "" (List.head (List.drop monthIndex [ "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec", "Jan", "Feb" ]))
+                        ++ ", "
+                        ++ pad (modBy 1440 minutes // 60)
+                        ++ ":"
+                        ++ pad (modBy 60 minutes)
+            in
+            Ui.Os.guestPage
+                (Ui.Os.Invitation
+                    { label =
+                        case invited.invitation.scope of
+                            Protocol.ScopeProject ->
+                                host ++ " invited you to a project"
+
+                            Protocol.ScopeChat _ ->
+                                host ++ " invited you to a chat"
+                    , heading = invited.invitation.project
+                    , context = invited.invitation.folder ++ " · its chats and files"
+                    , said =
+                        case invited.role of
+                            Protocol.RoleGuest ->
+                                "You can watch the chats and see what the agents change. " ++ computer ++ " runs it all; you write nothing here."
+
+                            Protocol.RoleMember ->
+                                "You can write in the chats, and your words wait for the agent they are for. " ++ computer ++ " runs it all, and " ++ host ++ " answers anything that runs code or leaves it."
+
+                            Protocol.RoleBuilder ->
+                                "You can drive the agents and see what they change. " ++ computer ++ " runs it all, and " ++ host ++ " answers anything that runs code or leaves it."
+
+                            Protocol.RoleApprover ->
+                                "You can drive the agents and allow what runs code or leaves " ++ computer ++ ". " ++ computer ++ " runs it all."
+                    , name = invited.name
+                    , nameHelper = "Everyone in the room sees this name."
+                    , join = { slot = "guest-join", label = "Join", weight = Ui.Os.Lead, readiness = Ui.Os.Ready, onPress = GuestJoined }
+                    , until = "This link works until " ++ until ++ ". " ++ host ++ " can end it sooner."
+                    }
+                )
+
+        Lapsed host ->
+            Ui.Os.guestPage
+                (Ui.Os.Told
+                    { heading = "This invite has ended"
+                    , said =
+                        Maybe.withDefault "The person who invited you ended it, or it ran out. Ask them for a new link."
+                            (Maybe.map (\named -> named ++ " ended it, or it ran out. Ask " ++ named ++ " for a new link.") host)
+                    }
+                )
+
+        _ ->
+            workbench model
 
 
 workbench : Model -> Html Msg

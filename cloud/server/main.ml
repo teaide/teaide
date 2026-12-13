@@ -17,5 +17,8 @@ let () =
   | Ok store ->
       Printf.printf "teaide-cloud v0 on http://%s:%d, database %s\npseudo sign-in for local testing: one account, signed in by name alone\n%!" !interface !port
         !database;
-      Dream.run ~interface:!interface ~port:!port ~greeting:false
+      List.iter (fun signal -> Sys.set_signal signal (Sys.Signal_handle (fun _ -> Unix._exit 0))) [ Sys.sigterm; Sys.sigint ];
+      Dream.initialize_log ();
+      Logs.set_reporter (Cloud_server.Say.reporter Lwt_unix.stderr ~bound:4096);
+      Dream.run ~interface:!interface ~port:!port ~greeting:false ~stop:(fst (Lwt.wait ()))
         (Dream.logger (Cloud_server.Service.handler store { rate = 4. *. 1048576.; burst = 16. *. 1048576. }))

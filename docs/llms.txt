@@ -159,6 +159,15 @@ module Widget exposing
     , scan
     , presses
     , entryField
+    , Chooser(..)
+    , Option(..)
+    , Offered
+    , Someone
+    , oneOf
+    , pair
+    , linkField
+    , helper
+    , hereNow
     , paragraph
     , sheet
     , asking
@@ -681,11 +690,12 @@ type Ruling
 
 type Widget msg
 
-{-| What opens a sheet from Home's top line: a person's face and name, or words.
+{-| What opens a sheet: a person's face and name or words in Home's top line, or the Share button in the Chats app's bar.
 -}
 type Opener
     = OpenedByFace String
     | OpenedByWords String
+    | OpenedByShare
 
 {-| A phrase of a sheet's paragraph: plain words, or code drawn in mono.
 -}
@@ -693,10 +703,11 @@ type Phrase
     = Prose String
     | Mono String
 
-{-| What leads a row of a sheet's list: a person's face by their name, an icon, or nothing.
+{-| What leads a row of a sheet's list: a person's face by their name, a person's face on their colour, an icon, or nothing.
 -}
 type Lead
     = LeadFace String
+    | LeadPerson { name : String, color : Color }
     | LeadIcon Icon
     | LeadNone
 
@@ -720,6 +731,39 @@ type alias Press msg =
 type Listed msg
     = Listed { lead : Lead, title : String, detail : String, presses : List (Press msg) }
     | Confirming { question : String, detail : String, presses : List (Press msg) }
+
+{-| How a sheet's choice of one of several is drawn: side by side as a content switcher, folded into a dropdown, or as radio buttons in a row.
+-}
+type Chooser
+    = AsSwitcher
+    | AsDropdown
+    | AsRadios
+
+{-| An option the person can pick: its label and what picking it does.
+-}
+type alias Offered msg =
+    { label : String, onPick : msg }
+
+{-| An option of a sheet's choice that is not picked: one the person can pick, or one shown but not available, drawn disabled.
+-}
+type Option msg
+    = Choosable (Offered msg)
+    | Unavailable String
+
+{-| A person drawn by face: their name (its first letter is the face), their colour, and the words beside the face.
+-}
+type alias Someone =
+    { name : String, color : Color, words : String }
+
+oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg
+
+pair : Widget msg -> Widget msg -> Widget msg
+
+linkField : { label : String, link : String } -> Widget msg
+
+helper : String -> Widget msg
+
+hereNow : List Someone -> Widget msg
 
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
 
@@ -1677,10 +1721,10 @@ appear : Appearance msg -> Widget msg -> Widget msg
 
 ### People
 
-Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
+Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, revoke)
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1738,6 +1782,8 @@ type Problem
     | Failed String
 
 here : (List Person -> msg) -> Sub msg
+
+project : (String -> msg) -> Sub msg
 
 invites : (List Invited -> msg) -> Sub msg
 
@@ -1816,7 +1862,7 @@ wifi : Switch -> Task Problem ()
 This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Kind(..), Problem(..), account, devices, revoke, signIn, signOut)
+module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), account, devices, revoke, signIn, signOut)
 
 {-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
 computer's device name.
@@ -1825,6 +1871,12 @@ type Account
     = Unconfigured
     | SignedOut
     | SignedIn { name : String, device : String }
+
+{-| The name this computer was enrolled under: the one asked for, or the next free one beside the device that has it.
+-}
+type Naming
+    = AsAsked
+    | Beside String
 
 {-| What a device is to this computer: itself, another device of the account, or a phone paired here.
 -}
@@ -1860,7 +1912,7 @@ account : (Account -> msg) -> Sub msg
 
 devices : (List Device -> msg) -> Sub msg
 
-signIn : String -> Task Problem { name : String, device : String }
+signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 
 signOut : Task Problem ()
 

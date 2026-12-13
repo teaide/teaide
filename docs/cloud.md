@@ -7,17 +7,17 @@ There is no UI yet. The sign-in page and "Add a device" wait for an approved boa
 ```
 teaide cloud login --name NAME --server URL [--device NAME]   # sign in; enrols this machine
 teaide cloud devices [--json]                                 # the account's live devices
-teaide cloud revoke DEVICE                                    # remove a device; its link drops at once
+teaide cloud revoke DEVICE                                    # remove a device by name or id; its link drops at once
 teaide cloud connect DEVICE [--relay]                         # open that device's core here
 ```
 
 ## In the shell
 
-A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top line says **Sign in**; the sheet signs this computer in by name, under its host name as the device. Signed in, the top line shows the face and the name, which open **Your devices** (board L): the account with Sign out, this computer and the account's other devices with Revoke, the phones paired here, how a phone reaches this computer, and Add a device. Signing in in the sheet starts the core's link to the server at once (stderr `cloud: linked to … as …`), with no restart, and Sign out stops it (`cloud: unlinked`), removes this computer from the account and forgets `cloud.json`. Only the owner sees the sheet: a guest's or member's socket gets none of its frames. The core reads the account's devices again every 20 seconds. The sheet is the factory widget `packs/home/devices`, on the public `Cloud` and `Phone` modules; the owner's socket drives it through `cloud.sign_in`, `cloud.sign_out` and `cloud.revoke` (`core/cloud/account.ml`). With no server set, the sheet says so and names `TEAIDE_CLOUD`.
+A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top line says **Sign in**; the sheet signs this computer in by name, under its host name as the device. Signed in, the top line shows the face and the name, which open **Your devices** (board L): the account with Sign out, this computer and the account's other devices with Revoke, the phones paired here, how a phone reaches this computer, and Add a device. Signing in in the sheet starts the core's link to the server at once (stderr `cloud: linked to … as …`), with no restart, and Sign out stops it (`cloud: unlinked`), removes this computer from the account and forgets `cloud.json`. Only the owner sees the sheet: a guest's or member's socket gets none of its frames. The core reads the account's devices again every 20 seconds. Every request to the server gives up after 10 seconds as unreachable, so a server that takes the connection and never answers makes the sheet say the cloud did not answer instead of waiting forever. The server writes its log lines to stderr through a bounded queue that never blocks a request (when nobody reads the pipe, lines are dropped and counted), and SIGTERM or SIGINT always stops it (`test/pbt/cloud/unread_output.ml`). The sheet is the factory widget `packs/home/devices`, on the public `Cloud` and `Phone` modules; the owner's socket drives it through `cloud.sign_in`, `cloud.sign_out` and `cloud.revoke` (`core/cloud/account.ml`). With no server set, the sheet says so and names `TEAIDE_CLOUD`.
 
 ## What it does
 
-- **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and enrols, or reuses, this machine as a device. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
+- **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and enrols, or reuses, this machine as a device. When another live device already has this machine's name (new keys on the same computer, say), it enrols beside it as `<name> 2` and says which device holds the name; the old one stays listed with Revoke and is never revoked silently. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
 - **Sign-in is pseudo.** In v0, `Identity.Dev name` signs in with the name alone and no proof, for local testing only. `Identity.t` is a variant with a provider and a subject, so OAuth providers can be added as new constructors without changing the store.
 - **Devices.** `teaide cloud login` makes an Ed25519 key (to sign challenges) and an X25519 key (for end-to-end keys) on the machine. Only the public halves go to the server. The secrets stay in `<config>/cloud.json`, mode 0600.
 - **Device sessions.** These use challenge and response:
@@ -69,7 +69,7 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
 - **A malicious server** can do more in v0, because it is trusted for the key directory. It could list a key of its own as one of your devices, act as the man in the middle, or enrol a device of its own. Even then it does not get the core: the core's token is still required, and it never leaves the machine through the cloud. The fix comes with "Add a device" (next steps).
 - **The network between a device and the server** is plain HTTP in v0. On the local machine or the OrbStack network that is acceptable. Hosting needs TLS first. Frames are end-to-end sealed either way, but sessions are bearer tokens.
 - **Anyone who can reach the server** can sign in by name, because sign-in is pseudo. Never expose a v0 server beyond the machine or the OrbStack network.
-- **A lost device.** Run `teaide cloud revoke` from another device. Its sessions are deleted, its challenges are dropped, and its open links close at once (`Hub.revoked`).
+- **A lost device.** Run `teaide cloud revoke` from another device; revoking this very device from its own CLI forgets `cloud.json` too. Its sessions are deleted, its challenges are dropped, and its open links close at once (`Hub.revoked`).
 - **Floods.** Each account has a token bucket: 4 MiB/s with a 16 MiB burst. Every message costs 256 octets plus its data. A frame over budget closes its stream at both ends and gets `rate_limited` with `retry_after`.
 
 ## What is next
@@ -85,8 +85,4 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
 
 ## Known bugs (found by the maintainer, 2026-12-13)
 
-- **Signing in again on the same computer with new keys is refused.** A fresh TeaIDE home (new device keys) under the same host name gets 409 from `POST /devices`: the old device with that name is still enrolled. The sheet says only "The TeaIDE cloud refused it." It should say which device holds the name, and the sign-in should enrol this computer beside it (the old one stays listed with Revoke), never revoke it silently.
-- **`teaide cloud revoke` takes a name, not an id:** given `d_…` it answers "the account has no device named d_…". It should accept both.
-- **Revoking this very device from the CLI hangs** after the server has revoked it; it should forget `cloud.json` and exit.
-- **The server stopped answering overnight** (the process alive, every request timing out) and ignored SIGTERM; only SIGKILL stopped it. The sheet's Allow once then did nothing visible: a sign-in that times out must say the cloud is unreachable.
 - **`pbt_chats` "a reply shows once" fails on seed 961590953** (`PBT_SEED=961590953 dune exec test/pbt/chats/pbt_chats.exe`); unrelated to the cloud, recorded here until it has a home.

@@ -1,11 +1,11 @@
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, revoke)
+module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke)
 
 {-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
 `"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
 more than that person's rights: only an owner or an approver invites, never with a role above their own.
 
     subscriptions _ =
-        Sub.batch [ People.here GotPeople, People.invites GotInvites ]
+        Sub.batch [ People.here GotPeople, People.project GotProject, People.invites GotInvites ]
 
     update msg model =
         case msg of
@@ -16,7 +16,8 @@ more than that person's rights: only an owner or an approver invites, never with
                 )
 
 `People.here` gives everyone in the project now: their id, name, Carbon tag colour, role, whether they are the owner,
-and where they are (`Nothing` while away). `People.invites` gives the invite links that still admit: who for, the role,
+and where they are (`Nothing` while away). `People.project` gives the project's name, its folder's (such as
+"sqlgg"; "this project" when it cannot be told), to say what an invite opens. `People.invites` gives the invite links that still admit: who for, the role,
 when they stop (seconds since the epoch) and what they open; a link's secret is shown once, in the `Invite` that
 `People.invite` answers, and never again. `People.revoke` ends one by its id. The roles are the board's words: `Watch`
 (sees, writes nothing), `Comment`, `Drive` (the agents) and `RunAndApprove`. A link opens `ThisProject`; `ThisChat`
@@ -124,6 +125,11 @@ here toMsg =
                 (Decode.oneOf [ Decode.field "here" (Decode.nullable place), Decode.succeed Nothing ])
     in
     Live.listen "people.here" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list person) value)))
+
+
+project : (String -> msg) -> Sub msg
+project toMsg =
+    Live.listen "people.project" (\value -> toMsg (Result.withDefault "this project" (Decode.decodeValue (Decode.field "project" Decode.string) value)))
 
 
 invites : (List Invited -> msg) -> Sub msg
