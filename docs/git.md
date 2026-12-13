@@ -20,6 +20,13 @@ In git, authorship is whatever the local config and environment say, not whoever
    - This uses git's own format and verification, with a remote signer. We have not seen it done elsewhere.
    - Gleb's own commits are signed by his TeaIDE locally.
 
+**Decision (decided 2026-12-13): a commit by Asya's agent is Asya's, even though it is made on Gleb's computer.**
+- **Author: Asya.** The work is for her and done by her agent.
+- **Committer: Asya,** because she signs. Check whether GitHub's "Verified" needs the signing key to belong to the committer.
+- **Signature: Asya's key, signed remotely.** It never leaves her device, so Gleb cannot forge her commits.
+- **Trailers record where and how:** `TeaIDE-Host: <owner's machine>`, `Assisted-by: codex/<model>`, `TeaIDE-Agent`, `TeaIDE-For`.
+- **Gleb's part:** his lane holds his commits, and the push to his remote stays his decision ("main as Gleb's decision", board L).
+
 Attribution is a room setting, because owners differ: trailers on or off, and signatures required or optional. TeaIDE's own repository, for example, takes commits with one author and no AI trailers.
 
 ## Git modes worth borrowing
