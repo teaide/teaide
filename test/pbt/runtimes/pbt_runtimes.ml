@@ -66,9 +66,32 @@ let codex_resume () =
                       && (Option.fold ~none:false ~some:(fun params -> field "lastTurnId" params = `String first_turn) (List.assoc_opt "thread/fork" (methods wire))
                          || Test.fail_report "the fork is not through the chosen turn")
                       && (Streaming.Reply.text forked.reply = "Fake codex reply 5." || Test.fail_report "the forked turn")
+                      && List.for_all
+                           (fun (method_, params) ->
+                             let config = field "config" params in
+                             (field "shell_tool" (field "features" config) = `Bool false
+                             && field "default_tools_approval_mode" (field "teaide" (field "mcp_servers" config)) = `String "approve")
+                             || Test.fail_reportf "%s gives Codex its own shell or gates TeaIDE's tools" method_)
+                           (List.filter (fun (method_, _) -> List.mem method_ [ "thread/resume"; "thread/fork" ]) (methods wire))
                   | Error report, _ | _, Error report -> Test.fail_reportf "a turn failed: %s" report)
                 (Runtimes.Codex_server.turn server settings ~thread:(Forked { parent = thread; through = first_turn }) ~operation:(Prompt { text = "after fork"; images = [] })
                    ~heard:ignore ~control:ignore))))
+
+let codex_tools () =
+  let wire = tape "codex-tools.jsonl" in
+  let tools = ref [] in
+  let heard = function Streaming.Event.Tool { name; _ } -> tools := name :: !tools | _ -> () in
+  Lwt_main.run
+    (Lwt.bind (Runtimes.Codex_server.opened wire) (function
+      | Error report -> Lwt.return (Test.fail_reportf "initialize: %s" report)
+      | Ok server ->
+          Lwt.map
+            (function
+              | Ok (turned : Runtimes.Codex_server.turned) ->
+                  (Streaming.Reply.text turned.reply = "done" || Test.fail_reportf "the reply %S" (Streaming.Reply.text turned.reply))
+                  && (!tools = [ "mcp_tool_call" ] || Test.fail_report "the MCP call was not heard")
+              | Error report -> Test.fail_reportf "the turn failed: %s" report)
+            (Runtimes.Codex_server.turn server settings ~thread:(Fresh Kept) ~operation:(Prompt { text = "go"; images = [] }) ~heard ~control:ignore)))
 
 let claude_start () =
   let wire = tape "claude-start.jsonl" in
@@ -274,6 +297,7 @@ let () =
     [
       once "Codex tape: start a kept thread, a second turn on it without resuming, each turn's own usage" codex_start;
       once "Codex tape: resume on a new server, steer the running turn, fork through the first turn" codex_resume;
+      once "Codex tape: its own shell, images, apps and plugins off, TeaIDE's MCP tool runs under approval policy never" codex_tools;
       once "Claude Code tape: a new session, an MCP call, a second turn in the same process, cost per turn" claude_start;
       once "Claude Code tape: resume, a queued message to stdin answered within the same TeaIDE turn" claude_resume;
       once "Claude Code tape: a fork at a message is a new session" claude_fork;
