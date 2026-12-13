@@ -594,13 +594,19 @@ let chats t =
   Chats.of_events (Log.since t.log 0)
     (List.filter (fun (c : Chat.Conversation.t) -> c.fate = Live && c.shelf = Active) (Chat.Ledger.conversations (Chat.Store.ledger t.store)))
 
+let answering t session ~answered =
+  match Model.turn_selection ~project:t.project session with
+  | Some (`Chat chosen) -> Some (Model.chosen chosen)
+  | Some (`Project fallback) -> Some (Option.value ~default:(Model.chosen fallback) answered)
+  | None -> (match answered with Some _ -> answered | None -> Result.to_option (Result.map Model.chosen (Model.read ~project:t.project)))
+
 let own_rows t =
   let+ project, place = placing t in
   ( project,
     List.map
       (fun (row : Protocol.chat_row) ->
         let where, filing, _ = place row.session in
-        { row with place = Some where; filing })
+        { row with place = Some where; filing; last_model = answering t row.session ~answered:row.last_model })
       (Chats.rows (chats t)) )
 
 let chat_rows t =
@@ -614,11 +620,7 @@ let chat_rows t =
 let destination t conversation = Chats.destination (chats t) conversation
 
 let mark t session =
-  let answered () = Option.bind (List.find_opt (fun (row : Protocol.chat_row) -> row.session = session) (Chats.rows (chats t))) (fun row -> row.last_model) in
-  match Model.turn_selection ~project:t.project session with
-  | Some (`Chat chosen) -> Some (Model.chosen chosen)
-  | Some (`Project default) -> Some (Option.value ~default:(Model.chosen default) (answered ()))
-  | None -> answered ()
+  answering t session ~answered:(Option.bind (List.find_opt (fun (row : Protocol.chat_row) -> row.session = session) (Chats.rows (chats t))) (fun row -> row.last_model))
 
 let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 

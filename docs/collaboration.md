@@ -325,3 +325,21 @@ All MIT: `yjs` 13.6.33, `y-protocols` 1.0.7, `y-websocket` 3.1.0 (client only), 
 - `cd test/e2e && node mobile.mjs`: pairing a phone by the QR link and by a typed code, the refusals, the device cookie and the fingerprint file, push to the phone, the review loop on the phone, revocation closing its socket. `dune test`: `test/pbt/devices` (pairing) and `test/pbt/push` (Web Push).
 - `cd test/e2e && node pwa.mjs`: the manifest and its start on the new Home, the service worker on the loopback address, the offline screen and its return, nothing under an iPhone's safe areas on Home and in Chats.
 - `cd test/e2e && node collab.mjs`: two browser contexts on a real core. Presence for both, an invite link, follow mode, typing seen in the other editor within 500 ms, a remote caret, per-person undo, file, node and thread comments, who-is-looking in the queue, first answer wins, replay after a reload and after a core restart, a wrong token refused.
+
+## Whose agent, where it thinks, who pays (market check, 2026-12-13)
+
+The maintainer's question was whether a guest's agent should think on her own device or on the owner's.
+- **Elsewhere, each person's agent runs on their own machine** and keeps "its skills, CLAUDE.md, memory and permissions intact" on their own plan (elvex, Commonly, Friday).
+- **The other common model is the owner's account.** Replit bills collaborators' Agent work to the owner's credits. Cursor's team follow-ups run on the session creator's tokens, and its shared cloud agent link is view-only, which users complain about.
+- **Team skills travel through the repository.** Claude Code plugin marketplaces and Cursor rules do this; personal skills stay with the person.
+- **Research.** A CHI 2026 study (arXiv 2601.12134, 10 pairs) found a shared AI beats a private AI per person. It reduces miscommunication, is the least disruptive (2.71 vs 6.18) and gives more social presence. The authors recommend that AI output be visible to both partners and that a personal suggestion can be moved into the shared space.
+
+**Decision (decided 2026-12-13): both ways, set per room.** Board L, states `agents` and `agents-bring`.
+- **The room's agent:** the owner's agent, seen by all, paid by the owner.
+- **People may bring their own:** the agent thinks on its owner's device, with their login, skills and memory, and its owner pays. Its tools act on the owner's project in its own lane, and its output is always in the room.
+- **The owner sets the rules:**
+  - who answers when code runs (me / its owner / allowed in its lane);
+  - project skills on or off;
+  - people's own skills allowed or not;
+  - a spend cap.
+- **A login is never lent.** An agent on Asya's plan always runs on her device; paying together means API keys in Pool. Codex's terms forbid hosting a person's login elsewhere anyway.

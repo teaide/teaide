@@ -544,7 +544,7 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Person, room : Maybe (Room msg), share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         together =
@@ -566,10 +566,10 @@ thread shown =
                     shown.turns
 
         agent =
-            Maybe.withDefault { name = "Agent", colour = Ui.Os.Gray } (List.head shown.agents)
+            Maybe.withDefault (Ui.Os.Unmarked { name = "Agent", colour = Ui.Os.Gray }) (List.head shown.agents)
 
         agentWho =
-            Html.p [ class "ch-who", attribute "data-ink" (inkOf agent.colour), attribute "data-who" agent.name ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf (Ui.Os.whose agent).colour), attribute "data-who" (Ui.Os.whose agent).name ] [ Ui.Os.drawFace Ui.Os.Face20 agent, Html.text (Ui.Os.whose agent).name ]
 
         spoken piece =
             case piece of
@@ -603,15 +603,15 @@ thread shown =
                             Agent
 
                         By speaker _ ->
-                            Spoken (String.join "\u{0000}" [ (facePerson speaker.face).name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
+                            Spoken (String.join "\u{0000}" [ (Ui.Os.whose speaker.face).name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
 
                         _ ->
                             Aside
 
         speakerWho speaker =
-            Html.p [ class "ch-who", attribute "data-ink" (inkOf (facePerson speaker.face).colour), attribute "data-who" (facePerson speaker.face).name ]
-                ([ Ui.Os.drawn Ui.Os.Face20 speaker.face
-                 , Html.text (facePerson speaker.face).name
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf (Ui.Os.whose speaker.face).colour), attribute "data-who" (Ui.Os.whose speaker.face).name ]
+                ([ Ui.Os.drawFace Ui.Os.Face20 speaker.face
+                 , Html.text (Ui.Os.whose speaker.face).name
                  ]
                     ++ Maybe.withDefault [] (Maybe.map (\lane -> [ Html.span [ class "ch-who-lane", attribute "data-ink" (inkOf lane.colour) ] [ Html.text ("· " ++ lane.name ++ "’s lane") ] ]) speaker.lane)
                     ++ Maybe.withDefault [] (Maybe.map (\whom -> [ Html.span [ class "ch-who-to" ] [ Html.text ("· answering " ++ whom) ] ]) speaker.answering)
@@ -1250,7 +1250,7 @@ thread shown =
 
                         ( first :: rest, Nothing ) ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
-                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.person Ui.Os.Face20 someone ]) shown.agents)
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 someone ]) shown.agents)
                                 , Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ]
                                 ]
                             ]
@@ -1265,11 +1265,11 @@ thread shown =
                                                     [ class "ch-lane"
                                                     , attribute "type" "button"
                                                     , attribute "data-ink" (inkOf lane.lane.colour)
-                                                    , attribute "data-agent" (facePerson lane.agent).name
-                                                    , attribute "aria-label" ((facePerson lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
+                                                    , attribute "data-agent" (Ui.Os.whose lane.agent).name
+                                                    , attribute "aria-label" ((Ui.Os.whose lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
                                                     , Html.Events.onClick lane.open
                                                     ]
-                                                    [ Ui.Os.drawn Ui.Os.Face20 lane.agent ]
+                                                    [ Ui.Os.drawFace Ui.Os.Face20 lane.agent ]
                                             )
                                             room.lanes
                                     )
@@ -1326,20 +1326,20 @@ thread shown =
                                     [ class "ch-lane"
                                     , attribute "type" "button"
                                     , attribute "data-ink" (inkOf lane.lane.colour)
-                                    , attribute "aria-label" ((facePerson lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
+                                    , attribute "aria-label" ((Ui.Os.whose lane.agent).name ++ " (" ++ lane.lane.name ++ ")")
                                     , Html.Events.onClick lane.open
                                     ]
-                                    [ Ui.Os.drawn Ui.Os.Face20 lane.agent ]
+                                    [ Ui.Os.drawFace Ui.Os.Face20 lane.agent ]
                             )
                             room.lanes
-                            ++ [ Html.text (String.join ", " (List.map (\lane -> (facePerson lane.agent).name) room.lanes)) ]
+                            ++ [ Html.text (String.join ", " (List.map (\lane -> (Ui.Os.whose lane.agent).name) room.lanes)) ]
                         )
                     ]
 
             ( True, Nothing ) ->
                 Html.p [ class "ch-presence", attribute "data-presence" "" ]
                     [ Html.span [ class "ch-presence-words" ] [ Html.text presenceWords ]
-                    , Html.span [ class "ch-presence-agent" ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
+                    , Html.span [ class "ch-presence-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 agent, Html.text (Ui.Os.whose agent).name ]
                     ]
 
             ( False, Nothing ) ->
@@ -1377,16 +1377,6 @@ type Speaking
     | Agent
     | Aside
     | Spoken String
-
-
-facePerson : Ui.Os.Face -> Ui.Os.Person
-facePerson shown =
-    case shown of
-        Ui.Os.Lettered someone ->
-            someone
-
-        Ui.Os.Marked marked ->
-            marked.person
 
 
 inkOf : Ui.Os.Colour -> String

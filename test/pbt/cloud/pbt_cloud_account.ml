@@ -19,7 +19,7 @@ let () =
     let port = free_port () in
     let store = Result.get_ok (Cloud_server.Store.open_ (Filename.temp_file "teaide-cloud-account" ".sqlite")) in
     let stop, stopping = Lwt.wait () in
-    let server = Dream.serve ~interface:"127.0.0.1" ~port ~stop (Cloud_server.Service.handler store { rate = 1048576.; burst = 1048576. }) in
+    let server = Dream.serve ~interface:"127.0.0.1" ~port ~stop (Cloud_server.Service.handler store { rate = 1048576.; burst = 1048576. } ~idle:60.) in
     let origin = Option.get (Cloud_wire.Origin.of_string (Printf.sprintf "http://127.0.0.1:%d" port)) in
     Lwt_main.run
       (let open Lwt.Syntax in

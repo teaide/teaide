@@ -392,8 +392,8 @@ let bus (t : t) name manifest = { rows = rows t; host = t; audience = Nobody; wi
 let cloud_question = function
   | `Sign_in name -> "sign this computer in to your TeaIDE account as " ^ name
   | `Sign_out -> "sign this computer out of your TeaIDE account; it leaves your devices"
-  | `Revoke device -> "remove the device " ^ device ^ " from your TeaIDE account; it stops working at once"
-  | `Unpair device -> "unpair the device " ^ device ^ "; its open sessions close"
+  | `Revoke (_, name) -> "remove the device “" ^ name ^ "” from your TeaIDE account; it stops working at once"
+  | `Unpair (_, name) -> "unpair the device “" ^ name ^ "”; its open sessions close"
 
 let role_word : Protocol.team_role -> string = function
   | Role_guest -> "guest"
@@ -487,8 +487,8 @@ let data bus source =
                 | _ -> None)
               events );
       let calls =
-        (`Sign_out :: List.map (fun (enrolled : enrolled) -> `Revoke enrolled.device) (bus.host.workspace.enrolled ()))
-        @ List.map (fun ({ device = Protocol.Device_id device; _ } : paired) -> `Unpair device) (bus.host.workspace.paired ())
+        (`Sign_out :: List.map (fun (enrolled : enrolled) -> `Revoke (enrolled.device, enrolled.name)) (bus.host.workspace.enrolled ()))
+        @ List.map (fun ({ device = Protocol.Device_id device; name } : paired) -> `Unpair (device, name)) (bus.host.workspace.paired ())
       in
       Some
         (`List
@@ -497,7 +497,7 @@ let data bus source =
                 | widget, question when widget = bus.widget -> (
                     match List.find_opt (fun call -> String.equal (cloud_question call) question) calls with
                     | Some `Sign_out -> Some (`Assoc [ ("call", `String "sign_out") ])
-                    | Some (`Revoke device | `Unpair device) -> Some (`Assoc [ ("call", `String "revoke"); ("device", `String device) ])
+                    | Some (`Revoke (device, _) | `Unpair (device, _)) -> Some (`Assoc [ ("call", `String "revoke"); ("device", `String device) ])
                     | None when String.starts_with ~prefix:(cloud_question (`Sign_in "")) question -> Some (`Assoc [ ("call", `String "sign_in") ])
                     | None -> None)
                 | _ -> None)
@@ -869,11 +869,25 @@ let ran bus program task =
                         (Option.value ~default:72 hours))
                | `Command (Invite_revoke { invite }) -> asked ("revoke the invite link " ^ invite ^ ", which then admits nobody")
                | `Command (Device_pair _) -> asked "pair a new phone or tablet with this computer: it gets your rights here"
-               | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) -> asked (cloud_question (`Unpair device))
+               | `Command (Protocol.Device_revoke { device = Protocol.Device_id device }) ->
+                   asked
+                     (cloud_question
+                        (`Unpair
+                           ( device,
+                             Option.fold ~none:device
+                               ~some:(fun (paired : paired) -> paired.name)
+                               (List.find_opt (fun ({ device = Protocol.Device_id paired; _ } : paired) -> String.equal paired device) (bus.host.workspace.paired ())) )))
                | `Command (Push_test { device = Device_id device }) -> asked ("send a test notification to the device " ^ device)
                | `Command (Cloud_sign_in { name }) -> asked (cloud_question (`Sign_in name))
                | `Command Cloud_sign_out -> asked (cloud_question `Sign_out)
-               | `Command (Cloud_revoke { device }) -> asked (cloud_question (`Revoke device))
+               | `Command (Cloud_revoke { device }) ->
+                   asked
+                     (cloud_question
+                        (`Revoke
+                           ( device,
+                             Option.fold ~none:device
+                               ~some:(fun (enrolled : enrolled) -> enrolled.name)
+                               (List.find_opt (fun (enrolled : enrolled) -> String.equal enrolled.device device) (bus.host.workspace.enrolled ())) )))
                | `Command _ | `Malformed | `Other -> Handler.class_of devices tool)
            | _ -> Handler.class_of devices tool)
          ~rules:(fun _ _ -> Handler.Allow)
@@ -1293,7 +1307,6 @@ let run (t : t) =
   in
   let scan () =
     let events = lazy (Log.since t.log 0) in
-    let own_authors = "teaide" :: List.map (fun (member : member) -> member.handle) (Option.to_list (List.nth_opt (t.workspace.members ()) 0)) in
     let standings = Hashtbl.create 4 in
     let standing name (app : Apps.App.t) =
       match Hashtbl.find_opt standings (Apps.App.Name.to_string app.name) with
@@ -1304,11 +1317,6 @@ let run (t : t) =
             Option.bind (Store.Installed.find ~config:t.workspace.config app.name) (fun (installed : Store.Installed.t) ->
                 match installed.app = app with true -> Some installed | false -> None)
           in
-          let known =
-            List.mem app.author own_authors
-            || match installed with Some { verdict = Verified _; _ } -> true | Some _ | None -> false
-          in
-          let held = if known then Manifest.Granted else Withheld in
           let asked =
             List.find_map
               (fun (event : Protocol.event) ->
@@ -1319,32 +1327,37 @@ let run (t : t) =
                 | _ -> None)
               (Lazy.force events)
           in
-          let standing =
-            match (Hashtbl.find_opt t.provenances name, installed, asked) with
-            | Some Consent.Shipped, _, _ -> Manifest.Granted
-            | _, Some { grant = Consented agreed; _ }, _ when agreed = rights -> Manifest.Granted
-            | _, _, None ->
-                Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
-                  (App_rights
-                     {
-                       app = Apps.App.Name.to_string app.name;
-                       title = app.title;
-                       version = Apps.App.Version.to_string app.version;
-                       author = app.author;
-                       standing = (if known then Known_author else Unknown_author);
-                       rights;
-                     });
-                held
-            | _, _, Some consent ->
-                Option.value ~default:held
+          let answer =
+            Option.fold ~none:Rights.Unasked
+              ~some:(fun consent ->
+                Option.value ~default:Rights.Unanswered
                   (List.find_map
                      (fun (event : Protocol.event) ->
                        match event.body with
-                       | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Manifest.Granted
-                       | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Manifest.Withheld
+                       | Consent_answered { consent = answered; grant = Once | Always; _ } when answered = consent -> Some Rights.Allowed
+                       | Consent_answered { consent = answered; grant = Deny; _ } when answered = consent -> Some Rights.Denied
                        | _ -> None)
-                     (Lazy.force events))
+                     (Lazy.force events)))
+              asked
           in
+          let standing =
+            Rights.standing (Hashtbl.find_opt t.provenances name)
+              ~installed:(Option.bind installed (fun (installed : Store.Installed.t) -> match installed.grant with Consented agreed -> Some agreed | Unasked -> None))
+              ~rights answer
+          in
+          (match (standing, answer) with
+          | Withheld, Unasked ->
+              Consent.offer t.log ~session:t.session (For_widget (Widget_id name))
+                (App_rights
+                   {
+                     app = Apps.App.Name.to_string app.name;
+                     title = app.title;
+                     version = Apps.App.Version.to_string app.version;
+                     author = app.author;
+                     standing = (match installed with Some { verdict = Verified _; _ } -> Known_author | Some _ | None -> Unknown_author);
+                     rights;
+                   })
+          | Withheld, (Unanswered | Allowed | Denied) | Granted, _ -> ());
           Hashtbl.replace standings (Apps.App.Name.to_string app.name) standing;
           standing
     in
@@ -1417,7 +1430,7 @@ let run (t : t) =
     let program making =
       let text path = match In_channel.with_open_bin path In_channel.input_all with text -> Some text | exception Sys_error _ -> None in
       Option.map
-        (fun parts -> Digest.string (String.concat "\000" parts))
+        Rights.program
         (match making with
         | Alone path -> Option.map (fun source -> [ source ]) (text path)
         | Entry { folder; _ } ->
@@ -1433,17 +1446,17 @@ let run (t : t) =
           (match (origin, making) with
           | Pack { folder = Shipped_packs; _ }, _ -> Consent.Shipped
           | Pack { folder = Project_packs; pack }, _ ->
-              Option.fold ~none:Consent.Foreign
-                ~some:(fun _ -> Consent.Shipped)
-                (Option.bind (program making) (fun digest ->
-                     List.find_opt (fun (twin, shipped, from) -> twin = name && from = Pack { pack; folder = Shipped_packs } && program shipped = Some digest) packed))
-          | Personal, Alone _ -> Made
-          | Personal, Entry { app; _ } when List.mem app.author own_authors -> Made
+              Rights.copy (program making)
+                ~shipped:
+                  (List.filter_map
+                     (fun (_, shipped, _) -> program shipped)
+                     (List.filter (fun (twin, _, from) -> twin = name && from = Pack { pack; folder = Shipped_packs }) packed))
+          | Personal, (Alone _ | Entry _) -> Made
           | Installed, Entry { app = { server = Some server; _ } as app; _ } -> (
               match Store.Installed.find ~config:t.workspace.config app.name with
               | Some { grant = Consented _; app = installed; _ } when installed = app -> Serving (Apps.App.Name.to_string server.name)
               | Some _ | None -> Foreign)
-          | Personal, (Entry _ | Unreadable _) | Installed, _ | Project, _ -> Foreign))
+          | Personal, Unreadable _ | Installed, _ | Project, _ -> Foreign))
       found;
     let integrations =
       lazy

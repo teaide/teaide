@@ -1618,29 +1618,29 @@ markOf chosen row =
             Maybe.withDefault Ui.Chat.Plain (Maybe.map named row.lastModel)
 
 
-agent : (SessionRef -> Maybe Protocol.ConfiguredModel) -> Model -> Maybe Ui.Os.Person
+agent : (SessionRef -> Maybe Protocol.ConfiguredModel) -> Model -> Maybe Ui.Os.Face
 agent chosen model =
     case model.pane of
         Showing shown ->
-            Maybe.andThen
+            Maybe.map
                 (\row ->
                     case markOf chosen row of
                         Ui.Chat.Brand { brand } ->
                             case brand of
                                 "claude" ->
-                                    Just { name = "Claude", colour = Ui.Os.Cyan }
+                                    Ui.Os.Marked { person = { name = "Claude", colour = Ui.Os.Cyan }, mark = "claude" }
 
                                 "openai" ->
-                                    Just { name = "Codex", colour = Ui.Os.Gray }
+                                    Ui.Os.Marked { person = { name = "Codex", colour = Ui.Os.Gray }, mark = "openai" }
 
                                 "qwen" ->
-                                    Just { name = "Qwen", colour = Ui.Os.Purple }
+                                    Ui.Os.Marked { person = { name = "Qwen", colour = Ui.Os.Purple }, mark = "qwen" }
 
                                 _ ->
-                                    Nothing
+                                    Ui.Os.Unmarked { name = "Agent", colour = Ui.Os.Gray }
 
                         Ui.Chat.Plain ->
-                            Nothing
+                            Ui.Os.Unmarked { name = "Agent", colour = Ui.Os.Gray }
                 )
                 (List.head (List.filter (\row -> row.session == shown.session) model.rows))
 

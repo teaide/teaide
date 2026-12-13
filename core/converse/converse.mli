@@ -63,7 +63,7 @@ val watch : t -> owner:Chat.Author.t -> arrived:(Protocol.session_ref -> Project
 val chat_rows : t -> Yojson.Safe.t Lwt.t
 val chat_state : t -> Protocol.session_ref -> Protocol.chat_state option
 
-(** The model a chat answers with: the one chosen for it, else the one that answered it last, else the project's. *)
+(** The model a chat answers with: the one chosen for it, else the one that answered it last, else the project's model.json. *)
 val mark : t -> Protocol.session_ref -> string option
 val destination : t -> Protocol.conversation_id -> Chats.destination
 val chat : t -> Protocol.session_ref -> (Yojson.Safe.t, Protocol.problem) result Lwt.t

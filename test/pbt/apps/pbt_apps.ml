@@ -392,4 +392,63 @@ let () =
                       | `Stopped, `Passed, `Passed, Granted, _ -> Test.fail_reportf "%s, granted and needed, was refused" name
                       | `Stopped, _, _, _, _ -> true)
                     called));
+      (let shipped_json =
+         {|{ "name": "devices", "title": "Your devices", "version": "0.1.0", "author": "teaide", "kinds": [ "view" ], "rights": { "modules": {}, "calls": [], "files": "none", "commands": "none", "network": "none", "devices": "reach", "account": "sign-in" }, "entries": [ "Devices" ] }|}
+       and shipped_elm = "module Devices exposing (main)\n" in
+       Test.make
+        ~name:
+          "no app.json earns rights without a card unless its program is the same bytes as a shipped one: an author of \
+           teaide or the owner, a shipped name or title, a changed byte or a rights card left open or denied all stay withheld"
+        ~count:(Pbt.count 1000)
+        ~print:(fun (json, elm, provenance, installed, answer) ->
+          Printf.sprintf "%S + %S, %s, installed %s, %s" json elm
+            (match provenance with `Copy -> "a project's copy" | `Made -> "made" | `Foreign -> "foreign" | `Serving -> "serving" | `Unknown -> "unknown")
+            (match installed with `Not -> "no" | `Other -> "with other rights")
+            (match answer with Widgets.Rights.Unasked -> "unasked" | Unanswered -> "unanswered" | Allowed -> "allowed" | Denied -> "denied"))
+        Gen.(
+          let json =
+            oneof
+              [
+                pure shipped_json;
+                map (fun extra -> shipped_json ^ extra) (oneof_list [ " "; "\n"; "\t" ]);
+                map
+                  (fun ((author, name), (title, network)) ->
+                    Printf.sprintf
+                      {|{ "name": "%s", "title": "%s", "version": "0.1.0", "author": "%s", "kinds": [ "view" ], "rights": { "modules": {}, "calls": [], "files": "none", "commands": "none", "network": "%s", "devices": "reach", "account": "sign-in" }, "entries": [ "Devices" ] }|}
+                      name title author network)
+                  (pair
+                     (pair (oneof_list [ "teaide"; "TeaIDE"; "gleb"; "Gleb"; "someone" ]) (oneof_list [ "devices"; "people"; "store" ]))
+                     (pair (oneof_list [ "Your devices"; "People"; "Devices" ]) (oneof_list [ "none"; "any" ])));
+              ]
+          in
+          let elm = oneof [ pure shipped_elm; map (fun extra -> shipped_elm ^ extra) (oneof_list [ "-- mine\n"; " " ]) ] in
+          map
+            (fun ((json, elm), (provenance, installed, answer)) -> (json, elm, provenance, installed, answer))
+            (pair (pair json elm)
+               (triple
+                  (oneof_list [ `Copy; `Made; `Foreign; `Serving; `Unknown ])
+                  (oneof_list [ `Not; `Other ])
+                  (oneof_list [ Widgets.Rights.Unasked; Unanswered; Denied ]))))
+        (fun (json, elm, provenance, installed, answer) ->
+          match Apps.App.parse json with
+          | Error _ -> true
+          | Ok app ->
+              let rights = Apps.App.lines app in
+              let program json elm = Widgets.Rights.program [ "app.json"; json; "Devices"; elm ] in
+              let standing =
+                Widgets.Rights.standing
+                  (match provenance with
+                  | `Copy -> Some (Widgets.Rights.copy (Some (program json elm)) ~shipped:[ program shipped_json shipped_elm ])
+                  | `Made -> Some Consent.Made
+                  | `Foreign -> Some Consent.Foreign
+                  | `Serving -> Some (Consent.Serving "devices")
+                  | `Unknown -> None)
+                  ~installed:(match installed with `Not -> None | `Other -> Some (rights @ [ "and more" ]))
+                  ~rights answer
+              in
+              (match (standing, provenance, String.equal json shipped_json && String.equal elm shipped_elm) with
+              | Widgets.Manifest.Granted, `Copy, true | Withheld, `Copy, false | Withheld, (`Made | `Foreign | `Serving | `Unknown), _ -> true
+              | Granted, _, _ -> Test.fail_report "rights held without a card for a program that is not the shipped bytes"
+              | Withheld, `Copy, true -> Test.fail_report "the shipped bytes were withheld")
+              && Widgets.Rights.standing (Some Consent.Foreign) ~installed:None ~rights Allowed = Granted));
     ]

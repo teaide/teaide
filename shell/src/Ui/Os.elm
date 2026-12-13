@@ -61,7 +61,8 @@ module Ui.Os exposing
     , entry
     , colour
     , person
-    , drawn
+    , drawFace
+    , whose
     , choice
     , pair
     , linkField
@@ -261,11 +262,12 @@ type alias Person =
     { name : String, colour : Colour }
 
 
-{-| A face as drawn: a person's first letter, or an agent's maker's mark by its name, on their colour.
+{-| A face as drawn: a person's first letter, an agent's maker's mark by its name, or for an agent whose maker is unknown a neutral agent glyph, never a letter that could pass for a person's; on their colour.
 -}
 type Face
     = Lettered Person
     | Marked { person : Person, mark : String }
+    | Unmarked Person
 
 
 {-| How big a face is: 24 px beside words, 20 px in a chat's header and its row in the list.
@@ -291,8 +293,8 @@ type alias Present =
 {-| What an app's bar holds besides its title: for the computer's own people Home, the switcher, the steps, Commands, the agents at work and Share; for a guest, whose TeaIDE and project it is, who is here and Leave.
 -}
 type Bar msg
-    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Person, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
-    | Visited { whose : String, people : List Person, onLeave : msg }
+    = Owned { switchKey : String, commandsKey : String, working : Maybe { label : String, agents : More, onAgents : msg }, share : Maybe { people : List Face, onShare : msg }, history : { back : Maybe (Action msg), forward : Maybe (Action msg) }, onBack : Maybe msg, onHome : msg, onSwitch : msg, onCommands : msg }
+    | Visited { whose : String, people : List Face, onLeave : msg }
 
 
 {-| A guest's page: the invitation they join by, under the name they come in with, or what became of it.
@@ -755,14 +757,30 @@ person size someone =
     faceOn size someone [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
 
 
-drawn : FaceSize -> Face -> Html msg
-drawn size shown =
+drawFace : FaceSize -> Face -> Html msg
+drawFace size shown =
     case shown of
         Lettered someone ->
             person size someone
 
         Marked marked ->
             faceOn size marked.person [ Html.span [ class "hs-face-mark", attribute "style" ("--mark: url(/icons/models/" ++ marked.mark ++ ".svg)") ] [] ]
+
+        Unmarked someone ->
+            faceOn size someone [ Html.span [ class "hs-face-mark", attribute "style" "--mark: url(/icons/agent.svg)" ] [] ]
+
+
+whose : Face -> Person
+whose shown =
+    case shown of
+        Lettered someone ->
+            someone
+
+        Marked marked ->
+            marked.person
+
+        Unmarked someone ->
+            someone
 
 
 faceOn : FaceSize -> Person -> List (Html msg) -> Html msg
@@ -1357,14 +1375,14 @@ appBar drawn =
                 []
 
             else
-                [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map .name people) ++ " here now") ]
+                [ Html.span [ class "hs-people", attribute "role" "group", attribute "aria-label" (String.join ", " (List.map (\shown -> (whose shown).name) people) ++ " here now") ]
                     (List.map
-                        (\someone ->
+                        (\shown ->
                             Html.button
-                                ([ class "hs-face-button", attribute "type" "button", attribute "aria-label" someone.name ]
+                                ([ class "hs-face-button", attribute "type" "button", attribute "aria-label" (whose shown).name ]
                                     ++ Maybe.withDefault [] (Maybe.map (\pressed -> [ Html.Events.onClick pressed ]) onPress)
                                 )
-                                [ person Face24 someone ]
+                                [ drawFace Face24 shown ]
                         )
                         people
                     )
@@ -1942,7 +1960,7 @@ hereNow present =
         (List.map
             (\each ->
                 Html.span []
-                    [ drawn Face24 each.face
+                    [ drawFace Face24 each.face
                     , Html.text each.words
                     ]
             )
