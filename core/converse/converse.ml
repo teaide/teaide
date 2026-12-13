@@ -189,7 +189,8 @@ let posted t ~author ~context ?action destination text =
           let conversation = Protocol.Conversation_id (Chat.Ulid.to_string id) in
           let said = event t ~author id (Turn { turn = Said { text; context = List.map Assist.Context.to_protocol context }; quoted = None }) in
           let* where = match destination with Opening _ -> Lwt.return Agents.Core_folder | Following _ -> where t (Thread_session { conversation }) in
-          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id }) ~recalled ~context ?action text with
+          let native = match destination with Opening _ -> Native_session.Opening | Following conversation -> conversation.native in
+          match Agents.ask t.agents ~where ~thread:(Some { conversation; turn = Chat.Ulid.to_string said.id; native }) ~recalled ~context ?action text with
           | Error problem -> Lwt.return_error problem
           | Ok (_, outcome) -> (
               let* kept_said = kept t id ((match destination with Opening _ -> placed t ~author id | Following _ -> []) @ [ said ]) in
@@ -204,7 +205,13 @@ let posted t ~author ~context ?action destination text =
                       | Error fault -> Unanswered { reply_to = said.id; fault }
                     in
                     let model = match outcome with Ok answered -> answered.model | Error _ -> "Ask" in
-                    let+ _ = kept t id [ event t ~author:(Chat.Author.assistant ~model) id (Turn { turn; quoted = None }) ] in
+                    let reply = event t ~author:(Chat.Author.assistant ~model) id (Turn { turn; quoted = None }) in
+                    let bound =
+                      Option.fold ~none:[]
+                        ~some:(fun place -> [ event t ~author:(Chat.Author.assistant ~model) id (Bound (Answered_in { place; reply = reply.id })) ])
+                        (Result.fold ~ok:(fun (answered : Agents.answered) -> answered.native) ~error:(fun _ -> None) outcome)
+                    in
+                    let+ _ = kept t id (reply :: bound) in
                     outcome
                   in
                   Lwt.return_ok { conversation; turn = Chat.Ulid.to_string said.id; answer })))

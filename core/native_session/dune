@@ -1,0 +1,4 @@
+(library
+ (name native_session)
+ (public_name teaide.native_session)
+ (libraries yojson))

@@ -50,7 +50,7 @@ let body = function
         { comment = Comment_id comment; thread = None; target = In_file { path = file; room = "file:" ^ file ^ "@x"; anchor = "a"; head = "h"; quote = "" }; author = Person_id "gleb"; text = "look" }
   | Replied { comment; thread } -> Comment_added { comment = Comment_id comment; thread = Some (Comment_id thread); target = On_node { node = "n" }; author = Person_id "gleb"; text = "yes" }
   | Questioned { question; thread } -> Question_asked { question = Question_id question; text = "why"; items = []; conversation = Some (Conversation_id thread); turn = None }
-  | Settled question -> Question_answered { question = Question_id question; answer = "because"; sources = []; tokens = 1 }
+  | Settled question -> Question_answered { question = Question_id question; answer = "because"; sources = []; tokens = 1; cost_usd = None }
   | Followed goal -> Goal_followed { goal = Goal_id goal; turn = 2; text = "more"; target = To_goal; by = None; comment = None }
   | Desked widget -> Widget_live { widget = Widget_id widget; shape = Card_shape; parts = [] }
   | Ticked { agent; model } ->

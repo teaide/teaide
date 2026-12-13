@@ -366,7 +366,7 @@ let () =
                    let event seq body : Protocol.event = { seq; ts = 1_700_000_000. +. float_of_int seq; session = Session_id "s"; body } in
                    let asked conversation = event (at * 3) (Question_asked { question; text; items = []; conversation; turn = None }) in
                    match fate with
-                   | `Answered -> [ asked None; event ((at * 3) + 1) (Question_answered { question; answer = text; sources = []; tokens = 3 }) ]
+                   | `Answered -> [ asked None; event ((at * 3) + 1) (Question_answered { question; answer = text; sources = []; tokens = 3; cost_usd = None }) ]
                    | `Failed -> [ asked None; event ((at * 3) + 1) (Question_failed { question; fault = Ask_unanswered }) ]
                    | `Asking -> [ asked None ]
                    | `Threaded -> [ asked (Some (Conversation_id "01JD00000000000000000000AA")) ])

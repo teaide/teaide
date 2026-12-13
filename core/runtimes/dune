@@ -1,0 +1,4 @@
+(library
+ (name runtimes)
+ (public_name teaide.runtimes)
+ (libraries streaming claude native_session yojson lwt lwt.unix unix teagent.llm))

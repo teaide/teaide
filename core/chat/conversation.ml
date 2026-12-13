@@ -18,6 +18,8 @@ type t = {
   fork : fork option;
   origin : origin option;
   linked : Event.place list;
+  native : Native_session.next;
+  answered_in : (Ulid.t * Native_session.place) list;
 }
 
 let of_events first rest =
@@ -43,7 +45,7 @@ let of_events first rest =
       (fun (event : Event.t) ->
         match event.change with
         | Turn { turn; quoted } -> Some { id = event.id; stamp = event.stamp; author = event.author; turn; quoted }
-        | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
+        | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ | Bound _ -> None)
       events
   in
   let starter =
@@ -52,7 +54,7 @@ let of_events first rest =
          (fun (event : Event.t) ->
            match event.change with
            | Turn { turn = Said _; _ } | Forked _ -> Some event.author
-           | Turn { turn = Answered _ | Unanswered _ | Moved _ | Acted _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> None)
+           | Turn { turn = Answered _ | Unanswered _ | Moved _ | Acted _; _ } | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ | Bound _ -> None)
          events)
   in
   let said =
@@ -92,4 +94,13 @@ let of_events first rest =
       List.fold_left
         (fun known (event : Event.t) -> match event.change with Linked place when not (List.mem place known) -> known @ [ place ] | _ -> known)
         [] events;
+    native =
+      List.fold_left
+        (fun next (event : Event.t) ->
+          match event.change with
+          | Bound (Answered_in { place; _ }) -> Native_session.Continuing place
+          | Bound (Fork_of place) -> Branching place
+          | Turn _ | Forked _ | Titled _ | Pin _ | Shelf _ | Visibility _ | Deleted | Hidden | Placed _ | Linked _ -> next)
+        Native_session.Opening events;
+    answered_in = List.filter_map (fun (event : Event.t) -> match event.change with Bound (Answered_in { place; reply }) -> Some (reply, place) | _ -> None) events;
   }

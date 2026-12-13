@@ -1,4 +1,4 @@
 (library
  (name chat)
  (public_name teaide.chat)
- (libraries protocol assist yojson lwt lwt.unix unix digestif.c))
+ (libraries protocol assist native_session yojson lwt lwt.unix unix digestif.c))
