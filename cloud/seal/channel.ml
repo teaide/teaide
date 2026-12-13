@@ -30,6 +30,18 @@ let agree keys pending role ~peer hello =
       Ok { outgoing; incoming; sent = 0L; received = 0L }
   | Error _, _ | _, None -> Error (`Seal Bad_point)
 
+let shared pending role ~secret hello =
+  match Mirage_crypto_ec.X25519.key_exchange pending.secret hello with
+  | Ok fresh ->
+      let transcript = match role with Opener -> [ pending.hello; hello ] | Answerer -> [ hello; pending.hello ] in
+      let okm =
+        Derive.expand ~prk:(Derive.extract ~salt:"teaide room link v0" (fresh ^ secret)) ~info:(String.concat "" ("teaide room link v0 keys" :: transcript)) 64
+      in
+      let forward = Mirage_crypto.Chacha20.of_secret (String.sub okm 0 32) and backward = Mirage_crypto.Chacha20.of_secret (String.sub okm 32 32) in
+      let outgoing, incoming = match role with Opener -> (forward, backward) | Answerer -> (backward, forward) in
+      Ok { outgoing; incoming; sent = 0L; received = 0L }
+  | Error _ -> Error (`Seal Bad_point)
+
 let nonce counter =
   let bytes = Bytes.make 12 '\000' in
   Bytes.set_int64_be bytes 4 counter;

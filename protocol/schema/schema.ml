@@ -962,6 +962,7 @@ let protocol =
               case "room_not_a_builder" [ field "agent" String ];
               case "room_roles_not_yours" [ field "agent" String; field "owner" String ];
               case "room_owner_only" [];
+              case "room_bring_refused" [ field "report" String ];
               case "room_hops_spent" [ field "hops" Int ];
               case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
               case "widget_path_unreadable" [ field "widget" (Id "widget") ];
@@ -1986,6 +1987,7 @@ let protocol =
         { kind = "room.agent_pause"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "state" (Variant "brought_state") ] };
         { kind = "room.agent_remove"; fields = [ field "conversation" (Id "conversation"); field "agent" String ] };
         { kind = "room.bring"; fields = [ field "conversation" (Id "conversation"); field "runtime" (Variant "brought_runtime"); field "terms" (Record "brought_terms") ] };
+        { kind = "room.offers"; fields = [ field "conversation" (Id "conversation") ] };
         { kind = "github.connect"; fields = [ field "token" String ] };
         { kind = "integration.secret"; fields = [ field "integration" String; field "variable" String; field "value" String ] };
         { kind = "integration.use"; fields = [ field "integration" String; field "use" (Variant "integration_side") ] };
@@ -2141,6 +2143,10 @@ let protocol =
         };
         { kind = "conversation.started"; fields = [ field "conversation" (Id "conversation"); field "turn" String ] };
         { kind = "chat.opened"; fields = [ field "session" (Variant "session_ref") ] };
+        {
+          kind = "room.offered";
+          fields = [ field "conversation" (Id "conversation"); field "device" (Option String); field "offers" (List (Record "agent_offer")); field "rules" (Variant "room_agents") ];
+        };
         {
           kind = "model.settings_read";
           fields =

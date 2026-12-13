@@ -33,3 +33,19 @@ val heard :
   Protocol.conversation_id ->
   string ->
   heard
+
+(** A brought agent joins the chat's room, which opens if it is not one yet: its own lane, its owner, the name people
+    call it by, its brand and model, and where it thinks; its key in the room. *)
+val brought :
+  t ->
+  chat:(unit -> (chat, Protocol.problem) result Lwt.t) ->
+  Protocol.conversation_id ->
+  owner:Protocol.steerer ->
+  name:string ->
+  brand:string ->
+  model:string ->
+  Protocol.brought_host ->
+  (string, Protocol.problem) result Lwt.t
+
+(** How a brought agent's turns reach its owner's device, for whom each is; [None] once it is paused or gone. *)
+val reached : t -> Protocol.conversation_id -> agent:string -> (Protocol.room_party -> Agents.afar) option -> unit

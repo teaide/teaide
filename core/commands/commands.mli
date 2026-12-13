@@ -68,11 +68,14 @@ type elsewhere = {
       (** Writes the evidence pack of the scope beside the journal. *)
   widget_drop : widget:Protocol.widget_id -> unit Lwt.t;  (** Takes a widget out of this config folder's Widgets list. *)
   widget_restore : widget:Protocol.widget_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** Writes a gone widget, or one from another config folder, into the person's own widgets. *)
   room_rule : by:Protocol.steerer -> conversation:Protocol.conversation_id -> Protocol.room_agents -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
       (** The room owner's rule for agents people bring (board L, Share → Agents). *)
   room_pause :
     by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> Protocol.brought_state -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   room_remove : by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_offers : by:Protocol.steerer -> conversation:Protocol.conversation_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+      (** What the person's own device offers to bring here, and the room's rule for it. *)
   room_bring :
     by:Protocol.steerer ->
     conversation:Protocol.conversation_id ->
@@ -81,7 +84,6 @@ type elsewhere = {
     reply:(Protocol.reply -> unit Lwt.t) ->
     unit Lwt.t;
       (** A guest brings her own agent on her terms; her device's core starts it. *)
-      (** Writes a gone widget, or one from another config folder, into the person's own widgets. *)
 }
 
 val create : Log.t -> Workspace.t -> toolchain:Toolchain.t -> session:Protocol.session_id -> t

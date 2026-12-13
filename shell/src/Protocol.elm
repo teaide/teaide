@@ -586,20 +586,71 @@ chatThreadDecoder =
     )
 
 type alias RoomAgent =
-    { key : String, name : String, brand : String, owner : Steerer, lane : String, model : String, roles : List RoomRole, allowed : Maybe (List RoomRole) }
+    { key : String, name : String, brand : String, owner : Steerer, lane : String, model : String, roles : List RoomRole, allowed : Maybe (List RoomRole), host : Maybe BroughtHost }
 
 roomAgentDecoder : Decode.Decoder RoomAgent
 roomAgentDecoder =
-    Decode.map8
-        (\key name brand owner lane model roles allowed ->  { key = key, name = name, brand = brand, owner = owner, lane = lane, model = model, roles = roles, allowed = allowed })
-        (Decode.field "key" Decode.string)
-        (Decode.field "name" Decode.string)
-        (Decode.field "brand" Decode.string)
-        (Decode.field "owner" steererDecoder)
-        (Decode.field "lane" Decode.string)
-        (Decode.field "model" Decode.string)
-        (Decode.field "roles" (Decode.list roomRoleDecoder))
-        (Decode.oneOf [ Decode.field "allowed" (Decode.nullable (Decode.list roomRoleDecoder)), Decode.succeed Nothing ])
+    (Decode.succeed
+        (\key name brand owner lane model roles allowed host ->  { key = key, name = name, brand = brand, owner = owner, lane = lane, model = model, roles = roles, allowed = allowed, host = host })
+        |> Decode.map2 (|>) (Decode.field "key" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "name" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "brand" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "owner" steererDecoder)
+        |> Decode.map2 (|>) (Decode.field "lane" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "model" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "roles" (Decode.list roomRoleDecoder))
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "allowed" (Decode.nullable (Decode.list roomRoleDecoder)), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "host" (Decode.nullable broughtHostDecoder), Decode.succeed Nothing ])
+    )
+
+type alias BroughtRules =
+    { running : BroughtRunning, projectSkills : ProjectSkills, ownSkills : OwnSkills, cap : Maybe Int }
+
+broughtRulesDecoder : Decode.Decoder BroughtRules
+broughtRulesDecoder =
+    Decode.map4
+        (\running projectSkills ownSkills cap ->  { running = running, projectSkills = projectSkills, ownSkills = ownSkills, cap = cap })
+        (Decode.field "running" broughtRunningDecoder)
+        (Decode.field "project_skills" projectSkillsDecoder)
+        (Decode.field "own_skills" ownSkillsDecoder)
+        (Decode.oneOf [ Decode.field "cap" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+
+type alias BroughtTerms =
+    { sight : BroughtSight, requests : BroughtRequests, skills : BroughtSkills, spend : Int }
+
+broughtTermsDecoder : Decode.Decoder BroughtTerms
+broughtTermsDecoder =
+    Decode.map4
+        (\sight requests skills spend ->  { sight = sight, requests = requests, skills = skills, spend = spend })
+        (Decode.field "sight" broughtSightDecoder)
+        (Decode.field "requests" broughtRequestsDecoder)
+        (Decode.field "skills" broughtSkillsDecoder)
+        (Decode.field "spend" Decode.int)
+
+type alias BroughtHost =
+    { device : String, email : String, runtime : BroughtRuntime, terms : BroughtTerms, skills : List String, state : BroughtState }
+
+broughtHostDecoder : Decode.Decoder BroughtHost
+broughtHostDecoder =
+    Decode.map6
+        (\device email runtime terms skills state ->  { device = device, email = email, runtime = runtime, terms = terms, skills = skills, state = state })
+        (Decode.field "device" Decode.string)
+        (Decode.field "email" Decode.string)
+        (Decode.field "runtime" broughtRuntimeDecoder)
+        (Decode.field "terms" broughtTermsDecoder)
+        (Decode.field "skills" (Decode.list Decode.string))
+        (Decode.field "state" broughtStateDecoder)
+
+type alias AgentOffer =
+    { runtime : BroughtRuntime, login : Maybe String, skills : List String }
+
+agentOfferDecoder : Decode.Decoder AgentOffer
+agentOfferDecoder =
+    Decode.map3
+        (\runtime login skills ->  { runtime = runtime, login = login, skills = skills })
+        (Decode.field "runtime" broughtRuntimeDecoder)
+        (Decode.oneOf [ Decode.field "login" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        (Decode.field "skills" (Decode.list Decode.string))
 
 type alias RoomTask =
     { number : Int, title : String, claim : RoomClaim }
@@ -3407,6 +3458,200 @@ chatEntryDecoder =
                         Decode.fail ("unknown chat_entry " ++ tag)
             )
 
+type BroughtRunning
+    = RunningAsksMe
+    | RunningAsksItsOwner
+    | RunningAllowedInLane
+
+broughtRunningDecoder : Decode.Decoder BroughtRunning
+broughtRunningDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "asks_me" ->
+                        Decode.succeed RunningAsksMe
+
+                    "asks_its_owner" ->
+                        Decode.succeed RunningAsksItsOwner
+
+                    "allowed_in_lane" ->
+                        Decode.succeed RunningAllowedInLane
+
+                    _ ->
+                        Decode.fail ("unknown brought_running " ++ tag)
+            )
+
+type ProjectSkills
+    = ProjectSkillsOn
+    | ProjectSkillsOff
+
+projectSkillsDecoder : Decode.Decoder ProjectSkills
+projectSkillsDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "on" ->
+                        Decode.succeed ProjectSkillsOn
+
+                    "off" ->
+                        Decode.succeed ProjectSkillsOff
+
+                    _ ->
+                        Decode.fail ("unknown project_skills " ++ tag)
+            )
+
+type OwnSkills
+    = OwnSkillsAllowed
+    | OwnSkillsNotHere
+
+ownSkillsDecoder : Decode.Decoder OwnSkills
+ownSkillsDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "allowed" ->
+                        Decode.succeed OwnSkillsAllowed
+
+                    "not_here" ->
+                        Decode.succeed OwnSkillsNotHere
+
+                    _ ->
+                        Decode.fail ("unknown own_skills " ++ tag)
+            )
+
+type RoomAgents
+    = RoomAgentOnly
+    | BringOwn { rules : BroughtRules }
+
+roomAgentsDecoder : Decode.Decoder RoomAgents
+roomAgentsDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "room_agent_only" ->
+                        Decode.succeed RoomAgentOnly
+
+                    "bring_own" ->
+                        Decode.map
+                            (\rules -> BringOwn { rules = rules })
+                            (Decode.field "rules" broughtRulesDecoder)
+
+                    _ ->
+                        Decode.fail ("unknown room_agents " ++ tag)
+            )
+
+type BroughtSight
+    = SightThisChat
+    | SightEveryChat
+
+broughtSightDecoder : Decode.Decoder BroughtSight
+broughtSightDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "this_chat" ->
+                        Decode.succeed SightThisChat
+
+                    "every_chat" ->
+                        Decode.succeed SightEveryChat
+
+                    _ ->
+                        Decode.fail ("unknown brought_sight " ++ tag)
+            )
+
+type BroughtRequests
+    = RequestsAskMe
+    | RequestsAllowed
+    | RequestsNotTaken
+
+broughtRequestsDecoder : Decode.Decoder BroughtRequests
+broughtRequestsDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "ask_me" ->
+                        Decode.succeed RequestsAskMe
+
+                    "allowed" ->
+                        Decode.succeed RequestsAllowed
+
+                    "not_taken" ->
+                        Decode.succeed RequestsNotTaken
+
+                    _ ->
+                        Decode.fail ("unknown brought_requests " ++ tag)
+            )
+
+type BroughtSkills
+    = SkillsUsedNotShown
+    | SkillsShared
+    | SkillsOff
+
+broughtSkillsDecoder : Decode.Decoder BroughtSkills
+broughtSkillsDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "used_not_shown" ->
+                        Decode.succeed SkillsUsedNotShown
+
+                    "shared" ->
+                        Decode.succeed SkillsShared
+
+                    "off" ->
+                        Decode.succeed SkillsOff
+
+                    _ ->
+                        Decode.fail ("unknown brought_skills " ++ tag)
+            )
+
+type BroughtRuntime
+    = RuntimeCodex
+    | RuntimeClaudeCode
+
+broughtRuntimeDecoder : Decode.Decoder BroughtRuntime
+broughtRuntimeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "codex" ->
+                        Decode.succeed RuntimeCodex
+
+                    "claude_code" ->
+                        Decode.succeed RuntimeClaudeCode
+
+                    _ ->
+                        Decode.fail ("unknown brought_runtime " ++ tag)
+            )
+
+type BroughtState
+    = BroughtWorking
+    | BroughtPaused
+
+broughtStateDecoder : Decode.Decoder BroughtState
+broughtStateDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "working" ->
+                        Decode.succeed BroughtWorking
+
+                    "paused" ->
+                        Decode.succeed BroughtPaused
+
+                    _ ->
+                        Decode.fail ("unknown brought_state " ++ tag)
+            )
+
 type RoomRole
     = RoomBuilder
     | RoomAnswerer
@@ -3946,6 +4191,7 @@ type Problem
     | RoomNotABuilder { agent : String }
     | RoomRolesNotYours { agent : String, owner : String }
     | RoomOwnerOnly
+    | RoomBringRefused { report : String }
     | RoomHopsSpent { hops : Int }
     | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
     | WidgetPathUnreadable { widget : WidgetId }
@@ -4228,6 +4474,11 @@ problemDecoder =
 
                     "room_owner_only" ->
                         Decode.succeed RoomOwnerOnly
+
+                    "room_bring_refused" ->
+                        Decode.map
+                            (\report -> RoomBringRefused { report = report })
+                            (Decode.field "report" Decode.string)
 
                     "room_hops_spent" ->
                         Decode.map
@@ -6777,6 +7028,105 @@ encodeDictationStep value =
             Encode.object [ ( "tag", Encode.string "cancel" ) ]
 
 
+encodeBroughtRunning : BroughtRunning -> Encode.Value
+encodeBroughtRunning value =
+    case value of
+        RunningAsksMe ->
+            Encode.object [ ( "tag", Encode.string "asks_me" ) ]
+
+        RunningAsksItsOwner ->
+            Encode.object [ ( "tag", Encode.string "asks_its_owner" ) ]
+
+        RunningAllowedInLane ->
+            Encode.object [ ( "tag", Encode.string "allowed_in_lane" ) ]
+
+
+encodeProjectSkills : ProjectSkills -> Encode.Value
+encodeProjectSkills value =
+    case value of
+        ProjectSkillsOn ->
+            Encode.object [ ( "tag", Encode.string "on" ) ]
+
+        ProjectSkillsOff ->
+            Encode.object [ ( "tag", Encode.string "off" ) ]
+
+
+encodeOwnSkills : OwnSkills -> Encode.Value
+encodeOwnSkills value =
+    case value of
+        OwnSkillsAllowed ->
+            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+
+        OwnSkillsNotHere ->
+            Encode.object [ ( "tag", Encode.string "not_here" ) ]
+
+
+encodeRoomAgents : RoomAgents -> Encode.Value
+encodeRoomAgents value =
+    case value of
+        RoomAgentOnly ->
+            Encode.object [ ( "tag", Encode.string "room_agent_only" ) ]
+
+        BringOwn fields ->
+            Encode.object [ ( "tag", Encode.string "bring_own" ), ( "rules", (encodeBroughtRules fields.rules) ) ]
+
+
+encodeBroughtSight : BroughtSight -> Encode.Value
+encodeBroughtSight value =
+    case value of
+        SightThisChat ->
+            Encode.object [ ( "tag", Encode.string "this_chat" ) ]
+
+        SightEveryChat ->
+            Encode.object [ ( "tag", Encode.string "every_chat" ) ]
+
+
+encodeBroughtRequests : BroughtRequests -> Encode.Value
+encodeBroughtRequests value =
+    case value of
+        RequestsAskMe ->
+            Encode.object [ ( "tag", Encode.string "ask_me" ) ]
+
+        RequestsAllowed ->
+            Encode.object [ ( "tag", Encode.string "allowed" ) ]
+
+        RequestsNotTaken ->
+            Encode.object [ ( "tag", Encode.string "not_taken" ) ]
+
+
+encodeBroughtSkills : BroughtSkills -> Encode.Value
+encodeBroughtSkills value =
+    case value of
+        SkillsUsedNotShown ->
+            Encode.object [ ( "tag", Encode.string "used_not_shown" ) ]
+
+        SkillsShared ->
+            Encode.object [ ( "tag", Encode.string "shared" ) ]
+
+        SkillsOff ->
+            Encode.object [ ( "tag", Encode.string "off" ) ]
+
+
+encodeBroughtRuntime : BroughtRuntime -> Encode.Value
+encodeBroughtRuntime value =
+    case value of
+        RuntimeCodex ->
+            Encode.object [ ( "tag", Encode.string "codex" ) ]
+
+        RuntimeClaudeCode ->
+            Encode.object [ ( "tag", Encode.string "claude_code" ) ]
+
+
+encodeBroughtState : BroughtState -> Encode.Value
+encodeBroughtState value =
+    case value of
+        BroughtWorking ->
+            Encode.object [ ( "tag", Encode.string "working" ) ]
+
+        BroughtPaused ->
+            Encode.object [ ( "tag", Encode.string "paused" ) ]
+
+
 encodeRanOutcome : RanOutcome -> Encode.Value
 encodeRanOutcome value =
     case value of
@@ -7062,6 +7412,14 @@ encodeChatUpload : ChatUpload -> Encode.Value
 encodeChatUpload value =
     Encode.object [ ( "name", Encode.string value.name ), ( "media", Encode.string value.media ), ( "data", Encode.string value.data ) ]
 
+encodeBroughtRules : BroughtRules -> Encode.Value
+encodeBroughtRules value =
+    Encode.object [ ( "running", (encodeBroughtRunning value.running) ), ( "project_skills", (encodeProjectSkills value.projectSkills) ), ( "own_skills", (encodeOwnSkills value.ownSkills) ), ( "cap", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) value.cap)) ) ]
+
+encodeBroughtTerms : BroughtTerms -> Encode.Value
+encodeBroughtTerms value =
+    Encode.object [ ( "sight", (encodeBroughtSight value.sight) ), ( "requests", (encodeBroughtRequests value.requests) ), ( "skills", (encodeBroughtSkills value.skills) ), ( "spend", Encode.int value.spend ) ]
+
 encodeHeld : Held -> Encode.Value
 encodeHeld value =
     Encode.object [ ( "surface", Encode.string (widgetIdToString value.surface) ), ( "have", Encode.int value.have ) ]
@@ -7214,6 +7572,10 @@ type Body
     | RoomOpened { conversation : ConversationId, branch : String, head : String, owner : Steerer }
     | RoomJoined { conversation : ConversationId, agent : RoomAgent }
     | RoomRoles { conversation : ConversationId, agent : String, roles : List RoomRole }
+    | RoomAgentsSet { conversation : ConversationId, agents : RoomAgents, by : Steerer }
+    | RoomAgentPaused { conversation : ConversationId, agent : String, state : BroughtState, by : Steerer }
+    | RoomAgentLeft { conversation : ConversationId, agent : String, by : Steerer }
+    | RoomSpent { conversation : ConversationId, agent : String, payer : Steerer, tokens : Int, cost : Maybe Float }
     | RoomNarrowed { conversation : ConversationId, agent : String, allowed : Maybe (List RoomRole) }
     | RoomTaskWritten { conversation : ConversationId, title : String, by : RoomParty }
     | RoomTaskTitled { conversation : ConversationId, task : Int, title : String }
@@ -7254,6 +7616,11 @@ type Command
     | ThreadResolve { thread : CommentId }
     | PersonInvite { name : String, role : Maybe TeamRole, hours : Maybe Int, scope : Maybe InviteScope }
     | InviteRevoke { invite : String }
+    | RoomAgentsRule { conversation : ConversationId, agents : RoomAgents }
+    | RoomAgentPause { conversation : ConversationId, agent : String, state : BroughtState }
+    | RoomAgentRemove { conversation : ConversationId, agent : String }
+    | RoomBring { conversation : ConversationId, runtime : BroughtRuntime, terms : BroughtTerms }
+    | RoomOffers { conversation : ConversationId }
     | GithubConnect { token : String }
     | IntegrationSecret { integration : String, variable : String, value : String }
     | IntegrationUse { integration : String, use : IntegrationSide }
@@ -7338,6 +7705,7 @@ type Reply
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
     | ConversationStarted { conversation : ConversationId, turn : String }
     | ChatOpened { session : SessionRef }
+    | RoomOffered { conversation : ConversationId, device : Maybe String, offers : List AgentOffer, rules : RoomAgents }
     | ModelSettingsRead { settings : ProjectModels, session : Maybe SessionRef, choice : Maybe ConfiguredModel, actions : Maybe (List ProviderAction) }
     | ModelConfigured { settings : ProjectModels, actions : Maybe (List ProviderAction) }
     | ChatModelChanged { session : SessionRef, choice : Maybe ConfiguredModel }
@@ -8191,6 +8559,33 @@ bodyDecoder kind =
                 (Decode.field "conversation" (Decode.map ConversationId Decode.string))
                 (Decode.field "agent" Decode.string)
                 (Decode.field "roles" (Decode.list roomRoleDecoder))
+        "room.agents_set" ->
+            Decode.map3
+                (\conversation agents by -> RoomAgentsSet { conversation = conversation, agents = agents, by = by })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agents" roomAgentsDecoder)
+                (Decode.field "by" steererDecoder)
+        "room.agent_paused" ->
+            Decode.map4
+                (\conversation agent state by -> RoomAgentPaused { conversation = conversation, agent = agent, state = state, by = by })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "state" broughtStateDecoder)
+                (Decode.field "by" steererDecoder)
+        "room.agent_left" ->
+            Decode.map3
+                (\conversation agent by -> RoomAgentLeft { conversation = conversation, agent = agent, by = by })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "by" steererDecoder)
+        "room.spent" ->
+            Decode.map5
+                (\conversation agent payer tokens cost -> RoomSpent { conversation = conversation, agent = agent, payer = payer, tokens = tokens, cost = cost })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "payer" steererDecoder)
+                (Decode.field "tokens" Decode.int)
+                (Decode.oneOf [ Decode.field "cost" (Decode.nullable Decode.float), Decode.succeed Nothing ])
         "room.narrowed" ->
             Decode.map3
                 (\conversation agent allowed -> RoomNarrowed { conversation = conversation, agent = agent, allowed = allowed })
@@ -8415,6 +8810,13 @@ replyDecoder kind =
             Decode.map
                 (\session -> ChatOpened { session = session })
                 (Decode.field "session" sessionRefDecoder)
+        "room.offered" ->
+            Decode.map4
+                (\conversation device offers rules -> RoomOffered { conversation = conversation, device = device, offers = offers, rules = rules })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.oneOf [ Decode.field "device" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.field "offers" (Decode.list agentOfferDecoder))
+                (Decode.field "rules" roomAgentsDecoder)
         "model.settings_read" ->
             Decode.map4
                 (\settings session choice actions -> ModelSettingsRead { settings = settings, session = session, choice = choice, actions = actions })
@@ -8572,6 +8974,31 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "invite.revoke" )
                 , ( "payload", Encode.object [ ( "invite", Encode.string payload.invite ) ] )
+                ]
+        RoomAgentsRule payload ->
+            Encode.object
+                [ ( "kind", Encode.string "room.agents_rule" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "agents", (encodeRoomAgents payload.agents) ) ] )
+                ]
+        RoomAgentPause payload ->
+            Encode.object
+                [ ( "kind", Encode.string "room.agent_pause" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "agent", Encode.string payload.agent ), ( "state", (encodeBroughtState payload.state) ) ] )
+                ]
+        RoomAgentRemove payload ->
+            Encode.object
+                [ ( "kind", Encode.string "room.agent_remove" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "agent", Encode.string payload.agent ) ] )
+                ]
+        RoomBring payload ->
+            Encode.object
+                [ ( "kind", Encode.string "room.bring" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ), ( "runtime", (encodeBroughtRuntime payload.runtime) ), ( "terms", (encodeBroughtTerms payload.terms) ) ] )
+                ]
+        RoomOffers payload ->
+            Encode.object
+                [ ( "kind", Encode.string "room.offers" )
+                , ( "payload", Encode.object [ ( "conversation", Encode.string (conversationIdToString payload.conversation) ) ] )
                 ]
         GithubConnect payload ->
             Encode.object

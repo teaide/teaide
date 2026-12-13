@@ -1,0 +1,292 @@
+open Lwt.Syntax
+
+type offer = { device : string; email : string; offers : Protocol.agent_offer list }
+
+type brought = {
+  conversation : Protocol.conversation_id;
+  key : string;
+  rights : Brought.Rights.t;
+  mutable always : string list;  (** People whose requests she lets in without asking again. *)
+  mutable running : [ `Asks | `Lets ];  (** Whether she answered "always" to running code. *)
+}
+
+type guest = {
+  invite : Team.Invite.t;
+  owner : Protocol.steerer;
+  link : Link.t;
+  mutable offer : offer option;
+  mutable agent : brought option;
+  mutable next : int;
+  turns : (int, (string, string) result Lwt.u) Hashtbl.t;
+  asks : (int, Brought.Wire.answer Lwt.u) Hashtbl.t;
+  mutable bringing : Brought.Wire.up Lwt.u option;
+}
+
+type t = {
+  log : Log.t;
+  session : Protocol.session_id;
+  rooms : Rooms.t;
+  agents : Agents.t;
+  door : Team.Door.t;
+  chat : Protocol.conversation_id -> unit -> (Rooms.chat, Protocol.problem) result Lwt.t;
+  guests : (string, guest) Hashtbl.t;
+  mutable ledger : Brought.Ledger.t;
+}
+
+let create log ~session ~rooms ~agents ~door ~chat = { log; session; rooms; agents; door; chat; guests = Hashtbl.create 4; ledger = Brought.Ledger.empty }
+let refused report = Protocol.Room_bring_refused { report }
+let keyed (Protocol.Conversation_id key) = key
+let append t body = ignore (Log.append t.log ~session:t.session body)
+let sent guest down = Link.send guest.link (Yojson.Safe.to_string (Brought.Wire.down_to_json down))
+let room_owner t = Team.Handle.to_string (Team.Door.owner t.door).profile.handle
+
+let rules t conversation =
+  List.fold_left
+    (fun rules (event : Protocol.event) ->
+      match event.body with Room_agents_set { conversation = set; agents; by = _ } when set = conversation -> Brought.Rules.of_protocol agents | _ -> rules)
+    Brought.Rules.Room_agent_only (Log.since t.log 0)
+
+let shown = function Protocol.Runtime_codex -> ("Codex", "openai") | Runtime_claude_code -> ("Claude Code", "claude")
+
+let asked guest about =
+  let answer, answered = Lwt.wait () in
+  guest.next <- guest.next + 1;
+  let ask = guest.next in
+  Hashtbl.replace guest.asks ask answered;
+  let* () = sent guest (Owner_asked { ask; about }) in
+  answer
+
+let afar guest (agent : brought) (party : Protocol.room_party) =
+  let from = match party with Party_person { by } when by.person <> guest.owner.person -> Some by.name | Party_person _ -> None | Party_agent { agent } -> Some agent in
+  let let_in () =
+    match (from, agent.rights.requests) with
+    | None, _ | Some _, Requests_allowed -> Lwt.return_ok ()
+    | Some from, Not_taken -> Lwt.return_error (Printf.sprintf "%s’s agent takes no requests from others; %s asked." guest.owner.name from)
+    | Some from, Ask_me when List.mem from agent.always -> Lwt.return_ok ()
+    | Some from, Ask_me -> (
+        let+ answer = asked guest (Request { from; text = "" }) in
+        match answer with
+        | Yes -> Ok ()
+        | Always ->
+            agent.always <- from :: agent.always;
+            Ok ()
+        | No -> Error (Printf.sprintf "%s declined %s’s request." guest.owner.name from))
+  in
+  {
+    Agents.think =
+      (fun text ->
+        let* allowed = let_in () in
+        match allowed with
+        | Error why -> Lwt.return_error why
+        | Ok () ->
+            let reply, replied = Lwt.wait () in
+            guest.next <- guest.next + 1;
+            let turn = guest.next in
+            Hashtbl.replace guest.turns turn replied;
+            let* () = sent guest (Turn { turn; text }) in
+            reply);
+    runs =
+      (fun ~asked:room_owner_asked command ->
+        match (agent.rights.running, agent.running) with
+        | Run_in_lane, _ | Ask_agent_owner, `Lets -> Lwt.return Device.Agrees
+        | Ask_room_owner, _ -> room_owner_asked ()
+        | Ask_agent_owner, `Asks -> (
+            let+ answer = asked guest (Running { command }) in
+            match answer with
+            | Yes -> Device.Agrees
+            | Always ->
+                agent.running <- `Lets;
+                Device.Agrees
+            | No -> Declines));
+  }
+
+let reach t guest agent = Rooms.reached t.rooms agent.conversation ~agent:agent.key (Some (afar guest agent))
+
+let stopped t guest why =
+  Hashtbl.iter (fun _ waiting -> Lwt.wakeup_later waiting (Error why)) guest.turns;
+  Hashtbl.reset guest.turns;
+  Hashtbl.iter (fun _ waiting -> Lwt.wakeup_later waiting Brought.Wire.No) guest.asks;
+  Hashtbl.reset guest.asks;
+  Option.iter (fun agent -> Rooms.reached t.rooms agent.conversation ~agent:agent.key None) guest.agent
+
+let heard t guest (up : Brought.Wire.up) =
+  match up with
+  | Offer { device; author = _; email; offers } ->
+      guest.offer <- Some { device; email; offers };
+      Lwt.return_unit
+  | Brought _ | Not_brought _ ->
+      Option.iter (fun waiting -> Lwt.wakeup_later waiting up) guest.bringing;
+      guest.bringing <- None;
+      Lwt.return_unit
+  | Mcp { call; message } ->
+      let* answer =
+        Option.fold ~none:(Lwt.return_none)
+          ~some:(fun agent -> Agents.answer t.agents ~chat:(keyed agent.conversation ^ "/" ^ agent.key) message)
+          guest.agent
+      in
+      sent guest (Mcp_answer { call; answer })
+  | Replied { turn; text } ->
+      Option.iter (fun waiting -> Lwt.wakeup_later waiting (Ok text)) (Hashtbl.find_opt guest.turns turn);
+      Hashtbl.remove guest.turns turn;
+      Lwt.return_unit
+  | Turn_failed { turn; why } ->
+      Option.iter (fun waiting -> Lwt.wakeup_later waiting (Error why)) (Hashtbl.find_opt guest.turns turn);
+      Hashtbl.remove guest.turns turn;
+      Lwt.return_unit
+  | Owner_answered { ask; answer } ->
+      Option.iter (fun waiting -> Lwt.wakeup_later waiting answer) (Hashtbl.find_opt guest.asks ask);
+      Hashtbl.remove guest.asks ask;
+      Lwt.return_unit
+  | Spent { tokens; cost } ->
+      Option.fold ~none:Lwt.return_unit
+        ~some:(fun agent ->
+          let ledger, standing =
+            Brought.Ledger.charged t.ledger ~payer:guest.owner.person ~day:(int_of_float (Unix.time () /. 86400.)) ~tokens ~cap:agent.rights.cap
+          in
+          t.ledger <- ledger;
+          append t (Room_spent { conversation = agent.conversation; agent = agent.key; payer = guest.owner; tokens; cost });
+          match standing with
+          | Within _ -> Lwt.return_unit
+          | Spent_out ->
+              Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
+              append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner });
+              sent guest (Pause_asked Brought_paused))
+        guest.agent
+  | Paused state ->
+      Option.iter
+        (fun agent ->
+          (match state with Brought_working -> reach t guest agent | Brought_paused -> Rooms.reached t.rooms agent.conversation ~agent:agent.key None);
+          append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state; by = guest.owner }))
+        guest.agent;
+      Lwt.return_unit
+  | Taken_back ->
+      Option.iter
+        (fun agent ->
+          Rooms.reached t.rooms agent.conversation ~agent:agent.key None;
+          append t (Room_agent_left { conversation = agent.conversation; agent = agent.key; by = guest.owner }))
+        guest.agent;
+      guest.agent <- None;
+      Lwt.return_unit
+
+let linked t carrier =
+  let* opened = Link.answered ~keyed:(fun id -> Option.map snd (Team.Door.keyed t.door id)) carrier in
+  match Result.to_option opened with
+  | None -> carrier.close ()
+  | Some (id, link) -> (
+      match Team.Door.keyed t.door id with
+      | None -> Link.close link
+      | Some (invite, _) ->
+          let person = Team.Handle.to_string invite.handle in
+          let guest =
+            {
+              invite;
+              owner = { person; name = invite.name };
+              link;
+              offer = None;
+              agent = None;
+              next = 0;
+              turns = Hashtbl.create 2;
+              asks = Hashtbl.create 2;
+              bringing = None;
+            }
+          in
+          Option.iter (fun earlier -> Lwt.async (fun () -> Link.close earlier.link)) (Hashtbl.find_opt t.guests person);
+          Hashtbl.replace t.guests person guest;
+          let* () = sent guest (Welcome { owner = room_owner t; room = Team.Door.org t.door }) in
+          let rec served () =
+            let* frame = Link.receive link in
+            match Option.bind frame (fun text -> try Brought.Wire.up_of_json (Yojson.Safe.from_string text) with Yojson.Json_error _ -> None) with
+            | Some up ->
+                let* () = heard t guest up in
+                served ()
+            | None when Option.is_some frame -> served ()
+            | None -> Lwt.return_unit
+          in
+          Lwt.finalize served (fun () ->
+              stopped t guest "the guest's device went away";
+              Option.iter
+                (fun agent -> append t (Room_agent_paused { conversation = agent.conversation; agent = agent.key; state = Brought_paused; by = guest.owner }))
+                guest.agent;
+              (match Hashtbl.find_opt t.guests person with Some current when current == guest -> Hashtbl.remove t.guests person | Some _ | None -> ());
+              Link.close link))
+
+let offers t ~(by : Protocol.steerer) conversation =
+  let guest = Hashtbl.find_opt t.guests by.person in
+  Protocol.Room_offered
+    {
+      conversation;
+      device = Option.bind guest (fun guest -> Option.map (fun offer -> offer.device) guest.offer);
+      offers = Option.fold ~none:[] ~some:(fun guest -> Option.fold ~none:[] ~some:(fun offer -> offer.offers) guest.offer) guest;
+      rules = Brought.Rules.to_protocol (rules t conversation);
+    }
+
+let rule t ~(by : Protocol.steerer) conversation agents =
+  match by.person = room_owner t with
+  | false -> Error Protocol.Room_owner_only
+  | true ->
+      append t (Room_agents_set { conversation; agents; by });
+      Ok ()
+
+let bring t ~(by : Protocol.steerer) conversation runtime terms =
+  match (Hashtbl.find_opt t.guests by.person, Brought.Terms.of_protocol terms) with
+  | None, _ -> Lwt.return_error (refused "Your TeaIDE is not linked to this room. Run teaide bring with your invite link on your own computer.")
+  | Some _, None -> Lwt.return_error (refused "The spend on your account must be a positive number of tokens.")
+  | Some guest, Some parsed -> (
+      let opens : Brought.Rights.reach = match guest.invite.scope with Project -> Whole_project | Chat _ -> One_chat in
+      match Brought.Rights.effective (rules t conversation) { role = guest.invite.role; reach = opens } parsed with
+      | Error Room_agent_only -> Lwt.return_error (refused "This room takes only its own agent.")
+      | Error (Cannot_drive role) -> Lwt.return_error (refused ("A " ^ Team.Role.to_string role ^ " does not bring agents here."))
+      | Ok rights -> (
+          let answer, answered = Lwt.wait () in
+          guest.bringing <- Some answered;
+          let* () = sent guest (Bring_asked { runtime; terms }) in
+          let* up = Lwt.pick [ answer; Lwt.map (fun () -> Brought.Wire.Not_brought { why = "her device did not answer in time" }) (Lwt_unix.sleep 60.) ] in
+          match up with
+          | Brought { runtime; model; terms } -> (
+              let name, brand = shown runtime in
+              let email = Option.fold ~none:(by.person ^ "@people.teaide.invalid") ~some:(fun offer -> offer.email) guest.offer in
+              let device = Option.fold ~none:"" ~some:(fun offer -> offer.device) guest.offer in
+              let* joined =
+                Rooms.brought t.rooms ~chat:(t.chat conversation) conversation ~owner:guest.owner ~name ~brand ~model
+                  { device; email; runtime; terms; skills = []; state = Brought_working }
+              in
+              match joined with
+              | Error problem -> Lwt.return_error problem
+              | Ok key ->
+                  let agent = { conversation; key; rights; always = []; running = `Asks } in
+                  guest.agent <- Some agent;
+                  reach t guest agent;
+                  let+ () = sent guest (Granted { agent = key; lane = "teaide/lane/" ^ keyed conversation ^ "/" ^ key }) in
+                  Ok ())
+          | Not_brought { why } -> Lwt.return_error (refused why)
+          | Offer _ | Mcp _ | Replied _ | Turn_failed _ | Spent _ | Paused _ | Taken_back | Owner_answered _ -> Lwt.return_error (refused "her device answered out of turn")))
+
+let owned t ~(by : Protocol.steerer) conversation key =
+  let held =
+    Hashtbl.fold
+      (fun _ guest found -> match guest.agent with Some agent when agent.conversation = conversation && agent.key = key -> Some (guest, agent) | Some _ | None -> found)
+      t.guests None
+  in
+  match held with
+  | None -> Error (Protocol.Room_agent_unknown { agent = key })
+  | Some (guest, _) when by.person <> guest.owner.person && by.person <> room_owner t -> Error (Protocol.Room_roles_not_yours { agent = key; owner = guest.owner.name })
+  | Some found -> Ok found
+
+let pause t ~by conversation ~agent state =
+  match owned t ~by conversation agent with
+  | Error problem -> Lwt.return_error problem
+  | Ok (guest, brought) ->
+      (match state with Protocol.Brought_working -> reach t guest brought | Brought_paused -> Rooms.reached t.rooms conversation ~agent None);
+      append t (Room_agent_paused { conversation; agent; state; by });
+      let+ () = sent guest (Pause_asked state) in
+      Ok ()
+
+let remove t ~by conversation ~agent =
+  match owned t ~by conversation agent with
+  | Error problem -> Lwt.return_error problem
+  | Ok (guest, _) ->
+      Rooms.reached t.rooms conversation ~agent None;
+      guest.agent <- None;
+      append t (Room_agent_left { conversation; agent; by });
+      let+ () = sent guest Take_back_asked in
+      Ok ()

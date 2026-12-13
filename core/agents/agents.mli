@@ -111,11 +111,19 @@ val ask :
   string ->
   (Protocol.question_id * (answered, Protocol.question_fault) result Lwt.t, Protocol.problem) result
 
-(** One turn of a room's agent in its lane: the lane's folder, the model it runs on, the room as the agent should know
-    it, the words it answers, its [Room.*] calls, and what it does as it goes. *)
+(** Where a room agent's model thinks: on this machine, or on its owner's device, reached over a room link. *)
+type thinker = Here of Model.t | Afar of afar
+
+(** A brought agent's runtime on its owner's device: [think] runs one turn there on the room's words, while each MCP
+    message the runtime sends comes back through {!answer}; [runs] answers for a command it would run, [asked] being the
+    room owner's consent card. *)
+and afar = { think : string -> (string, string) result Lwt.t; runs : asked:(unit -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t }
+
+(** One turn of a room's agent in its lane: the lane's folder, where its model thinks, the room as the agent should
+    know it, the words it answers, its [Room.*] calls, and what it does as it goes. *)
 type lane = {
   folder : string;
-  model : Model.t;
+  thinks : thinker;
   briefing : string;
   text : string;
   room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
@@ -131,6 +139,10 @@ type lane = {
 (** Runs the turn in the lane: natively in its live runtime process (Codex, Claude Code), writing through TeaIDE's
     [lane] tools, or as a teagent session; its answer, or why it gave none. *)
 val lane : t -> lane -> (string, string) result Lwt.t
+
+(** The answer of a lane's MCP server to one JSON-RPC message of its runtime, by the lane's key ([lane.chat]): its
+    [lane] and [room] tools, each call performed by the lane's running turn, and refused between turns. *)
+val answer : t -> chat:string -> Yojson.Safe.t -> Yojson.Safe.t option Lwt.t
 
 (** Where a goal stands as the log tells it, and whether it can go on with a larger budget. *)
 module Course : sig

@@ -121,6 +121,7 @@ let invite t (permit : Permit.t) ~name ~role ~hours ~scope =
   | { right; _ }, _ -> Error (`Door (Not_permitted right))
 
 let invites t = Invite.invites t.book
+let keyed t id = Result.to_option (Invite.keyed t.book ~now:(Unix.gettimeofday ()) id)
 
 let revoke t (permit : Permit.t) id =
   match permit with

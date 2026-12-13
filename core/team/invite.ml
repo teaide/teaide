@@ -76,6 +76,15 @@ let admit book ~now (code : Code.t) =
 
 let invites book = List.map fst book
 
+let keyed book ~now id =
+  match List.find_opt (fun (invite, _) -> invite.id = id) book with
+  | None -> Error (`Invite Unknown_invite)
+  | Some (({ state = Revoked _; _ } as invite), _) -> Error (`Invite (Revoked_invite invite))
+  | Some (invite, _) when now >= invite.expires -> Error (`Invite (Expired_invite invite))
+  | Some (invite, hash) -> Ok (invite, hash)
+
+let link_key (code : Code.t) = (code.id, digest code.secret)
+
 let to_json book =
   `Assoc
     [

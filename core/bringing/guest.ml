@@ -1,0 +1,181 @@
+open Lwt.Syntax
+
+type author = { name : string; email : string }
+type answers = Brought.Wire.about -> Brought.Wire.answer Lwt.t
+type relayed = { meth : string; millis : float }
+type error = Unreadable_link of string | Unreachable of string | Refused of string
+
+let describe = function
+  | Unreadable_link link -> "not an invite link of TeaIDE: " ^ link
+  | Unreachable report -> "the room's TeaIDE is not reachable: " ^ report
+  | Refused report -> "the room's TeaIDE refused the link: " ^ report
+
+let run ~project ~author ~answers ~say ~relayed link =
+  let parsed =
+    match String.index_opt link '?' with
+    | None -> None
+    | Some at ->
+        let base = String.sub link 0 at and query = String.sub link (at + 1) (String.length link - at - 1) in
+        let base = if String.ends_with ~suffix:"/" base then String.sub base 0 (String.length base - 1) else base in
+        Option.bind (Cloud_wire.Origin.of_string base) (fun origin ->
+            Option.bind
+              (List.find_map (fun pair -> match String.split_on_char '=' pair with [ "token"; token ] -> Some token | _ -> None) (String.split_on_char '&' query))
+              (fun token -> Option.map (fun code -> (origin, code)) (Result.to_option (Team.Invite.Code.of_string token))))
+  in
+  match parsed with
+  | None -> Lwt.return_error (`Guest (Unreadable_link link))
+  | Some (origin, code) -> (
+      let* socket = Cloud.Socket.connect origin ~path:"/room/link" ~authorization:"TeaIDE-Link" in
+      match socket with
+      | Error (`Socket (Cloud.Socket.Unreachable report)) -> Lwt.return_error (`Guest (Unreachable report))
+      | Error (`Socket (Refused { status; body })) -> Lwt.return_error (`Guest (Refused (Printf.sprintf "%d %s" status body)))
+      | Ok socket -> (
+          let invite, key = Team.Invite.link_key code in
+          let carrier = { Cloud.Tunnel.send = Cloud.Socket.send socket; receive = (fun () -> Cloud.Socket.receive socket); close = (fun () -> Cloud.Socket.close socket) } in
+          let* opened = Link.opened ~invite ~key carrier in
+          match opened with
+          | Error (`Link error) -> Lwt.return_error (`Guest (Refused (Link.describe error)))
+          | Ok link ->
+              let secrets =
+                let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
+                let rec leaves = function
+                  | `String text -> [ text ]
+                  | `Assoc fields -> List.concat_map (fun (_, value) -> leaves value) fields
+                  | `List items -> List.concat_map leaves items
+                  | _ -> []
+                in
+                Brought.Wire.Secrets.of_list
+                  (List.filter_map Sys.getenv_opt [ "OPENAI_API_KEY"; "ANTHROPIC_API_KEY"; "CODEX_API_KEY"; "CLAUDE_CODE_OAUTH_TOKEN" ]
+                  @ List.concat_map
+                      (fun file -> try leaves (Yojson.Safe.from_file file) with Sys_error _ | Yojson.Json_error _ -> [])
+                      [
+                        Filename.concat (Option.value ~default:(Filename.concat home ".codex") (Sys.getenv_opt "CODEX_HOME")) "auth.json";
+                        List.fold_left Filename.concat home [ ".claude"; ".credentials.json" ];
+                      ])
+              in
+              let up message =
+                match Brought.Wire.Outbound.of_up secrets message with
+                | Ok text -> Link.send link (text :> string)
+                | Error (`Wire Brought.Wire.Outbound.Carries_credential) ->
+                    say "A message up to the room carried one of your credentials; it was not sent.";
+                    Lwt.return_unit
+              in
+              let offered =
+                List.filter_map
+                  (fun (agent : Model.agent) ->
+                    Option.map
+                      (fun runtime -> ((match runtime with Native_session.Codex -> Protocol.Runtime_codex | Claude_code -> Runtime_claude_code), agent))
+                      (Model.runtime agent.model))
+                  (Model.agents ~project)
+              in
+              let live = Runtimes.Live.create ~idle:600. in
+              let next = ref Native_session.Opening in
+              let brought = ref None in
+              let pending = Hashtbl.create 8 in
+              let calls = ref 0 in
+              let forwarded message =
+                let answer, answered = Lwt.wait () in
+                incr calls;
+                let call = !calls in
+                Hashtbl.replace pending call answered;
+                let started = Unix.gettimeofday () in
+                let* () = up (Mcp { call; message }) in
+                let+ answer = answer in
+                relayed
+                  {
+                    meth = (match message with `Assoc fields -> (match List.assoc_opt "method" fields with Some (`String meth) -> meth | _ -> "?") | _ -> "?");
+                    millis = (Unix.gettimeofday () -. started) *. 1000.;
+                  };
+                answer
+              in
+              let thought turn text (agent : Model.agent) =
+                let folder = List.fold_left Filename.concat project [ ".teaide"; "brought" ] in
+                (try Unix.mkdir (Filename.dirname folder) 0o755 with Unix.Unix_error (EEXIST, _, _) -> ());
+                (try Unix.mkdir folder 0o755 with Unix.Unix_error (EEXIST, _, _) -> ());
+                let chat =
+                  {
+                    Model.live;
+                    conversation = "brought";
+                    next = !next;
+                    settled = (fun place -> next := Native_session.Continuing place);
+                    tools =
+                      (fun () ->
+                        Lwt.map
+                          (Result.map (fun hosted ->
+                               let command, args = Integration.Mcp_host.relay hosted in
+                               ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+                          (Integration.Mcp_host.forwarding forwarded));
+                  }
+                in
+                let* answered =
+                  Model.turn (Model.working_in agent.model ~folder) ~cue:(Asking { question = text }) ~chat ~limit:16000 ~system:""
+                    [ { Llm.role = User; parts = [ Text text ] } ]
+                in
+                match answered with
+                | Ok answer ->
+                    let* () = up (Spent { tokens = answer.reply.usage.input + answer.reply.usage.output; cost = answer.cost }) in
+                    up (Replied { turn; text = answer.reply.text })
+                | Error (`Model fault) -> up (Turn_failed { turn; why = Yojson.Safe.to_string (Protocol.model_fault_to_json fault) })
+              in
+              let* () =
+                up
+                  (Offer
+                     {
+                       device = Unix.gethostname ();
+                       author = author.name;
+                       email = author.email;
+                       offers = List.map (fun (runtime, _) -> { Protocol.runtime; login = None; skills = [] }) offered;
+                     })
+              in
+              say "Linked to the room. Bring your agent from the room's page; this terminal keeps it running.";
+              let rec served () =
+                let* frame = Link.receive link in
+                match Option.map (fun text -> try Brought.Wire.down_of_json (Yojson.Safe.from_string text) with Yojson.Json_error _ -> None) frame with
+                | None -> Lwt.return_ok ()
+                | Some None -> served ()
+                | Some (Some down) -> (
+                    match down with
+                    | Welcome { owner; room = _ } ->
+                        say ("Linked to " ^ owner ^ "'s room.");
+                        served ()
+                    | Bring_asked { runtime; terms } ->
+                        let* () =
+                          match List.assoc_opt runtime offered with
+                          | None -> up (Not_brought { why = "That runtime is not set up on her device." })
+                          | Some agent ->
+                              brought := Some (agent, `Working);
+                              say ("Bringing " ^ agent.name ^ " (" ^ agent.label ^ ") to the room.");
+                              up (Brought { runtime; model = agent.label; terms })
+                        in
+                        served ()
+                    | Granted { agent; lane } ->
+                        say ("Your agent works in " ^ lane ^ " as " ^ agent ^ ".");
+                        served ()
+                    | Turn { turn; text } ->
+                        (match !brought with
+                        | Some (agent, `Working) -> Lwt.async (fun () -> thought turn text agent)
+                        | Some (_, `Paused) -> Lwt.async (fun () -> up (Turn_failed { turn; why = "Her agent is paused." }))
+                        | None -> Lwt.async (fun () -> up (Turn_failed { turn; why = "No agent of hers is brought." })));
+                        served ()
+                    | Mcp_answer { call; answer } ->
+                        Option.iter (fun waiting -> Lwt.wakeup_later waiting answer) (Hashtbl.find_opt pending call);
+                        Hashtbl.remove pending call;
+                        served ()
+                    | Pause_asked state ->
+                        brought := Option.map (fun (agent, _) -> (agent, match state with Protocol.Brought_working -> `Working | Brought_paused -> `Paused)) !brought;
+                        say (match state with Brought_working -> "Your agent works again." | Brought_paused -> "Your agent is paused.");
+                        served ()
+                    | Take_back_asked ->
+                        brought := None;
+                        say "Your agent left the room.";
+                        served ()
+                    | Owner_asked { ask; about } ->
+                        Lwt.async (fun () ->
+                            let* answer = answers about in
+                            up (Owner_answered { ask; answer }));
+                        served ()
+                    | Stopped { why } ->
+                        say ("The room stopped the link: " ^ why);
+                        Lwt.return_ok ())
+              in
+              Lwt.finalize served (fun () -> Link.close link)))

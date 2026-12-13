@@ -306,6 +306,19 @@ let () =
           in
 
           let rooms = Rooms.create log ~session ~agents ~project:root_dir in
+          let room_chat conversation () =
+            Lwt_result.map
+              (fun (place : Converse.room_place) ->
+                ({
+                   checkout = place.checkout;
+                   title = place.title;
+                   owner = { person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = shown_owner () };
+                   agent = Model.chat_agent ~project:root_dir (Thread_session { conversation });
+                 }
+                  : Rooms.chat))
+              (Converse.room_place converse conversation)
+          in
+          let bringing = Bringing.Host.create log ~session ~rooms ~agents ~door ~chat:room_chat in
           crew := (fun room -> Team.Crew.in_chat room ~mark:(Converse.mark converse (Team.Room.session room)) (Log.since log 0));
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
@@ -527,19 +540,7 @@ let () =
             | None, (Setting _ | Addressed _ | Follow _) ->
                 input_submit ~context:resolved ~by ~text ~reply:(function Protocol.Info { info = Goal_started { goal } } -> opened (Goal_session { goal }) | other -> reply other)
             | Some (Thread_session { conversation } as session), _ -> (
-                let chat () =
-                  Lwt_result.map
-                    (fun (place : Converse.room_place) ->
-                      ({
-                         checkout = place.checkout;
-                         title = place.title;
-                         owner = { person = Team.Handle.to_string (Team.Door.owner door).profile.handle; name = shown_owner () };
-                         agent = Model.chat_agent ~project:root_dir session;
-                       }
-                        : Rooms.chat))
-                    (Converse.room_place converse conversation)
-                in
-                match Rooms.heard rooms ~by ~chat ~said:(fun () -> Converse.said converse ~author:writer conversation text) conversation text with
+                match Rooms.heard rooms ~by ~chat:(room_chat conversation) ~said:(fun () -> Converse.said converse ~author:writer conversation text) conversation text with
                 | Taken taken -> Lwt.bind taken (function Ok () -> opened session | Error problem -> refused problem)
                 | Not_a_room ->
                 let steering () =
@@ -761,6 +762,22 @@ let () =
                   Widgets.Host.drop host ~widget;
                   Lwt.return_unit);
               widget_restore = (fun ~widget ~reply -> Widgets.Host.restore host ~widget ~reply);
+              room_rule =
+                (fun ~by ~conversation agents ~reply ->
+                  Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem })) (Bringing.Host.rule bringing ~by conversation agents));
+              room_pause =
+                (fun ~by ~conversation ~agent state ~reply ->
+                  Lwt.bind (Bringing.Host.pause bringing ~by conversation ~agent state)
+                    (Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem }))));
+              room_remove =
+                (fun ~by ~conversation ~agent ~reply ->
+                  Lwt.bind (Bringing.Host.remove bringing ~by conversation ~agent)
+                    (Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem }))));
+              room_bring =
+                (fun ~by ~conversation runtime terms ~reply ->
+                  Lwt.bind (Bringing.Host.bring bringing ~by conversation runtime terms)
+                    (Result.fold ~ok:(fun () -> Lwt.return_unit) ~error:(fun problem -> reply (Protocol.Problem { problem }))));
+              room_offers = (fun ~by ~conversation ~reply -> reply (Bringing.Host.offers bringing ~by conversation));
             }
           in
           let team =
@@ -835,7 +852,15 @@ let () =
                 }
              in
              Lwt.bind
-               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub) ~pairing ~wifi:{ switch = wifi; moved = (fun () -> Widgets.Host.poke host) } ~notifier ~cloud:(Cloud_verbs.served account) ~shots:(Studio.png studio)
+               (Listener.start ~callback:(Integration.Hub.callback hub) ~root ~log ~collab ~pty:(Pty.route hub)
+                  ~linked:(fun socket ->
+                    Bringing.Host.linked bringing
+                      {
+                        send = (fun text -> Collab.Socket.send socket (Text text));
+                        receive = (fun () -> Lwt.map (Option.map (function Collab.Socket.Text text | Binary text -> text)) (Collab.Socket.receive socket));
+                        close = (fun () -> Collab.Socket.close socket Done);
+                      })
+                  ~pairing ~wifi:{ switch = wifi; moved = (fun () -> Widgets.Host.poke host) } ~notifier ~cloud:(Cloud_verbs.served account) ~shots:(Studio.png studio)
                   ~attachments:(fun file ->
                     List.find_map
                       (fun project ->
@@ -920,4 +945,29 @@ let () =
       let author = Team.Handle.to_string (owner_handle (Result.to_option (Onboarding.Profile.read ~config)) (owner_name ())) in
       exit (Verbs.code (Lwt_main.run (App_verbs.run ~config ~author verb)))
   | Ok (Cloud verb) -> exit (Verbs.code (Lwt_main.run (Cloud_verbs.run ~config:(Layers.Stack.config ()) verb)))
+  | Ok (Bring { link; project; name; email }) -> (
+      let name = Option.value ~default:(owner_name ()) name in
+      let author = { Bringing.Guest.name; email = Option.value ~default:(Team.Handle.to_string (Team.Handle.of_name name) ^ "@people.teaide.invalid") email } in
+      let answers (about : Brought.Wire.about) =
+        let question =
+          match about with
+          | Running { command } -> "The room asks: may your agent run `" ^ command ^ "` in its lane? [yes/no/always] "
+          | Request { from; text = _ } -> from ^ " asks your agent for a turn. Accept? [yes/no/always] "
+        in
+        print_string question;
+        flush stdout;
+        Lwt.map
+          (function Some ("y" | "yes") -> Brought.Wire.Yes | Some ("a" | "always") -> Always | Some _ | None -> No)
+          (Lwt.map (Option.map (fun line -> String.lowercase_ascii (String.trim line))) (Lwt_io.read_line_opt Lwt_io.stdin))
+      in
+      match
+        Lwt_main.run
+          (Bringing.Guest.run ~project:(Option.value ~default:(Sys.getcwd ()) project) ~author ~answers ~say:print_endline
+             ~relayed:(fun relayed -> Printf.printf "relayed %s in %.1f ms\n%!" relayed.meth relayed.millis)
+             link)
+      with
+      | Ok () -> exit 0
+      | Error (`Guest error) ->
+          prerr_endline ("teaide: " ^ Bringing.Guest.describe error);
+          exit 1)
   | Ok command -> exit (Verbs.code (Lwt_main.run (Verbs.run command)))

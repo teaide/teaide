@@ -89,6 +89,7 @@ val start :
   log:Log.t ->
   ?collab:Collab.Relay.t ->
   ?pty:(path:string -> query:(string * string) list -> (Collab.Socket.t -> unit Lwt.t) option) ->
+  ?linked:(Collab.Socket.t -> unit Lwt.t) ->
   ?pairing:Devices.Pairing.t ->
   ?wifi:wifi ->
   ?notifier:notifier ->

@@ -70,7 +70,7 @@ let up secrets =
     oneof
       [
         map3 (fun device author email -> Brought.Wire.Offer { device; author; email; offers = [ { runtime = Runtime_codex; login = Some author; skills = [ email ] } ] }) text text text;
-        map2 (fun tool arguments -> Brought.Wire.Call { call = 1; tool; arguments }) text json;
+        map2 (fun tool arguments -> Brought.Wire.Mcp { call = 1; message = `Assoc [ ("method", `String "tools/call"); ("params", `Assoc [ ("name", `String tool); ("arguments", arguments) ]) ] }) text json;
         map (fun text -> Brought.Wire.Replied { turn = 1; text }) text;
         map (fun why -> Brought.Wire.Turn_failed { turn = 2; why }) text;
         map (fun model -> Brought.Wire.Brought { runtime = Runtime_codex; model; terms = { sight = Sight_this_chat; requests = Requests_ask_me; skills = Skills_off; spend = 5 } }) text;

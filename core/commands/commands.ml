@@ -65,6 +65,7 @@ type elsewhere = {
   room_pause :
     by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> Protocol.brought_state -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   room_remove : by:Protocol.steerer -> conversation:Protocol.conversation_id -> agent:string -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
+  room_offers : by:Protocol.steerer -> conversation:Protocol.conversation_id -> reply:(Protocol.reply -> unit Lwt.t) -> unit Lwt.t;
   room_bring :
     by:Protocol.steerer ->
     conversation:Protocol.conversation_id ->
@@ -167,6 +168,7 @@ let handle t elsewhere ~by ~runs ~reply (command : Protocol.command) =
   | Room_agent_pause { conversation; agent; state } -> elsewhere.room_pause ~by ~conversation ~agent state ~reply
   | Room_agent_remove { conversation; agent } -> elsewhere.room_remove ~by ~conversation ~agent ~reply
   | Room_bring { conversation; runtime; terms } -> elsewhere.room_bring ~by ~conversation runtime terms ~reply
+  | Room_offers { conversation } -> elsewhere.room_offers ~by ~conversation ~reply
   | Chat_action { action } -> elsewhere.chat_action ~action ~reply
   | Chat_new { text; place; attachments } -> elsewhere.chat_new ~by ~text ~place ~attachments:(Option.value ~default:[] attachments) ~reply
   | Chat_place { session; change } -> elsewhere.chat_place ~session ~change ~reply

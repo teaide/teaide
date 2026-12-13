@@ -61,6 +61,7 @@ type t =
   | Version of output
   | New_app of { name : Apps.App.Name.t; starter : Apps.Starter.t; within : string option }
   | Bundle of { out : string }
+  | Bring of { link : string; project : string option; name : string option; email : string option }
   | Evidence_export of { project : string; period : Evidence.Period.t; filters : Evidence.Pack.filters; format : Evidence.Export.format; out : string }
   | Evidence_verify of { pack : string; project : string option }
   | App of app
@@ -114,12 +115,13 @@ let usage =
       "  teaide cloud devices                              the account's devices";
       "  teaide cloud revoke DEVICE                        take a device off the account";
       "  teaide cloud connect DEVICE [--relay]             a loopback port to that device's core, direct or through the relay";
+      "  teaide bring LINK [--project DIR] [--name N] [--email E]   bring your own agent to the room of an invite link";
       "  teaide hosts | disconnect HOST | version | bundle FILE.tar";
     ]
 
 let parse arguments =
   let verbs =
-    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "new"; "evidence"; "app"; "cloud"; "help" ] in
+    [ "core"; "daemon"; "open"; "close"; "ls"; "run"; "attach"; "send"; "logs"; "wait"; "stop"; "permit"; "threads"; "thread"; "usage"; "sessions"; "rewind"; "remote"; "hosts"; "disconnect"; "version"; "bundle"; "bring"; "new"; "evidence"; "app"; "cloud"; "help" ] in
   let switches = [ "json"; "accept-new"; "keep-cores"; "wait-person"; "safe"; "merged"; "agents"; "yes"; "keep-data"; "delete-data"; "relay" ] in
   let fail error = Error (`Cli error) in
   let ( let* ) = Result.bind in
@@ -324,6 +326,9 @@ let parse arguments =
   | "bundle" ->
       let* () = allowed [] in
       exactly [ "file" ] (fun positional -> Ok (Bundle { out = List.hd positional }))
+  | "bring" ->
+      let* () = allowed [ "project"; "name"; "email" ] in
+      exactly [ "link" ] (fun positional -> Ok (Bring { link = List.hd positional; project = value "project"; name = value "name"; email = value "email" }))
   | "new" -> (
       let* () = allowed [ "kind"; "in" ] in
       let kind = Option.value ~default:"view" (value "kind") in
@@ -508,6 +513,7 @@ let arguments t =
   | Disconnect { host } -> line "disconnect" [] [ host ]
   | Version output -> "version" :: json output
   | Bundle { out } -> line "bundle" [] [ out ]
+  | Bring { link; project; name; email } -> line "bring" (given "project" project @ given "name" name @ given "email" email) [ link ]
   | Evidence_export { project; period; filters; format; out } ->
       line "evidence"
         ([ "--project"; project; "--from"; Evidence.Day.to_string period.from; "--to"; Evidence.Day.to_string period.until ]

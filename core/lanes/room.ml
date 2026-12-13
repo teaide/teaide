@@ -34,6 +34,11 @@ let step rooms (event : Protocol.event) =
       changed conversation (fun room -> { room with agents = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent.key) room.agents @ [ agent ] })
   | Room_roles { conversation; agent; roles } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with roles }))
   | Room_narrowed { conversation; agent; allowed } -> changed conversation (fun room -> agents room agent (fun agent -> { agent with allowed }))
+  | Room_agent_paused { conversation; agent; state; by = _ } ->
+      changed conversation (fun room ->
+          agents room agent (fun agent -> { agent with host = Option.map (fun (host : Protocol.brought_host) -> { host with state }) agent.host }))
+  | Room_agent_left { conversation; agent; by = _ } ->
+      changed conversation (fun room -> { room with agents = List.filter (fun (known : Protocol.room_agent) -> known.key <> agent) room.agents })
   | Room_task_written { conversation; title; by = _ } ->
       changed conversation (fun room ->
           Result.fold ~error:(fun _ -> room)

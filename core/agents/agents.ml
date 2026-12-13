@@ -3815,9 +3815,12 @@ let ask t ~where ~thread ~recalled ~context ?action text =
             Error fault ))
     model
 
+type thinker = Here of Model.t | Afar of afar
+and afar = { think : string -> (string, string) result Lwt.t; runs : asked:(unit -> Device.consent Lwt.t) -> string -> Device.consent Lwt.t }
+
 type lane = {
   folder : string;
-  model : Model.t;
+  thinks : thinker;
   briefing : string;
   text : string;
   room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
@@ -3829,17 +3832,27 @@ type lane = {
   steering : (string -> (unit, string) result Lwt.t) option -> unit;
 }
 
+let answer t ~chat message =
+  Integration.Mcp_host.answer
+    (Integration.Surface.keeping ~modules:[ "lane"; "room" ] (Integration.Hub.surface t.hub ~skipped:[]))
+    (fun entry arguments ->
+      Option.fold
+        ~none:(Lwt.return_error (Device.refused ~name:entry.Integration.Surface.call "no turn of this lane is running"))
+        ~some:(fun current -> !current entry arguments)
+        (Hashtbl.find_opt t.performers (Protocol.Conversation_id chat)))
+    message
+
 let lane t (lane : lane) =
   let settings = Sessions.Settings.defaults ~project:t.project ~person:t.person in
   let apis = usable t settings in
   let os =
     Os.spaced settings.tuning.space.agent
-      (Os.only [ Os.Read; Write; Edit; Grep ] (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:lane.folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub)))
+      (Os.only
+         (match lane.thinks with Here _ -> [ Os.Read; Write; Edit; Grep ] | Afar _ -> [ Os.Read; Write; Edit; Grep; Bash ])
+         (Servers.Mounts.granted (Servers.Core.mounts t.core) ~project:lane.folder ~apis ~untrusted:(Integration.Hub.untrusted t.hub)))
   in
   let workspace = Os.workspace os in
   let job = Servers.Core.child t.core ~name:("lane " ^ Filename.basename lane.folder) ~journal:Job.Journal.unkept os (Servers.Meter.quota ~tokens:settings.budget) in
-  let model = Model.working_in lane.model ~folder:lane.folder in
-  let meter = Servers.Meter.metered model job ~charged:(fun _ -> ()) ~heard:(fun _ -> ()) in
   let shown = ref None in
   let on (event : Session.event) =
     Option.iter
@@ -3870,10 +3883,24 @@ let lane t (lane : lane) =
               match Integration.Hub.bound t.hub ~name argument with
               | Some { integration = "lane"; tool = file_tool; arguments; _ } -> (
                   let text field = match Yojson.Safe.Util.member field arguments with `String text -> text | _ -> "" in
+                  let inside act =
+                    match Brought.Placement.resolved ~lanes:[ (lane.chat, lane.folder) ] ~agent:lane.chat (text "path") with
+                    | Ok placed -> local (act placed.path) sources state
+                    | Error refusal -> Lwt.return (performed (Error (Device.refused ~name (Brought.Placement.explained refusal))) state)
+                  in
                   match file_tool with
-                  | "read" -> local (Value.Read (text "path")) sources state
-                  | "write" -> local (Value.Write { path = text "path"; content = text "content" }) sources state
-                  | "edit" -> local (Value.Edit { path = text "path"; old = text "old"; new_ = text "new" }) sources state
+                  | "read" -> inside (fun path -> Value.Read path)
+                  | "write" -> inside (fun path -> Value.Write { path; content = text "content" })
+                  | "edit" -> inside (fun path -> Value.Edit { path; old = text "old"; new_ = text "new" })
+                  | "run" -> (
+                      let asked () =
+                        Consent.ask t.log ~session:t.session For_teaide
+                          (Plain (Integration_call { integration = "lane"; tool = "run"; arguments = `Assoc [ ("command", `String (text "command")); ("lane", `String (Filename.basename lane.folder)) ] }))
+                      in
+                      let* allowed = match lane.thinks with Afar afar -> afar.runs ~asked (text "command") | Here _ -> asked () in
+                      match allowed with
+                      | Agrees -> local (Value.Shell (text "command")) sources state
+                      | Declines -> Lwt.return (performed (Error (Device.refused ~name "declined: this command was not let run")) state))
                   | other -> Lwt.return (performed (Error (Device.refused ~name ("lanes have no tool " ^ other))) state))
               | Some { integration = "room"; tool; arguments; _ } ->
                   Lwt.map
@@ -3895,7 +3922,7 @@ let lane t (lane : lane) =
     }
   in
   let budget = ref Budget.start in
-  let native () =
+  let attached () =
     let overlay = ref Handler.Overlay.empty in
     let handler = guarded t budget (room_calls (Handler.staged workspace Contained)) in
     let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this lane is running") in
@@ -3917,6 +3944,15 @@ let lane t (lane : lane) =
            fresh)
     in
     current := performing;
+    (overlay, current, refusing)
+  in
+  let committed overlay text =
+    Lwt.map
+      (function Ok () -> Ok text | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Error why)
+      (Tools.commit workspace (Handler.Overlay.changes overlay))
+  in
+  let native meter =
+    let overlay, current, refusing = attached () in
     let chat =
       {
         Model.live = t.live;
@@ -3941,17 +3977,22 @@ let lane t (lane : lane) =
         match replied with
         | Error (`Model fault) -> Lwt.return_error (Yojson.Safe.to_string (Protocol.model_fault_to_json fault))
         | Error (`Killed why) -> Lwt.return_error why
-        | Ok (reply : Llm.reply) ->
-            Lwt.map
-              (function
-                | Ok () -> Ok reply.text
-                | Error (`Tools (Tools.Not_found why | Denied why | Conflict why | Unavailable why)) -> Error why)
-              (Tools.commit workspace (Handler.Overlay.changes !overlay)))
+        | Ok (reply : Llm.reply) -> committed !overlay reply.text)
       (fun () ->
         current := refusing;
         Lwt.return_unit)
   in
-  let world =
+  let afar (afar : afar) =
+    let overlay, current, refusing = attached () in
+    Lwt.finalize
+      (fun () ->
+        let* thought = afar.think (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
+        match thought with Error why -> Lwt.return_error why | Ok text -> committed !overlay text)
+      (fun () ->
+        current := refusing;
+        Lwt.return_unit)
+  in
+  let world meter =
     {
       Driver.ask =
         closing budget ~asked:"This turn's calls are spent. Reply with no program: say in one or two sentences what you did and what stopped you."
@@ -3975,10 +4016,15 @@ let lane t (lane : lane) =
   Lwt.finalize
     (fun () ->
       let* () = Integration.Hub.connected t.hub in
+      match lane.thinks with
+      | Afar remote -> afar remote
+      | Here chosen ->
+      let model = Model.working_in chosen ~folder:lane.folder in
+      let meter = Servers.Meter.metered model job ~charged:(fun _ -> ()) ~heard:(fun _ -> ()) in
       match Model.chat_transport model with
-      | Native -> native ()
+      | Native -> native meter
       | Hosted ->
-      let+ report = Session.within job world ~on (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
+      let+ report = Session.within job (world meter) ~on (String.concat "\n\n" [ lane.briefing; "Message: " ^ lane.text ]) in
       Result.map_error
         (function
           | Driver.Cancelled | Killed _ -> "The turn was stopped."

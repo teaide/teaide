@@ -134,7 +134,7 @@ let run (command : Node.Cli.t) =
   | Help ->
       print_endline Node.Cli.usage;
       Lwt.return Done
-  | Core _ | New_app _ | App _ | Cloud _ -> Lwt.return Usage
+  | Core _ | New_app _ | App _ | Cloud _ | Bring _ -> Lwt.return Usage
   | Evidence_export { project; period; filters; format; out } ->
       Lwt.return
         (match

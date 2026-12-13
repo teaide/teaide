@@ -252,7 +252,7 @@ type wifi = { switch : Devices.Wifi.t; moved : unit -> unit }
 (** This core's Wi-Fi door: shut, held at an origin with the promise that cuts its connections, or wanted at an origin another process holds. *)
 type door = Shut | Held of { origin : string; socket : Lwt_unix.file_descr; cut : unit Lwt.t * unit Lwt.u } | Waiting of string
 
-let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?models commands =
+let start ?callback ~root ~log ?collab ?pty ?linked ?pairing ?wifi ?notifier ?cloud ?shots ?attachments ?models commands =
   let token = Token.fresh () in
   Option.iter (fun relay -> Collab.Relay.own relay (Token.to_string token)) collab;
   let listen address port =
@@ -1056,6 +1056,10 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                       Lwt.bind (commands.team.web ~origin { meth; path = request.path; query = request.query; headers = request.headers; body }) (function
                         | Some page -> Lwt.bind (respond output page.status (("Cache-Control", "no-store") :: page.headers) page.body) (fun () -> Lwt_io.flush output)
                         | None -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output))
+                  | Some request when request.path = "/room/link" && Option.is_some linked && Option.is_some (List.assoc_opt "sec-websocket-key" request.headers) ->
+                      Option.fold ~none:Lwt.return_unit
+                        ~some:(fun (key, served) -> Lwt.bind (Collab.Socket.accept ~key input output) served)
+                        (Option.bind (List.assoc_opt "sec-websocket-key" request.headers) (fun key -> Option.map (fun served -> (key, served)) linked))
                   | Some request -> (
                       let admitted =
                         Upgrade.admit ~origin:(origins side) ~principal:(principal side)

@@ -2,28 +2,37 @@
     agent: up from her device, down from the room. Her login never travels: nothing up has a place for it, and
     every message up is sealed only through [Outbound], which refuses one that carries a secret her device knows. *)
 
+(** What the room asks the agent's owner herself, on her device. *)
+type about =
+  | Running of { command : string }  (** Her agent would run this command in its lane. *)
+  | Request of { from : string; text : string }  (** Someone else in the room asks her agent this. *)
+
+(** Her answer; [Always] lets the same again without asking. *)
+type answer = Yes | No | Always
+
 type up =
   | Offer of { device : string; author : string; email : string; offers : Protocol.agent_offer list }
       (** The runtimes on her device, signed in or not, the names of her skills, and whom her commits are by. *)
   | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms }
   | Not_brought of { why : string }
-  | Call of { call : int; tool : string; arguments : Yojson.Safe.t }  (** An MCP [tools/call] of her runtime, unread. *)
+  | Mcp of { call : int; message : Yojson.Safe.t }  (** One JSON-RPC message of her runtime to TeaIDE's MCP server, unread. *)
   | Replied of { turn : int; text : string }
   | Turn_failed of { turn : int; why : string }
   | Spent of { tokens : int; cost : float option }
   | Paused of Protocol.brought_state
   | Taken_back
+  | Owner_answered of { ask : int; answer : answer }
 
 type down =
   | Welcome of { owner : string; room : string }
   | Bring_asked of { runtime : Protocol.brought_runtime; terms : Protocol.brought_terms }
-  | Granted of { agent : string; lane : string; tools : Yojson.Safe.t list  (** As MCP's [tools/list] lists them. *) }
+  | Granted of { agent : string; lane : string }
   | Turn of { turn : int; text : string }
-  | Answered of { call : int; result : Yojson.Safe.t }
-  | Failed of { call : int; error : Yojson.Safe.t }
+  | Mcp_answer of { call : int; answer : Yojson.Safe.t option }  (** The server's answer to that message; none to a notification. *)
   | Pause_asked of Protocol.brought_state
   | Take_back_asked
   | Stopped of { why : string }
+  | Owner_asked of { ask : int; about : about }
 
 val up_to_json : up -> Yojson.Safe.t
 val up_of_json : Yojson.Safe.t -> up option

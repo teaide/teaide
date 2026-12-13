@@ -1,24 +1,28 @@
+type about = Running of { command : string } | Request of { from : string; text : string }
+type answer = Yes | No | Always
+
 type up =
   | Offer of { device : string; author : string; email : string; offers : Protocol.agent_offer list }
   | Brought of { runtime : Protocol.brought_runtime; model : string; terms : Protocol.brought_terms }
   | Not_brought of { why : string }
-  | Call of { call : int; tool : string; arguments : Yojson.Safe.t }
+  | Mcp of { call : int; message : Yojson.Safe.t }
   | Replied of { turn : int; text : string }
   | Turn_failed of { turn : int; why : string }
   | Spent of { tokens : int; cost : float option }
   | Paused of Protocol.brought_state
   | Taken_back
+  | Owner_answered of { ask : int; answer : answer }
 
 type down =
   | Welcome of { owner : string; room : string }
   | Bring_asked of { runtime : Protocol.brought_runtime; terms : Protocol.brought_terms }
-  | Granted of { agent : string; lane : string; tools : Yojson.Safe.t list }
+  | Granted of { agent : string; lane : string }
   | Turn of { turn : int; text : string }
-  | Answered of { call : int; result : Yojson.Safe.t }
-  | Failed of { call : int; error : Yojson.Safe.t }
+  | Mcp_answer of { call : int; answer : Yojson.Safe.t option }
   | Pause_asked of Protocol.brought_state
   | Take_back_asked
   | Stopped of { why : string }
+  | Owner_asked of { ask : int; about : about }
 
 let tagged kind fields = `Assoc (("kind", `String kind) :: fields)
 
@@ -29,23 +33,26 @@ let up_to_json = function
   | Brought { runtime; model; terms } ->
       tagged "brought" [ ("runtime", Protocol.brought_runtime_to_json runtime); ("model", `String model); ("terms", Protocol.brought_terms_to_json terms) ]
   | Not_brought { why } -> tagged "not_brought" [ ("why", `String why) ]
-  | Call { call; tool; arguments } -> tagged "call" [ ("call", `Int call); ("tool", `String tool); ("arguments", arguments) ]
+  | Mcp { call; message } -> tagged "mcp" [ ("call", `Int call); ("message", message) ]
   | Replied { turn; text } -> tagged "replied" [ ("turn", `Int turn); ("text", `String text) ]
   | Turn_failed { turn; why } -> tagged "turn_failed" [ ("turn", `Int turn); ("why", `String why) ]
   | Spent { tokens; cost } -> tagged "spent" [ ("tokens", `Int tokens); ("cost", Option.fold ~none:`Null ~some:(fun cost -> `Float cost) cost) ]
   | Paused state -> tagged "paused" [ ("state", Protocol.brought_state_to_json state) ]
   | Taken_back -> tagged "taken_back" []
+  | Owner_answered { ask; answer } ->
+      tagged "owner_answered" [ ("ask", `Int ask); ("answer", `String (match answer with Yes -> "yes" | No -> "no" | Always -> "always")) ]
 
 let down_to_json = function
   | Welcome { owner; room } -> tagged "welcome" [ ("owner", `String owner); ("room", `String room) ]
   | Bring_asked { runtime; terms } -> tagged "bring_asked" [ ("runtime", Protocol.brought_runtime_to_json runtime); ("terms", Protocol.brought_terms_to_json terms) ]
-  | Granted { agent; lane; tools } -> tagged "granted" [ ("agent", `String agent); ("lane", `String lane); ("tools", `List tools) ]
+  | Granted { agent; lane } -> tagged "granted" [ ("agent", `String agent); ("lane", `String lane) ]
   | Turn { turn; text } -> tagged "turn" [ ("turn", `Int turn); ("text", `String text) ]
-  | Answered { call; result } -> tagged "answered" [ ("call", `Int call); ("result", result) ]
-  | Failed { call; error } -> tagged "failed" [ ("call", `Int call); ("error", error) ]
+  | Mcp_answer { call; answer } -> tagged "mcp_answer" [ ("call", `Int call); ("answer", Option.value ~default:`Null answer) ]
   | Pause_asked state -> tagged "pause_asked" [ ("state", Protocol.brought_state_to_json state) ]
   | Take_back_asked -> tagged "take_back_asked" []
   | Stopped { why } -> tagged "stopped" [ ("why", `String why) ]
+  | Owner_asked { ask; about = Running { command } } -> tagged "owner_asked" [ ("ask", `Int ask); ("running", `String command) ]
+  | Owner_asked { ask; about = Request { from; text } } -> tagged "owner_asked" [ ("ask", `Int ask); ("from", `String from); ("text", `String text) ]
 
 let fields json = match json with `Assoc fields -> fields | _ -> []
 let text json key = match List.assoc_opt key (fields json) with Some (`String text) -> Some text | _ -> None
@@ -69,10 +76,7 @@ let up_of_json json =
       let* terms = parsed Protocol.brought_terms_of_json json "terms" in
       Some (Brought { runtime; model; terms })
   | "not_brought" -> Option.map (fun why -> Not_brought { why }) (text json "why")
-  | "call" ->
-      let* call = number json "call" in
-      let* tool = text json "tool" in
-      Some (Call { call; tool; arguments = member json "arguments" })
+  | "mcp" -> Option.map (fun call -> Mcp { call; message = member json "message" }) (number json "call")
   | "replied" ->
       let* turn = number json "turn" in
       let* text = text json "text" in
@@ -86,6 +90,10 @@ let up_of_json json =
       Some (Spent { tokens; cost = (match member json "cost" with `Float cost -> Some cost | `Int cost -> Some (float_of_int cost) | _ -> None) })
   | "paused" -> Option.map (fun state -> Paused state) (parsed Protocol.brought_state_of_json json "state")
   | "taken_back" -> Some Taken_back
+  | "owner_answered" ->
+      let* ask = number json "ask" in
+      let* answer = match text json "answer" with Some "yes" -> Some Yes | Some "no" -> Some No | Some "always" -> Some Always | _ -> None in
+      Some (Owner_answered { ask; answer })
   | _ -> None
 
 let down_of_json json =
@@ -102,17 +110,22 @@ let down_of_json json =
   | "granted" ->
       let* agent = text json "agent" in
       let* lane = text json "lane" in
-      let* tools = match member json "tools" with `List tools -> Some tools | _ -> None in
-      Some (Granted { agent; lane; tools })
+      Some (Granted { agent; lane })
   | "turn" ->
       let* turn = number json "turn" in
       let* text = text json "text" in
       Some (Turn { turn; text })
-  | "answered" -> Option.map (fun call -> Answered { call; result = member json "result" }) (number json "call")
-  | "failed" -> Option.map (fun call -> Failed { call; error = member json "error" }) (number json "call")
+  | "mcp_answer" ->
+      Option.map (fun call -> Mcp_answer { call; answer = (match member json "answer" with `Null -> None | answer -> Some answer) }) (number json "call")
   | "pause_asked" -> Option.map (fun state -> Pause_asked state) (parsed Protocol.brought_state_of_json json "state")
   | "take_back_asked" -> Some Take_back_asked
   | "stopped" -> Option.map (fun why -> Stopped { why }) (text json "why")
+  | "owner_asked" -> (
+      let* ask = number json "ask" in
+      match (text json "running", text json "from", text json "text") with
+      | Some command, _, _ -> Some (Owner_asked { ask; about = Running { command } })
+      | None, Some from, Some text -> Some (Owner_asked { ask; about = Request { from; text } })
+      | None, _, _ -> None)
   | _ -> None
 
 module Secrets = struct

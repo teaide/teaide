@@ -15,6 +15,7 @@ type t = {
   merging : (string, Lwt_mutex.t) Hashtbl.t;  (** One checkpoint at a time, by chat. *)
   sessions : (string, Native_session.place) Hashtbl.t;  (** Where each lane's runtime session stands, by lane. *)
   steers : (string, string -> (unit, string) result Lwt.t) Hashtbl.t;  (** How a lane's running turn takes a message. *)
+  afar : (string, Protocol.room_party -> Agents.afar) Hashtbl.t;  (** How a brought agent's turn for someone reaches its owner's device, by lane. *)
 }
 
 type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
@@ -22,7 +23,7 @@ type heard = Not_a_room | Taken of (unit, Protocol.problem) result Lwt.t
 let hops_allowed = 6
 
 let create log ~session ~agents ~project =
-  { log; session; agents; project; places = Hashtbl.create 8; queues = Hashtbl.create 8; merging = Hashtbl.create 8; sessions = Hashtbl.create 8; steers = Hashtbl.create 8 }
+  { log; session; agents; project; places = Hashtbl.create 8; queues = Hashtbl.create 8; merging = Hashtbl.create 8; sessions = Hashtbl.create 8; steers = Hashtbl.create 8; afar = Hashtbl.create 4 }
 
 let append t body = ignore (Log.append t.log ~session:t.session body)
 let found t conversation = Lanes.Room.find (Lanes.Room.of_events (Log.since t.log 0)) conversation
@@ -109,9 +110,17 @@ and turn t conversation key message =
   let ended failure = append t (Room_turn_ended { conversation; agent = key; failure }) in
   let room = found t conversation in
   let agent = Option.bind room (fun room -> Lanes.Room.agent room key) in
-  let model = Option.bind agent (fun (agent : Protocol.room_agent) -> List.find_opt (fun (model : Model.agent) -> model.name = agent.name) (Model.agents ~project:t.project)) in
-  match (room, agent, model, Hashtbl.find_opt t.places (keyed conversation)) with
-  | Some room, Some agent, Some model, Some chat -> (
+  let thinks =
+    Option.bind agent (fun (agent : Protocol.room_agent) ->
+        match agent.host with
+        | Some _ -> Option.map (fun afar -> Agents.Afar (afar message.answering)) (Hashtbl.find_opt t.afar (keyed conversation ^ "/" ^ key))
+        | None ->
+            Option.map
+              (fun (model : Model.agent) -> Agents.Here model.model)
+              (List.find_opt (fun (model : Model.agent) -> model.name = agent.name) (Model.agents ~project:t.project)))
+  in
+  match (room, agent, thinks, Hashtbl.find_opt t.places (keyed conversation)) with
+  | Some room, Some agent, Some thinks, Some chat -> (
       let* worked =
         Lwt.map (Result.map_error (fun (`Lanes error) -> Lanes.Repo.report error))
           (Lwt_result.bind (Lanes.Repo.room ~project:chat.checkout ~branch:room.branch) (fun repo -> Lwt_result.map (fun lane -> (repo, lane)) (Lanes.Repo.lane repo ~name:key)))
@@ -159,7 +168,7 @@ and turn t conversation key message =
             Agents.lane t.agents
               {
                 folder = Lanes.Repo.folder lane;
-                model = model.model;
+                thinks;
                 briefing;
                 text = message.text;
                 room = (fun ~tool arguments -> Lwt.map (Result.map_error explained) (called t conversation (Party_agent { agent = key }) ~hops:message.hops ~tool arguments));
@@ -219,7 +228,7 @@ and checkpoint t conversation ~repo ~lane ~key ~summary ~(for_ : Protocol.steere
              let signature summary : Lanes.Repo.signature =
                {
                  author = agent.owner.name;
-                 email = agent.owner.person ^ "@people.teaide.invalid";
+                 email = Option.fold ~none:(agent.owner.person ^ "@people.teaide.invalid") ~some:(fun (host : Protocol.brought_host) -> host.email) agent.host;
                  agent = agent.name;
                  summary;
                  trailers =
@@ -414,6 +423,8 @@ let host t hub =
          file "write" "Write a file of your lane, its whole text." Changes [ ("path", "string", "The file, relative to the lane."); ("content", "string", "Its whole text.") ];
          file "edit" "Replace one exact piece of a file of your lane." Changes
            [ ("path", "string", "The file, relative to the lane."); ("old", "string", "The text there now, exactly once."); ("new", "string", "What replaces it.") ];
+         file "run" "Run a command in your lane, such as its tests; the room's owner may be asked first." Changes
+           [ ("command", "string", "The shell command, run in the lane's folder.") ];
        ])
   @@ fun () ->
   Integration.Hub.host hub ~name:"room" ~title:"Room" ~category:"TeaIDE" ~changed:(fun () -> Lwt_unix.sleep 3600.)
@@ -436,6 +447,44 @@ let host t hub =
         [ ("agent", "string", "The agent."); ("allowed", "array", "The roles it may have here.") ]
         [ "agent" ];
     ]
+
+let opened t conversation (chat : chat) =
+  match found t conversation with
+  | Some _ -> Lwt.return_ok ()
+  | None ->
+      let open Lwt_result.Syntax in
+      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
+        (let branch =
+           match slug chat.title with "" -> "room-" ^ String.sub (keyed conversation) 0 6 | named -> String.concat "-" (List.filteri (fun at _ -> at < 2) (String.split_on_char '-' named))
+         in
+         let* repo = Lanes.Repo.room ~project:chat.checkout ~branch in
+         let* head = Lanes.Repo.head repo in
+         append t (Room_opened { conversation; branch; head; owner = chat.owner });
+         Lwt.return_ok ())
+
+let reached t conversation ~agent afar =
+  Option.fold ~none:(Hashtbl.remove t.afar (keyed conversation ^ "/" ^ agent)) ~some:(Hashtbl.replace t.afar (keyed conversation ^ "/" ^ agent)) afar
+
+let brought t ~chat conversation ~(owner : Protocol.steerer) ~name ~brand ~model (host : Protocol.brought_host) =
+  let open Lwt_result.Syntax in
+  let* chat = chat () in
+  Hashtbl.replace t.places (keyed conversation) chat;
+  let* () = opened t conversation chat in
+  let key = slug owner.name ^ "-" ^ slug name in
+  match Option.bind (found t conversation) (fun room -> Lanes.Room.agent room key) with
+  | Some _ -> Lwt.return_ok key
+  | None ->
+      Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
+      @@ let* repo = Lanes.Repo.room ~project:chat.checkout ~branch:(Option.fold ~none:"" ~some:(fun (room : Lanes.Room.t) -> room.branch) (found t conversation)) in
+         let* lane = Lanes.Repo.lane repo ~name:key in
+         append t
+           (Room_joined
+              {
+                conversation;
+                agent = { key; name; brand; owner; lane = Lanes.Repo.lane_branch lane; model; roles = [ Room_builder; Room_answerer ]; allowed = None; host = Some host };
+              });
+         Lwt.return_ok key
+
 
 let heard t ~by ~chat ~said conversation text =
   let room = found t conversation in
@@ -464,17 +513,7 @@ let heard t ~by ~chat ~said conversation text =
        let* chat = chat () in
        Hashtbl.replace t.places (keyed conversation) chat;
        let* () = said () in
-       let* () =
-         match found t conversation with
-         | Some _ -> Lwt.return_ok ()
-         | None ->
-             Lwt.map (Result.map_error (fun (`Lanes error) -> Protocol.Correction_refused { report = Lanes.Repo.report error }))
-               (let branch = match slug chat.title with "" -> "room-" ^ String.sub (keyed conversation) 0 6 | named -> String.concat "-" (List.filteri (fun at _ -> at < 2) (String.split_on_char '-' named)) in
-                let* repo = Lanes.Repo.room ~project:chat.checkout ~branch in
-                let* head = Lanes.Repo.head repo in
-                append t (Room_opened { conversation; branch; head; owner = chat.owner });
-                Lwt.return_ok ())
-       in
+       let* () = opened t conversation chat in
        let* () =
          Option.fold ~none:(Lwt.return_ok ()) ~some:(fun model -> Lwt_result.map ignore (joined (found t conversation) ~chat ~owner:chat.owner model)) chat.agent
        in

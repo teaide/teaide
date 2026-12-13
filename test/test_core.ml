@@ -202,6 +202,11 @@ let () =
           widget_restore = (fun ~widget:_ -> unrouted);
           chat_present = (fun ~session:_ -> Lwt.return_unit);
           chat_open = (fun ~widget:_ ~subject:_ -> Lwt.return_unit);
+          room_rule = (fun ~by:_ ~conversation:_ _ -> unrouted);
+          room_pause = (fun ~by:_ ~conversation:_ ~agent:_ _ -> unrouted);
+          room_remove = (fun ~by:_ ~conversation:_ ~agent:_ -> unrouted);
+          room_bring = (fun ~by:_ ~conversation:_ _ _ -> unrouted);
+          room_offers = (fun ~by:_ ~conversation:_ -> unrouted);
         }
       in
       let answered command =

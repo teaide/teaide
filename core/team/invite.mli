@@ -54,6 +54,12 @@ val revoke_person : book -> now:float -> by:Handle.t -> Handle.t -> book * t lis
 
 val admit : book -> now:float -> Code.t -> (t, [> `Invite of refusal ]) result
 val invites : book -> t list
+
+(** A live invite by its id, and its secret's digest: the key a room link from its holder's device is sealed with. *)
+val keyed : book -> now:float -> string -> (t * string, [> `Invite of refusal ]) result
+
+(** What a link's holder seals a room link with: the invite's id, and its secret's digest. *)
+val link_key : Code.t -> string * string
 val to_json : book -> Yojson.Safe.t
 val of_json : Yojson.Safe.t -> (book, [> `Invite of error ]) result
 val read : path:string -> (book, [> `Invite of error ]) result

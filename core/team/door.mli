@@ -35,6 +35,9 @@ val lapsed : t -> string -> Invite.t option
 val invite : t -> Permit.t -> name:string -> role:Role.t -> hours:int -> scope:Invite.Scope.t -> (Invite.t * Invite.Code.t, [> `Door of error ]) result
 
 val invites : t -> Invite.t list
+
+(** A live invite by its id, and its secret's digest, for a room link from its holder's device. *)
+val keyed : t -> string -> (Invite.t * string) option
 val revoke : t -> Permit.t -> string -> (unit, [> `Door of error ]) result
 
 val sign_in : t -> Sso.claims -> Role.t -> issuer:string -> (Member.t * string, [> `Door of error ]) result

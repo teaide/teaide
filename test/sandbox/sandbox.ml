@@ -249,6 +249,11 @@ let () =
           widget_restore = (fun ~widget ~reply -> Widgets.Host.restore host ~widget ~reply);
           chat_present = (fun ~session -> Widgets.Host.entered host ~session);
           chat_open = (fun ~widget ~subject -> Widgets.Host.handed host ~widget ~subject);
+          room_rule = (fun ~by:_ ~conversation:_ _ ~reply:_ -> Lwt.return_unit);
+          room_pause = (fun ~by:_ ~conversation:_ ~agent:_ _ ~reply:_ -> Lwt.return_unit);
+          room_remove = (fun ~by:_ ~conversation:_ ~agent:_ ~reply:_ -> Lwt.return_unit);
+          room_bring = (fun ~by:_ ~conversation:_ _ _ ~reply:_ -> Lwt.return_unit);
+          room_offers = (fun ~by:_ ~conversation:_ ~reply:_ -> Lwt.return_unit);
         }
       in
       Lwt_main.run

@@ -7301,6 +7301,9 @@ problemText owner problem =
         Protocol.RoomOwnerOnly ->
             "Only the room’s owner can do that."
 
+        Protocol.RoomBringRefused p ->
+            p.report
+
         Protocol.RoomHopsSpent p ->
             "This message passed " ++ String.fromInt p.hops ++ " agents already."
 

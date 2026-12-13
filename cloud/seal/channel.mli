@@ -23,5 +23,10 @@ type t
 
 val start : unit -> pending * Hello.t
 val agree : Keys.t -> pending -> role -> peer:Cloud_wire.Public_key.Box.t -> Hello.t -> (t, [> `Seal of error ]) result
+
+(** A stream between two people's cores keyed by a secret both hold (a room invite's), instead of devices' keys: a side
+    that lacks it cannot open the first frame. *)
+val shared : pending -> role -> secret:string -> Hello.t -> (t, [> `Seal of error ]) result
+
 val seal : t -> string -> (t * string, [> `Seal of error ]) result
 val unseal : t -> string -> (t * string, [> `Seal of error ]) result
