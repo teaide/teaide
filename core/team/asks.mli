@@ -11,6 +11,7 @@ type call =
   | Chat_tree  (** agents.chat_tree of the held chat: answered with the touched files and their folders. *)
   | Chat_file of Sight.Touched.t  (** agents.chat_file of a touched file. *)
   | Chat_search  (** agents.chat_search of the held chat: answered with lines of touched files. *)
+  | Room_act  (** A plan or roles change in the held chat's room: answered as it is. *)
 
 val call : Sight.held -> integration:string -> tool:string -> Yojson.Safe.t -> (call, Protocol.problem) result
 val source : Sight.held -> string -> (call, Protocol.problem) result

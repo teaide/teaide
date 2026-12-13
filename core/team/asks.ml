@@ -1,4 +1,4 @@
-type call = Chat_list | Chat_projects | Chat_thread | Chat_changes | Chat_tree | Chat_file of Sight.Touched.t | Chat_search
+type call = Chat_list | Chat_projects | Chat_thread | Chat_changes | Chat_tree | Chat_file of Sight.Touched.t | Chat_search | Room_act
 
 let beyond beyond = Protocol.Outside_chat { beyond }
 
@@ -27,6 +27,7 @@ let call held ~integration ~tool arguments =
   | "agents", "chat_search" -> ours Chat_search
   | "agents", "chat_file" ->
       Result.bind (ours ()) (fun () -> Result.map (fun touched -> Chat_file touched) (file held (Option.value ~default:"" (text "path"))))
+  | "room", ("plan" | "retitle" | "give" | "roles" | "narrow") -> ours Room_act
   | ("terminal" | "node"), _ -> Error (beyond Beyond_terminal)
   | _ -> Error (beyond (Beyond_kind { kind = integration ^ "." ^ tool }))
 
@@ -91,7 +92,7 @@ let narrowed held call json =
         ~ok:(fun (hits : Protocol.chat_hits) ->
           Protocol.chat_hits_to_json { hits = List.filter_map (fun (hit : Protocol.chat_hit) -> Option.map (fun _ -> hit) (Sight.touched held hit.file)) hits.hits; more = 0 })
         (Protocol.chat_hits_of_json json)
-  | Chat_thread | Chat_changes | Chat_file _ -> json
+  | Chat_thread | Chat_changes | Chat_file _ | Room_act -> json
 
 let command held (command : Protocol.command) =
   let kind () = beyond (Beyond_kind { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") }) in

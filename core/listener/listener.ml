@@ -843,7 +843,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                       (commands.use ~integration (match use with Demo_side -> `Demo | Live_side -> `Live | Off_side -> `Off))
                       (Result.fold ~ok:(fun () -> say (Info { info = Integration_used { integration; use } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
-          | Protocol.Tool_call ({ integration = "agents"; arguments = `Assoc fields; _ } as call), _, _ ->
+          | Protocol.Tool_call ({ integration = "agents" | "room"; arguments = `Assoc fields; _ } as call), _, _ ->
               Some
                 (commands.handle ~by:speaker ~runs ~reply:say
                    (Tool_call

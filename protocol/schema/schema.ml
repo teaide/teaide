@@ -155,7 +155,39 @@ let protocol =
               field "queued" (Option (List (Record "queued_chat_message")));
               field "place" (Option (Record "chat_location"));
               field "filing" (Option (Variant "chat_filing"));
-              field "history" (Variant "chat_history") ];
+              field "history" (Variant "chat_history");
+              field "room" (Option (Record "room")) ];
+        };
+        {
+          name = "room_agent";
+          fields =
+            [
+              field "key" String;
+              field "name" String;
+              field "brand" String;
+              field "owner" (Record "steerer");
+              field "lane" String;
+              field "model" String;
+              field "roles" (List (Variant "room_role"));
+              field "allowed" (Option (List (Variant "room_role")));
+            ];
+        };
+        { name = "room_task"; fields = [ field "number" Int; field "title" String; field "claim" (Variant "room_claim") ] };
+        { name = "room_definition"; fields = [ field "name" String; field "agent" String ] };
+        { name = "room_work"; fields = [ field "agent" String; field "step" String; field "answering" (Variant "room_party") ] };
+        {
+          name = "room";
+          fields =
+            [
+              field "branch" String;
+              field "head" String;
+              field "owner" (Record "steerer");
+              field "agents" (List (Record "room_agent"));
+              field "working" (List (Record "room_work"));
+              field "plan" (List (Record "room_task"));
+              field "behind" (List String);
+              field "next_lease" Int;
+            ];
         };
         {
           name = "project_models";
@@ -744,6 +776,42 @@ let protocol =
               named "made" "chat_made" [ field "widget" (Id "widget"); field "title" (Option String) ];
               named "offered" "chat_offered" [ field "text" String ];
               named "moved" "chat_moved_line" [ field "into" String; field "kind" (Variant "project_kind"); field "by" (Variant "chat_mover") ];
+              named "agent_said" "chat_agent_said" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "text" String ];
+              named "agent_acted" "chat_agent_acted" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "action" (Variant "chat_action") ];
+              named "agent_edited" "chat_agent_edited" [ field "agent" String; field "answering" (Option (Variant "room_party")); field "path" String; field "added" Int; field "removed" Int ];
+              named "gave" "chat_gave" [ field "by" (Record "steerer"); field "task" Int; field "agent" String; field "before" (Option Int); field "lease" Int ];
+              named "planned" "chat_planned" [];
+              named "checkpoint" "chat_checkpoint"
+                [
+                  field "agent" String;
+                  field "number" Int;
+                  field "commit" String;
+                  field "files" Int;
+                  field "turn" Int;
+                  field "outcome" (Variant "checkpoint_outcome");
+                  field "git" (List String);
+                ];
+            ];
+        };
+        {
+          name = "room_role";
+          cases = [ named "builder" "room_builder" []; named "answerer" "room_answerer" []; named "reviewer" "room_reviewer" []; named "tester" "room_tester" [] ];
+        };
+        {
+          name = "room_claim";
+          cases = [ named "open" "claim_open" []; named "held" "claim_held" [ field "agent" String; field "holds" (List String); field "lease" Int ] ];
+        };
+        {
+          name = "room_party";
+          cases = [ named "person" "party_person" [ field "by" (Record "steerer") ]; named "agent" "party_agent" [ field "agent" String ] ];
+        };
+        {
+          name = "checkpoint_outcome";
+          cases =
+            [
+              named "merged" "checkpoint_merged" [ field "head" String; field "definitions" (List (Record "room_definition")); field "rebased" (List String) ];
+              named "conflicted" "checkpoint_conflicted" [ field "files" (List String) ];
+              named "claimed" "checkpoint_claimed" [ field "held" (List String); field "by" String; field "lease" Int ];
             ];
         };
         {
@@ -838,6 +906,16 @@ let protocol =
               case "file_changed" [ field "path" String ];
               case "checkout_gone" [ field "path" String ];
               case "no_changes" [ field "path" String ];
+              case "stale_lease" [ field "task" Int; field "seen" Int; field "current" Int ];
+              case "room_not_found" [ field "conversation" (Id "conversation") ];
+              case "room_task_not_found" [ field "task" Int ];
+              case "room_task_held" [ field "task" Int; field "agent" String ];
+              case "room_task_untitled" [];
+              case "room_agent_unknown" [ field "agent" String ];
+              case "room_not_a_builder" [ field "agent" String ];
+              case "room_roles_not_yours" [ field "agent" String; field "owner" String ];
+              case "room_owner_only" [];
+              case "room_hops_spent" [ field "hops" Int ];
               case "widget_rejected_event" [ field "widget" (Id "widget"); field "failure" (Variant "widget_failure") ];
               case "widget_path_unreadable" [ field "widget" (Id "widget") ];
               case "widget_not_running" [ field "widget" (Id "widget") ];
@@ -1730,6 +1808,60 @@ let protocol =
         { kind = "agent.unresponsive"; fields = [ field "agent" (Id "agent"); field "minutes" Int; field "waiting" (Variant "agent_wait") ] };
         { kind = "agent.responding"; fields = [ field "agent" (Id "agent") ] };
         { kind = "agent.retried"; fields = [ field "agent" (Id "agent"); field "replayed" Int ] };
+        { kind = "room.opened"; fields = [ field "conversation" (Id "conversation"); field "branch" String; field "head" String; field "owner" (Record "steerer") ] };
+        { kind = "room.joined"; fields = [ field "conversation" (Id "conversation"); field "agent" (Record "room_agent") ] };
+        { kind = "room.roles"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "roles" (List (Variant "room_role")) ] };
+        {
+          kind = "room.narrowed";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "allowed" (Option (List (Variant "room_role"))) ];
+        };
+        { kind = "room.task_written"; fields = [ field "conversation" (Id "conversation"); field "title" String; field "by" (Variant "room_party") ] };
+        { kind = "room.task_titled"; fields = [ field "conversation" (Id "conversation"); field "task" Int; field "title" String ] };
+        {
+          kind = "room.claimed";
+          fields =
+            [
+              field "conversation" (Id "conversation");
+              field "task" Int;
+              field "agent" String;
+              field "holds" (List String);
+              field "by" (Variant "room_party");
+              field "seen" (Option Int);
+            ];
+        };
+        {
+          kind = "room.said";
+          fields = [ field "conversation" (Id "conversation"); field "from" String; field "addressed" String; field "text" String; field "hops" Int ];
+        };
+        {
+          kind = "room.turn_began";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "answering" (Variant "room_party"); field "hops" Int ];
+        };
+        { kind = "room.stepped"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "step" String ] };
+        { kind = "room.acted"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "action" (Variant "chat_action") ] };
+        {
+          kind = "room.edited";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "path" String; field "added" Int; field "removed" Int ];
+        };
+        {
+          kind = "room.spoke";
+          fields = [ field "conversation" (Id "conversation"); field "agent" String; field "answering" (Option (Variant "room_party")); field "text" String ];
+        };
+        { kind = "room.turn_ended"; fields = [ field "conversation" (Id "conversation"); field "agent" String; field "failure" (Option String) ] };
+        {
+          kind = "room.checkpoint";
+          fields =
+            [
+              field "conversation" (Id "conversation");
+              field "agent" String;
+              field "number" Int;
+              field "commit" String;
+              field "files" Int;
+              field "turn" Int;
+              field "outcome" (Variant "checkpoint_outcome");
+              field "git" (List String);
+            ];
+        };
         {
           kind = "design.critiqued";
           fields = [ field "shot" (Id "shot"); field "scale" String; field "findings" (List (Record "design_finding")) ];

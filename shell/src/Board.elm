@@ -948,6 +948,51 @@ settle ts body board =
         ChatQueued _ ->
             board
 
+        RoomOpened _ ->
+            board
+
+        RoomJoined _ ->
+            board
+
+        RoomRoles _ ->
+            board
+
+        RoomNarrowed _ ->
+            board
+
+        RoomTaskWritten _ ->
+            board
+
+        RoomTaskTitled _ ->
+            board
+
+        RoomClaimed _ ->
+            board
+
+        RoomSaid _ ->
+            board
+
+        RoomTurnBegan _ ->
+            board
+
+        RoomStepped _ ->
+            board
+
+        RoomActed _ ->
+            board
+
+        RoomEdited _ ->
+            board
+
+        RoomSpoke _ ->
+            board
+
+        RoomTurnEnded _ ->
+            board
+
+        RoomCheckpoint _ ->
+            board
+
         ChatQueueStarted _ ->
             board
 

@@ -568,20 +568,86 @@ chatAttachmentDecoder =
         (Decode.field "media" Decode.string)
 
 type alias ChatThread =
-    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory }
+    { session : SessionRef, title : String, state : ChatState, entries : List ChatEntry, queued : Maybe (List QueuedChatMessage), place : Maybe ChatLocation, filing : Maybe ChatFiling, history : ChatHistory, room : Maybe Room }
 
 chatThreadDecoder : Decode.Decoder ChatThread
 chatThreadDecoder =
+    (Decode.succeed
+        (\session title state entries queued place filing history room ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing, history = history, room = room })
+        |> Decode.map2 (|>) (Decode.field "session" sessionRefDecoder)
+        |> Decode.map2 (|>) (Decode.field "title" Decode.string)
+        |> Decode.map2 (|>) (Decode.field "state" chatStateDecoder)
+        |> Decode.map2 (|>) (Decode.field "entries" (Decode.list chatEntryDecoder))
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
+        |> Decode.map2 (|>) (Decode.field "history" chatHistoryDecoder)
+        |> Decode.map2 (|>) (Decode.oneOf [ Decode.field "room" (Decode.nullable roomDecoder), Decode.succeed Nothing ])
+    )
+
+type alias RoomAgent =
+    { key : String, name : String, brand : String, owner : Steerer, lane : String, model : String, roles : List RoomRole, allowed : Maybe (List RoomRole) }
+
+roomAgentDecoder : Decode.Decoder RoomAgent
+roomAgentDecoder =
     Decode.map8
-        (\session title state entries queued place filing history ->  { session = session, title = title, state = state, entries = entries, queued = queued, place = place, filing = filing, history = history })
-        (Decode.field "session" sessionRefDecoder)
+        (\key name brand owner lane model roles allowed ->  { key = key, name = name, brand = brand, owner = owner, lane = lane, model = model, roles = roles, allowed = allowed })
+        (Decode.field "key" Decode.string)
+        (Decode.field "name" Decode.string)
+        (Decode.field "brand" Decode.string)
+        (Decode.field "owner" steererDecoder)
+        (Decode.field "lane" Decode.string)
+        (Decode.field "model" Decode.string)
+        (Decode.field "roles" (Decode.list roomRoleDecoder))
+        (Decode.oneOf [ Decode.field "allowed" (Decode.nullable (Decode.list roomRoleDecoder)), Decode.succeed Nothing ])
+
+type alias RoomTask =
+    { number : Int, title : String, claim : RoomClaim }
+
+roomTaskDecoder : Decode.Decoder RoomTask
+roomTaskDecoder =
+    Decode.map3
+        (\number title claim ->  { number = number, title = title, claim = claim })
+        (Decode.field "number" Decode.int)
         (Decode.field "title" Decode.string)
-        (Decode.field "state" chatStateDecoder)
-        (Decode.field "entries" (Decode.list chatEntryDecoder))
-        (Decode.oneOf [ Decode.field "queued" (Decode.nullable (Decode.list queuedChatMessageDecoder)), Decode.succeed Nothing ])
-        (Decode.oneOf [ Decode.field "place" (Decode.nullable chatLocationDecoder), Decode.succeed Nothing ])
-        (Decode.oneOf [ Decode.field "filing" (Decode.nullable chatFilingDecoder), Decode.succeed Nothing ])
-        (Decode.field "history" chatHistoryDecoder)
+        (Decode.field "claim" roomClaimDecoder)
+
+type alias RoomDefinition =
+    { name : String, agent : String }
+
+roomDefinitionDecoder : Decode.Decoder RoomDefinition
+roomDefinitionDecoder =
+    Decode.map2
+        (\name agent ->  { name = name, agent = agent })
+        (Decode.field "name" Decode.string)
+        (Decode.field "agent" Decode.string)
+
+type alias RoomWork =
+    { agent : String, step : String, answering : RoomParty }
+
+roomWorkDecoder : Decode.Decoder RoomWork
+roomWorkDecoder =
+    Decode.map3
+        (\agent step answering ->  { agent = agent, step = step, answering = answering })
+        (Decode.field "agent" Decode.string)
+        (Decode.field "step" Decode.string)
+        (Decode.field "answering" roomPartyDecoder)
+
+type alias Room =
+    { branch : String, head : String, owner : Steerer, agents : List RoomAgent, working : List RoomWork, plan : List RoomTask, behind : List String, nextLease : Int }
+
+roomDecoder : Decode.Decoder Room
+roomDecoder =
+    Decode.map8
+        (\branch head owner agents working plan behind nextLease ->  { branch = branch, head = head, owner = owner, agents = agents, working = working, plan = plan, behind = behind, nextLease = nextLease })
+        (Decode.field "branch" Decode.string)
+        (Decode.field "head" Decode.string)
+        (Decode.field "owner" steererDecoder)
+        (Decode.field "agents" (Decode.list roomAgentDecoder))
+        (Decode.field "working" (Decode.list roomWorkDecoder))
+        (Decode.field "plan" (Decode.list roomTaskDecoder))
+        (Decode.field "behind" (Decode.list Decode.string))
+        (Decode.field "next_lease" Decode.int)
 
 type alias ProjectModels =
     { defaultLabel : Maybe String, defaultChoice : Maybe ConfiguredModel, profiles : List ConfiguredModel, anthropicKey : ModelKey, dictation : DictationSetting }
@@ -3221,6 +3287,12 @@ type ChatEntry
     | ChatMade { widget : WidgetId, title : Maybe String }
     | ChatOffered { text : String }
     | ChatMovedLine { into : String, kind : ProjectKind, by : ChatMover }
+    | ChatAgentSaid { agent : String, answering : Maybe RoomParty, text : String }
+    | ChatAgentActed { agent : String, answering : Maybe RoomParty, action : ChatAction }
+    | ChatAgentEdited { agent : String, answering : Maybe RoomParty, path : String, added : Int, removed : Int }
+    | ChatGave { by : Steerer, task : Int, agent : String, before : Maybe Int, lease : Int }
+    | ChatPlanned
+    | ChatCheckpoint { agent : String, number : Int, commit : String, files : Int, turn : Int, outcome : CheckpointOutcome, git : List String }
 
 chatEntryDecoder : Decode.Decoder ChatEntry
 chatEntryDecoder =
@@ -3285,8 +3357,164 @@ chatEntryDecoder =
                             (Decode.field "kind" projectKindDecoder)
                             (Decode.field "by" chatMoverDecoder)
 
+                    "agent_said" ->
+                        Decode.map3
+                            (\agent answering text -> ChatAgentSaid { agent = agent, answering = answering, text = text })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                            (Decode.field "text" Decode.string)
+
+                    "agent_acted" ->
+                        Decode.map3
+                            (\agent answering action -> ChatAgentActed { agent = agent, answering = answering, action = action })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                            (Decode.field "action" chatActionDecoder)
+
+                    "agent_edited" ->
+                        Decode.map5
+                            (\agent answering path added removed -> ChatAgentEdited { agent = agent, answering = answering, path = path, added = added, removed = removed })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                            (Decode.field "path" Decode.string)
+                            (Decode.field "added" Decode.int)
+                            (Decode.field "removed" Decode.int)
+
+                    "gave" ->
+                        Decode.map5
+                            (\by task agent before lease -> ChatGave { by = by, task = task, agent = agent, before = before, lease = lease })
+                            (Decode.field "by" steererDecoder)
+                            (Decode.field "task" Decode.int)
+                            (Decode.field "agent" Decode.string)
+                            (Decode.oneOf [ Decode.field "before" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+                            (Decode.field "lease" Decode.int)
+
+                    "planned" ->
+                        Decode.succeed ChatPlanned
+
+                    "checkpoint" ->
+                        Decode.map7
+                            (\agent number commit files turn outcome git -> ChatCheckpoint { agent = agent, number = number, commit = commit, files = files, turn = turn, outcome = outcome, git = git })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.field "number" Decode.int)
+                            (Decode.field "commit" Decode.string)
+                            (Decode.field "files" Decode.int)
+                            (Decode.field "turn" Decode.int)
+                            (Decode.field "outcome" checkpointOutcomeDecoder)
+                            (Decode.field "git" (Decode.list Decode.string))
+
                     _ ->
                         Decode.fail ("unknown chat_entry " ++ tag)
+            )
+
+type RoomRole
+    = RoomBuilder
+    | RoomAnswerer
+    | RoomReviewer
+    | RoomTester
+
+roomRoleDecoder : Decode.Decoder RoomRole
+roomRoleDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "builder" ->
+                        Decode.succeed RoomBuilder
+
+                    "answerer" ->
+                        Decode.succeed RoomAnswerer
+
+                    "reviewer" ->
+                        Decode.succeed RoomReviewer
+
+                    "tester" ->
+                        Decode.succeed RoomTester
+
+                    _ ->
+                        Decode.fail ("unknown room_role " ++ tag)
+            )
+
+type RoomClaim
+    = ClaimOpen
+    | ClaimHeld { agent : String, holds : List String, lease : Int }
+
+roomClaimDecoder : Decode.Decoder RoomClaim
+roomClaimDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "open" ->
+                        Decode.succeed ClaimOpen
+
+                    "held" ->
+                        Decode.map3
+                            (\agent holds lease -> ClaimHeld { agent = agent, holds = holds, lease = lease })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.field "holds" (Decode.list Decode.string))
+                            (Decode.field "lease" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown room_claim " ++ tag)
+            )
+
+type RoomParty
+    = PartyPerson { by : Steerer }
+    | PartyAgent { agent : String }
+
+roomPartyDecoder : Decode.Decoder RoomParty
+roomPartyDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "person" ->
+                        Decode.map
+                            (\by -> PartyPerson { by = by })
+                            (Decode.field "by" steererDecoder)
+
+                    "agent" ->
+                        Decode.map
+                            (\agent -> PartyAgent { agent = agent })
+                            (Decode.field "agent" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown room_party " ++ tag)
+            )
+
+type CheckpointOutcome
+    = CheckpointMerged { head : String, definitions : List RoomDefinition, rebased : List String }
+    | CheckpointConflicted { files : List String }
+    | CheckpointClaimed { held : List String, by : String, lease : Int }
+
+checkpointOutcomeDecoder : Decode.Decoder CheckpointOutcome
+checkpointOutcomeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "merged" ->
+                        Decode.map3
+                            (\head definitions rebased -> CheckpointMerged { head = head, definitions = definitions, rebased = rebased })
+                            (Decode.field "head" Decode.string)
+                            (Decode.field "definitions" (Decode.list roomDefinitionDecoder))
+                            (Decode.field "rebased" (Decode.list Decode.string))
+
+                    "conflicted" ->
+                        Decode.map
+                            (\files -> CheckpointConflicted { files = files })
+                            (Decode.field "files" (Decode.list Decode.string))
+
+                    "claimed" ->
+                        Decode.map3
+                            (\held by lease -> CheckpointClaimed { held = held, by = by, lease = lease })
+                            (Decode.field "held" (Decode.list Decode.string))
+                            (Decode.field "by" Decode.string)
+                            (Decode.field "lease" Decode.int)
+
+                    _ ->
+                        Decode.fail ("unknown checkpoint_outcome " ++ tag)
             )
 
 type RanOutcome
@@ -3709,6 +3937,16 @@ type Problem
     | FileChanged { path : String }
     | CheckoutGone { path : String }
     | NoChanges { path : String }
+    | StaleLease { task : Int, seen : Int, current : Int }
+    | RoomNotFound { conversation : ConversationId }
+    | RoomTaskNotFound { task : Int }
+    | RoomTaskHeld { task : Int, agent : String }
+    | RoomTaskUntitled
+    | RoomAgentUnknown { agent : String }
+    | RoomNotABuilder { agent : String }
+    | RoomRolesNotYours { agent : String, owner : String }
+    | RoomOwnerOnly
+    | RoomHopsSpent { hops : Int }
     | WidgetRejectedEvent { widget : WidgetId, failure : WidgetFailure }
     | WidgetPathUnreadable { widget : WidgetId }
     | WidgetNotRunning { widget : WidgetId }
@@ -3945,6 +4183,56 @@ problemDecoder =
                         Decode.map
                             (\path -> NoChanges { path = path })
                             (Decode.field "path" Decode.string)
+
+                    "stale_lease" ->
+                        Decode.map3
+                            (\task seen current -> StaleLease { task = task, seen = seen, current = current })
+                            (Decode.field "task" Decode.int)
+                            (Decode.field "seen" Decode.int)
+                            (Decode.field "current" Decode.int)
+
+                    "room_not_found" ->
+                        Decode.map
+                            (\conversation -> RoomNotFound { conversation = conversation })
+                            (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+
+                    "room_task_not_found" ->
+                        Decode.map
+                            (\task -> RoomTaskNotFound { task = task })
+                            (Decode.field "task" Decode.int)
+
+                    "room_task_held" ->
+                        Decode.map2
+                            (\task agent -> RoomTaskHeld { task = task, agent = agent })
+                            (Decode.field "task" Decode.int)
+                            (Decode.field "agent" Decode.string)
+
+                    "room_task_untitled" ->
+                        Decode.succeed RoomTaskUntitled
+
+                    "room_agent_unknown" ->
+                        Decode.map
+                            (\agent -> RoomAgentUnknown { agent = agent })
+                            (Decode.field "agent" Decode.string)
+
+                    "room_not_a_builder" ->
+                        Decode.map
+                            (\agent -> RoomNotABuilder { agent = agent })
+                            (Decode.field "agent" Decode.string)
+
+                    "room_roles_not_yours" ->
+                        Decode.map2
+                            (\agent owner -> RoomRolesNotYours { agent = agent, owner = owner })
+                            (Decode.field "agent" Decode.string)
+                            (Decode.field "owner" Decode.string)
+
+                    "room_owner_only" ->
+                        Decode.succeed RoomOwnerOnly
+
+                    "room_hops_spent" ->
+                        Decode.map
+                            (\hops -> RoomHopsSpent { hops = hops })
+                            (Decode.field "hops" Decode.int)
 
                     "widget_rejected_event" ->
                         Decode.map2
@@ -6923,6 +7211,21 @@ type Body
     | AgentUnresponsive { agent : AgentId, minutes : Int, waiting : AgentWait }
     | AgentResponding { agent : AgentId }
     | AgentRetried { agent : AgentId, replayed : Int }
+    | RoomOpened { conversation : ConversationId, branch : String, head : String, owner : Steerer }
+    | RoomJoined { conversation : ConversationId, agent : RoomAgent }
+    | RoomRoles { conversation : ConversationId, agent : String, roles : List RoomRole }
+    | RoomNarrowed { conversation : ConversationId, agent : String, allowed : Maybe (List RoomRole) }
+    | RoomTaskWritten { conversation : ConversationId, title : String, by : RoomParty }
+    | RoomTaskTitled { conversation : ConversationId, task : Int, title : String }
+    | RoomClaimed { conversation : ConversationId, task : Int, agent : String, holds : List String, by : RoomParty, seen : Maybe Int }
+    | RoomSaid { conversation : ConversationId, from : String, addressed : String, text : String, hops : Int }
+    | RoomTurnBegan { conversation : ConversationId, agent : String, answering : RoomParty, hops : Int }
+    | RoomStepped { conversation : ConversationId, agent : String, step : String }
+    | RoomActed { conversation : ConversationId, agent : String, action : ChatAction }
+    | RoomEdited { conversation : ConversationId, agent : String, path : String, added : Int, removed : Int }
+    | RoomSpoke { conversation : ConversationId, agent : String, answering : Maybe RoomParty, text : String }
+    | RoomTurnEnded { conversation : ConversationId, agent : String, failure : Maybe String }
+    | RoomCheckpoint { conversation : ConversationId, agent : String, number : Int, commit : String, files : Int, turn : Int, outcome : CheckpointOutcome, git : List String }
     | DesignCritiqued { shot : ShotId, scale : String, findings : List DesignFinding }
     | Unknown String
 
@@ -7869,6 +8172,110 @@ bodyDecoder kind =
                 (\agent replayed -> AgentRetried { agent = agent, replayed = replayed })
                 (Decode.field "agent" (Decode.map AgentId Decode.string))
                 (Decode.field "replayed" Decode.int)
+        "room.opened" ->
+            Decode.map4
+                (\conversation branch head owner -> RoomOpened { conversation = conversation, branch = branch, head = head, owner = owner })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "branch" Decode.string)
+                (Decode.field "head" Decode.string)
+                (Decode.field "owner" steererDecoder)
+        "room.joined" ->
+            Decode.map2
+                (\conversation agent -> RoomJoined { conversation = conversation, agent = agent })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" roomAgentDecoder)
+        "room.roles" ->
+            Decode.map3
+                (\conversation agent roles -> RoomRoles { conversation = conversation, agent = agent, roles = roles })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "roles" (Decode.list roomRoleDecoder))
+        "room.narrowed" ->
+            Decode.map3
+                (\conversation agent allowed -> RoomNarrowed { conversation = conversation, agent = agent, allowed = allowed })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.oneOf [ Decode.field "allowed" (Decode.nullable (Decode.list roomRoleDecoder)), Decode.succeed Nothing ])
+        "room.task_written" ->
+            Decode.map3
+                (\conversation title by -> RoomTaskWritten { conversation = conversation, title = title, by = by })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "title" Decode.string)
+                (Decode.field "by" roomPartyDecoder)
+        "room.task_titled" ->
+            Decode.map3
+                (\conversation task title -> RoomTaskTitled { conversation = conversation, task = task, title = title })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "task" Decode.int)
+                (Decode.field "title" Decode.string)
+        "room.claimed" ->
+            Decode.map6
+                (\conversation task agent holds by seen -> RoomClaimed { conversation = conversation, task = task, agent = agent, holds = holds, by = by, seen = seen })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "task" Decode.int)
+                (Decode.field "agent" Decode.string)
+                (Decode.field "holds" (Decode.list Decode.string))
+                (Decode.field "by" roomPartyDecoder)
+                (Decode.oneOf [ Decode.field "seen" (Decode.nullable Decode.int), Decode.succeed Nothing ])
+        "room.said" ->
+            Decode.map5
+                (\conversation from addressed text hops -> RoomSaid { conversation = conversation, from = from, addressed = addressed, text = text, hops = hops })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "from" Decode.string)
+                (Decode.field "addressed" Decode.string)
+                (Decode.field "text" Decode.string)
+                (Decode.field "hops" Decode.int)
+        "room.turn_began" ->
+            Decode.map4
+                (\conversation agent answering hops -> RoomTurnBegan { conversation = conversation, agent = agent, answering = answering, hops = hops })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "answering" roomPartyDecoder)
+                (Decode.field "hops" Decode.int)
+        "room.stepped" ->
+            Decode.map3
+                (\conversation agent step -> RoomStepped { conversation = conversation, agent = agent, step = step })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "step" Decode.string)
+        "room.acted" ->
+            Decode.map3
+                (\conversation agent action -> RoomActed { conversation = conversation, agent = agent, action = action })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "action" chatActionDecoder)
+        "room.edited" ->
+            Decode.map5
+                (\conversation agent path added removed -> RoomEdited { conversation = conversation, agent = agent, path = path, added = added, removed = removed })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "path" Decode.string)
+                (Decode.field "added" Decode.int)
+                (Decode.field "removed" Decode.int)
+        "room.spoke" ->
+            Decode.map4
+                (\conversation agent answering text -> RoomSpoke { conversation = conversation, agent = agent, answering = answering, text = text })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.oneOf [ Decode.field "answering" (Decode.nullable roomPartyDecoder), Decode.succeed Nothing ])
+                (Decode.field "text" Decode.string)
+        "room.turn_ended" ->
+            Decode.map3
+                (\conversation agent failure -> RoomTurnEnded { conversation = conversation, agent = agent, failure = failure })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.oneOf [ Decode.field "failure" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+        "room.checkpoint" ->
+            Decode.map8
+                (\conversation agent number commit files turn outcome git -> RoomCheckpoint { conversation = conversation, agent = agent, number = number, commit = commit, files = files, turn = turn, outcome = outcome, git = git })
+                (Decode.field "conversation" (Decode.map ConversationId Decode.string))
+                (Decode.field "agent" Decode.string)
+                (Decode.field "number" Decode.int)
+                (Decode.field "commit" Decode.string)
+                (Decode.field "files" Decode.int)
+                (Decode.field "turn" Decode.int)
+                (Decode.field "outcome" checkpointOutcomeDecoder)
+                (Decode.field "git" (Decode.list Decode.string))
         "design.critiqued" ->
             Decode.map3
                 (\shot scale findings -> DesignCritiqued { shot = shot, scale = scale, findings = findings })

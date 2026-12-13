@@ -1,4 +1,4 @@
-module Ui.Chat exposing (Access, Action, Beside, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
+module Ui.Chat exposing (Access, Action, Beside, Git(..), Lane, Room, Speaker, Task, OpenWith, Openers(..), Attached, Change(..), Checkout(..), Choice, Chosen(..), Delivery(..), Dictated(..), Ear(..), Folder, Microphone(..), Mark(..), Pane(..), Panel(..), Pick, Picture(..), Pin(..), Place(..), Queued, Row, Runs(..), Standing(..), Touched, Turn(..), Voice(..), Workspace, Writer(..), beside, composer, cover, list, thread, tone, unopened, view)
 
 {-| The Chats app's components (the mock-ups G, the phone and Chats across projects): the list of chats with its rows, the thread column read like a conversation (the person's words and pictures as a bubble, the agent's words as text, each action as one plain line that opens to its output or diff, two or more in a row folded into one summary line that opens to them, one live line while it works, a decision card, a widget card, the trust asked in place, what stops a chat from starting), and the composer with Attach, the microphone, the model chip and Send. Styled by the OS layer's sheet, `home.css`.
 -}
@@ -228,6 +228,37 @@ type alias Access msg =
     { title : String, rights : List String, remove : msg }
 
 
+{-| Who a room's line is from: a face, the person whose lane it works in (an agent's), and whom it answers.
+-}
+type alias Speaker =
+    { face : Ui.Os.Person, lane : Maybe Ui.Os.Person, answering : Maybe String }
+
+
+{-| What git holds of a checkpoint: behind Show in git, or shown, each command (starting `$`) with what it printed.
+-}
+type Git msg
+    = GitHidden msg
+    | GitShown { lines : List String, hide : msg }
+
+
+{-| A task of a room's plan: its number and title, who holds it, what it holds and its lease (or open), and its buttons.
+-}
+type alias Task msg =
+    { title : String, holder : Maybe Ui.Os.Person, detail : String, presses : List (Choice msg) }
+
+
+{-| An agent's face in a room's header, over its lane owner's ink, and what pressing it opens.
+-}
+type alias Lane msg =
+    { agent : Ui.Os.Person, lane : Ui.Os.Person, open : msg }
+
+
+{-| A room under a chat's title: its branch, how many agents work now, its head, the lanes that lack it, and its agents.
+-}
+type alias Room msg =
+    { branch : String, working : Int, head : String, behind : Int, lanes : List (Lane msg) }
+
+
 {-| A turn in the thread: the person's words and files, an action, the live line, a failure, an answer drawn by the caller, a decision the agent waits on, the trust asked before code runs, a widget made, what stops the chat from starting with the way out, a failure in plain words with its report under Details, a project opened in this window with a new chat there or staying, or the empty thread's invitation.
 -}
 type Turn msg
@@ -252,6 +283,9 @@ type Turn msg
     | Offer (Choice msg)
     | Appeared { widget : String, title : String, body : Html msg }
     | Asks { title : String, rights : List String, allow : msg, later : msg }
+    | By Speaker (Turn msg)
+    | Line { verb : String, target : String, counts : Maybe { added : Int, removed : Int }, by : String, git : Maybe (Git msg) }
+    | Plan (List (Task msg))
 
 
 
@@ -510,7 +544,7 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, room : Maybe (Room msg), share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         together =
@@ -568,8 +602,20 @@ thread shown =
                         Filed _ ->
                             Agent
 
+                        By speaker _ ->
+                            Spoken (String.join "\u{0000}" [ speaker.face.name, Maybe.withDefault "" (Maybe.map .name speaker.lane), Maybe.withDefault "" speaker.answering ])
+
                         _ ->
                             Aside
+
+        speakerWho speaker =
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf speaker.face.colour), attribute "data-who" speaker.face.name ]
+                ([ Ui.Os.person Ui.Os.Face20 speaker.face
+                 , Html.text speaker.face.name
+                 ]
+                    ++ Maybe.withDefault [] (Maybe.map (\lane -> [ Html.span [ class "ch-who-lane", attribute "data-ink" (inkOf lane.colour) ] [ Html.text ("· " ++ lane.name ++ "’s lane") ] ]) speaker.lane)
+                    ++ Maybe.withDefault [] (Maybe.map (\whom -> [ Html.span [ class "ch-who-to" ] [ Html.text ("· answering " ++ whom) ] ]) speaker.answering)
+                )
 
         labelled pieces =
             List.foldl
@@ -593,6 +639,30 @@ thread shown =
                     ( now
                     , drawnSoFar
                         ++ (case ( together, now, before ) of
+                                ( _, Spoken key, Spoken previous ) ->
+                                    if key == previous then
+                                        [ drawnPiece ]
+
+                                    else
+                                        (case piece of
+                                            Steps.Alone ( _, By speaker _ ) ->
+                                                [ speakerWho speaker ]
+
+                                            _ ->
+                                                []
+                                        )
+                                            ++ [ drawnPiece ]
+
+                                ( _, Spoken _, _ ) ->
+                                    (case piece of
+                                        Steps.Alone ( _, By speaker _ ) ->
+                                            [ speakerWho speaker ]
+
+                                        _ ->
+                                            []
+                                    )
+                                        ++ [ drawnPiece ]
+
                                 ( True, Agent, Person ) ->
                                     [ agentWho, drawnPiece ]
 
@@ -966,6 +1036,87 @@ thread shown =
                         , appeared.body
                         ]
 
+                By _ inner ->
+                    drawn ( at, inner )
+
+                Line line ->
+                    Html.div [ class "ch-line", placed ]
+                        (Html.p [ class "ch-act" ]
+                            ([ Html.span [ class "ch-act-verb" ] [ Html.text line.verb ]
+                             , Html.text (" " ++ line.target)
+                             ]
+                                ++ Maybe.withDefault []
+                                    (Maybe.map
+                                        (\counted ->
+                                            [ Html.text " "
+                                            , Html.span [ class "ch-plus" ] [ Html.text ("+" ++ String.fromInt counted.added) ]
+                                            , Html.text " "
+                                            , Html.span [ class "ch-minus" ] [ Html.text ("−" ++ String.fromInt counted.removed) ]
+                                            ]
+                                        )
+                                        line.counts
+                                    )
+                                ++ (if String.isEmpty line.by then
+                                        []
+
+                                    else
+                                        [ Html.span [ class "ch-act-by" ] [ Html.text (" · " ++ line.by) ] ]
+                                   )
+                                ++ (case line.git of
+                                        Just (GitHidden show) ->
+                                            [ Html.button [ class "ch-act-git", attribute "type" "button", attribute "aria-expanded" "false", Html.Events.onClick show ] [ Html.text "Show in git" ] ]
+
+                                        Just (GitShown shownGit) ->
+                                            [ Html.button [ class "ch-act-git", attribute "type" "button", attribute "aria-expanded" "true", Html.Events.onClick shownGit.hide ] [ Html.text "Hide git" ] ]
+
+                                        Nothing ->
+                                            []
+                                   )
+                            )
+                            :: (case line.git of
+                                    Just (GitShown shownGit) ->
+                                        [ Html.div [ class "ch-git", attribute "aria-label" "What your git holds" ]
+                                            (List.map
+                                                (\printed ->
+                                                    if String.startsWith "$ " printed then
+                                                        Html.code [ class "ch-git-command" ] [ Html.text printed ]
+
+                                                    else
+                                                        Html.code [] [ Html.text printed ]
+                                                )
+                                                shownGit.lines
+                                            )
+                                        ]
+
+                                    _ ->
+                                        []
+                               )
+                        )
+
+                Plan tasks ->
+                    Html.section [ class "ch-plan", placed, attribute "aria-label" "Plan" ]
+                        [ Html.p [ class "ch-plan-head" ]
+                            [ Html.strong [] [ Html.text "Plan" ]
+                            , Html.span [] [ Html.text "written by the agents, editable by anyone here · a task is split, or given as 2 attempts" ]
+                            ]
+                        , Html.ol []
+                            (List.map
+                                (\task ->
+                                    Html.li [ attribute "data-task" task.title ]
+                                        [ Html.p []
+                                            [ Html.span [] [ Html.text task.title ]
+                                            , Html.small []
+                                                (Maybe.withDefault [] (Maybe.map (\holder -> [ Html.span [ attribute "data-ink" (inkOf holder.colour) ] [ Html.text holder.name ], Html.text " · " ]) task.holder)
+                                                    ++ [ Html.text task.detail ]
+                                                )
+                                            ]
+                                        , Html.span [ class "ch-plan-actions" ] (List.map (button "hs-ghost") task.presses)
+                                        ]
+                                )
+                                tasks
+                            )
+                        ]
+
                 Asks asks ->
                     Html.section [ class "ch-asks", placed, attribute "aria-label" (asks.title ++ " asks to come into your chats") ]
                         [ Html.h3 [] [ Html.text (asks.title ++ " asks to come into your chats") ]
@@ -1049,24 +1200,86 @@ thread shown =
                         Away ->
                             []
                      )
-                        ++ (if together then
-                                [ Html.span [ class "ch-sync" ] [ Html.text " · in sync" ] ]
+                        ++ (case shown.room of
+                                Just room ->
+                                    [ Html.text
+                                        (" · "
+                                            ++ room.branch
+                                            ++ (case room.working of
+                                                    0 ->
+                                                        ""
 
-                            else
-                                []
+                                                    1 ->
+                                                        " · 1 agent working"
+
+                                                    many ->
+                                                        " · " ++ String.fromInt many ++ " agents working"
+                                               )
+                                            ++ " · head "
+                                            ++ String.left 7 room.head
+                                        )
+                                    , Html.span [ class "ch-sync" ]
+                                        [ Html.text
+                                            (case room.behind of
+                                                0 ->
+                                                    " · in sync"
+
+                                                1 ->
+                                                    " · 1 lane behind"
+
+                                                many ->
+                                                    " · " ++ String.fromInt many ++ " lanes behind"
+                                            )
+                                        ]
+                                    ]
+
+                                Nothing ->
+                                    if together then
+                                        [ Html.span [ class "ch-sync" ] [ Html.text " · in sync" ] ]
+
+                                    else
+                                        []
                            )
                     )
                 ]
             ]
-                ++ (case shown.viewing of
-                        [] ->
+                ++ (case ( shown.viewing, shown.room ) of
+                        ( [], Nothing ) ->
                             []
 
-                        first :: rest ->
+                        ( first :: rest, Nothing ) ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
                                 [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 someone ]) shown.agents)
                                 , Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ]
                                 ]
+                            ]
+
+                        ( viewers, Just room ) ->
+                            [ Html.div [ class "ch-here", attribute "data-viewing" "" ]
+                                (Html.span [ class "hs-people" ]
+                                    (List.map (Ui.Os.person Ui.Os.Face20) viewers
+                                        ++ List.map
+                                            (\lane ->
+                                                Html.button
+                                                    [ class "ch-lane"
+                                                    , attribute "type" "button"
+                                                    , attribute "data-ink" (inkOf lane.lane.colour)
+                                                    , attribute "data-agent" lane.agent.name
+                                                    , attribute "aria-label" (lane.agent.name ++ " (" ++ lane.lane.name ++ ")")
+                                                    , Html.Events.onClick lane.open
+                                                    ]
+                                                    [ Ui.Os.person Ui.Os.Face20 lane.agent ]
+                                            )
+                                            room.lanes
+                                    )
+                                    :: (case viewers of
+                                            first :: rest ->
+                                                [ Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ] ]
+
+                                            [] ->
+                                                []
+                                       )
+                                )
                             ]
                    )
                 ++ Maybe.withDefault [] (Maybe.map (\share -> [ Html.button [ class "ch-share", attribute "type" "button", attribute "aria-label" "Share", attribute "data-share" "", Html.Events.onClick share ] [ Ui.Os.glyph "share" ] ]) shown.share)
@@ -1141,6 +1354,7 @@ type Speaking
     = Person
     | Agent
     | Aside
+    | Spoken String
 
 
 inkOf : Ui.Os.Colour -> String

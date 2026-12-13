@@ -41,6 +41,14 @@ val ask : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> string -> (poste
 val action : t -> author:Chat.Author.t -> Protocol.provider_action -> (posted, Protocol.problem) result Lwt.t
 val reply : t -> author:Chat.Author.t -> context:Yojson.Safe.t -> Protocol.conversation_id -> string -> (posted, Protocol.problem) result Lwt.t
 val steer : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t option
+
+(** A person's turn kept in the chat with no session answering it: a room's agents take it. *)
+val said : t -> author:Chat.Author.t -> Protocol.conversation_id -> string -> (unit, Protocol.problem) result Lwt.t
+
+(** A chat as its room starts: the folder of its checkout and its title. *)
+type room_place = { checkout : string; title : string }
+
+val room_place : t -> Protocol.conversation_id -> (room_place, Protocol.problem) result Lwt.t
 val fork : t -> author:Chat.Author.t -> Protocol.conversation_id -> turn:string -> (Protocol.conversation_id, Protocol.problem) result
 val set : t -> author:Chat.Author.t -> Protocol.conversation_id -> Protocol.conversation_setting -> (unit, Protocol.problem) result Lwt.t
 val command : t -> author:Chat.Author.t -> Protocol.command -> (Protocol.reply option, Protocol.problem) result Lwt.t

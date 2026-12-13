@@ -111,6 +111,27 @@ val ask :
   string ->
   (Protocol.question_id * (answered, Protocol.question_fault) result Lwt.t, Protocol.problem) result
 
+(** One turn of a room's agent in its lane: the lane's folder, the model it runs on, the room as the agent should know
+    it, the words it answers, its [Room.*] calls, and what it does as it goes. *)
+type lane = {
+  folder : string;
+  model : Model.t;
+  briefing : string;
+  text : string;
+  room : tool:string -> Yojson.Safe.t -> (Yojson.Safe.t, string) result Lwt.t;
+  stepped : string -> unit;
+  acted : Protocol.chat_action -> unit;
+  chat : string;  (** The lane's key among the live runtime processes. *)
+  next : Native_session.next;  (** How its turn meets a runtime that keeps sessions. *)
+  settled : Native_session.place -> unit;  (** Where the turn left that session. *)
+  steering : (string -> (unit, string) result Lwt.t) option -> unit;
+      (** The running turn's way to take a message mid-turn ([turn/steer], Claude Code's stdin), and its end. *)
+}
+
+(** Runs the turn in the lane: natively in its live runtime process (Codex, Claude Code), writing through TeaIDE's
+    [lane] tools, or as a teagent session; its answer, or why it gave none. *)
+val lane : t -> lane -> (string, string) result Lwt.t
+
 (** Where a goal stands as the log tells it, and whether it can go on with a larger budget. *)
 module Course : sig
   (** An agent of the goal that may go on: what it was given, its steps, the files it read and changed, and the notes on
