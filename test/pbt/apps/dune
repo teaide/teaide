@@ -24,6 +24,7 @@
   teagent.scheme
   teagent.server
   protocol
+  consent
   chat_api))
 
 (executable

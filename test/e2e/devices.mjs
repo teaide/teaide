@@ -8,7 +8,9 @@
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
 // without a code sees Not paired; revoking the phone shows it This phone was disconnected; Change lists the ways and
-// Turn off closes the address again. Revoke asks in the row and the iPhone leaves the list; Sign out unlinks and
+// Turn off closes the address again. While the cloud accepts and never answers (its process stopped), revoking the
+// Pixel says Revoking… and ends after 10 s with "The TeaIDE cloud isn’t answering". Revoke asks in the row and the
+// iPhone leaves the list; Sign out unlinks and
 // brings Sign in back. Then a second core opens a project whose packs/home/devices differs from the shipped copy, so the
 // widget is not Shipped and its calls ask on cards: Sign in pressed three times asks on one card and says it waits for
 // the answer, one Allow once signs in with exactly one device for the core and leaves no card, and revoking the iPad
@@ -305,6 +307,20 @@ await shoot("wifi-ways-1440");
 await press("Turn off");
 check("Turn off says the phone can't reach this computer again", await settled(() => /Your phone can’t reach this computer yet/.test(document.querySelector(".hs-sheet-blocks .hs-obstacle")?.textContent ?? "")));
 check("and the LAN address refuses again", (await answers(lan)) === 0);
+process.kill(server.pid, "SIGSTOP");
+await page.locator('.hs-row[data-row="Pixel"] [data-press="Revoke"]').click();
+await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
+const silentSince = Date.now();
+check("while the cloud accepts and never answers, the Pixel's row says Revoking…", await settled(() => /Revoking…/.test(document.querySelector('.hs-row[data-row="Pixel"]')?.textContent ?? ""), null, 5000));
+const unanswered = await settled(
+  () => (document.querySelector(".hs-sheet-blocks")?.textContent ?? "").includes("The TeaIDE cloud isn’t answering. Try again in a moment.") && !/Revoking…/.test(document.querySelector('.hs-row[data-row="Pixel"]')?.textContent ?? ""),
+  null,
+  16000,
+);
+const silentFor = (Date.now() - silentSince) / 1000;
+check("after 10 s the revoke ends: the sheet says the cloud isn't answering and the row leaves Revoking…", unanswered && silentFor >= 8 && silentFor < 15, `${silentFor.toFixed(1)} s`);
+await shoot("revoke-unanswered-1440");
+process.kill(server.pid, "SIGCONT");
 await page.locator('.hs-row[data-row="iPhone"] [data-press="Revoke"]').click();
 check("Revoke asks in the row first", await settled(() => !!document.querySelector('.hs-row-confirm[data-row="Revoke iPhone?"]')));
 await shoot("revoke-1440");
@@ -386,7 +402,7 @@ await page.locator('.hs-row[data-row="iPad"] [data-press="Revoke"]').click();
 await page.locator('.hs-row-confirm [data-press="Revoke"]').click();
 check(
   "Revoke asks on a card, and the iPad's row says it waits for your answer",
-  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /Devices asks: remove the device d_/.test(card.textContent)) && /Waiting for your answer…/.test(document.querySelector('.hs-row[data-row="iPad"]')?.textContent ?? "")),
+  await settled(() => [...document.querySelectorAll('[data-held^="consent:"]')].some((card) => /Devices asks: remove the device “iPad”/.test(card.textContent)) && /Waiting for your answer…/.test(document.querySelector('.hs-row[data-row="iPad"]')?.textContent ?? "")),
 );
 await shoot("foreign-revoke-waiting-1440");
 await page.locator('[data-held^="consent:"] [data-answer="Allow once"]').first().click();

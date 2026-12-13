@@ -510,7 +510,7 @@ cover shown =
         ]
 
 
-thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Person, share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
+thread : { title : String, viewing : List Ui.Os.Person, typing : List Ui.Os.Person, agents : List Ui.Os.Face, share : Maybe msg, onBack : Maybe msg, onToggle : Maybe msg, panel : Panel, workspace : Place, turns : List (Turn msg), composer : Html msg, onChanges : Maybe msg } -> Html msg
 thread shown =
     let
         together =
@@ -532,10 +532,10 @@ thread shown =
                     shown.turns
 
         agent =
-            Maybe.withDefault { name = "Agent", colour = Ui.Os.Gray } (List.head shown.agents)
+            Maybe.withDefault (Ui.Os.Unmarked { name = "Agent", colour = Ui.Os.Gray }) (List.head shown.agents)
 
         agentWho =
-            Html.p [ class "ch-who", attribute "data-ink" (inkOf agent.colour), attribute "data-who" agent.name ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
+            Html.p [ class "ch-who", attribute "data-ink" (inkOf (Ui.Os.whose agent).colour), attribute "data-who" (Ui.Os.whose agent).name ] [ Ui.Os.drawFace Ui.Os.Face20 agent, Html.text (Ui.Os.whose agent).name ]
 
         spoken piece =
             case piece of
@@ -1064,7 +1064,7 @@ thread shown =
 
                         first :: rest ->
                             [ Html.p [ class "ch-here", attribute "data-viewing" "" ]
-                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.person Ui.Os.Face20 someone ]) shown.agents)
+                                [ Html.span [ class "hs-people" ] (List.map (Ui.Os.person Ui.Os.Face20) (first :: rest) ++ List.map (\someone -> Html.span [ class "ch-here-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 someone ]) shown.agents)
                                 , Html.span [ class "ch-here-words" ] [ Html.text (viewingWords first rest) ]
                                 ]
                             ]
@@ -1104,7 +1104,7 @@ thread shown =
         , if together then
             Html.p [ class "ch-presence", attribute "data-presence" "" ]
                 [ Html.span [ class "ch-presence-words" ] [ Html.text presenceWords ]
-                , Html.span [ class "ch-presence-agent" ] [ Ui.Os.person Ui.Os.Face20 agent, Html.text agent.name ]
+                , Html.span [ class "ch-presence-agent" ] [ Ui.Os.drawFace Ui.Os.Face20 agent, Html.text (Ui.Os.whose agent).name ]
                 ]
 
           else

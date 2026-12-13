@@ -674,6 +674,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
           | Phone own when own.id = device -> revoked By_device
           | Member _ | Phone _ -> Error Protocol.Owner_only
         in
+        let soon answer = Lwt.pick [ answer; Lwt.map (fun () -> Error (Protocol.Cloud_unreachable { report = "no answer in 10 s" })) (Lwt_unix.sleep 10.) ] in
         let runs command =
           let unrouted () =
             Error (Protocol.Wrong_channel { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") })
@@ -695,14 +696,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                       Lwt.map (fun () -> Ok []) (!settle ()))
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), (Member _ | Phone _), _ -> Lwt.return_error Protocol.Owner_only
           | (Protocol.Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _), Launch, None -> Lwt.return_error Protocol.Cloud_unconfigured
-          | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name)
-          | Protocol.Cloud_sign_out, Launch, Some cloud -> Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ())
-          | Protocol.Cloud_revoke { device }, Launch, Some cloud -> Lwt.map (Result.map (fun () -> [])) (cloud.revoke device)
+          | Protocol.Cloud_sign_in { name }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun reply -> [ reply ])) (cloud.sign_in name))
+          | Protocol.Cloud_sign_out, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.sign_out ()))
+          | Protocol.Cloud_revoke { device }, Launch, Some cloud -> soon (Lwt.map (Result.map (fun () -> [])) (cloud.revoke device))
           | Protocol.Push_test { device }, _, _ -> (
               match (principal, notifier) with
               | _, None -> Lwt.return_error (Protocol.Push_failed { device; report = "Push notifications are off in the core on your computer." })
-              | Launch, Some notifier -> Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device)
-              | Phone own, Some notifier when own.id = device -> Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device)
+              | Launch, Some notifier -> soon (Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device))
+              | Phone own, Some notifier when own.id = device -> soon (Lwt.map (Result.map (fun () -> [ Protocol.Info { info = Push_sent { device } } ])) (notifier.test ~device))
               | (Member _ | Phone _), Some _ -> Lwt.return_error Protocol.Owner_only)
           | _ ->
           Lwt.return
@@ -747,9 +748,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
               Some
                 (match principal with
                 | Launch ->
-                    Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
+                    Lwt.bind (soon (notifier.test ~device)) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Phone own when own.id = device ->
-                    Lwt.bind (notifier.test ~device) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
+                    Lwt.bind (soon (notifier.test ~device)) (Result.fold ~ok:(fun () -> say (Info { info = Push_sent { device } })) ~error:problem)
                 | Member _ | Phone _ -> problem Owner_only)
           | Protocol.Dictation_prepare, _, _ ->
               Some (match principal with Launch | Phone _ -> say (Dictation_offered { offer = Dictation.offer () }) | Member _ -> problem Owner_only)

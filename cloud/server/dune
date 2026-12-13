@@ -1,6 +1,6 @@
 (library
  (name cloud_server)
- (modules member store limit hub say service)
+ (modules member store limit hub say service listen)
  (libraries
   cloud_wire
   cloud_seal
@@ -8,6 +8,10 @@
   sqlgg.sqlite3
   sqlite3
   dream
+  dream.http
+  httpun-lwt
+  gluten-lwt
+  faraday-lwt-unix
   digestif
   base64
   yojson

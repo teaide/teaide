@@ -82,6 +82,7 @@ type Problem
     | NobodyPressed
     | Declined
     | NotGranted
+    | Unreachable
     | Failed String
 
 
@@ -228,6 +229,9 @@ problem said =
 
         "declined" ->
             Declined
+
+        "cloud_unreachable" ->
+            Unreachable
 
         _ ->
             if String.startsWith "the manifest does not grant" said then

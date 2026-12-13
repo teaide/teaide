@@ -1860,6 +1860,7 @@ type Problem
     | NobodyPressed
     | Declined
     | NotGranted
+    | Unreachable
     | Failed String
 
 paired : (List Device -> msg) -> Sub msg
