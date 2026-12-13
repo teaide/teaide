@@ -39,7 +39,8 @@
   staging
   contained
   project_command
-  chat_api))
+  chat_api
+  team))
 
 (rule
  (targets library.ml)

@@ -1,7 +1,7 @@
 module Devices exposing (main)
 
 {-| Your devices (board L, People.dc.html): the sheet the name in Home's top line opens. Signed out it signs this
-computer in by name; signed in it lists this computer, the account's other devices and the phones paired here, says
+computer in by name, starting with the owner's name; signed in it lists this computer, the account's other devices and the phones paired here, says
 how a phone reaches this computer, lets the person allow phones on this Wi-Fi (after a sheet that asks) or turn
 that off, and offers a one-time code to add one. A factory widget: it uses only the public `Cloud` and `Phone`
 modules and the rights in its app.json.
@@ -16,6 +16,11 @@ import Widget exposing (Widget)
 type Standing
     = Unknown
     | Known Cloud.Account
+
+
+type Entry
+    = Untouched
+    | Written String
 
 
 type Code
@@ -52,7 +57,8 @@ type alias Model =
     { standing : Standing
     , devices : List Cloud.Device
     , reach : Phone.Reachable
-    , name : String
+    , owner : String
+    , entry : Entry
     , code : Code
     , asking : Asking
     , note : Note
@@ -67,6 +73,7 @@ type Msg
     | GotDevices (List Cloud.Device)
     | GotReach Phone.Reachable
     | GotWaiting (List Cloud.Waiting)
+    | GotOwner String
     | Typed String
     | SignIn String
     | SignedIn (Result Cloud.Problem { name : String, device : String, naming : Cloud.Naming })
@@ -91,10 +98,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, name = "", code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
+        { init = ( { standing = Unknown, devices = [], reach = { reach = Phone.NotReachable, origin = "", wifi = Phone.WifiUnavailable "" }, owner = "", entry = Untouched, code = NoCode, asking = NotAsking, note = Quiet, pane = Plain, pending = [], waiting = [] }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ Cloud.account GotAccount, Cloud.devices GotDevices, Cloud.waiting GotWaiting, Cloud.owner GotOwner, Phone.reach GotReach ]
         }
 
 
@@ -188,11 +195,14 @@ update msg model =
         GotWaiting waiting ->
             ( { model | waiting = waiting }, Cmd.none )
 
+        GotOwner owner ->
+            ( { model | owner = owner }, Cmd.none )
+
         Typed name ->
-            ( { model | name = name }, Cmd.none )
+            ( { model | entry = Written name }, Cmd.none )
 
         SignIn typed ->
-            sending SigningIn (\sent -> ( { sent | name = typed }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) ))
+            sending SigningIn (\sent -> ( { sent | entry = Written typed }, Live.attempt SignedIn (Cloud.signIn (String.trim typed)) ))
 
         SignedIn (Ok signed) ->
             ( { model
@@ -324,6 +334,7 @@ view model =
             , Widget.entryField
                 { label = "Your name"
                 , helper = "A local sign-in for testing: no password and no other people. GitHub, Apple and Google come next."
+                , start = model.owner
                 , onInput = Typed
                 , onSubmit = SignIn
                 }
@@ -335,7 +346,15 @@ view model =
                         else
                             "Sign in"
                   , weight = Widget.Leading
-                  , onPress = SignIn model.name
+                  , onPress =
+                        SignIn
+                            (case model.entry of
+                                Untouched ->
+                                    model.owner
+
+                                Written typed ->
+                                    typed
+                            )
                   }
                 ]
             ]
@@ -399,26 +418,45 @@ view model =
                         }
 
                 listed device =
+                    let
+                        icon =
+                            case device.form of
+                                Cloud.Phone ->
+                                    Widget.MobileIcon
+
+                                Cloud.Mac ->
+                                    Widget.CodeIcon
+
+                                Cloud.Computer ->
+                                    Widget.CodeIcon
+
+                                Cloud.Unrecorded ->
+                                    Widget.ConnectIcon
+                    in
                     case ( device.kind, sent (Revoking device.id) ) of
                         ( Cloud.ThisDevice, _ ) ->
-                            Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = "This device", presses = [] }
+                            Widget.Listed { lead = Widget.LeadIcon icon, title = device.name, detail = "This device", presses = [] }
 
                         ( Cloud.OnTheAccount, False ) ->
-                            Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = "Signed in as " ++ account.name, presses = [ { label = "Revoke", weight = Widget.Risky, onPress = Ask device.id } ] }
+                            Widget.Listed { lead = Widget.LeadIcon icon, title = device.name, detail = "Signed in as " ++ account.name, presses = [ { label = "Revoke", weight = Widget.Risky, onPress = Ask device.id } ] }
 
                         ( Cloud.PairedHere, False ) ->
                             Widget.Listed
-                                { lead = Widget.LeadIcon Widget.MobileIcon
+                                { lead = Widget.LeadIcon icon
                                 , title = device.name
                                 , detail = "Paired " ++ over
                                 , presses = [ { label = "Test notification", weight = Widget.Quiet, onPress = Test device.id }, { label = "Revoke", weight = Widget.Risky, onPress = Ask device.id } ]
                                 }
 
-                        ( Cloud.OnTheAccount, True ) ->
-                            Widget.Listed { lead = Widget.LeadIcon Widget.CodeIcon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
+                        ( _, True ) ->
+                            Widget.Listed { lead = Widget.LeadIcon icon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
 
-                        ( Cloud.PairedHere, True ) ->
-                            Widget.Listed { lead = Widget.LeadIcon Widget.MobileIcon, title = device.name, detail = progress (Revoking device.id) "Revoking…", presses = [ { label = "Revoking…", weight = Widget.Risky, onPress = Revoke device } ] }
+                signedOn =
+                    if List.any (\device -> device.kind == Cloud.ThisDevice && device.form == Cloud.Mac) model.devices then
+                        "this Mac"
+
+                    else
+                        account.device
 
                 others =
                     List.filter (\device -> device.kind /= Cloud.ThisDevice) model.devices
@@ -603,9 +641,15 @@ view model =
                                     Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = progress SigningOut "Signing out…", presses = [ { label = "Signing out…", weight = Widget.Quiet, onPress = SignOut } ] }
 
                                   else
-                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ account.device ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] }
+                                    Widget.Listed { lead = Widget.LeadFace account.name, title = account.name, detail = "Signed in on " ++ signedOn ++ " · local sign-in", presses = [ { label = "Sign out", weight = Widget.Quiet, onPress = SignOut } ] }
                                 ]
-                                :: Widget.lede "Your phone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time."
+                                :: Widget.lede
+                                    (if List.any (\device -> device.form == Cloud.Phone) model.devices then
+                                        "Your phone acts for you: it answers agents, allows and reviews while you’re away. Each device signs in as you; remove one here at any time."
+
+                                     else
+                                        "Your devices act for you: they answer agents, allow and review while you’re away. Each device signs in as you; remove one here at any time."
+                                    )
                                 :: Widget.section "Devices" [ Widget.listing (List.map row model.devices) ]
                                 :: Widget.section "How your devices reach each other" reach
                                 :: adding

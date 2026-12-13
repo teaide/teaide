@@ -613,8 +613,8 @@ let sectioned people devices account =
     (fun call -> Handler.Ceiling.Call call)
     ((match people with
      | No_people -> []
-     | See_people -> [ "listen.people.here"; "listen.people.project" ]
-     | Invite_people -> [ "listen.people.here"; "listen.people.project"; "listen.people.invites"; "people.invite"; "people.revoke" ])
+     | See_people -> [ "listen.people.here"; "listen.people.agents"; "listen.people.project" ]
+     | Invite_people -> [ "listen.people.here"; "listen.people.agents"; "listen.people.project"; "listen.people.invites"; "people.invite"; "people.revoke" ])
     @ (match devices with
       | No_devices -> []
       | See_devices -> [ "listen.phone.paired"; "listen.phone.reach" ]
@@ -622,8 +622,8 @@ let sectioned people devices account =
       | Reach_devices -> [ "listen.phone.paired"; "listen.phone.reach"; "phone.pair"; "phone.revoke"; "phone.test"; "phone.wifi" ])
     @ match account with
       | No_account -> []
-      | See_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting" ]
-      | Sign_in_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ])
+      | See_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner" ]
+      | Sign_in_account -> [ "listen.cloud.account"; "listen.cloud.devices"; "listen.cloud.waiting"; "listen.cloud.owner"; "cloud.sign_in"; "cloud.sign_out"; "cloud.revoke" ])
 
 let grants rights =
   sectioned rights.people rights.devices rights.account

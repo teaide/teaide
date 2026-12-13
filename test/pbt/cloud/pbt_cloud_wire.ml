@@ -8,7 +8,8 @@ let device_id = Gen.map Device.Id.fresh random
 let stream_id = Gen.map Stream.Id.fresh random
 let sign = Gen.map (fun key -> Option.get (Public_key.Sign.of_octets key)) (octets 32)
 let box = Gen.map (fun key -> Option.get (Public_key.Box.of_octets key)) (octets 32)
-let device = Gen.map (fun (id, name, sign, box) -> { Device.id; name; sign; box }) (Gen.quad device_id name sign box)
+let kind = Gen.option (Gen.oneof_list Kind.[ Phone; Computer ])
+let device = Gen.map2 (fun (id, name, sign, box) kind -> { Device.id; name; sign; box; kind }) (Gen.quad device_id name sign box) kind
 let origin = Gen.map2 (fun host port -> Option.get (Origin.of_string (Printf.sprintf "http://%s:%d" host port))) (Gen.oneof_list [ "127.0.0.1"; "localhost"; "mac.local"; "10.0.0.7" ]) (Gen.int_range 1 65535)
 
 let candidate =
@@ -99,7 +100,7 @@ let () =
       round_trip "a proof"
         (Gen.map3 (fun device challenge signature -> { Proof.device; challenge = Challenge.fresh challenge; signature }) device_id random (octets 64))
         Proof.to_json Proof.of_json;
-      round_trip "an enrolment" (Gen.map3 (fun name sign box -> { Enrol.name; sign; box }) name sign box) Enrol.to_json Enrol.of_json;
+      round_trip "an enrolment" (Gen.map4 (fun name sign box kind -> { Enrol.name; sign; box; kind }) name sign box kind) Enrol.to_json Enrol.of_json;
       sessions;
       names;
       garbage;

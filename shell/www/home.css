@@ -286,6 +286,7 @@
 .hs-face[data-ink="red"] { background: #ff8389; }
 .hs-face[data-ink="gray"] { background: #c6c6c6; }
 .hs-face-small { inline-size: 20px; block-size: 20px; font-size: 11px; }
+.hs-face-mark { inline-size: 14px; block-size: 14px; background: #161616; -webkit-mask: var(--mark) center / contain no-repeat; mask: var(--mark) center / contain no-repeat; }
 .hs-people { display: inline-flex; align-items: center; gap: 4px; }
 .hs-face-button { display: inline-grid; padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .hs-appbar-trail:has(.hs-share) { gap: 8px; }

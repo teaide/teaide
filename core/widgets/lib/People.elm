@@ -1,11 +1,11 @@
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke, zone)
+module People exposing (Agent, Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, agents, here, invite, invites, project, revoke, zone)
 
 {-| The people of this project, for a widget whose app.json holds `"people": "see"` (who is here) or
 `"people": "invite"` (also invite links) in its `rights`. A widget acts for the person who pressed it and never gets
 more than that person's rights: only an owner or an approver invites, never with a role above their own.
 
     subscriptions _ =
-        Sub.batch [ People.here GotPeople, People.project GotProject, People.invites GotInvites ]
+        Sub.batch [ People.here GotPeople, People.agents GotAgents, People.project GotProject, People.invites GotInvites ]
 
     update msg model =
         case msg of
@@ -16,7 +16,10 @@ more than that person's rights: only an owner or an approver invites, never with
                 )
 
 `People.here` gives everyone in the project now: their id, name, Carbon tag colour, role, whether they are the owner,
-and where they are (`Nothing` while away). `People.zone` gives the owner's clock in minutes east of UTC. `People.project` gives the project's name, its folder's (such as
+and where they are (`Nothing` while away). `People.agents` gives the agents in the chat the owner is in (the chat Share
+was pressed in): the model it answers with first, then each other model its agents ran on, once each, by the name people
+know it by ("Claude", "Codex", "Qwen", or the model's own name), with its colour and its maker's mark; any model counts
+the same, and nothing while the owner is in no chat. `People.zone` gives the owner's clock in minutes east of UTC. `People.project` gives the project's name, its folder's (such as
 "sqlgg"; "this project" when it cannot be told), to say what an invite opens. `People.invites` gives the invite links that still admit: who for, the role,
 when they stop (seconds since the epoch) and what they open; a link's secret is shown once, in the `Invite` that
 `People.invite` answers, and never again. `People.revoke` ends one by its id. The roles are the board's words: `Watch`
@@ -65,6 +68,13 @@ type alias Where =
 -}
 type alias Person =
     { id : String, name : String, colour : String, role : Role, standing : Standing, here : Maybe Where }
+
+
+{-| An agent in the chat: the name people know its model by, the model as named, its Carbon tag colour, and the name of
+its maker's mark ("claude", "openai", "qwen") when one is known.
+-}
+type alias Agent =
+    { name : String, model : String, colour : String, mark : Maybe String }
 
 
 {-| A live invite link, without its secret.
@@ -126,6 +136,19 @@ here toMsg =
                 (Decode.oneOf [ Decode.field "here" (Decode.nullable place), Decode.succeed Nothing ])
     in
     Live.listen "people.here" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list person) value)))
+
+
+agents : (List Agent -> msg) -> Sub msg
+agents toMsg =
+    let
+        agent =
+            Decode.map4 (\name model colour mark -> { name = name, model = model, colour = colour, mark = mark })
+                (Decode.field "name" Decode.string)
+                (Decode.field "model" Decode.string)
+                (Decode.oneOf [ Decode.field "colour" Decode.string, Decode.succeed "gray" ])
+                (Decode.oneOf [ Decode.field "mark" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+    in
+    Live.listen "people.agents" (\value -> toMsg (Result.withDefault [] (Decode.decodeValue (Decode.list agent) value)))
 
 
 project : (String -> msg) -> Sub msg

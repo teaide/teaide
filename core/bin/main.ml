@@ -204,6 +204,7 @@ let () =
           in
           let poke = ref (fun () -> ()) in
           let reached = ref (fun () -> (Protocol.Local, "")) in
+          let crew = ref (fun (_ : Team.Room.t) -> []) in
           let account =
             Cloud.Account.create ~config
               ~server:(Option.bind (Sys.getenv_opt "TEAIDE_CLOUD") Cloud_wire.Origin.of_string)
@@ -217,6 +218,12 @@ let () =
             | Signed_in credentials ->
                 Signed_in { name = Cloud_wire.Name.to_string credentials.account.name; device = Cloud_wire.Name.to_string credentials.device.name }
           in
+          let shown_owner () =
+            match Cloud.Account.standing account with
+            | Signed_in credentials -> Cloud_wire.Name.to_string credentials.account.name
+            | Unconfigured | Signed_out _ -> String.capitalize_ascii (Team.Door.owner door).profile.name
+          in
+          let platform = Node.Bundle.Platform.local () in
           let enrolled () =
             match Cloud.Account.standing account with
             | Unconfigured | Signed_out _ -> []
@@ -227,7 +234,17 @@ let () =
                 in
                 List.map
                   (fun (device : Cloud_wire.Device.t) : Widgets.Host.enrolled ->
-                    { device = Cloud_wire.Device.Id.to_string device.id; name = Cloud_wire.Name.to_string device.name; here = here device })
+                    {
+                      device = Cloud_wire.Device.Id.to_string device.id;
+                      name = Cloud_wire.Name.to_string device.name;
+                      here = here device;
+                      form =
+                        (match (device.kind, here device, platform.os) with
+                        | Some Phone, _, _ -> Phone
+                        | Some Computer, This_device, "darwin" -> Mac
+                        | Some Computer, (This_device | Elsewhere), _ -> Computer
+                        | None, _, _ -> Unrecorded);
+                    })
                   (Option.fold ~none:[ credentials.device ] ~some:(fun _ -> []) (List.find_opt (fun device -> here device = This_device) listed) @ listed)
           in
           let host =
@@ -245,6 +262,8 @@ let () =
                   paired;
                   account = signed;
                   enrolled;
+                  owner = shown_owner;
+                  agents = (fun room -> !crew room);
                   reach = (fun () -> !reached ());
                   wifi =
                     (fun () ->
@@ -286,6 +305,7 @@ let () =
                 exit 1
           in
 
+          crew := (fun room -> Team.Crew.in_chat room ~mark:(Converse.mark converse (Team.Room.session room)) (Log.since log 0));
           let author (person : Collab.Person.t) =
             Converse.person converse person.id ~name:(Collab.Person.Name.to_string person.name) ~colour:(Collab.Colour.to_string person.colour)
           in
@@ -810,11 +830,7 @@ let () =
                     team;
                     standing;
                     folder = root_dir;
-                    host =
-                      (fun () ->
-                        match Cloud.Account.standing account with
-                        | Signed_in credentials -> Cloud_wire.Name.to_string credentials.account.name
-                        | Unconfigured | Signed_out _ -> String.capitalize_ascii (Team.Door.owner door).profile.name);
+                    host = shown_owner;
                     trusted =
                       (fun () ->
                         match Trust.grant ~project with

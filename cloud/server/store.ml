@@ -22,15 +22,16 @@ let account_of_row (id, name) =
   | Some id, Some name -> Ok { Cloud_wire.Account.id; name }
   | _ -> corrupt "account"
 
-let device_of_row ~id ~name ~sign_key ~box_key =
+let device_of_row ~id ~name ~sign_key ~box_key ~kind =
   let decode text = Result.to_option (Base64.decode ~pad:false ~alphabet:Base64.uri_safe_alphabet text) in
   match
     ( Cloud_wire.Device.Id.of_string id,
       Cloud_wire.Name.of_string name,
       Option.bind (decode sign_key) Cloud_wire.Public_key.Sign.of_octets,
-      Option.bind (decode box_key) Cloud_wire.Public_key.Box.of_octets )
+      Option.bind (decode box_key) Cloud_wire.Public_key.Box.of_octets,
+      Option.fold ~none:(Some None) ~some:(fun text -> Option.map Option.some (Cloud_wire.Kind.of_string text)) kind )
   with
-  | Some id, Some name, Some sign, Some box -> Ok { Cloud_wire.Device.id; name; sign; box }
+  | Some id, Some name, Some sign, Some box, Some kind -> Ok { Cloud_wire.Device.id; name; sign; box; kind }
   | _ -> corrupt "device"
 
 let open_ path =
@@ -42,6 +43,9 @@ let open_ path =
           List.iter
             (fun create -> ignore (create db))
             [ Db.create_account; Db.create_identities; Db.create_account_sessions; Db.create_devices; Db.create_challenges; Db.create_device_sessions ];
+          (match Db.add_device_kind db with
+          | _ -> ()
+          | exception (Sqlgg_sqlite3.Oops _ | Sqlite3.Error _ | Sqlite3.SqliteError _) -> ignore (Db.device_kinds_readable db));
           Ok db)
 
 let close db = ignore (Sqlite3.db_close db)
@@ -81,10 +85,10 @@ let principal db ~now bearer =
             (Db.account_of_session db ~digest:(digest (Cloud_wire.Session.secret session)) ~now)
       | Device session ->
           Option.fold ~none:(refused Cloud_wire.Problem.Unauthenticated)
-            ~some:(fun (id, account, name, sign_key, box_key) ->
+            ~some:(fun (id, account, name, sign_key, box_key, kind) ->
               match Cloud_wire.Account.Id.of_string account with
               | None -> corrupt "device"
-              | Some account -> Result.map (fun device -> Member { Member.account; device }) (device_of_row ~id ~name ~sign_key ~box_key))
+              | Some account -> Result.map (fun device -> Member { Member.account; device }) (device_of_row ~id ~name ~sign_key ~box_key ~kind))
             (Db.device_of_session db ~digest:(digest (Cloud_wire.Session.secret session)) ~now))
 
 let enrol db ~now ~random (account : Cloud_wire.Account.t) (asked : Cloud_wire.Enrol.t) =
@@ -93,14 +97,18 @@ let enrol db ~now ~random (account : Cloud_wire.Account.t) (asked : Cloud_wire.E
       let encode octets = Base64.encode_string ~pad:false ~alphabet:Base64.uri_safe_alphabet octets in
       let sign_key = encode (Cloud_wire.Public_key.Sign.to_octets asked.sign) in
       match (Db.live_device_keyed db ~account:owner ~sign_key, Db.live_device_named db ~account:owner ~name:(Cloud_wire.Name.to_string asked.name)) with
-      | Some (id, name, sign_key, box_key), _ -> device_of_row ~id ~name ~sign_key ~box_key
+      | Some (id, name, sign_key, box_key, None), _ ->
+          Option.iter (fun kind -> ignore (Db.record_device_kind db ~kind:(Some (Cloud_wire.Kind.to_string kind)) ~id)) asked.kind;
+          device_of_row ~id ~name ~sign_key ~box_key ~kind:(Option.map Cloud_wire.Kind.to_string asked.kind)
+      | Some (id, name, sign_key, box_key, (Some _ as kind)), _ -> device_of_row ~id ~name ~sign_key ~box_key ~kind
       | None, Some _ -> refused (Cloud_wire.Problem.Device_name_taken asked.name)
       | None, None ->
-          let device = { Cloud_wire.Device.id = Cloud_wire.Device.Id.fresh random; name = asked.name; sign = asked.sign; box = asked.box } in
+          let device = { Cloud_wire.Device.id = Cloud_wire.Device.Id.fresh random; name = asked.name; sign = asked.sign; box = asked.box; kind = asked.kind } in
           ignore
             (Db.add_device db ~id:(Cloud_wire.Device.Id.to_string device.id) ~account:owner ~name:(Cloud_wire.Name.to_string device.name) ~sign_key
                ~box_key:(encode (Cloud_wire.Public_key.Box.to_octets device.box))
-               ~enrolled:now);
+               ~enrolled:now
+               ~kind:(Option.map Cloud_wire.Kind.to_string device.kind));
           Ok device)
 
 let devices db account =
@@ -123,8 +131,8 @@ let revoke db ~now account device =
 let live db device =
   match Db.device_standing db ~id:(Cloud_wire.Device.Id.to_string device) with
   | None -> refused Cloud_wire.Problem.Device_unknown
-  | Some (_, _, _, _, Some _) -> refused Cloud_wire.Problem.Device_revoked
-  | Some (_, name, sign_key, box_key, None) -> device_of_row ~id:(Cloud_wire.Device.Id.to_string device) ~name ~sign_key ~box_key
+  | Some (_, _, _, _, _, Some _) -> refused Cloud_wire.Problem.Device_revoked
+  | Some (_, name, sign_key, box_key, kind, None) -> device_of_row ~id:(Cloud_wire.Device.Id.to_string device) ~name ~sign_key ~box_key ~kind
 
 let challenge db ~now ~random device =
   guarded (fun () ->

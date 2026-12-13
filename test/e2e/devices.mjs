@@ -1,7 +1,9 @@
 // Your devices (board L, People.dc.html) on the Home workspace, against a local cloud server: Home's top line says
 // Sign in; the sheet signs in by name (another name is refused in plain words, the server keeps one account) and the
 // core links to the cloud at once, without a restart; the name opens Your devices with this computer and the iPhone
-// enrolled before. A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
+// enrolled before; the name field starts with the owner's name (the system name, capitalised); a phone enrolled with kind
+// phone (as the PWA will) leads its row with the mobile icon, this computer with the computer icon, and on macOS the
+// account row says "Signed in on this Mac". A guest invited as a builder (Asya), once she presses Join, gets no account button, no sheet and no frame of it. The core starts with the Wi-Fi switch off (TEAIDE_LAN only pins its address): the sheet says the
 // phone can't reach this computer and its LAN address refuses; Allow phones on this Wi-Fi asks in a system sheet in the
 // board's words, Allow opens the address live and makes a one-time code with its countdown; a phone opens the code's
 // link on the LAN address, names itself on Name it and lands on Home with the notifications card; another phone
@@ -17,7 +19,8 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { start } from "./harness.mjs";
 import { appendFileSync, cpSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { hostname, networkInterfaces, tmpdir } from "node:os";
+import { hostname, networkInterfaces, tmpdir, userInfo } from "node:os";
+import { randomBytes } from "node:crypto";
 import { join, resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -50,6 +53,14 @@ const phone = join(scratch, "iphone");
 mkdirSync(phone);
 const enrolled = spawnSync(teaide, ["cloud", "login", "--name", "Gleb", "--server", cloud, "--device", "iPhone"], { env: { ...process.env, TEAIDE_CONFIG: phone }, encoding: "utf8", timeout: 30000 });
 check("an iPhone signs in first and makes the one account", enrolled.status === 0, enrolled.stderr + enrolled.stdout);
+const keyed = () => randomBytes(32).toString("base64url");
+const signedIn = await fetch(`${cloud}/signin`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ name: "Gleb" }) }).then((answer) => answer.json());
+const pixel = await fetch(`${cloud}/devices`, {
+  method: "POST",
+  headers: { "content-type": "application/json", authorization: `Bearer ${signedIn.session}` },
+  body: JSON.stringify({ name: "Pixel", sign: keyed(), box: keyed(), kind: "phone" }),
+}).then((answer) => answer.json());
+check("a phone enrols with its kind, as the PWA will", pixel.kind === "phone", JSON.stringify(pixel));
 
 const project = join(scratch, "project");
 mkdirSync(project);
@@ -93,6 +104,15 @@ const shoot = async (name) => {
     await page.screenshot({ path: join(shots, `${name}.png`) });
   }
 };
+const narrow = async (name) => {
+  if (shots) {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.waitForTimeout(400);
+    await shoot(`${name}-390`);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.waitForTimeout(400);
+  }
+};
 const account = () => page.locator("[data-account]");
 const sheet = () => page.locator(".hs-sheet-blocks[role=dialog]");
 const press = (label) => sheet().locator(`[data-press="${label}"]`).first().click();
@@ -102,7 +122,11 @@ await page.goto(`${url}&workspace=home`);
 check("Home's top line says Sign in", await settled(() => document.querySelector("[data-account]")?.textContent.trim() === "Sign in", null, 60000));
 await account().click();
 check("Sign in opens the sheet Sign in to TeaIDE with a name field", await settled(() => document.querySelector(".hs-sheet-blocks .hs-sheet-heading")?.textContent === "Sign in to TeaIDE" && !!document.querySelector(".hs-entry-input")));
+const ownerName = (process.env.TEAIDE_NAME || userInfo().username).replace(/^./, (first) => first.toUpperCase());
+check("the name field starts with the owner's name", await settled((name) => document.querySelector(".hs-entry-input")?.value === name, ownerName), await page.locator(".hs-entry-input").inputValue());
+await page.waitForTimeout(400);
 await shoot("signin-1440");
+await narrow("signin");
 await page.locator(".hs-entry-input").fill("Mallory");
 await page.locator(".hs-entry-input").press("Enter");
 check(
@@ -124,6 +148,14 @@ check(
     computer,
   ),
 );
+const leads = (name) => page.evaluate((row) => document.querySelector(`.hs-sheet-blocks .hs-row[data-row="${row}"] x-icon`)?.glyph, name);
+check("the phone enrolled as a phone leads with the mobile icon", await settled(() => document.querySelector('.hs-sheet-blocks .hs-row[data-row="Pixel"] x-icon')?.glyph === "mobile"), await leads("Pixel"));
+check("this computer leads with the computer icon", (await leads(computer)) === "code", await leads(computer));
+if (process.platform === "darwin")
+  check("on macOS the account row says Signed in on this Mac", await settled(() => /Signed in on this Mac · local sign-in/.test(document.querySelector(".hs-sheet-blocks")?.textContent ?? "")));
+check("with a phone listed the lede says Your phone acts for you", await settled(() => /Your phone acts for you/.test(document.querySelector(".hs-sheet-blocks")?.textContent ?? "")));
+await shoot("devices-kinds-1440");
+await narrow("devices-kinds");
 for (let tries = 0; tries < 50 && !/cloud: linked to/.test(coreErr.text); tries++) await sleep(200);
 check("signing in in the sheet links the core to the cloud at once, without a restart", /cloud: linked to/.test(coreErr.text), coreErr.text.slice(-400));
 check(

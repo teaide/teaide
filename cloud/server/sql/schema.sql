@@ -35,6 +35,11 @@ CREATE TABLE IF NOT EXISTS devices (
   FOREIGN KEY (account) REFERENCES account (id)
 );
 
+-- What each device is, phone or computer, as its enrolment said; NULL for a device enrolled before kinds were recorded.
+-- Added to a database made before the column existed; run on every open, it fails harmlessly once the column is there.
+-- @add_device_kind
+ALTER TABLE devices ADD COLUMN kind TEXT;
+
 -- Challenges a device may sign once, by digest.
 CREATE TABLE IF NOT EXISTS challenges (
   digest TEXT PRIMARY KEY,

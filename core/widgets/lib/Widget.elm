@@ -30,6 +30,7 @@ module Widget exposing
     , Chooser(..)
     , Option(..)
     , Offered
+    , Here(..)
     , Someone
     , oneOf
     , pair
@@ -821,8 +822,8 @@ type Widget msg
     | Scan { image : String, label : String, code : String, helper : String, presses : List (Press msg) }
       -- A sheet's row of buttons.
     | Presses (List (Press msg))
-      -- A sheet's labelled text field with its helper line; Enter submits what is typed.
-    | EntryField { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg }
+      -- A sheet's labelled text field with its helper line, starting with the given text until the person types; Enter submits what is typed.
+    | EntryField { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg }
       -- A sheet's choice of exactly one of several: how it is drawn, its label, the options before the picked one, the picked one, the options after it, and a helper line under it ("" for none).
     | OneOf { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String }
       -- Two blocks of a sheet side by side: a wide one and a 160 px one at its right; stacked on a phone.
@@ -831,8 +832,8 @@ type Widget msg
     | LinkField { label : String, link : String }
       -- A sheet's helper line: small words in the helper colour.
     | Helper String
-      -- The people here now on one line, each a face on their colour and the words after it.
-    | HereNow (List Someone)
+      -- Who is here now on one line, people and agents, each a face on their colour and the words after it.
+    | HereNow (List Here)
       -- A widget's live tile on a start screen: a badge count, and faces by size, each a few frames the tile flips through; the body is drawn everywhere else.
     | LiveTile { badge : Maybe Int, faces : List { size : TileSize, frames : List (Widget msg) }, body : Widget msg }
 
@@ -912,6 +913,14 @@ type alias Someone =
     { name : String, color : Color, words : String }
 
 
+{-| Who is here now: a person by face, or an agent by its maker's mark ("claude", "openai", "qwen"; the first letter of
+its name when there is none) on its colour, with the words beside it.
+-}
+type Here
+    = PersonHere Someone
+    | AgentHere { name : String, color : Color, mark : Maybe String, words : String }
+
+
 oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg
 oneOf spec =
     OneOf spec
@@ -932,9 +941,9 @@ helper words =
     Helper words
 
 
-hereNow : List Someone -> Widget msg
-hereNow people =
-    HereNow people
+hereNow : List Here -> Widget msg
+hereNow present =
+    HereNow present
 
 
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
@@ -987,7 +996,7 @@ presses all =
     Presses all
 
 
-entryField : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
+entryField : { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
 entryField spec =
     EntryField spec
 

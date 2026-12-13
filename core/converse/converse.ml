@@ -589,6 +589,13 @@ let chat_rows t =
 
 let destination t conversation = Chats.destination (chats t) conversation
 
+let mark t session =
+  let answered () = Option.bind (List.find_opt (fun (row : Protocol.chat_row) -> row.session = session) (Chats.rows (chats t))) (fun row -> row.last_model) in
+  match Model.turn_selection ~project:t.project session with
+  | Some (`Chat chosen) -> Some (Model.chosen chosen)
+  | Some (`Project default) -> Some (Option.value ~default:(Model.chosen default) (answered ()))
+  | None -> answered ()
+
 let chat_state t session = Option.map (fun (thread : Protocol.chat_thread) -> thread.state) (Chats.shown (chats t) session)
 
 let thread_of t (session : Protocol.session_ref) =
