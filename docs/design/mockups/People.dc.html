@@ -741,6 +741,8 @@ const STEPS = {
   'credit-spend': () => ({ phase: 'driving', credit: 'on', surface: 'log' }),
   'credit-back': () => ({ phase: 'driving', credit: 'back', as: 'gleb' }),
   pool: () => ({ phase: 'driving', credit: 'on', sheet: 'share', tab: 'pool', as: 'gleb' }),
+  agents: () => ({ phase: 'driving', sheet: 'share', tab: 'agents', as: 'gleb' }),
+  'agents-bring': () => ({ phase: 'models', sheet: 'share', tab: 'agents', as: 'anna' }),
   'widget-share': () => ({ phase: 'models', sheet: 'wshare', as: 'gleb' }),
   widgets: () => ({ phase: 'models', widgets: true }),
   'widget-together': () => ({ phase: 'models', widgets: true, surface: 'wtogether' }),
@@ -782,7 +784,7 @@ const go = (step) => {
   if (!['guest-name', 'guest-in', 'guest-ended', 'offline', 'reassign', 'follow'].includes(step) && !TOGETHER.includes(step)) S.as = 'gleb';
   render();
 };
-const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
+const TOGETHER = ['viewing', 'typing', 'queued', 'reply', 'models', 'review', 'comment', 'consent', 'pushed', 'driving', 'log', 'credit-out', 'credit-ask', 'credit-confirm', 'credit-on', 'credit-spend', 'credit-back', 'pool', 'agents', 'agents-bring', 'widget-share', 'widgets', 'widget-together', 'widget-drop', 'sync', 'lanes', 'attempts', 'fork-menu', 'fork-back', 'fork-compare', 'relay', 'rooms', 'breakout', 'breakout-back', 'widen', 'subset', 'mcp-use', 'screen', 'screen-looked', 'screen-full', ...AGENT_STEPS];
 
 /* ---------- the scene: Gleb at 1440, Asya on a phone, one sqlgg chat ---------- */
 const SCENE = [
@@ -851,7 +853,7 @@ const TRY = [
   ['Your devices, on the phone'], ['p-scan', 'Scan'], ['p-name', 'Name it, Pair'], ['p-home', 'Lands on Home'], ['p-chats', 'Chats'], ['p-push', 'Push'], ['p-decide', 'Tap: the card'], ['p-answered', 'Answered'], ['p-inbox', 'Decision inbox'], ['p-diff', 'Diff cards, split'], ['p-away', 'Out of reach'], ['p-revoked', 'Revoked'], ['p-unpaired', 'Not paired'],
   ['People'], ['people', 'Invite, secrets check'], ['link', 'Create link, Copy'], ['guest-name', 'Asya opens the link'], ['guest-in', 'Asya lands in the chat'], ['guest-ended', 'A revoked link'],
   ['Together'], ['viewing', 'Asya is viewing'], ['typing', 'Asya is typing'], ['queued', 'Her message queues'], ['reply', 'The agent answers Asya'], ['models', 'Codex joins'], ['review', 'Changes: hunks link back'], ['comment', 'A comment is an instruction'], ['consent', 'Needs Gleb'], ['pushed', 'Allowed, attributed'], ['reassign', 'Reassign a task'], ['driving', 'Two agents at once'], ['lanes', 'Lanes in Changes'], ['offline', 'Gleb\'s computer is offline'], ['log', 'Activity'], ['follow', 'Follow Asya'],
-  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
+  ['Money, widgets, code'], ['credit-out', 'Out of credit → Asya’s model'], ['credit-ask', 'Asya agrees to pay'], ['credit-confirm', 'Gleb confirms'], ['credit-on', 'Claude · Asya’s account'], ['credit-spend', 'Spend per person'], ['credit-back', 'Credit is back'], ['agents', 'Agents in the room'], ['agents-bring', 'Asya brings her agent'], ['pool', 'A pool for the room'], ['relay', 'Relay at 80%'], ['widget-share', 'Shared widgets'], ['widgets', 'Widgets in the room'], ['widget-together', 'Widgets together'], ['widget-drop', 'AirDrop a widget'], ['sync', 'A laptop wakes late'], ['attempts', 'Two attempts → Compare'], ['fork-menu', 'Fork this chat'], ['fork-back', 'A fork comes back'],
   ['Rooms in rooms'], ['rooms', 'The room map'], ['breakout', 'Start a breakout'], ['breakout-back', 'A breakout comes back'], ['widen', 'Widen'], ['subset', 'A message to a subset'],
   ['Between agents'], ['agent-roles', 'Agent roles'], ['reviewer', 'A reviewer checks'], ['codex-commits', 'Codex commits'], ['ask-agent', 'Ask Asya’s agent'], ['fork-send', 'Send as a fork'], ['fork-return', 'A fork comes back to Gleb'],
   ['Shared MCP and screen'], ['mcp', 'Share an MCP'], ['mcp-use', 'Agents use it'], ['screen-ask', 'Demo my screen'], ['screen-full', 'Asya watches, points'],
@@ -1505,8 +1507,8 @@ const sheets = (st) => {
   }
   if (st.sheet !== 'share') return '';
   const guest = st.as === 'anna';
-  const tabs = guest ? '<div><h2>Pool</h2></div>' : st.entry === 'two' ? `<div><h2>${st.tab === 'phone' ? 'Your phone' : SCOPE_WORDS[st.scope][0]}</h2></div>`
-    : `<div class="tabs" role="tablist">${[['people', 'People'], ['pool', 'Pool'], ['tools', 'Tools']].map(([id, l]) => `<button role="tab" aria-selected="${st.tab === id}" data-act="tab" data-arg="${id}">${l}</button>`).join('')}</div>`;
+  const tabs = guest ? `<div><h2>${st.tab === 'agents' ? 'Your agent' : 'Pool'}</h2></div>` : st.entry === 'two' ? `<div><h2>${st.tab === 'phone' ? 'Your phone' : SCOPE_WORDS[st.scope][0]}</h2></div>`
+    : `<div class="tabs" role="tablist">${[['people', 'People'], ['agents', 'Agents'], ['pool', 'Pool'], ['tools', 'Tools']].map(([id, l]) => `<button role="tab" aria-selected="${st.tab === id}" data-act="tab" data-arg="${id}">${l}</button>`).join('')}</div>`;
   const poolTab = () => {
     const RULES = [['take', 'Take turns', 'Each model takes the next turn, in order.'], ['cheap', 'Cheapest first', 'The cheapest model with some cap left takes the turn.'], ['most', 'Most left', 'Whoever has the most of today’s cap left takes the turn.'], ['fill', 'Fill one, then the next', 'One model takes every turn until its cap, then the next.'], ['relay', 'Relay', 'The working agent hands over at 80% tired: it checkpoints its lane, writes a note, and the next in line takes the same task.']];
     const next = { take: 'ac', cheap: 'g', most: 'ag', fill: 'g', relay: 'ag' }[st.poolRule];
@@ -1520,6 +1522,25 @@ const sheets = (st) => {
     <div class="sec-block"><h3>In the pool · today</h3><div class="list">${rows}${plan}</div>
     <p class="helper">Anyone can lower their cap or leave at any time; their model stops after the current call.</p><div>${btnAct('gho sm', 'Add one of your models…', 'noop')}</div></div>`;
   };
+  const agentsTab = () => {
+    const sw = (label, opts, on) => `<span class="cs" role="radiogroup" aria-label="${label}">${opts.map((o) => `<button role="radio" aria-checked="${o === on}">${o}</button>`).join('')}</span>`;
+    if (guest) return `<p class="lede">Bring your own agent into Gleb’s room. It thinks on this device, with your login, your skills and your memory, and your account pays. Its hands are in sqlgg on Gleb’s computer, in its own lane.</p>
+    <div class="sec-block"><h3>On this device</h3><div class="list">
+      <div class="row ink-green">${av('codex')}<span class="rt"><span>Codex · your ChatGPT login</span><small>Skills: sql-review, ocaml-style · AGENTS.md · memory stays here</small></span><span class="acts">${btnAct('pri sm', 'Bring', 'step', 'models')}</span></div>
+      <div class="row ink-teal">${av('claude')}<span class="rt"><span>Claude · not signed in on this device</span><small>Sign in to Claude Code here to bring it</small></span><span class="acts"><button class="btn gho sm" disabled>Bring</button></span></div></div></div>
+    <div class="field"><span class="lbl">What it sees in the room</span><div class="radios inrow">${[['This chat', true], ['Every chat you can see', false]].map(([l, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span></span></button>`).join('')}</div><span class="helper">Never more than you can see. Gleb’s rules for the room still apply: running code asks Gleb.</span></div>
+    <p class="helper">Your login and keys never leave this device. Only the model’s tool calls go to Gleb’s computer, and their results come back.</p>`;
+    const row = (who, agent, where, pays, lane, own) => `<div class="row ink-${P[agent].ink}">${av(agent)}<span class="rt"><span>${P[agent].name} · ${P[who].name}${who === 'gleb' ? ' (you)' : ''}</span><small>Thinks on ${where} · ${pays} pays · ${lane} · ${own}</small></span><span class="acts">${btnAct('gho sm', 'Pause', 'noop')}${who === 'gleb' ? '' : btnAct('dgg sm', 'Remove', 'noop')}</span></div>`;
+    return `<p class="lede">Who answers in this room, where each agent thinks, and who pays. An agent always works in sqlgg here, in its own lane.</p>
+    <div class="field"><span class="lbl">Agents in this room</span><div class="radios">${[['The room’s agent only', 'Gleb’s Claude answers everyone; Gleb pays.', false], ['People may bring their own', 'Each brought agent thinks on its owner’s device, with their login, skills and memory; its owner pays.', true]].map(([l, d, on]) => `<button class="radio" role="radio" aria-checked="${on}"><span class="dot"></span><span class="rt"><span>${l}</span><small>${d}</small></span></button>`).join('')}</div></div>
+    <div class="sec-block"><h3>Here now</h3><div class="list">${row('gleb', 'claude', 'this Mac', 'Gleb', 'Gleb’s lane', 'room’s agent')}${row('anna', 'codex', 'Asya’s MacBook', 'Asya', 'Asya’s lane', 'her skills: sql-review, ocaml-style')}</div></div>
+    <div class="sec-block"><h3>Rules for brought agents</h3><div class="list">
+      <div class="row"><span class="rt"><span>Running code or leaving this computer</span><small>Tests, scripts, a push</small></span><span class="acts">${sw('Who answers', ['Asks me', 'Asks its owner', 'Allowed in its lane'], 'Asks me')}</span></div>
+      <div class="row"><span class="rt"><span>sqlgg’s skills and AGENTS.md</span><small>From the repository; every agent here gets them</small></span><span class="acts">${sw('Project skills', ['On', 'Off'], 'On')}</span></div>
+      <div class="row"><span class="rt"><span>People’s own skills</span><small>They travel with their agent and stay on their device</small></span><span class="acts">${sw('Own skills', ['Allowed', 'Not here'], 'Allowed')}</span></div>
+      <div class="row"><span class="rt"><span>Spend per person</span><small>Each owner’s account pays for its own agent</small></span><span class="acts"><span class="input sm mono">no cap</span></span></div></div>
+      <p class="helper">A login can’t be lent: an agent on Asya’s plan always runs on her device. To pay together, chip in API keys in Pool.</p></div>`;
+  };
   const toolsTab = () => `<p class="lede">Share a tool server from this computer into the room. It keeps running here, so its secrets stay here.</p>
     <div class="sec-block"><h3>Your tool servers</h3><div class="list">
       <div class="row">${icon('terminal')}<span class="rt"><span>postgres · sqlgg_dev</span><small>Agents here get it as postgres (Gleb’s)</small></span><span class="acts"><span class="cs" role="radiogroup" aria-label="What agents may do"><button role="radio" aria-checked="false">See</button><button role="radio" aria-checked="true">Use</button></span></span></div>
@@ -1528,7 +1549,7 @@ const sheets = (st) => {
       <p class="helper">See: agents may read. Use: they may call it too. A call that changes something asks you first.</p></div>
     <div>${btnAct('pri', 'Share into the room', 'step', 'mcp-use')}</div>`;
   return `<div class="scrim" data-act="close-sheet"></div><section class="sheet" role="dialog" aria-modal="true" aria-label="Share"><span class="handle"></span>
-    <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${tabs}${guest || st.tab === 'pool' ? poolTab() : st.tab === 'phone' ? phoneTab(st) : st.tab === 'tools' ? toolsTab() : peopleTab(st)}</section>`;
+    <button class="close" data-act="close-sheet" aria-label="Close">${icon('close')}</button>${tabs}${st.tab === 'agents' ? agentsTab() : guest || st.tab === 'pool' ? poolTab() : st.tab === 'phone' ? phoneTab(st) : st.tab === 'tools' ? toolsTab() : peopleTab(st)}</section>`;
 };
 
 /* ---------- guest pages ---------- */
