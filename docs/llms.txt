@@ -1816,7 +1816,7 @@ wifi : Switch -> Task Problem ()
 This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Kind(..), Problem(..), account, devices, revoke, signIn, signOut)
+module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), account, devices, revoke, signIn, signOut)
 
 {-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
 computer's device name.
@@ -1825,6 +1825,12 @@ type Account
     = Unconfigured
     | SignedOut
     | SignedIn { name : String, device : String }
+
+{-| The name this computer was enrolled under: the one asked for, or the next free one beside the device that has it.
+-}
+type Naming
+    = AsAsked
+    | Beside String
 
 {-| What a device is to this computer: itself, another device of the account, or a phone paired here.
 -}
@@ -1860,7 +1866,7 @@ account : (Account -> msg) -> Sub msg
 
 devices : (List Device -> msg) -> Sub msg
 
-signIn : String -> Task Problem { name : String, device : String }
+signIn : String -> Task Problem { name : String, device : String, naming : Naming }
 
 signOut : Task Problem ()
 

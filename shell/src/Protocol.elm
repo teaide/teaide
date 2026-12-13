@@ -152,6 +152,19 @@ blobDecoder =
         (Decode.field "bytes" Decode.int)
         (Decode.field "digest" Decode.string)
 
+type alias Invitation =
+    { host : String, project : String, folder : String, expires : Int, scope : InviteScope }
+
+invitationDecoder : Decode.Decoder Invitation
+invitationDecoder =
+    Decode.map5
+        (\host project folder expires scope ->  { host = host, project = project, folder = folder, expires = expires, scope = scope })
+        (Decode.field "host" Decode.string)
+        (Decode.field "project" Decode.string)
+        (Decode.field "folder" Decode.string)
+        (Decode.field "expires" Decode.int)
+        (Decode.field "scope" inviteScopeDecoder)
+
 type alias UnshownFile =
     { file : String, reason : Unshown, before : Maybe Blob, after : Maybe Blob }
 
@@ -3759,6 +3772,7 @@ type Problem
     | InviteRoleUnknown { role : String }
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
     | InviteScopeUnenforced { scope : InviteScope }
+    | AdmissionEnded
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
     | StoreFailed { report : String }
@@ -4480,6 +4494,9 @@ problemDecoder =
                         Decode.map
                             (\scope -> InviteScopeUnenforced { scope = scope })
                             (Decode.field "scope" inviteScopeDecoder)
+
+                    "admission_ended" ->
+                        Decode.succeed AdmissionEnded
 
                     "roster_unwritten" ->
                         Decode.map2
@@ -6940,9 +6957,9 @@ type Reply
     | PersonAdmitted { person : PersonId, name : String, colour : String, role : Role }
     | EditorOpen { path : String, line : Maybe Int, column : Maybe Int, changes : Maybe Baseline }
     | InviteMinted { person : PersonId, name : String, link : String, invite : String, role : TeamRole, expires : Int, scope : Maybe InviteScope }
-    | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String }
+    | MemberAdmitted { person : String, name : String, role : TeamRole, seat : Seat, rights : List String, github : Maybe String, invitation : Maybe Invitation }
     | PairingMinted { pairing : String, code : String, link : String, qr : String, lifetime : Int, reach : Reach }
-    | CloudSignedIn { name : String, device : String }
+    | CloudSignedIn { name : String, device : String, beside : Maybe String }
     | SourceChanged { source : String, value : Decode.Value }
     | AutoViewed { call : String, tree : Decode.Value }
     | DisplayFrame { surface : WidgetId, version : Int, base : Int, edits : Decode.Value }
@@ -7862,14 +7879,15 @@ replyDecoder kind =
                 (Decode.field "expires" Decode.int)
                 (Decode.oneOf [ Decode.field "scope" (Decode.nullable inviteScopeDecoder), Decode.succeed Nothing ])
         "member.admitted" ->
-            Decode.map6
-                (\person name role seat rights github -> MemberAdmitted { person = person, name = name, role = role, seat = seat, rights = rights, github = github })
+            Decode.map7
+                (\person name role seat rights github invitation -> MemberAdmitted { person = person, name = name, role = role, seat = seat, rights = rights, github = github, invitation = invitation })
                 (Decode.field "person" Decode.string)
                 (Decode.field "name" Decode.string)
                 (Decode.field "role" teamRoleDecoder)
                 (Decode.field "seat" seatDecoder)
                 (Decode.field "rights" (Decode.list Decode.string))
                 (Decode.oneOf [ Decode.field "github" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+                (Decode.oneOf [ Decode.field "invitation" (Decode.nullable invitationDecoder), Decode.succeed Nothing ])
         "pairing.minted" ->
             Decode.map6
                 (\pairing code link qr lifetime reach -> PairingMinted { pairing = pairing, code = code, link = link, qr = qr, lifetime = lifetime, reach = reach })
@@ -7880,10 +7898,11 @@ replyDecoder kind =
                 (Decode.field "lifetime" Decode.int)
                 (Decode.field "reach" reachDecoder)
         "cloud.signed_in" ->
-            Decode.map2
-                (\name device -> CloudSignedIn { name = name, device = device })
+            Decode.map3
+                (\name device beside -> CloudSignedIn { name = name, device = device, beside = beside })
                 (Decode.field "name" Decode.string)
                 (Decode.field "device" Decode.string)
+                (Decode.oneOf [ Decode.field "beside" (Decode.nullable Decode.string), Decode.succeed Nothing ])
         "source.changed" ->
             Decode.map2
                 (\source value -> SourceChanged { source = source, value = value })

@@ -375,7 +375,7 @@ let ceiling =
               | Ok permit -> (
                   match (Team.Door.invite door permit ~name:"Sam Okafor" ~role:asked ~hours:1 ~scope, scope) with
                   | Error (`Door (Team.Door.Above_inviter _)), _ -> Team.Role.rank asked > Team.Role.rank runner
-                  | Error (`Door (Team.Door.Unenforced_scope _)), Chat _ -> Team.Role.rank asked <= Team.Role.rank runner
+                  | Error (`Door (Team.Door.Unenforced_scope _)), Chat _ -> Team.Role.rank asked <= Team.Role.rank runner && Team.Door.invites door = []
                   | Ok (invite, code), Project -> (
                       Team.Role.rank invite.role <= Team.Role.rank runner
                       && invite.scope = Project
@@ -386,4 +386,25 @@ let ceiling =
                       | `Revoked -> Result.is_ok (Team.Door.revoke door permit invite.id) && Option.is_none (Team.Door.enter door token))
                   | (Ok _ | Error _), _ -> false))))
 
-let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling ]
+let sight =
+  let session = Protocol.Session_id "s" in
+  let body =
+    Gen.oneof_list
+      [
+        Protocol.Device_paired { device = Protocol.Device_id "d1"; name = "iPhone"; pairing = "p1" };
+        Protocol.Device_revoked { device = Protocol.Device_id "d1"; by = Protocol.By_owner };
+        Protocol.Invite_revoked { invite = "i1"; by = "gleb" };
+        Protocol.Member_departed { person = "asya"; by = "gleb" };
+        Protocol.Thread_resolved { thread = Protocol.Comment_id "c1"; by = Protocol.Person_id "asya" };
+      ]
+  in
+  Test.make ~name:"a guest's feed is the owner's, in order, without the owner's own devices; the owner's has every event"
+    ~count:(Pbt.count 300) (Gen.list_size (Gen.int_range 0 20) body)
+    (fun bodies ->
+      let events = List.mapi (fun seq body -> { Protocol.seq; ts = float_of_int seq; session; body }) bodies in
+      let guest = List.filter_map (Team.Sight.shown Guest) events in
+      List.filter_map (Team.Sight.shown Owner) events = events
+      && guest = List.filter (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) events
+      && List.for_all (fun (event : Protocol.event) -> match event.body with Device_paired _ | Device_revoked _ -> false | _ -> true) guest)
+
+let () = Pbt.run [ matrix_total; monotone; seats; needed; fold_any_order; policy_order; policy_oracle; invites; codes; roster; sso; unverified; claims; isolation; scopes; ceiling; sight ]

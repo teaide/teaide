@@ -9095,6 +9095,9 @@ problemText problem =
         Protocol.InviteScopeUnenforced _ ->
             "An invite to one chat alone is not possible yet: invite to the project."
 
+        Protocol.AdmissionEnded ->
+            "This invite has ended."
+
         Protocol.RosterUnwritten p ->
             "The organization's roster was not written to " ++ p.path ++ ": " ++ p.report
 

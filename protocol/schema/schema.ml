@@ -59,6 +59,10 @@ let protocol =
         { name = "hunk"; fields = [ field "file" String; field "before" String; field "after" String ] };
         { name = "blob"; fields = [ field "bytes" Int; field "digest" String ] };
         {
+          name = "invitation";
+          fields = [ field "host" String; field "project" String; field "folder" String; field "expires" Int; field "scope" (Variant "invite_scope") ];
+        };
+        {
           name = "unshown_file";
           fields = [ field "file" String; field "reason" (Variant "unshown"); field "before" (Option (Record "blob")); field "after" (Option (Record "blob")) ];
         };
@@ -926,6 +930,7 @@ let protocol =
               case "invite_role_unknown" [ field "role" String ];
               case "invite_role_above" [ field "role" (Variant "team_role"); field "inviter" (Variant "team_role") ];
               case "invite_scope_unenforced" [ field "scope" (Variant "invite_scope") ];
+              case "admission_ended" [];
               case "roster_unwritten" [ field "path" String; field "report" String ];
               case "evidence_unexported" [ field "report" String ];
               case "store_failed" [ field "report" String ];
@@ -1884,6 +1889,7 @@ let protocol =
               field "seat" (Variant "seat");
               field "rights" (List String);
               field "github" (Option String);
+              field "invitation" (Option (Record "invitation"));
             ];
         };
         {
