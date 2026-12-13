@@ -1,6 +1,6 @@
 module IdeExplorer exposing (main)
 
-{-| The Classic IDE's Explorer: the project's files as an xs tree with git's letters, the active file revealed, a file opened in the editor area on a pick; new files and folders typed in place, rename, delete to the project's trash, and entries dragged onto folders.
+{-| Home's Explorer: the project's files as an xs tree with git's letters, the active file revealed, a file opened in the editor area on a pick; new files and folders typed in place, rename, delete to the project's trash, and entries dragged onto folders.
 -}
 
 import Action

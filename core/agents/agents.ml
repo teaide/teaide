@@ -2390,7 +2390,6 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
           "{\"op\": \"save\", \"name\": \"<a new name>\", \"from\": \"<a layout>\"} saves a layout of the person's own under that name, from the layout shown by default, and shows it; place and hide after it change the new one.";
           "{\"op\": \"delete\", \"name\": \"<one of the person's layouts>\"} deletes it.";
           "{\"op\": \"list\"} when they ask which layouts there are.";
-          "{\"op\": \"workspace\", \"pack\": \"home\" | \"classic-ide\" | \"tiled\" | \"tiles\"} switches the whole workspace: the home screen, the Classic IDE, the Tiling WM or Live tiles.";
           "The layout shown now: " ^ shown ^ ". The pack's layouts: " ^ String.concat ", " pack_layouts ^ ". The person's own: " ^ yours ^ ".";
           "Views: explorer (the files), search, scm (source control), outline, terminal, problems, project-problems, test-runs (the latest tests), output, \
            timeline, threads (Ask threads), agent (the agents' conversation), evidence (an agent's evidence), diff (the change to review), widgets, \

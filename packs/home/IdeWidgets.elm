@@ -1,6 +1,6 @@
 module IdeWidgets exposing (main)
 
-{-| The Classic IDE's Widgets panel: the project's screens and widgets with their build state; picking one opens it as a tab of the editor area, and the gallery opens every widget as a card in a tab of its own.
+{-| Home's Widgets panel: the project's screens and widgets with their build state; picking one opens it as a tab of the editor area, and the gallery opens every widget as a card in a tab of its own.
 -}
 
 import Action exposing (Action(..), Ref(..))
