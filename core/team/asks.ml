@@ -1,0 +1,141 @@
+type call = Chat_list | Chat_projects | Chat_thread | Chat_changes | Chat_tree | Chat_file of Sight.Touched.t | Chat_search
+
+let beyond beyond = Protocol.Outside_chat { beyond }
+
+let file held path = Option.to_result ~none:(beyond (Beyond_file { path })) (Sight.touched held path)
+
+let room_file held name =
+  match (String.index_opt name ':', String.rindex_opt name '@') with
+  | Some colon, Some at when String.sub name 0 colon = "file" && at > colon + 1 -> file held (String.sub name (colon + 1) (at - colon - 1))
+  | Some _, (Some _ | None) | None, (Some _ | None) -> Error (beyond (Beyond_kind { kind = name }))
+
+let call held ~integration ~tool arguments =
+  let text name = match arguments with `Assoc fields -> ( match List.assoc_opt name fields with Some (`String text) -> Some text | Some _ | None -> None) | _ -> None in
+  let session =
+    match (text "goal", text "thread") with
+    | Some goal, _ -> Some (Protocol.Goal_session { goal = Goal_id goal })
+    | None, Some thread -> Some (Protocol.Thread_session { conversation = Conversation_id thread })
+    | None, None -> None
+  in
+  let ours read = if session = Some (Room.session (Sight.room held)) then Ok read else Error (beyond Beyond_other_chat) in
+  match (integration, tool) with
+  | "agents", ("window" | "chats") -> Ok Chat_list
+  | "agents", "projects" -> Ok Chat_projects
+  | "agents", "chat" -> ours Chat_thread
+  | "agents", "changes" -> ours Chat_changes
+  | "agents", "chat_tree" -> ours Chat_tree
+  | "agents", "chat_search" -> ours Chat_search
+  | "agents", "chat_file" ->
+      Result.bind (ours ()) (fun () -> Result.map (fun touched -> Chat_file touched) (file held (Option.value ~default:"" (text "path"))))
+  | ("terminal" | "node"), _ -> Error (beyond Beyond_terminal)
+  | _ -> Error (beyond (Beyond_kind { kind = integration ^ "." ^ tool }))
+
+let source held source =
+  let refused = Error (beyond (Beyond_kind { kind = source })) in
+  match (String.starts_with ~prefix:"mcp:" source, String.index_opt source '/', String.index_opt source '?') with
+  | true, Some slash, Some question when slash < question -> (
+      match Yojson.Safe.from_string (String.sub source (question + 1) (String.length source - question - 1)) with
+      | arguments -> call held ~integration:(String.sub source 4 (slash - 4)) ~tool:(String.sub source (slash + 1) (question - slash - 1)) arguments
+      | exception Yojson.Json_error _ -> refused)
+  | (true | false), (Some _ | None), (Some _ | None) -> refused
+
+let narrowed held call json =
+  let room = Sight.room held in
+  let field name = match json with `Assoc fields -> List.assoc_opt name fields | _ -> None in
+  let listed name = match field name with Some (`List items) -> items | Some _ | None -> [] in
+  match call with
+  | Chat_list ->
+      `Assoc
+        [
+          ( "chats",
+            `List
+              (List.filter
+                 (fun row ->
+                   match Protocol.chat_row_of_json row with
+                   | Ok row -> (
+                       row.session = Room.session room
+                       && match (Room.project room, row.place) with Some project, Some place -> place.project = project | (Some _ | None), (Some _ | None) -> true)
+                   | Error _ -> false)
+                 (listed "chats")) );
+        ]
+  | Chat_projects ->
+      let key =
+        Option.value
+          ~default:(match field "this" with Some (`String this) -> this | Some _ | None -> "")
+          (Room.project room)
+      in
+      `Assoc
+        [
+          ("projects", `List (List.filter (fun project -> Result.fold ~ok:(fun (project : Protocol.chat_project) -> project.key = key) ~error:(fun _ -> false) (Protocol.chat_project_of_json project)) (listed "projects")));
+          ("this", `String key);
+          ("home", Option.value ~default:(`String "") (field "home"));
+        ]
+  | Chat_tree ->
+      Result.fold ~error:(fun _ -> `Assoc [ ("entries", `List []); ("more", `Int 0) ])
+        ~ok:(fun (tree : Protocol.chat_tree) ->
+          let files = List.map Sight.Touched.path (Sight.files held) in
+          Protocol.chat_tree_to_json
+            {
+              entries =
+                List.filter
+                  (fun (entry : Protocol.chat_tree_entry) ->
+                    match entry.kind with
+                    | Tree_file -> List.mem entry.path files
+                    | Tree_folder -> List.exists (String.starts_with ~prefix:(entry.path ^ "/")) files)
+                  tree.entries;
+              more = 0;
+            })
+        (Protocol.chat_tree_of_json json)
+  | Chat_search ->
+      Result.fold ~error:(fun _ -> `Assoc [ ("hits", `List []); ("more", `Int 0) ])
+        ~ok:(fun (hits : Protocol.chat_hits) ->
+          Protocol.chat_hits_to_json { hits = List.filter_map (fun (hit : Protocol.chat_hit) -> Option.map (fun _ -> hit) (Sight.touched held hit.file)) hits.hits; more = 0 })
+        (Protocol.chat_hits_of_json json)
+  | Chat_thread | Chat_changes | Chat_file _ -> json
+
+let command held (command : Protocol.command) =
+  let kind () = beyond (Beyond_kind { kind = (match Protocol.command_to_json command with `Assoc (("kind", `String kind) :: _) -> kind | _ -> "") }) in
+  let within id = Option.to_result ~none:(beyond Beyond_other_chat) (Option.map (fun _ -> command) (Sight.holds held id)) in
+  let ours session = if session = Room.session (Sight.room held) then Ok command else Error (beyond Beyond_other_chat) in
+  match command with
+  | Log_since _ | Display_acks _ | Surface_visibility _ | Layout_attach _ | Layout_commit _ -> Ok command
+  | Display_attach { surfaces } -> Ok (Display_attach { surfaces = List.filter_map (fun (shown : Protocol.held) -> Option.map (fun _ -> shown) (Sight.desk shown.surface)) surfaces })
+  | Source_watch { sources } -> Ok (Source_watch { sources = List.filter_map (fun watched -> Result.to_option (Result.map (fun _ -> watched) (source held watched))) sources })
+  | Diff_accept { diff } | Diff_return { diff; _ } | Diff_reject { diff } | Diff_file_rule { diff; _ } | Merge_resolve { diff; _ } -> within (Diff diff)
+  | Decision_answer { decision; _ } | Run_answer { ask = decision; _ } | Capability_answer { ask = decision; _ } -> within (Decision decision)
+  | Goal_stop { goal } | Goal_continue { goal; _ } -> within (Goal goal)
+  | Question_stop { question } -> within (Question question)
+  | Agent_stop { agent } | Agent_retry { agent } -> within (Agent agent)
+  | Consent_answer { consent; _ } -> within (Consent consent)
+  | Comment_reply { thread; _ } | Thread_resolve { thread } -> within (Thread thread)
+  | Comment_on_file { room; _ } -> Result.map (fun _ -> command) (room_file held room)
+  | File_open { path } -> Result.map (fun _ -> command) (file held path)
+  | Editor_focused { path } -> Option.fold ~none:(Ok command) ~some:(fun path -> Result.map (fun _ -> command) (file held path)) path
+  | Chat_say { session = Some session; _ } | Chat_queue { session; _ } -> ours session
+  | Chat_present { session } -> Option.fold ~none:(Ok command) ~some:ours session
+  | Conversation_reply { conversation; _ } -> ours (Thread_session { conversation })
+  | Tool_call { integration; tool; arguments; _ } -> Result.map (fun _ -> command) (call held ~integration ~tool arguments)
+  | File_save { path; _ } | File_external { path } -> Error (beyond (Beyond_file { path }))
+  | Input_submit _ | Chat_say { session = None; _ } | Chat_start _ | Chat_new _ | Chat_relay _ | Conversation_ask _ | Conversation_fork _ -> Error (beyond Beyond_other_chat)
+  | File_list _ | Widget_event _ | Widget_pointer _ | Widget_create _ | Widget_create_from_bus _ | Comment_on_widget _ | Comment_on_node _ | Person_invite _
+  | Invite_revoke _ | Github_connect _ | Integration_secret _ | Integration_use _ | Widget_drop _ | Widget_restore _ | Device_pair _ | Device_revoke _ | Wifi_set _
+  | Push_subscribe _ | Push_unsubscribe _ | Push_test _ | Cloud_sign_in _ | Cloud_sign_out | Cloud_revoke _ | Auto_view _ | Chat_action _ | Ref_focused _
+  | Chat_place _ | Chat_edits_choose _ | Chat_access_remove _ | Chat_opener _ | Chat_open _ | Dictation_prepare | Dictation_configure _ | Dictation_audio _
+  | Worktree_retire _ | Model_settings _ | Model_configure _ | Chat_model _ | Conversation_set _ | Layout_save _ | Layer_accept _ | Layer_decline _ | Pull_rule _
+  | Access_answer _ | Trust_grant _ | Trust_review _ | Evidence_export _ ->
+      Error (kind ())
+
+let reply held ~called (reply : Protocol.reply) =
+  let ours session grown = if session = Room.session (Sight.room held) then Some grown else None in
+  match reply with
+  | Problem _ | Info _ | Tool_refused _ | Person_admitted _ | Member_admitted _ | Model_settings_refused _ | Arrangement_loaded _ -> Some reply
+  | File_opened ({ path; _ } as opened) -> Option.map (fun _ -> Protocol.File_opened { opened with access = Read_only }) (Sight.touched held path)
+  | Editor_open { path; _ } -> Option.map (fun _ -> reply) (Sight.touched held path)
+  | Tool_answered { call; result } -> Option.map (fun read -> Protocol.Tool_answered { call; result = narrowed held read result }) (called call)
+  | Source_changed { source = watched; value } -> Result.to_option (Result.map (fun read -> Protocol.Source_changed { source = watched; value = narrowed held read value }) (source held watched))
+  | Chat_opened { session } | Chat_model_changed { session; _ } -> ours session reply
+  | Conversation_recorded { conversation; _ } -> ours (Thread_session { conversation }) reply
+  | Display_frame { surface; _ } -> Option.map (fun _ -> reply) (Sight.desk surface)
+  | File_listed _ | Trust_asked _ | Dictation_offered _ | Dictation_heard _ | Invite_minted _ | Pairing_minted _ | Cloud_signed_in _ | Auto_viewed _
+  | Conversation_started _ | Model_settings_read _ | Model_configured _ | Layout_saved _ ->
+      None

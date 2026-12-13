@@ -9,7 +9,7 @@
     what admitted a person stops admitting them, and [lapsed] names the revoked or run-out invite whose code and secret a link still carries; [asked] journals who started a goal ([goal.asked]). *)
 
 (** How a person came in. *)
-type entry = Launch | By_invite of string | By_sso of string
+type entry = Launch | By_invite of Invite.t | By_sso of string
 
 type error =
   | Unwritable of { path : string; report : string }
@@ -17,7 +17,6 @@ type error =
   | Departed of Handle.t
   | Not_permitted of Right.t  (** The permit is for another right. *)
   | Above_inviter of { role : Role.t; inviter : Role.t }  (** An invite never brings in a role above its inviter's. *)
-  | Unenforced_scope of Invite.Scope.t  (** A scope admission cannot hold to yet: one chat alone. *)
 
 type t
 

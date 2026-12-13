@@ -17,11 +17,21 @@ and conversations = {
 
 type settings = { owner : Person.Name.t; remote : Origin.t option }
 
+type reach =
+  | Whole
+  | Held of {
+      sight : unit -> Protocol.event -> Protocol.event option;
+      replies : Protocol.reply -> Protocol.reply option;
+      opens : Doc.t -> (Room.hand, Protocol.problem) result;
+      lens : Yojson.Safe.t -> Yojson.Safe.t option;
+    }
+
 type door = {
   may : Protocol.command -> (unit, Protocol.problem) result;
   invite : name:Person.Name.t -> role:Protocol.team_role option -> hours:int option -> scope:Protocol.invite_scope option -> (Protocol.reply, Protocol.problem) result;
   revoke : string -> (unit, Protocol.problem) result;
   admitted : Protocol.reply;
+  reach : reach;
 }
 
 type request = { path : string; query : (string * string) list; headers : (string * string) list }
@@ -65,8 +75,10 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
     in
     from 0 []
   in
+  let reach = Option.fold ~none:Whole ~some:(fun (door : door) -> door.reach) door in
   let feed (person : Person.t) socket =
     let say inbound = Socket.send socket (Socket.Text (Feed.frame inbound)) in
+    let sight = match reach with Whole -> Option.some | Held held -> held.sight () in
     let problem problem = say (Protocol.Replied (Problem { problem })) in
     let rec forward seq =
       Lwt.bind (Log.after t.log seq) (fun events ->
@@ -75,7 +87,7 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
                (fun event ->
                  Option.fold ~none:Lwt.return_unit
                    ~some:(fun event -> say (Protocol.Logged event))
-                   (Feed.carried event))
+                   (Option.bind (sight event) Feed.carried))
                events)
             (fun () -> forward (seq + List.length events)))
     in
@@ -156,7 +168,11 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
         let forwarding = Lwt.catch (fun () -> forward 0) (fun _ -> Lwt.return_unit) in
         let rec told seen conversations =
           Lwt.bind (conversations.recorded seen) (fun (seen, replies) ->
-              Lwt.bind (Lwt_list.iter_s (fun reply -> say (Protocol.Replied reply)) replies) (fun () -> told seen conversations))
+              Lwt.bind
+                (Lwt_list.iter_s
+                   (fun reply -> say (Protocol.Replied reply))
+                   (match reach with Whole -> replies | Held held -> List.filter_map held.replies replies))
+                (fun () -> told seen conversations))
         in
         let telling =
           Option.fold ~none:Lwt.return_unit ~some:(fun conversations -> Lwt.catch (fun () -> told 0 conversations) (fun _ -> Lwt.return_unit)) t.conversations
@@ -166,7 +182,7 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
             Lwt.cancel telling;
             Lwt.return_unit))
   in
-  let share doc person socket =
+  let share doc hand sight person socket =
     let key = Doc.key doc in
     let opened =
       match Hashtbl.find_opt t.rooms key with
@@ -182,7 +198,7 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
     | Error (`Room _ | `Store _) -> Socket.close socket Socket.Refused
     | Ok room ->
         let told people = match doc with Doc.Session -> t.present people | Doc.File _ -> () in
-        Lwt.bind (Room.join room person socket) (fun peer ->
+        Lwt.bind (Room.join room person socket hand sight) (fun peer ->
             let rec listen () =
               Lwt.bind (Socket.receive socket) (function
                 | None -> Lwt.return_unit
@@ -217,7 +233,14 @@ let serve (t : t) ~local ?vouched ?door { path; query; headers } input output =
   | Some key, Some _, Some person, Some "feed" -> Lwt.bind (Socket.accept ~key input output) (feed person)
   | Some key, Some _, Some person, Some name -> (
       match Doc.parse t.project name with
-      | Ok doc -> Lwt.bind (Socket.accept ~key input output) (share doc person)
+      | Ok doc -> (
+          match reach with
+          | Whole -> Lwt.bind (Socket.accept ~key input output) (share doc Room.Writes Room.Everyone person)
+          | Held held ->
+              Result.fold
+                ~ok:(fun hand -> Lwt.bind (Socket.accept ~key input output) (share doc hand (Room.Through held.lens) person))
+                ~error:(fun _ -> Socket.respond output "403 Forbidden")
+                (held.opens doc))
       | Error (`Doc _) -> Socket.respond output "404 Not Found")
   | Some _, None, _, _ | Some _, _, None, _ -> Socket.respond output "403 Forbidden"
   | _ -> Socket.respond output "404 Not Found"

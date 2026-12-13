@@ -409,7 +409,14 @@ let data bus source =
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
   | _ when source = "people.project" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see the project: app.json grants no \"people\" in rights") ])
-  | _ when source = "people.project" -> Some (`Assoc [ ("project", `String (Filename.basename bus.host.project)) ])
+  | _ when source = "people.project" ->
+      let now = Unix.time () in
+      Some
+        (`Assoc
+          [
+            ("project", `String (Filename.basename bus.host.project));
+            ("offset", `Int (int_of_float (now -. fst (Unix.mktime (Unix.gmtime now))) / 60));
+          ])
   | _ when source = "people.invites" && Manifest.people bus.manifest <> Invite_people ->
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->

@@ -152,18 +152,29 @@ blobDecoder =
         (Decode.field "bytes" Decode.int)
         (Decode.field "digest" Decode.string)
 
+type alias InvitedChat =
+    { title : String, branch : Maybe String }
+
+invitedChatDecoder : Decode.Decoder InvitedChat
+invitedChatDecoder =
+    Decode.map2
+        (\title branch ->  { title = title, branch = branch })
+        (Decode.field "title" Decode.string)
+        (Decode.oneOf [ Decode.field "branch" (Decode.nullable Decode.string), Decode.succeed Nothing ])
+
 type alias Invitation =
-    { host : String, project : String, folder : String, expires : Int, scope : InviteScope }
+    { host : String, project : String, folder : String, expires : Int, scope : InviteScope, chat : Maybe InvitedChat }
 
 invitationDecoder : Decode.Decoder Invitation
 invitationDecoder =
-    Decode.map5
-        (\host project folder expires scope ->  { host = host, project = project, folder = folder, expires = expires, scope = scope })
+    Decode.map6
+        (\host project folder expires scope chat ->  { host = host, project = project, folder = folder, expires = expires, scope = scope, chat = chat })
         (Decode.field "host" Decode.string)
         (Decode.field "project" Decode.string)
         (Decode.field "folder" Decode.string)
         (Decode.field "expires" Decode.int)
         (Decode.field "scope" inviteScopeDecoder)
+        (Decode.oneOf [ Decode.field "chat" (Decode.nullable invitedChatDecoder), Decode.succeed Nothing ])
 
 type alias UnshownFile =
     { file : String, reason : Unshown, before : Maybe Blob, after : Maybe Blob }
@@ -436,14 +447,15 @@ chatLocationDecoder =
         (Decode.field "checkout" checkoutDecoder)
 
 type alias QueuedChatMessage =
-    { number : Int, text : String }
+    { number : Int, text : String, by : Steerer }
 
 queuedChatMessageDecoder : Decode.Decoder QueuedChatMessage
 queuedChatMessageDecoder =
-    Decode.map2
-        (\number text ->  { number = number, text = text })
+    Decode.map3
+        (\number text by ->  { number = number, text = text, by = by })
         (Decode.field "number" Decode.int)
         (Decode.field "text" Decode.string)
+        (Decode.field "by" steererDecoder)
 
 type alias ChatChange =
     { diff : DiffId, file : String, status : ChangeStatus, before : String, after : String, standing : ChangeStanding }
@@ -1063,6 +1075,38 @@ inviteScopeDecoder =
 
                     _ ->
                         Decode.fail ("unknown invite_scope " ++ tag)
+            )
+
+type BeyondChat
+    = BeyondOtherChat
+    | BeyondFile { path : String }
+    | BeyondTerminal
+    | BeyondKind { kind : String }
+
+beyondChatDecoder : Decode.Decoder BeyondChat
+beyondChatDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "chat" ->
+                        Decode.succeed BeyondOtherChat
+
+                    "file" ->
+                        Decode.map
+                            (\path -> BeyondFile { path = path })
+                            (Decode.field "path" Decode.string)
+
+                    "terminal" ->
+                        Decode.succeed BeyondTerminal
+
+                    "kind" ->
+                        Decode.map
+                            (\kind -> BeyondKind { kind = kind })
+                            (Decode.field "kind" Decode.string)
+
+                    _ ->
+                        Decode.fail ("unknown beyond_chat " ++ tag)
             )
 
 type Revoker
@@ -2474,6 +2518,26 @@ chatDeliveryDecoder =
                         Decode.fail ("unknown chat_delivery " ++ tag)
             )
 
+type QueueChange
+    = QueueRaise
+    | QueueRemove
+
+queueChangeDecoder : Decode.Decoder QueueChange
+queueChangeDecoder =
+    Decode.field "tag" Decode.string
+        |> Decode.andThen
+            (\tag ->
+                case tag of
+                    "raise" ->
+                        Decode.succeed QueueRaise
+
+                    "remove" ->
+                        Decode.succeed QueueRemove
+
+                    _ ->
+                        Decode.fail ("unknown queue_change " ++ tag)
+            )
+
 type CheckoutHead
     = HeadBranch { name : String }
     | HeadDetached { commit : String }
@@ -3155,7 +3219,7 @@ chatStateDecoder =
             )
 
 type ChatEntry
-    = ChatSaid { text : String, attachments : Maybe (List ChatAttachment) }
+    = ChatSaid { text : String, attachments : Maybe (List ChatAttachment), by : Maybe Steerer }
     | ChatAnswered { text : String }
     | ChatActed { action : ChatAction }
     | ChatUnanswered { fault : QuestionFault }
@@ -3173,10 +3237,11 @@ chatEntryDecoder =
             (\tag ->
                 case tag of
                     "said" ->
-                        Decode.map2
-                            (\text attachments -> ChatSaid { text = text, attachments = attachments })
+                        Decode.map3
+                            (\text attachments by -> ChatSaid { text = text, attachments = attachments, by = by })
                             (Decode.field "text" Decode.string)
                             (Decode.oneOf [ Decode.field "attachments" (Decode.nullable (Decode.list chatAttachmentDecoder)), Decode.succeed Nothing ])
+                            (Decode.oneOf [ Decode.field "by" (Decode.nullable steererDecoder), Decode.succeed Nothing ])
 
                     "answered" ->
                         Decode.map
@@ -3771,7 +3836,8 @@ type Problem
     | InviteUnknown { invite : String }
     | InviteRoleUnknown { role : String }
     | InviteRoleAbove { role : TeamRole, inviter : TeamRole }
-    | InviteScopeUnenforced { scope : InviteScope }
+    | InviteChatUnknown { chat : String }
+    | OutsideChat { beyond : BeyondChat }
     | AdmissionEnded
     | RosterUnwritten { path : String, report : String }
     | EvidenceUnexported { report : String }
@@ -4490,10 +4556,15 @@ problemDecoder =
                             (Decode.field "role" teamRoleDecoder)
                             (Decode.field "inviter" teamRoleDecoder)
 
-                    "invite_scope_unenforced" ->
+                    "invite_chat_unknown" ->
                         Decode.map
-                            (\scope -> InviteScopeUnenforced { scope = scope })
-                            (Decode.field "scope" inviteScopeDecoder)
+                            (\chat -> InviteChatUnknown { chat = chat })
+                            (Decode.field "chat" Decode.string)
+
+                    "outside_chat" ->
+                        Decode.map
+                            (\beyond -> OutsideChat { beyond = beyond })
+                            (Decode.field "beyond" beyondChatDecoder)
 
                     "admission_ended" ->
                         Decode.succeed AdmissionEnded
@@ -6307,6 +6378,16 @@ encodeChatDelivery value =
             Encode.object [ ( "tag", Encode.string "send_queued" ), ( "number", (Maybe.withDefault Encode.null (Maybe.map (\present -> Encode.int present) fields.number)) ) ]
 
 
+encodeQueueChange : QueueChange -> Encode.Value
+encodeQueueChange value =
+    case value of
+        QueueRaise ->
+            Encode.object [ ( "tag", Encode.string "raise" ) ]
+
+        QueueRemove ->
+            Encode.object [ ( "tag", Encode.string "remove" ) ]
+
+
 encodeSubjectKind : SubjectKind -> Encode.Value
 encodeSubjectKind value =
     case value of
@@ -6826,6 +6907,7 @@ type Body
     | WheelReached { interjection : InterjectionId, agent : AgentId }
     | ChatQueued { chat : SessionRef, by : Steerer, text : String, attachments : Maybe (List ChatAttachment) }
     | ChatQueueStarted { number : Int }
+    | ChatQueueChanged { number : Int, change : QueueChange, by : Steerer }
     | ChatQueueFinished { number : Int, failure : Maybe String }
     | ChatPlaced { session : SessionRef, place : ChatLocation }
     | ChatEditsChosen { session : SessionRef, choice : EditsChoice }
@@ -6917,6 +6999,7 @@ type Command
     | ChatEditsChoose { session : SessionRef, choice : EditsChoice }
     | ChatRelay { project : String, command : Decode.Value }
     | ChatPresent { session : Maybe SessionRef }
+    | ChatQueue { session : SessionRef, number : Int, change : QueueChange }
     | ChatAccessRemove { app : String }
     | ChatOpener { subject : SubjectKind, widget : Maybe WidgetId }
     | ChatOpen { widget : WidgetId, subject : ChatSubject }
@@ -7640,6 +7723,12 @@ bodyDecoder kind =
             Decode.map
                 (\number -> ChatQueueStarted { number = number })
                 (Decode.field "number" Decode.int)
+        "chat.queue_changed" ->
+            Decode.map3
+                (\number change by -> ChatQueueChanged { number = number, change = change, by = by })
+                (Decode.field "number" Decode.int)
+                (Decode.field "change" queueChangeDecoder)
+                (Decode.field "by" steererDecoder)
         "chat.queue_finished" ->
             Decode.map2
                 (\number failure -> ChatQueueFinished { number = number, failure = failure })
@@ -8266,6 +8355,11 @@ encodeCommand command =
             Encode.object
                 [ ( "kind", Encode.string "chat.present" )
                 , ( "payload", Encode.object [ ( "session", (Maybe.withDefault Encode.null (Maybe.map (\present -> (encodeSessionRef present)) payload.session)) ) ] )
+                ]
+        ChatQueue payload ->
+            Encode.object
+                [ ( "kind", Encode.string "chat.queue" )
+                , ( "payload", Encode.object [ ( "session", (encodeSessionRef payload.session) ), ( "number", Encode.int payload.number ), ( "change", (encodeQueueChange payload.change) ) ] )
                 ]
         ChatAccessRemove payload ->
             Encode.object

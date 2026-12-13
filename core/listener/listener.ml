@@ -24,6 +24,7 @@ type commands = {
   team : team;
   standing : unit -> Trust.standing;
   folder : string;
+  host : unit -> string;
   trusted : unit -> (unit, Protocol.problem) result Lwt.t;
   secret : integration:string -> variable:string -> string -> (unit, Protocol.problem) result Lwt.t;
   use : integration:string -> [ `Demo | `Live | `Off ] -> (unit, Protocol.problem) result Lwt.t;
@@ -360,6 +361,21 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
         | (Launch | Phone _), _ -> serving
       in
       let who = function Launch | Phone _ -> Team.Door.owner commands.team.door | Member { member; _ } -> member in
+      let held = function
+        | Member { entry = By_invite { scope = Chat room; _ }; _ } -> Some room
+        | Member { entry = By_invite { scope = Project; _ } | Launch | By_sso _; _ } | Launch | Phone _ -> None
+      in
+      let latest = Hashtbl.create 4 in
+      let now room =
+        let last = Log.last log in
+        match Hashtbl.find_opt latest (Team.Room.to_key room) with
+        | Some (seen, chat) when seen = last -> chat
+        | Some _ | None ->
+            let chat = Team.Sight.seen room (Log.since log 0) in
+            Hashtbl.replace latest (Team.Room.to_key room) (last, chat);
+            chat
+      in
+      let reachable principal id = Option.fold (held principal) ~none:(Some id) ~some:(fun room -> Team.Sight.holds (now room) id) in
       let permit member right =
         Result.map_error
           (fun (`Permit (Team.Permit.Lacks { role; right; _ })) -> Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol role })
@@ -378,21 +394,25 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
             github = admitted.profile.github;
             invitation =
               (match principal with
-              | Member { entry = By_invite id; _ } ->
-                  Option.map
-                    (fun (invite : Team.Invite.t) ->
-                      let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
-                      {
-                        Protocol.host = (Team.Door.owner commands.team.door).profile.name;
-                        project = Filename.basename commands.folder;
-                        folder =
-                          (match home <> "" && String.starts_with ~prefix:(home ^ "/") commands.folder with
-                          | true -> "~" ^ String.sub commands.folder (String.length home) (String.length commands.folder - String.length home)
-                          | false -> commands.folder);
-                        expires = int_of_float invite.expires;
-                        scope = Team.Invite.Scope.to_protocol invite.scope;
-                      })
-                    (List.find_opt (fun (invite : Team.Invite.t) -> invite.id = id) (Team.Door.invites commands.team.door))
+              | Member { entry = By_invite invite; _ } ->
+                  let home = Option.value ~default:"" (Sys.getenv_opt "HOME") in
+                  Some
+                    {
+                      Protocol.host = commands.host ();
+                      project = Filename.basename commands.folder;
+                      folder =
+                        (match home <> "" && String.starts_with ~prefix:(home ^ "/") commands.folder with
+                        | true -> "~" ^ String.sub commands.folder (String.length home) (String.length commands.folder - String.length home)
+                        | false -> commands.folder);
+                      expires = int_of_float invite.expires;
+                      scope = Team.Invite.Scope.to_protocol invite.scope;
+                      chat =
+                        (match invite.scope with
+                        | Project -> None
+                        | Chat room ->
+                            let held = Team.Sight.seen room (Log.since log 0) in
+                            Option.map (fun title -> { Protocol.title; branch = Team.Sight.branch held }) (Team.Sight.title held));
+                    }
               | Member { entry = Launch | By_sso _; _ } | Launch | Phone _ -> None);
           }
       in
@@ -400,17 +420,49 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
         let member = who principal in
         {
           admitted = admission principal;
-          may = (fun command -> Result.map (fun _ -> ()) (may member command));
+          may =
+            (fun command ->
+              Result.bind
+                (Result.map ignore (may member command))
+                (fun () -> Option.fold (held principal) ~none:(Ok ()) ~some:(fun room -> Result.map ignore (Team.Asks.command (now room) command))));
+          reach =
+            Option.fold (held principal) ~none:Collab.Relay.Whole ~some:(fun room ->
+                Collab.Relay.Held
+                  {
+                    sight =
+                      (fun () ->
+                        let reader = ref (Team.Sight.Held (Team.Sight.hold room)) in
+                        fun event ->
+                          let next, shown = Team.Sight.shown !reader event in
+                          reader := next;
+                          shown);
+                    replies = Team.Asks.reply (now room) ~called:(fun _ -> None);
+                    opens =
+                      (fun doc ->
+                        match doc with
+                        | Collab.Doc.Session -> Ok Collab.Room.Writes
+                        | File _ -> Result.map (fun _ -> Collab.Room.Reads) (Team.Asks.room_file (now room) (Collab.Doc.to_string doc)));
+                    lens =
+                      (fun state ->
+                        match Yojson.Safe.Util.(path [ "here"; "item" ] state) with
+                        | Some (`String item) -> Option.map (fun _ -> state) (Team.Room.names room item)
+                        | Some _ | None -> None);
+                  });
           invite =
             (fun ~name ~role ~hours ~scope ->
               Result.bind
                 (permit member Team.Right.Invite)
                 (fun permit ->
+                  Result.bind
+                    (Result.map_error
+                       (fun (`Room (Team.Room.Unknown_chat chat)) -> Protocol.Invite_chat_unknown { chat })
+                       (Option.fold ~none:(Ok Team.Invite.Scope.Project) ~some:Team.Invite.Scope.of_protocol scope))
+                  @@ fun scope ->
                   match
                     Team.Door.invite commands.team.door permit ~name:(Collab.Person.Name.to_string name)
                       ~role:(Option.fold ~none:Team.Role.Member ~some:Team.Role.of_protocol role)
                       ~hours:(Option.value ~default:72 hours)
-                      ~scope:(Option.fold ~none:Team.Invite.Scope.Project ~some:Team.Invite.Scope.of_protocol scope)
+                      ~scope
                   with
                   | Ok (invite, code) ->
                       let person = Option.fold collab ~none:(Protocol.Person_id (Team.Handle.to_string invite.handle)) ~some:(fun relay -> (Collab.Relay.welcome relay name).id) in
@@ -430,8 +482,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                   | Error (`Door (Team.Door.Departed handle)) -> Error (Protocol.Invite_unknown { invite = Team.Handle.to_string handle })
                   | Error (`Door (Team.Door.Not_permitted right)) -> Error (Protocol.Not_permitted { right = Team.Right.to_string right; role = Team.Role.to_protocol member.role })
                   | Error (`Door (Team.Door.Above_inviter { role; inviter })) ->
-                      Error (Protocol.Invite_role_above { role = Team.Role.to_protocol role; inviter = Team.Role.to_protocol inviter })
-                  | Error (`Door (Team.Door.Unenforced_scope scope)) -> Error (Protocol.Invite_scope_unenforced { scope = Team.Invite.Scope.to_protocol scope })));
+                      Error (Protocol.Invite_role_above { role = Team.Role.to_protocol role; inviter = Team.Role.to_protocol inviter })));
           revoke =
             (fun invite ->
               Result.bind
@@ -440,7 +491,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                   Result.map_error
                     (function
                       | `Door (Team.Door.Unwritable { path; report }) -> Protocol.Roster_unwritten { path; report }
-                      | `Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _ | Unenforced_scope _) -> Protocol.Invite_unknown { invite })
+                      | `Door (Team.Door.Unknown_invite _ | Departed _ | Not_permitted _ | Above_inviter _) -> Protocol.Invite_unknown { invite })
                     (Team.Door.revoke commands.team.door permit invite)));
         }
       in
@@ -569,7 +620,14 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                    (Protocol.inbound_to_json
                       (Replied (Problem { problem = Frame_unsendable { kind = Option.value ~default:"" kind; seq; bytes = String.length text } }))))
         in
-        let say reply = inbound (Protocol.Replied reply) in
+        let chat = held principal in
+        let called = Hashtbl.create 8 in
+        let say reply =
+          Option.fold
+            (Option.fold chat ~none:(Some reply) ~some:(fun room -> Team.Asks.reply (now room) ~called:(Hashtbl.find_opt called) reply))
+            ~none:Lwt.return_unit
+            ~some:(fun reply -> inbound (Protocol.Replied reply))
+        in
         let problem problem = say (Problem { problem }) in
         let socket = fresh () in
         let member = who principal in
@@ -808,16 +866,31 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
               relaying := Some relay;
               relay
         in
-        let rec feed seq =
+        let rec feed reader seq =
           Lwt.bind (Log.after log seq) (fun events ->
-              let reader = match principal with Member _ -> Team.Sight.Guest | Launch | Phone _ -> Team.Sight.Owner in
-              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.filter_map (Team.Sight.shown reader) events)) (fun () ->
-                  feed (seq + List.length events)))
+              let reader, shown =
+                List.fold_left
+                  (fun (reader, shown) event ->
+                    let reader, seen = Team.Sight.shown reader event in
+                    (reader, Option.fold ~none:shown ~some:(fun event -> event :: shown) seen))
+                  (reader, []) events
+              in
+              Lwt.bind (Lwt_list.iter_s (fun event -> inbound (Protocol.Logged event)) (List.rev shown)) (fun () -> feed reader (seq + List.length events)))
+        in
+        let reader seq =
+          match (principal, chat) with
+          | Member _, Some room -> Team.Sight.Held (Team.Sight.seen room (List.filteri (fun at _ -> at < seq) (Log.since log 0)))
+          | Member _, None -> Team.Sight.Guest
+          | (Launch | Phone _), _ -> Team.Sight.Owner
         in
         let feeding = ref Lwt.return_unit and watching = ref Lwt.return_unit in
         let compositor =
           Display.attach commands.display ~alias:(commands.team.surface member)
-            ~reaches:(match principal with Member _ -> commands.reaches | Launch | Phone _ -> fun _ -> Display.Sent)
+            ~reaches:
+              (match (principal, chat) with
+              | Member _, Some _ -> fun widget -> Option.fold ~none:Display.Withheld ~some:commands.reaches (Team.Sight.desk widget)
+              | Member _, None -> commands.reaches
+              | (Launch | Phone _), _ -> fun _ -> Display.Sent)
             ~send:say ()
         in
         let greeting () =
@@ -837,10 +910,25 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                   match Yojson.Safe.from_string text with
                   | exception Yojson.Json_error report -> problem (Command_not_json { report })
                   | json -> (
-                      match Protocol.command_of_json json with
+                      let gated =
+                        Result.bind
+                          (Result.map_error (fun (`Protocol fault) -> Protocol.Command_unreadable { fault }) (Protocol.command_of_json json))
+                          (fun asked ->
+                            Option.fold chat ~none:(Ok asked) ~some:(fun room ->
+                                let seen = now room in
+                                Result.map
+                                  (fun admitted ->
+                                    (match admitted with
+                                    | Protocol.Tool_call { call; integration; tool; arguments } ->
+                                        Result.iter (Hashtbl.replace called call) (Team.Asks.call seen ~integration ~tool arguments)
+                                    | _ -> ());
+                                    admitted)
+                                  (Team.Asks.command seen asked)))
+                      in
+                      match gated with
                       | Ok (Protocol.Log_since { seq }) ->
                           Lwt.cancel !feeding;
-                          feeding := feed seq;
+                          feeding := feed (reader seq) seq;
                           Lwt.return_unit
                       | Ok (Protocol.Source_watch { sources } as command) ->
                           Result.fold (may member command) ~error:problem ~ok:(fun _ ->
@@ -864,7 +952,7 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                             ("command " ^ kind)
                             [ ("teaide.command", `String kind) ]
                             (fun _ -> dispatched command)
-                      | Error (`Protocol fault) -> problem (Command_unreadable { fault }))
+                      | Error refused -> problem refused)
                 in
                 Lwt.bind handled listen)
         in
@@ -938,18 +1026,18 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/shots/" path && String.ends_with ~suffix:".png" path ->
                       let name = String.sub path 7 (String.length path - 11) in
                       Lwt.bind
-                        (match (principal side request, Option.bind shots (fun found -> found name)) with
-                        | None, _ -> respond output "403 Forbidden" [] ""
-                        | Some _, None -> respond output "404 Not Found" [] ""
-                        | Some _, Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
+                        (match (Option.map (fun admitted -> reachable admitted (Team.Sight.Shot (Shot_id name))) (principal side request), Option.bind shots (fun found -> found name)) with
+                        | (None | Some None), _ -> respond output "403 Forbidden" [] ""
+                        | Some (Some _), None -> respond output "404 Not Found" [] ""
+                        | Some (Some _), Some png -> respond output "200 OK" [ ("Content-Type", "image/png"); ("Cache-Control", "no-store") ] png)
                         (fun () -> Lwt_io.flush output)
                   | Some ({ verb = Get; path; _ } as request) when String.starts_with ~prefix:"/attachments/" path ->
                       let name = String.sub path 13 (String.length path - 13) in
                       Lwt.bind
-                        (match (principal side request, Option.bind attachments (fun found -> found name)) with
-                        | None, _ -> respond output "403 Forbidden" [] ""
-                        | Some _, None -> respond output "404 Not Found" [] ""
-                        | Some _, Some (media, bytes) ->
+                        (match (Option.map (fun admitted -> reachable admitted (Team.Sight.Attachment name)) (principal side request), Option.bind attachments (fun found -> found name)) with
+                        | (None | Some None), _ -> respond output "403 Forbidden" [] ""
+                        | Some (Some _), None -> respond output "404 Not Found" [] ""
+                        | Some (Some _), Some (media, bytes) ->
                             respond output "200 OK" [ ("Content-Type", media); ("Cache-Control", "private, max-age=31536000, immutable"); ("X-Content-Type-Options", "nosniff"); ("Content-Security-Policy", "sandbox") ] bytes)
                         (fun () -> Lwt_io.flush output)
                   | Some request when side = Loopback && (String.starts_with ~prefix:"/sso/" request.path || String.starts_with ~prefix:"/scim/" request.path) ->
@@ -991,9 +1079,9 @@ let start ?callback ~root ~log ?collab ?pty ?pairing ?wifi ?notifier ?cloud ?sho
                               Collab.Relay.serve relay ~local ~door:(door Launch local) { path = request.path; query = request.query; headers = request.headers } input output
                           | Loopback, None -> Collab.Relay.serve relay ~local { path = request.path; query = request.query; headers = request.headers } input output)
                       | None, Some terminal, Ok upgrade -> (
-                          match (side, permit (who upgrade.principal) Team.Right.Steer) with
-                          | Loopback, Ok _ -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
-                          | Network, (Ok _ | Error _) | Loopback, Error _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
+                          match (side, permit (who upgrade.principal) Team.Right.Steer, held upgrade.principal) with
+                          | Loopback, Ok _, None -> guarded upgrade.principal (Lwt.bind (Collab.Socket.accept ~key:upgrade.key input output) terminal)
+                          | Network, (Ok _ | Error _), _ | Loopback, Error _, _ | Loopback, Ok _, Some _ -> Lwt.bind (respond output "403 Forbidden" [] "") (fun () -> Lwt_io.flush output))
                       | None, None, Ok ({ principal = Member _; _ } as upgrade) when request.path = "/ws" -> stream ~local upgrade.principal input output upgrade
                       | None, None, Ok upgrade when request.path = "/ws" -> guarded upgrade.principal (stream ~local upgrade.principal input output upgrade)
                       | None, None, Ok _ -> Lwt.bind (respond output "404 Not Found" [] "") (fun () -> Lwt_io.flush output)

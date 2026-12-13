@@ -13,14 +13,14 @@ module Code : sig
   val make : id:string -> secret:string -> (t, [> `Code of error ]) result
 end
 
-(** What an invite opens: the whole project, or one chat of it by its key (such as [goal:g1]). *)
+(** What an invite opens: the whole project, or one chat of it. *)
 module Scope : sig
-  type t = Project | Chat of string
+  type t = Project | Chat of Room.t
   type error = Malformed of string
 
   val of_string : string -> (t, [> `Scope of error ]) result
   val to_string : t -> string
-  val of_protocol : Protocol.invite_scope -> t
+  val of_protocol : Protocol.invite_scope -> (t, [> `Room of Room.error ]) result
   val to_protocol : t -> Protocol.invite_scope
 end
 

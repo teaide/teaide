@@ -10,11 +10,17 @@ type refusal =
 (** Whether anyone is left after a peer leaves. *)
 type left = Occupied | Deserted
 
+(** What a peer may do to the document: change it, or only read it. *)
+type hand = Writes | Reads
+
+(** What a peer sees of other people's presence: every state, or each state the lens lets through (the rest look gone). *)
+type sight = Everyone | Through of (Yojson.Safe.t -> Yojson.Safe.t option)
+
 (** Someone whose client is in the room, with what their client last said they are doing ([here], or [null]). *)
 type presence = { person : Person.t; here : Yojson.Safe.t }
 
 val open_ : dir:string -> Doc.t -> (t, [> `Room of refusal | `Store of Store.error ]) result
-val join : t -> Person.t -> Socket.t -> peer Lwt.t
+val join : t -> Person.t -> Socket.t -> hand -> sight -> peer Lwt.t
 val receive : t -> peer -> string -> unit Lwt.t
 val leave : t -> peer -> left
 val present_people : t -> presence list
