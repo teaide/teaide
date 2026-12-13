@@ -6,10 +6,10 @@ type counted = Reported | Estimated
 (** A recorded turn: its reply, the thinking shown before it, its tokens and how they were counted, and its pace. *)
 type turn = { reply : string; thinking : string; usage : Llm.usage; counted : counted; pace : pace }
 
-type answer = { reply : Llm.reply; counted : counted; thinking : string }
+type answer = { reply : Llm.reply; counted : counted; thinking : string; cost : float option }
 
 (** What a command prints: the answer as plain text, or [claude -p]'s stream of JSON events. *)
-type speech = Plain | Streamed | Codex_jsonl
+type speech = Plain | Streamed
 
 (** One part of a recorded goal: its first replies, and those after the person returned its diff. *)
 type part = { part : string; turns : turn list; again : turn list }
@@ -32,6 +32,7 @@ type critiqued = { subject : string; answers : turn list }
 type provider =
   | Command of { command : string; args : string list; speaks : speech }  (** A program that reads the prompt on stdin and prints the answer. *)
   | Claude of Claude.t  (** [claude -p], apart from the person's own Claude Code. *)
+  | Codex of { model : string; effort : string }  (** Codex's app server, on the person's own Codex login. *)
   | Anthropic of { model : string; key : string; project : string }
       (** The Claude Messages API; a shot the newest message names by its marker is sent as an image of the project's. *)
   | Openai of { base_url : string; model : string; key : string option }
@@ -60,6 +61,14 @@ type step = Entry of { collection : string; field : string; name : string } | Tu
 
 type tools = { command : string; args : string list }
 
+type chat = {
+  live : Runtimes.Live.t;
+  conversation : string;
+  next : Native_session.next;
+  tools : unit -> (tools * (unit -> unit Lwt.t), string) result Lwt.t;
+  settled : Native_session.place -> unit;
+}
+
 type cue =
   | Widget of { wish : string }
   | Planning of { goal : string }
@@ -86,11 +95,7 @@ let chosen_model ~project chosen =
       | Some "codex", Trusted ->
           let model = Option.value ~default:"gpt-6.2-astra" (text "model") in
           let effort = Option.value ~default:"xhigh" (text "effort") in
-          Ok (Command {
-            command = "codex";
-            args = [ "exec"; "--json"; "--sandbox"; "read-only"; "--skip-git-repo-check"; "--model"; model; "-c"; "model_reasoning_effort=" ^ effort; "-c"; "web_search=\"disabled\""; "-" ];
-            speaks = Codex_jsonl;
-          })
+          Ok (Codex { model; effort })
       | Some "claude", Trusted ->
           let model = Option.value ~default:"claude-opus-5-5" (text "model") in
           Ok (Claude (Claude.of_args ~program:"claude" [ "-p"; "--model"; model ]))
@@ -240,8 +245,8 @@ let turn_selection ~project session =
 
 let actions model =
   match model.provider with
-  | Command { speaks = Codex_jsonl; _ } -> [ Protocol.Review_working_tree ]
-  | _ -> []
+  | Codex _ -> [ Protocol.Review_working_tree ]
+  | Command _ | Claude _ | Anthropic _ | Openai _ | Replay _ | Absent -> []
 
 let settings_command ~project (command : Protocol.command) =
   let refused reason = Protocol.Model_settings_refused { reason } in
@@ -267,19 +272,15 @@ let name t =
   match t.provider with
   | Command { command; args; _ } -> Trust.shown (command :: args)
   | Claude claude -> Trust.shown (Claude.shown claude)
+  | Codex { model; effort } -> Trust.shown [ "codex"; "app-server"; "--model"; model; "--effort"; effort ]
   | Anthropic { model; _ } -> model
   | Openai { base_url; model; _ } -> model ^ " at " ^ base_url
   | Replay { script; _ } -> "replay " ^ Filename.basename script
   | Absent -> "none"
 
-let rec argument key = function
-  | current :: value :: _ when current = key -> Some value
-  | _ :: rest -> argument key rest
-  | [] -> None
-
 let chosen t =
   match t.provider with
-  | Command { command; args; speaks = Codex_jsonl } -> Option.value ~default:(Filename.basename command) (argument "--model" args)
+  | Codex { model; _ } -> model
   | Command { command; _ } -> Filename.basename command
   | Claude claude -> Option.value ~default:(Filename.basename (Claude.program claude)) (Claude.model claude)
   | Anthropic { model; _ } | Openai { model; _ } -> model
@@ -291,17 +292,21 @@ let working_in t ~folder = { t with cwd = Some folder }
 
 type chat_transport = Native | Hosted
 
-let chat_transport model =
+let runtime model =
   match model.provider with
-  | Command { speaks = Codex_jsonl; _ } -> Native
-  | _ -> Hosted
+  | Codex _ -> Some Native_session.Codex
+  | Claude _ -> Some Native_session.Claude_code
+  | Command _ | Anthropic _ | Openai _ | Replay _ | Absent -> None
+
+let chat_transport model = Option.fold ~none:Hosted ~some:(fun _ -> Native) (runtime model)
 
 let named t chosen =
   match t.provider with
   | Anthropic anthropic -> { t with provider = Anthropic { anthropic with model = chosen } }
   | Openai _ when String.starts_with ~prefix:"claude-" chosen -> t
   | Openai openai -> { t with provider = Openai { openai with model = chosen } }
-  | Command { speaks = Codex_jsonl; _ } when String.starts_with ~prefix:"claude-" chosen -> t
+  | Codex _ when String.starts_with ~prefix:"claude-" chosen -> t
+  | Codex codex -> { t with provider = Codex { codex with model = chosen } }
   | Command { command; args; speaks } ->
       let rec swapped = function "--model" :: _ :: rest -> Some ("--model" :: chosen :: rest) | arg :: rest -> Option.map (List.cons arg) (swapped rest) | [] -> None in
       { t with provider = Command { command; args = Option.value ~default:args (swapped args); speaks } }
@@ -377,9 +382,9 @@ let conversation ~project ?stable ~varying history =
 
 let longest = 16000
 
-let cache_life t = match t.provider with Anthropic _ | Openai _ | Claude _ | Command _ | Replay _ | Absent -> 300.
+let cache_life t = match t.provider with Anthropic _ | Openai _ | Claude _ | Codex _ | Command _ | Replay _ | Absent -> 300.
 
-let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system history =
+let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ?chat ~limit ~system history =
   let varying = system in
   let system = Option.fold ~none:varying ~some:(fun stable -> stable ^ "\n\n" ^ varying) stable in
   let estimated text = (String.length text + 3) / 4 in
@@ -467,13 +472,14 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
   in
   let streamed reply =
     match (Streaming.Reply.ending reply, Streaming.Reply.counted reply) with
-    | Answered, `Reported -> Ok { reply = { Llm.text = Streaming.Reply.text reply; usage = Streaming.Reply.usage reply }; counted = Reported; thinking = Streaming.Reply.thinking reply }
+    | Answered, `Reported -> Ok { reply = { Llm.text = Streaming.Reply.text reply; usage = Streaming.Reply.usage reply }; counted = Reported; thinking = Streaming.Reply.thinking reply; cost = None }
     | Answered, `Unreported ->
         Ok
           {
             reply = { Llm.text = Streaming.Reply.text reply; usage = { Llm.unused with input = prompted; output = estimated (Streaming.Reply.text reply) } };
             counted = Estimated;
             thinking = Streaming.Reply.thinking reply;
+            cost = None;
           }
     | Refused category, _ -> Error (`Model (Protocol.Api_refused { code = "refusal"; message = category }))
     | Failed { code; message }, _ -> Error (`Model (Protocol.Api_refused { code; message }))
@@ -506,7 +512,6 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
                   `Plain output)
                 (Lwt_io.read process#stdout)
           | Streamed -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Claude_code.parsed Streaming.Lines.empty Streaming.Reply.empty)
-          | Codex_jsonl -> Lwt.map (fun reply -> `Streamed reply) (read Streaming.Codex_exec.parsed Streaming.Lines.empty Streaming.Reply.empty)
         in
         let answered =
           Lwt.bind
@@ -520,17 +525,13 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
                 (fun status ->
                   match (status, printed) with
                   | Unix.WEXITED 0, `Plain output ->
-                      Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = "" }
+                      Ok { reply = { Llm.text = output; usage = { Llm.unused with input = estimated prompt; output = estimated output } }; counted = Estimated; thinking = ""; cost = None }
                   | Unix.WEXITED 0, `Streamed reply -> (
                       match streamed reply with
                       | Error (`Model (Protocol.Api_refused { code; message })) when code <> "refusal" ->
                           Error (`Model (Protocol.Request_failed { report = String.concat " " [ command; code; message ] }))
                       | Error (`Model (Protocol.Answer_garbled _)) -> Error (`Model (Protocol.Answer_garbled { report = command ^ " ended its stream without a result" }))
                       | other -> other)
-                  | Unix.WEXITED code, `Streamed reply when speaks = Codex_jsonl -> (
-                      match Streaming.Reply.ending reply with
-                      | Failed { code; message } -> Error (`Model (Protocol.Request_failed { report = command ^ " " ^ code ^ ": " ^ message }))
-                      | Coming | Answered | Refused _ -> Error (`Model (Protocol.Command_exited { command; code })))
                   | Unix.WEXITED code, _ -> Error (`Model (Protocol.Command_exited { command; code }))
                   | (Unix.WSIGNALED signal | Unix.WSTOPPED signal), _ -> Error (`Model (Protocol.Command_killed { command; signal })))
                 process#close)
@@ -735,6 +736,7 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
               reply = { Llm.text = recorded.reply; usage = { recorded.usage with output = min recorded.usage.output limit } };
               counted = recorded.counted;
               thinking = recorded.thinking;
+              cost = None;
             }
           in
           let pieces text =
@@ -763,76 +765,175 @@ let turn t ~cue ?stable ?(heard = ignore) ?control ?action ?tools ~limit ~system
                   Lwt.map (fun () -> Ok answer) (Lwt_unix.sleep step))
           | Never -> fst (Lwt.task ())))
   | Absent -> Lwt.return_error (`Model (Protocol.Request_failed { report = "No model is set up for this project." }))
-  | Command { args; speaks = Codex_jsonl; _ }
-    when Option.is_some control || Option.is_some action || Option.is_some tools || (match cue with Planning _ -> true | _ -> false) ->
-      let effort_key = "model_reasoning_effort=" in
-      (match (t.cwd, argument "--model" args, argument "-c" args) with
-      | Some cwd, Some model, Some setting when String.starts_with ~prefix:effort_key setting ->
-          let first = String.length effort_key in
-          let effort = String.sub setting first (String.length setting - first) in
+  | Codex { model; effort } -> (
+      let cwd = Option.value ~default:(Sys.getcwd ()) t.cwd in
+          let next = Option.fold ~none:Native_session.Opening ~some:(fun (chat : chat) -> Native_session.towards Codex chat.next) chat in
+          let images =
+            List.concat_map
+              (fun (message : Llm.message) ->
+                List.filter_map
+                  (function
+                    | Llm.Image { media; data } -> (
+                        match Base64.decode data with
+                        | Error (`Msg _) -> None
+                        | Ok bytes -> (
+                            let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-images" in
+                            let path = Filename.concat folder (Digest.to_hex (Digest.string bytes) ^ match String.split_on_char '/' media with [ _; kind ] -> "." ^ kind | _ -> "") in
+                            try
+                              (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
+                              Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 path (fun channel -> Out_channel.output_string channel bytes);
+                              Some path
+                            with Sys_error _ -> None))
+                    | Text _ -> None)
+                  message.parts)
+              history
+          in
           let operation =
             match action with
-            | Some Protocol.Review_working_tree -> Codex_server.Review_working_tree
+            | Some Protocol.Review_working_tree -> Runtimes.Codex_server.Review_working_tree
             | None ->
-                let images =
-                  List.concat_map
-                    (fun (message : Llm.message) ->
-                      List.filter_map
-                        (function
-                          | Llm.Image { media; data } -> (
-                              match Base64.decode data with
-                              | Error (`Msg _) -> None
-                              | Ok bytes -> (
-                                  let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-images" in
-                                  let path = Filename.concat folder (Digest.to_hex (Digest.string bytes) ^ match String.split_on_char '/' media with [ _; kind ] -> "." ^ kind | _ -> "") in
-                                  try
-                                    (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
-                                    Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 path (fun channel -> Out_channel.output_string channel bytes);
-                                    Some path
-                                  with Sys_error _ -> None))
-                          | Text _ -> None)
-                        message.parts)
-                    history
-                in
-                Prompt { text = system ^ "\n\n" ^ Claude.transcript history; images }
+                let lead = match (next, chat) with Native_session.Opening, _ | _, None -> system | (Continuing _ | Branching _), Some _ -> varying in
+                Prompt { text = String.concat "\n\n" (List.filter (( <> ) "") [ lead; Claude.transcript history ]); images }
+          in
+          let thread =
+            match (next, chat) with
+            | Opening, Some _ -> Runtimes.Codex_server.Fresh Kept
+            | Opening, None -> Fresh Ephemeral
+            | Continuing place, _ -> Resumed (Native_session.Id.to_string place.session)
+            | Branching place, _ -> Forked { parent = Native_session.Id.to_string place.session; through = place.mark }
+          in
+          let settings relay = { Runtimes.Codex_server.cwd; model; effort; tools = Option.map (fun { command; args } -> (command, args)) relay } in
+          let opened () = Runtimes.Codex_server.opened (Runtimes.Wire.spawned ~cwd ~name:"codex" "codex" [ "app-server" ]) in
+          let ran =
+            match chat with
+            | None ->
+                Lwt.bind (opened ()) (function
+                  | Error report -> Lwt.return_error report
+                  | Ok server ->
+                      Lwt.finalize
+                        (fun () ->
+                          Lwt.map
+                            (Result.map (fun (turned : Runtimes.Codex_server.turned) -> turned.reply))
+                            (Runtimes.Codex_server.turn server (settings tools) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
+                        (fun () -> Runtimes.Codex_server.closed server))
+            | Some chat ->
+                let relay = ref tools in
+                Runtimes.Live.using chat.live ~chat:chat.conversation
+                  {
+                    runtime = Codex;
+                    started_with = String.concat " " [ "codex"; model; effort; cwd ];
+                    session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
+                  }
+                  ~start:(fun () ->
+                    Lwt.bind (chat.tools ()) (function
+                      | Error report -> Lwt.return_error report
+                      | Ok (tools, closing) ->
+                          relay := Some tools;
+                          Lwt.bind (opened ()) (function
+                            | Error report -> Lwt.map (fun () -> Error report) (closing ())
+                            | Ok server -> Lwt.return_ok (Runtimes.Live.Codex server, closing))))
+                  (function
+                    | Claude _ -> Lwt.return_error "The chat's live process is Claude Code's, not Codex's."
+                    | Codex server ->
+                        Lwt.map
+                          (fun turned ->
+                            Result.bind turned (fun (turned : Runtimes.Codex_server.turned) ->
+                                Result.map
+                                  (fun session ->
+                                    chat.settled { runtime = Codex; session; mark = turned.turn };
+                                    (turned.reply, session))
+                                  (Option.to_result ~none:"Codex named no thread." (Native_session.Id.of_string turned.thread))))
+                          (Runtimes.Codex_server.turn server (settings !relay) ~thread ~operation ~heard ~control:(Option.value ~default:ignore control)))
+          in
+          Lwt.catch
+            (fun () -> Lwt.map (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report = "Codex: " ^ report }))) ran)
+            (function
+              | Lwt.Canceled -> Lwt.fail Lwt.Canceled
+              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem }))))
+  | Command { command; args; speaks } ->
+      spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
+  | Claude claude -> (
+      let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-prompts" in
+      let written (prefix : Claude.prefix) =
+        match Sys.file_exists prefix.file with
+        | true -> ()
+        | false -> (
+            try
+              (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
+              let fresh = Printf.sprintf "%s.%d.part" prefix.file (Unix.getpid ()) in
+              Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel -> Out_channel.output_string channel prefix.text);
+              Sys.rename fresh prefix.file
+            with Sys_error _ -> ())
+      in
+      match chat with
+      | None ->
+          let run = Claude.run claude ~folder ~environment:(Unix.environment ()) ?stable ~system:varying history in
+          written run.prefix;
+          let rec unmarked text =
+            let found needle from =
+              let last = String.length text - String.length needle in
+              let rec at index = match index > last with true -> None | false -> (match String.sub text index (String.length needle) = needle with true -> Some index | false -> at (index + 1)) in
+              at from
+            in
+            Option.fold (found "<invoke" 0) ~none:text ~some:(fun start ->
+                Option.fold (found "</invoke>" start) ~none:text ~some:(fun stop ->
+                    let after = stop + String.length "</invoke>" in
+                    unmarked (String.sub text 0 start ^ String.sub text after (String.length text - after))))
+          in
+          Lwt.map
+            (Result.map (fun (said : answer) -> { said with reply = { said.reply with text = unmarked said.reply.text } }))
+            (spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed)
+      | Some chat ->
+          let next = Native_session.towards Claude_code chat.next in
+          let prompt, lead = match stable with Some stable -> (stable, varying) | None -> (varying, "") in
+          let cost = ref None in
+          let ran =
+            Runtimes.Live.using chat.live ~chat:chat.conversation
+              {
+                runtime = Claude_code;
+                started_with = String.concat " " (Claude.shown claude @ [ Option.value ~default:"" t.cwd ]);
+                session = (match next with Continuing place -> Some place.session | Opening | Branching _ -> None);
+              }
+              ~start:(fun () ->
+                Lwt.bind (chat.tools ()) (function
+                  | Error report -> Lwt.return_error report
+                  | Ok (tools, closing) ->
+                      let session =
+                        match next with
+                        | Opening -> Claude.Opening (Native_session.Id.fresh ())
+                        | Continuing place -> Resuming place.session
+                        | Branching place -> Forking { parent = place.session; at = place.mark; session = Native_session.fresh_fork ~parent:place }
+                      in
+                      let live = Claude.live claude ~folder ~environment:(Unix.environment ()) ~system:prompt ~tools:(tools.command, tools.args) session in
+                      written live.prefix;
+                      let wire = Runtimes.Wire.spawned ?cwd:t.cwd ~environment:live.environment ~name:"claude" (Claude.program claude) (List.tl live.argv) in
+                      Lwt.return_ok (Runtimes.Live.Claude (Runtimes.Claude_live.opened wire), closing)))
+              (function
+                | Codex _ -> Lwt.return_error "The chat's live process is Codex's, not Claude Code's."
+                | Claude process ->
+                    Lwt.map
+                      (fun turned ->
+                        Result.bind turned (fun (turned : Runtimes.Claude_live.turned) ->
+                            cost := turned.cost;
+                            Result.map
+                              (fun session ->
+                                (match turned.mark with "" -> () | mark -> chat.settled { runtime = Claude_code; session; mark });
+                                (turned.reply, session))
+                              (Option.to_result ~none:"Claude Code named no session." (Native_session.Id.of_string turned.session))))
+                      (Runtimes.Claude_live.turn process
+                         (List.filter (fun (message : Llm.message) -> message.parts <> [ Text "" ]) ({ Llm.role = User; parts = [ Text lead ] } :: history))
+                         ~heard ~control:(Option.value ~default:ignore control)))
           in
           Lwt.catch
             (fun () ->
               Lwt.map
-                (function Ok reply -> streamed reply | Error report -> Error (`Model (Protocol.Request_failed { report })))
-                (Codex_server.turn ~cwd ~model ~effort ~tools:(Option.map (fun { command; args } -> (command, args)) tools) ~operation ~heard ~control:(Option.value ~default:ignore control)))
+                (function
+                  | Ok reply -> Result.map (fun (said : answer) -> { said with cost = !cost }) (streamed reply)
+                  | Error report -> Error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ report })))
+                ran)
             (function
               | Lwt.Canceled -> Lwt.fail Lwt.Canceled
-              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex: " ^ Printexc.to_string problem })))
-      | _ -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Codex has incomplete session settings." })))
-  | Command { command; args; speaks } ->
-      spoken ~command ~argv:(command :: args) ~environment:(Unix.environment ()) ~prompt:(system ^ "\n\n" ^ Claude.transcript history) speaks
-  | Claude claude ->
-      let folder = Filename.concat (Filename.get_temp_dir_name ()) "teaide-prompts" in
-      let run = Claude.run claude ~folder ~environment:(Unix.environment ()) ?stable ~system:varying history in
-      (match Sys.file_exists run.prefix.file with
-      | true -> ()
-      | false -> (
-          try
-            (match Sys.mkdir folder 0o700 with () -> () | exception Sys_error _ -> ());
-            let fresh = Printf.sprintf "%s.%d.part" run.prefix.file (Unix.getpid ()) in
-            Out_channel.with_open_gen [ Open_wronly; Open_creat; Open_trunc; Open_binary ] 0o600 fresh (fun channel -> Out_channel.output_string channel run.prefix.text);
-            Sys.rename fresh run.prefix.file
-          with Sys_error _ -> ()));
-      let rec unmarked text =
-        let found needle from =
-          let last = String.length text - String.length needle in
-          let rec at index = match index > last with true -> None | false -> (match String.sub text index (String.length needle) = needle with true -> Some index | false -> at (index + 1)) in
-          at from
-        in
-        Option.fold (found "<invoke" 0) ~none:text ~some:(fun start ->
-            Option.fold (found "</invoke>" start) ~none:text ~some:(fun stop ->
-                let after = stop + String.length "</invoke>" in
-                unmarked (String.sub text 0 start ^ String.sub text after (String.length text - after))))
-      in
-      Lwt.map
-        (Result.map (fun (said : answer) -> { said with reply = { said.reply with text = unmarked said.reply.text } }))
-        (spoken ~command:(Claude.program claude) ~argv:run.argv ~environment:run.environment ~prompt:run.input Streamed)
+              | problem -> Lwt.return_error (`Model (Protocol.Request_failed { report = "Claude Code: " ^ Printexc.to_string problem }))))
   | Anthropic { model; key; project } ->
       let cached = ("cache_control", `Assoc [ ("type", `String "ephemeral") ]) in
       let conversation = conversation ~project ?stable ~varying history in

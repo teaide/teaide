@@ -1606,6 +1606,7 @@ let protocol =
               field "answer" String;
               field "sources" (List (Record "citation"));
               field "tokens" Int;
+              field "cost_usd" (Option Float);
             ];
         };
         { kind = "question.failed"; fields = [ field "question" (Id "question"); field "fault" (Variant "question_fault") ] };

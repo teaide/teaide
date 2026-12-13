@@ -30,6 +30,8 @@ type t = private {
   fork : fork option;
   origin : origin option;  (** None for a conversation from before origins were written. *)
   linked : Event.place list;  (** The worktrees goals started from it work in, in the order they were linked. *)
+  native : Native_session.next;  (** How its next turn meets a runtime that keeps sessions, as the latest binding says. *)
+  answered_in : (Ulid.t * Native_session.place) list;  (** Each turn answered in a runtime's session, by its reply, in order. *)
 }
 
 val of_events : Event.t -> Event.t list -> t

@@ -39,11 +39,19 @@ val create :
     map narrowed for its OS, and its [open] waits for the person's consent; a shell's [open] is refused. *)
 val host : t -> (unit, [> `Hub of Integration.Hub.problem ]) result
 
-(** The thread a question belongs to, and the turn that asks it. *)
-type thread = { conversation : Protocol.conversation_id; turn : string }
+(** The thread a question belongs to, the turn that asks it, and how its turn meets a runtime that keeps sessions. *)
+type thread = { conversation : Protocol.conversation_id; turn : string; native : Native_session.next }
 
-(** What a question found: the answer in Markdown, the files it rests on, the tokens it took and the model that wrote it. *)
-type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
+(** What a question found: the answer in Markdown, the files it rests on, the tokens it took, the model that wrote it,
+    where it left the chat's session in a runtime that keeps its own, and the dollars that runtime estimated. *)
+type answered = {
+  answer : string;
+  sources : Protocol.citation list;
+  tokens : int;
+  model : string;
+  native : Native_session.place option;
+  cost : float option;
+}
 
 val answering :
   Integration.Hub.t ->

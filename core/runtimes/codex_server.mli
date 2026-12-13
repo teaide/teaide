@@ -1,0 +1,41 @@
+(** Codex's app server over its wire, kept for as long as its chat is live: threads persist on Codex's side, a chat's
+    next turn resumes its thread, and a fork of the chat forks the thread at a turn. Codex's own web search is off and
+    no MCP server of the person's runs: only TeaIDE's [tools], when given, a program and its arguments that Codex
+    starts over stdio. *)
+
+type t
+
+type steer = string -> (unit, string) result Lwt.t
+
+(** What a turn asks: words with the local images that go with them, or Codex's own review of the working tree. *)
+type operation = Prompt of { text : string; images : string list } | Review_working_tree
+
+(** Whether a new thread is written to Codex's sessions: a chat's is, a turn that belongs to no chat is not. *)
+type kept = Kept | Ephemeral
+
+(** The thread a turn runs on: a new one, a thread to resume (unless this server has it loaded), or a new thread
+    forked from [parent] through its turn [through]. *)
+type thread = Fresh of kept | Resumed of string | Forked of { parent : string; through : string }
+
+type settings = { cwd : string; model : string; effort : string; tools : (string * string list) option }
+
+(** A finished turn: the reply, the thread it ran on and Codex's id of the turn. *)
+type turned = { reply : Streaming.Reply.t; thread : string; turn : string }
+
+(** The server on this wire, once it answered [initialize]. *)
+val opened : Wire.t -> (t, string) result Lwt.t
+
+(** One turn, one at a time per server. Cancelling it interrupts the turn and keeps the server. *)
+val turn :
+  t ->
+  settings ->
+  thread:thread ->
+  operation:operation ->
+  heard:(Streaming.Event.t -> unit) ->
+  control:(steer option -> unit) ->
+  (turned, string) result Lwt.t
+
+(** Whether the wire is still open. *)
+val live : t -> [ `Live | `Closed ]
+
+val closed : t -> unit Lwt.t

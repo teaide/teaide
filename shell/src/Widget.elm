@@ -3783,12 +3783,13 @@ decoded depth wiring path =
 
                     "EntryField" ->
                         at 1
-                            (Decode.map2
-                                (\label helper ->
+                            (Decode.map3
+                                (\label helper start ->
                                     Native
                                         (Ui.Os.entry
                                             { label = label
                                             , helper = helper
+                                            , text = Maybe.withDefault start (Tuple.second (typing [ int 1, key "onInput" ]))
                                             , onInput = Tuple.first (typing [ int 1, key "onInput" ])
                                             , onSubmit = \typedText -> hooks.cleared [ Typing.key wiring.widget (path ++ [ int 1, key "onInput" ]) ] (sent [ int 1, key "onSubmit" ] typedText)
                                             , slot = Typing.key wiring.widget (path ++ [ int 1, key "onInput" ])
@@ -3797,6 +3798,7 @@ decoded depth wiring path =
                                 )
                                 (text "label")
                                 (text "helper")
+                                (Decode.oneOf [ text "start", Decode.succeed "" ])
                             )
 
                     "OneOf" ->
@@ -3839,14 +3841,41 @@ decoded depth wiring path =
                         Decode.map (\words -> Native (Ui.Os.helper words)) (at 1 Decode.string)
 
                     "HereNow" ->
-                        at 1
-                            (Decode.list
-                                (Decode.map3 (\name ink words -> { person = { name = name, colour = ink }, words = words })
+                        let
+                            someone =
+                                Decode.map3 (\name ink words -> ( { name = name, colour = ink }, words ))
                                     (text "name")
                                     (Decode.field "color" inkOf)
                                     (text "words")
+
+                            marked =
+                                Decode.oneOf
+                                    [ Decode.field "mark" (Decode.index 1 Decode.string)
+                                        |> Decode.map (\mark -> List.head (List.filter ((==) mark) [ "claude", "openai", "qwen" ]))
+                                    , Decode.succeed Nothing
+                                    ]
+                        in
+                        at 1
+                            (Decode.list
+                                (at 0 Decode.string
+                                    |> Decode.andThen
+                                        (\tag ->
+                                            case tag of
+                                                "AgentHere" ->
+                                                    at 1
+                                                        (Decode.map2
+                                                            (\( shown, words ) mark ->
+                                                                { face = Maybe.withDefault (Ui.Os.Lettered shown) (Maybe.map (\known -> Ui.Os.Marked { person = shown, mark = known }) mark), words = words }
+                                                            )
+                                                            someone
+                                                            marked
+                                                        )
+
+                                                _ ->
+                                                    at 1 (Decode.map (\( shown, words ) -> { face = Ui.Os.Lettered shown, words = words }) someone)
+                                        )
                                 )
-                                |> Decode.map (\people -> Native (Ui.Os.hereNow people))
+                                |> Decode.map (\present -> Native (Ui.Os.hereNow present))
                             )
 
                     "LiveTile" ->

@@ -114,6 +114,19 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       record({ thread: { sandbox: params.sandbox, approvalPolicy: params.approvalPolicy, config } });
       reply({ thread: { id: threadId } });
       break;
+    case "thread/resume":
+      config = params.config ?? config;
+      record({ resumed: params.threadId });
+      reply({ thread: { id: params.threadId } });
+      break;
+    case "thread/fork":
+      config = params.config ?? config;
+      record({ forked: params.threadId, through: params.lastTurnId });
+      reply({ thread: { id: params.threadId + "-fork", forkedFromId: params.threadId } });
+      break;
+    case "turn/interrupt":
+      reply({});
+      break;
     case "turn/start": {
       const prompt = params.input.map((part) => part.text ?? "").join("");
       reply({ turn: { id: turnId } });
@@ -133,6 +146,8 @@ createInterface({ input: process.stdin }).on("line", async (line) => {
       answer(entry.say);
       break;
     }
+    default:
+      if (id !== undefined) send({ id, error: { code: -32601, message: "The fake Codex does not know " + method } });
   }
 });
 `, { mode: 0o755 });

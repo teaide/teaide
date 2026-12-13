@@ -74,7 +74,7 @@ let one_account =
               Option.iter
                 (fun (_, account) ->
                   let keys = Cloud_seal.Keys.generate () in
-                  let asked = { Enrol.name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys } in
+                  let asked = { Enrol.name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys; box = Cloud_seal.Keys.box_key keys; kind = Some Computer } in
                   let taken = List.exists (fun entry -> entry.standing = Live && Name.equal entry.device.name asked.name) !enrolled in
                   match (Cloud_server.Store.enrol store ~now:!now ~random:Cloud_seal.Entropy.octets account asked, taken) with
                   | Ok device, false -> enrolled := { device; keys; standing = Live; sessions = [] } :: !enrolled
@@ -154,7 +154,7 @@ let one_device_per_key =
             ( index,
               nth,
               Cloud_server.Store.enrol store ~now:2. ~random account
-                { Enrol.name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys.(nth); box = Cloud_seal.Keys.box_key keys.(nth) } ))
+                { Enrol.name = Option.get (Name.of_string name); sign = Cloud_seal.Keys.sign_key keys.(nth); box = Cloud_seal.Keys.box_key keys.(nth); kind = None } ))
           enrolments
       in
       let live = Result.get_ok (Cloud_server.Store.devices store account.id) in
@@ -172,4 +172,47 @@ let one_device_per_key =
           | Ok _, _, _ | Error _, _, _ -> false)
         answers)
 
-let () = Pbt.run [ one_account; one_device_per_key ]
+let kind_survives =
+  Test.make ~name:"a device keeps the kind its first enrolment recorded through any re-enrolment with its key; a database made before kinds opens twice and reads unknown"
+    ~count:(Pbt.count 40)
+    ~print:Print.(list (pair int (option string)))
+    Gen.(list_size (int_range 1 12) (pair (int_range 0 2) (option (oneof_list [ "phone"; "computer" ]))))
+    (fun enrolments ->
+      let path = Filename.temp_file "teaide-cloud-store" ".sqlite" in
+      let before = Sqlite3.db_open path in
+      let made =
+        Sqlite3.exec before
+          "CREATE TABLE devices (id TEXT PRIMARY KEY, account TEXT NOT NULL, name TEXT NOT NULL, sign_key TEXT NOT NULL, box_key TEXT NOT NULL, enrolled REAL NOT NULL, revoked REAL, FOREIGN KEY (account) REFERENCES account (id))"
+      in
+      ignore (Sqlite3.db_close before);
+      Cloud_server.Store.close (Result.get_ok (Cloud_server.Store.open_ path));
+      let store = Result.get_ok (Cloud_server.Store.open_ path) in
+      let random = Cloud_seal.Entropy.octets in
+      let account = (Result.get_ok (Cloud_server.Store.sign_in store ~now:1. ~random (Identity.Dev (Option.get (Name.of_string "Gleb"))))).account in
+      let keys = Array.init 3 (fun _ -> Cloud_seal.Keys.generate ()) and names = [| "Mac"; "iPhone"; "iPad" |] in
+      let recorded = Array.make 3 None in
+      let answered =
+        List.for_all
+          (fun (nth, kind) ->
+            let kind = Option.bind kind Kind.of_string in
+            recorded.(nth) <- Option.fold ~none:kind ~some:Option.some recorded.(nth);
+            match
+              Cloud_server.Store.enrol store ~now:2. ~random account
+                { Enrol.name = Option.get (Name.of_string names.(nth)); sign = Cloud_seal.Keys.sign_key keys.(nth); box = Cloud_seal.Keys.box_key keys.(nth); kind }
+            with
+            | Ok (device : Device.t) -> device.kind = recorded.(nth)
+            | Error _ -> false)
+          enrolments
+      in
+      let live = Result.get_ok (Cloud_server.Store.devices store account.id) in
+      Cloud_server.Store.close store;
+      Sys.remove path;
+      made = Sqlite3.Rc.OK && answered
+      && List.for_all
+           (fun (device : Device.t) ->
+             Option.fold ~none:false
+               ~some:(fun nth -> device.kind = recorded.(nth))
+               (List.find_opt (fun nth -> String.equal (Public_key.Sign.to_octets device.sign) (Public_key.Sign.to_octets (Cloud_seal.Keys.sign_key keys.(nth)))) [ 0; 1; 2 ]))
+           live)
+
+let () = Pbt.run [ one_account; one_device_per_key; kind_survives ]

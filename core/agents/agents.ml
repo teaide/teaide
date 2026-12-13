@@ -122,6 +122,9 @@ type t = {
   steers : (string, steer) Hashtbl.t;  (** The steer channel of each agent session running now, by agent. *)
   question_controls : (Protocol.conversation_id, Protocol.question_id * (string -> (unit, string) result Lwt.t)) Hashtbl.t;
   question_jobs : (Protocol.question_id, Job.t) Hashtbl.t;
+  live : Runtimes.Live.t;  (** Each live chat's runtime process, kept between its turns. *)
+  performers : (Protocol.conversation_id, Integration.Mcp_host.perform ref) Hashtbl.t;
+      (** What answers a live chat's MCP calls: its running turn's handler, or a refusal between turns. *)
   code : code;
   waits : (string, waiting) Hashtbl.t;  (** Each running goal's waits on the person, by goal. *)
   machines : Machines.Registry.t;  (** The machines reached over ssh, mounted for every goal. *)
@@ -192,7 +195,7 @@ let create log ~session ~project ~toolchain ~hub ~skills ~studio ~core ~sight ~o
     (List.rev open_agents);
   List.iter (fun goal -> ignore (Log.append log ~session (Goal_ended { goal; ending = Stopped }))) (List.rev launched);
   let t =
-    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
+    { log; session; project; toolchain; hub; goals = Hashtbl.create 4; agents = Hashtbl.create 8; skills; studio; core; sight; outlines; thoughts; person; arranged; watch = ref Watch.empty; retries = Hashtbl.create 8; steers = Hashtbl.create 8; question_controls = Hashtbl.create 4; question_jobs = Hashtbl.create 4; live = Runtimes.Live.create ~idle:600.; performers = Hashtbl.create 4; code = { engine = lazy (Code.Search.engine ()); indexes = Hashtbl.create 4; passes = Lwt_mutex.create (); written = ref None }; waits = Hashtbl.create 4; machines; callers = Hashtbl.create 8; held = Hashtbl.create 4; chats = Unwired }
   in
   let rec watching () =
     let* () = Lwt_unix.sleep 1. in
@@ -1925,7 +1928,7 @@ let launch t ~where ~model ~(settings : Sessions.Settings.t) ~context ~goal ~tex
         (Model.turn_selection ~project:t.project session)
     in
     Servers.Meter.metered ~select model own
-      ~charged:(fun ({ usage; counted; thinking; seconds; cue; model } : Servers.Meter.spent) ->
+      ~charged:(fun ({ usage; counted; thinking; seconds; cue; model; _ } : Servers.Meter.spent) ->
         let input = usage.input + usage.cached + usage.written and before = !spent in
         spent := before + Servers.Meter.charged ~fresh:(usage.input + usage.written) ~cached:usage.cached ~output:usage.output;
         took := { turns = !took.turns + 1; fresh = !took.fresh + usage.input + usage.written; cached = !took.cached + usage.cached; output = !took.output + usage.output };
@@ -3332,8 +3335,16 @@ let unarrange t goal =
           append t (Goal_unarranged { goal });
           Lwt.return_ok ())
 
-type thread = { conversation : Protocol.conversation_id; turn : string }
-type answered = { answer : string; sources : Protocol.citation list; tokens : int; model : string }
+type thread = { conversation : Protocol.conversation_id; turn : string; native : Native_session.next }
+
+type answered = {
+  answer : string;
+  sources : Protocol.citation list;
+  tokens : int;
+  model : string;
+  native : Native_session.place option;
+  cost : float option;
+}
 
 let steer_question t conversation = Option.map snd (Hashtbl.find_opt t.question_controls conversation)
 
@@ -3434,17 +3445,18 @@ let ask t ~where ~thread ~recalled ~context ?action text =
               (function
                 | Some steer -> published (Ok steer)
                 | None ->
-                    published (Error "The Codex turn ended before it could accept the correction.");
+                    published (Error "The turn ended before it could take the message.");
                     (match Hashtbl.find_opt t.question_controls thread.conversation with
                     | Some (held, _) when held = question -> Hashtbl.remove t.question_controls thread.conversation
                     | _ -> ()))
         | _ -> None
       in
-      let answering_model = ref (Model.name model) in
+      let answering_model = ref (Model.name model) and settled = ref None and cost = ref None in
       let meter =
         Servers.Meter.metered model job
           ~charged:(fun (turn : Servers.Meter.spent) ->
             answering_model := turn.model;
+            cost := Option.fold ~none:!cost ~some:(fun spent -> Some (Option.value ~default:0. !cost +. spent)) turn.cost;
             match transport with
             | Native -> spent := !spent + Servers.Meter.charged ~fresh:(turn.usage.input + turn.usage.written) ~cached:turn.usage.cached ~output:turn.usage.output
             | Hosted -> ())
@@ -3698,11 +3710,11 @@ let ask t ~where ~thread ~recalled ~context ?action text =
           | Hosted -> reading ()
           | Native ->
               let* () = Integration.Hub.connected t.hub in
-              let* system, history =
+              let* (stable, system), history =
                 match action with
                 | Some Review_working_tree ->
                     progressed "Waiting for the review";
-                    Lwt.return ("", [])
+                    Lwt.return (("", ""), [])
                 | None ->
                     progressed "Preparing project context";
                     let _, briefing = briefed t ~context ~task:text ~touching:(Assist.Context.paths context @ mentioned t text) ~caps:settings.tuning.caps in
@@ -3711,43 +3723,71 @@ let ask t ~where ~thread ~recalled ~context ?action text =
                       String.concat "\n\n"
                         (Option.to_list map
                          @ [
-                             briefing;
                              placed;
                              instructed
                                ~acting:
                                  "act with TeaIDE's tools, which its MCP server lists by integration and tool (Node.startWork is \
-                                  node__start_work, Capabilities.request is capabilities__request), and read files with your own";
+                                  node__start_work, Capabilities.request is capabilities__request), and read files with your own tools \
+                                  where you have them";
                            ])
                     in
                     progressed "Waiting for the model";
-                    (system, attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ recalled; text ])) ] } ])
+                    let heard_already =
+                      match (thread, Model.runtime model) with
+                      | Some (thread : thread), Some runtime -> (
+                          match Native_session.towards runtime thread.native with Opening -> recalled | Continuing _ | Branching _ -> "")
+                      | Some _, None | None, _ -> recalled
+                    in
+                    ((system, briefing), attaching [ { Llm.role = User; parts = [ Text (String.concat "\n\n" (List.filter (( <> ) "") [ heard_already; text ])) ] } ])
               in
-              let* hosted =
-                match action with
-                | Some Review_working_tree -> Lwt.return_none
-                | None ->
-                    Lwt.map
-                      (function
-                        | Ok hosted -> Some hosted
-                        | Error report ->
-                            prerr_endline ("teaide: this turn has no TeaIDE tools, its MCP server did not start: " ^ report);
-                            None)
-                      (Integration.Mcp_host.opened
-                         (Integration.Hub.surface t.hub
-                            ~skipped:
-(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)))
-                         (fun (entry : Integration.Surface.entry) arguments ->
-                           Lwt.map
-                             (function
-                               | Handler.Performed (result, _) -> result
-                               | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
-                             (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)))
+              let refusing (entry : Integration.Surface.entry) _ = Lwt.return_error (Device.refused ~name:entry.call "no turn of this chat is running") in
+              let performing (entry : Integration.Surface.entry) arguments =
+                Lwt.map
+                  (function
+                    | Handler.Performed (result, _) -> result
+                    | Blocked | Exhausted -> Error (Device.refused ~name:entry.call "TeaIDE did not perform this call"))
+                  (handler.perform (Call { name = entry.call; argument = V_json arguments }) [] Handler.Overlay.empty)
               in
-              let tools = Option.map (fun hosted -> let command, args = Integration.Mcp_host.relay hosted in { Model.command; args }) hosted in
+              let chat =
+                Option.map
+                  (fun (thread : thread) ->
+                    let (Protocol.Conversation_id key) = thread.conversation in
+                    let current =
+                      Option.value (Hashtbl.find_opt t.performers thread.conversation)
+                        ~default:
+                          (let fresh = ref refusing in
+                           Hashtbl.replace t.performers thread.conversation fresh;
+                           fresh)
+                    in
+                    current := performing;
+                    ( current,
+                      {
+                        Model.live = t.live;
+                        conversation = key;
+                        next = thread.native;
+                        settled = (fun place -> settled := Some place);
+                        tools =
+                          (fun () ->
+                            Lwt.map
+                              (Result.map (fun hosted ->
+                                   let command, args = Integration.Mcp_host.relay hosted in
+                                   ({ Model.command; args }, fun () -> Integration.Mcp_host.closed hosted)))
+                              (Integration.Mcp_host.opened
+                                 (Integration.Hub.surface t.hub
+                                    ~skipped:(settings.skipped @ List.map (fun (double : Integration.Hub.unconnected) -> double.name) (doubles t.hub)))
+                                 (fun entry arguments -> !current entry arguments)));
+                      } ))
+                  thread
+              in
               let+ result =
                 Lwt.finalize
-                  (fun () -> Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ?tools ~system history)
-                  (fun () -> Option.fold ~none:Lwt.return_unit ~some:Integration.Mcp_host.closed hosted)
+                  (fun () ->
+                    Servers.Meter.turn meter ~cue:(Asking { question = text }) ?control ?action ?chat:(Option.map snd chat)
+                      ?stable:(match stable with "" -> None | stable -> Some stable)
+                      ~system history)
+                  (fun () ->
+                    Option.iter (fun (current, _) -> current := refusing) chat;
+                    Lwt.return_unit)
               in
               Result.map (fun (reply : Llm.reply) -> reply.text)
                 (Result.map_error
@@ -3768,8 +3808,8 @@ let ask t ~where ~thread ~recalled ~context ?action text =
         match result with
         | Ok answer ->
             let sources = cited answer in
-            append t (Question_answered { question; answer; sources; tokens = !spent });
-            Ok { answer; sources; tokens = !spent; model = !answering_model }
+            append t (Question_answered { question; answer; sources; tokens = !spent; cost_usd = !cost });
+            Ok { answer; sources; tokens = !spent; model = !answering_model; native = !settled; cost = !cost }
         | Error fault ->
             append t (Question_failed { question; fault });
             Error fault ))

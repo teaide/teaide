@@ -6,7 +6,7 @@
 (test
  (name pbt_cloud_store)
  (modules pbt_cloud_store)
- (libraries pbt cloud_wire cloud_seal cloud_server unix qcheck-core))
+ (libraries pbt cloud_wire cloud_seal cloud_server sqlite3 unix qcheck-core))
 
 (test
  (name pbt_cloud_account)

@@ -18,6 +18,7 @@ type act =
   | Settled of string
   | Followed of string
   | Desked of string  (** A widget goes live: the desktop she is shown in, or any other. *)
+  | Ticked of { agent : string; model : string }  (** An agent's model turn is counted, naming its model. *)
   | Noise of Protocol.body
 
 let body = function
@@ -49,9 +50,11 @@ let body = function
         { comment = Comment_id comment; thread = None; target = In_file { path = file; room = "file:" ^ file ^ "@x"; anchor = "a"; head = "h"; quote = "" }; author = Person_id "gleb"; text = "look" }
   | Replied { comment; thread } -> Comment_added { comment = Comment_id comment; thread = Some (Comment_id thread); target = On_node { node = "n" }; author = Person_id "gleb"; text = "yes" }
   | Questioned { question; thread } -> Question_asked { question = Question_id question; text = "why"; items = []; conversation = Some (Conversation_id thread); turn = None }
-  | Settled question -> Question_answered { question = Question_id question; answer = "because"; sources = []; tokens = 1 }
+  | Settled question -> Question_answered { question = Question_id question; answer = "because"; sources = []; tokens = 1; cost_usd = None }
   | Followed goal -> Goal_followed { goal = Goal_id goal; turn = 2; text = "more"; target = To_goal; by = None; comment = None }
   | Desked widget -> Widget_live { widget = Widget_id widget; shape = Card_shape; parts = [] }
+  | Ticked { agent; model } ->
+      Budget_tick { agent = Agent_id agent; input_tokens = 1; output_tokens = 1; counted = None; cached_tokens = None; written_tokens = None; model = Some model; step = None; over = None }
   | Noise body -> body
 
 let noise =
@@ -66,6 +69,7 @@ let noise =
   ]
 
 let goals = [ "g1"; "g2"; "g3" ]
+let models = [ "claude-sonnet-5-5"; "sonnet"; "gpt-5.5-codex"; "qwen3-coder"; "llama3 70b"; "replay replay.json" ]
 let threads = [ "t1"; "t2" ]
 let files = [ "lib/syntax.ml"; "lib/schema.ml"; "README.md"; "test/cte.ml" ]
 let id prefix = Gen.map (fun n -> prefix ^ string_of_int n) (Gen.int_range 1 6)
@@ -92,6 +96,7 @@ let act ~goals ~threads ~files ~prefix =
         map (fun question -> Settled question) (id (prefix ^ "u"));
         map (fun goal -> Followed goal) (oneof_list goals);
         map (fun widget -> Desked widget) (oneof_list [ "Home"; "HomeWorkspace"; "Devices"; "People" ]);
+        map2 (fun agent model -> Ticked { agent; model }) agent (oneof_list models);
         map (fun body -> Noise body) (oneof_list noise);
       ])
 
@@ -122,7 +127,7 @@ let oracle key acts =
     | Spawned { agent; goal; parent } ->
         let ours = "goal:" ^ goal = chat || Option.fold ~none:false ~some:(fun parent -> mem ("agent:" ^ parent) model) parent in
         ((if ours then take ("agent:" ^ agent) model else model), ours)
-    | Stepped agent | Ran agent -> (model, mem ("agent:" ^ agent) model)
+    | Stepped agent | Ran agent | Ticked { agent; _ } -> (model, mem ("agent:" ^ agent) model)
     | Touched { agent; read; changed } ->
         let ours = mem ("agent:" ^ agent) model in
         ((if ours then touch (read @ changed) model else model), ours)
@@ -283,4 +288,23 @@ let narrowed =
       && Team.Asks.reply held ~called:(fun _ -> None) (Tool_answered { call = "unknown"; result = `Null }) = None
       && kept_paths (Team.Asks.narrowed held Chat_tree (Protocol.chat_tree_to_json tree)) = List.filter (fun path -> List.mem path model.touched) files)
 
-let () = Pbt.run [ only_hers; touched_only; quiet_elsewhere; refused; narrowed ]
+let crew_hers =
+  Test.make ~name:"the agents in Here now are the chat's model, then models its own agents ran on, once each; a guest held to it sees the same and no other chat's"
+    ~count:(Pbt.count 400)
+    Gen.(triple key acts (option (oneof_list models)))
+    (fun (key, acts, mark) ->
+      let _, kept = oracle key acts in
+      let crew = Team.Crew.in_chat (room key) ~mark (events acts) in
+      let ran = List.filter_map (fun (event : Protocol.event) -> match event.body with Budget_tick { model; _ } -> model | _ -> None) kept in
+      let names = List.map (fun (agent : Team.Crew.t) -> agent.name) crew in
+      crew = Team.Crew.in_chat (room key) ~mark (feed key acts)
+      && List.for_all (fun (agent : Team.Crew.t) -> List.mem agent.model (Option.to_list mark @ ran)) crew
+      && List.length (List.sort_uniq compare names) = List.length names
+      && Option.fold ~none:true ~some:(fun mark -> Option.map (fun (agent : Team.Crew.t) -> agent.model) (List.nth_opt crew 0) = Some mark) mark)
+
+let crew_quiet_elsewhere =
+  Test.make ~name:"agents and their models in other chats, anywhere in the log, never join her chat's agents" ~count:(Pbt.count 300)
+    Gen.(pair (pair (oneof_list [ "goal:g1"; "thread:t1" ]) acts) (pair elsewhere (option (oneof_list models))))
+    (fun ((key, base), (extra, mark)) -> Team.Crew.in_chat (room key) ~mark (events base) = Team.Crew.in_chat (room key) ~mark (events (extra @ base @ extra)))
+
+let () = Pbt.run [ only_hers; touched_only; quiet_elsewhere; refused; narrowed; crew_hers; crew_quiet_elsewhere ]

@@ -50,7 +50,8 @@ type account = No_cloud | Signed_out | Signed_in of { name : string; device : st
 type here = This_device | Elsewhere
 type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 
-type enrolled = { device : string; name : string; here : here }
+type form = Phone | Mac | Computer | Unrecorded
+type enrolled = { device : string; name : string; here : here; form : form }
 
 type workspace = {
   starters : string list;
@@ -62,6 +63,8 @@ type workspace = {
   paired : unit -> paired list;
   account : unit -> account;
   enrolled : unit -> enrolled list;
+  owner : unit -> string;
+  agents : Team.Room.t -> Team.Crew.t list;
   reach : unit -> Protocol.reach * string;
   wifi : unit -> wifi;
 }
@@ -402,10 +405,12 @@ let data bus source =
   match List.assoc_opt source bus.rows with
   | _
     when Manifest.feeds bus.manifest = No_feeds
-         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting" ]))
+         && (not (List.mem source [ "chat"; "chat.opened"; "people.here"; "people.agents"; "people.project"; "people.invites"; "phone.paired"; "phone.reach"; "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ]))
          && not (String.starts_with ~prefix:"mcp:" source) ->
       Some (`Assoc [ ("error", `String ("no right to follow " ^ source ^ ": app.json grants no \"listen\": \"reads\" in rights.modules")) ])
   | _ when source = "people.here" && Manifest.people bus.manifest = No_people ->
+      Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
+  | _ when source = "people.agents" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see who is here: app.json grants no \"people\" in rights") ])
   | _ when source = "people.project" && Manifest.people bus.manifest = No_people ->
       Some (`Assoc [ ("error", `String "no right to see the project: app.json grants no \"people\" in rights") ])
@@ -421,7 +426,7 @@ let data bus source =
       Some (`Assoc [ ("error", `String "no right to list invite links: app.json grants no \"people\": \"invite\" in rights") ])
   | _ when (source = "phone.paired" || source = "phone.reach") && Manifest.devices bus.manifest = No_devices ->
       Some (`Assoc [ ("error", `String "no right to see paired devices: app.json grants no \"devices\" in rights") ])
-  | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting" ] && Manifest.account bus.manifest = No_account ->
+  | _ when List.mem source [ "cloud.account"; "cloud.devices"; "cloud.waiting"; "cloud.owner" ] && Manifest.account bus.manifest = No_account ->
       Some (`Assoc [ ("error", `String "no right to see the account: app.json grants no \"account\" in rights") ])
   | _ when source = "phone.reach" ->
       let reach, origin = bus.host.workspace.reach () in
@@ -442,13 +447,22 @@ let data bus source =
         | No_cloud -> `Assoc [ ("state", `String "unconfigured") ]
         | Signed_out -> `Assoc [ ("state", `String "signed_out") ]
         | Signed_in { name; device } -> `Assoc [ ("state", `String "signed_in"); ("name", `String name); ("device", `String device) ])
+  | _ when source = "cloud.owner" -> Some (`Assoc [ ("name", `String (bus.host.workspace.owner ())) ])
   | _ when source = "cloud.devices" ->
-      let device ~id ~name ~kind = `Assoc [ ("device", `String id); ("name", `String name); ("kind", `String kind) ] in
+      let device ~id ~name ~kind ~form =
+        `Assoc
+          [
+            ("device", `String id);
+            ("name", `String name);
+            ("kind", `String kind);
+            ("form", `String (match form with Phone -> "phone" | Mac -> "mac" | Computer -> "computer" | Unrecorded -> "unknown"));
+          ]
+      in
       Some
         (`List
            (List.map
               (fun (enrolled : enrolled) ->
-                device ~id:enrolled.device ~name:enrolled.name ~kind:(match enrolled.here with This_device -> "this" | Elsewhere -> "cloud"))
+                device ~id:enrolled.device ~name:enrolled.name ~kind:(match enrolled.here with This_device -> "this" | Elsewhere -> "cloud") ~form:enrolled.form)
               (let here, elsewhere = List.partition (fun (enrolled : enrolled) -> enrolled.here = This_device) (bus.host.workspace.enrolled ()) in
                here @ elsewhere)
            @
@@ -456,7 +470,7 @@ let data bus source =
            | No_devices -> []
            | See_devices | Pair_devices | Reach_devices ->
                List.map
-                 (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired")
+                 (fun ({ device = Protocol.Device_id id; name } : paired) -> device ~id ~name ~kind:"paired" ~form:Phone)
                  (bus.host.workspace.paired ())))
   | _ when source = "cloud.waiting" ->
       let seen = Log.last bus.host.log in
@@ -508,6 +522,33 @@ let data bus source =
            (List.map
               (fun ({ device = Protocol.Device_id device; name } : paired) -> `Assoc [ ("device", `String device); ("name", `String name) ])
               (bus.host.workspace.paired ())))
+  | _ when source = "people.agents" ->
+      let chat =
+        match !(bus.host.people) with
+        | `List people ->
+            List.find_map
+              (function
+                | `Assoc fields when List.assoc_opt "role" fields = Some (`String "owner") ->
+                    Option.bind (List.assoc_opt "here" fields) (function
+                      | `Assoc here ->
+                          Option.bind (List.assoc_opt "item" here) (function `String item -> Result.to_option (Team.Room.of_key item) | _ -> None)
+                      | _ -> None)
+                | _ -> None)
+              people
+        | _ -> None
+      in
+      Some
+        (`List
+           (List.map
+              (fun (agent : Team.Crew.t) ->
+                let colour, mark =
+                  Option.fold ~none:("gray", `Null)
+                    ~some:(function
+                      | Team.Crew.Anthropic -> ("cyan", `String "claude") | Openai -> ("green", `String "openai") | Alibaba -> ("purple", `String "qwen"))
+                    agent.brand
+                in
+                `Assoc [ ("name", `String agent.name); ("model", `String agent.model); ("colour", `String colour); ("mark", mark) ])
+              (Option.fold ~none:[] ~some:bus.host.workspace.agents chat)))
   | _ when source = "teaide.active_file" -> Some !(bus.host.active)
   | _ when source = "people" || source = "people.here" ->
       let members = bus.host.workspace.members () in

@@ -10,8 +10,9 @@
 // other chat and a file outside hers are refused in plain words. Together (typing, queued): while the agent works, the
 // owner sees "Asya is typing…"; her words queue under her name, his under You (hers under the owner's name on her page);
 // the owner moves one up and she removes another, each page following; once the agent is free the rest land in the
-// thread in that order, each under its author, never looking like the reader's own. No page errors. Replay only, a
-// scratch home.
+// thread in that order, each under its author, never looking like the reader's own. Here now lists the chat's agent
+// after the people: once the chat's model is Claude, "Claude · agent" with Claude's mark. No page errors. Replay only,
+// a scratch home.
 // Usage: node people.mjs [build dir] [screenshots dir].
 import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
@@ -131,6 +132,12 @@ try {
   const inThread = (page, words, timeout = 30000) => settled(page, (words) => (document.querySelector(".ch-thread")?.textContent ?? "").includes(words), words, timeout);
   const system = userInfo().username;
   const capitalised = system.charAt(0).toUpperCase() + system.slice(1);
+  const ownSocket = { core: undefined };
+  await owner.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer();
+    ownSocket.core = server;
+    server.onMessage((message) => socket.send(message));
+  });
 
   await owner.goto(url.href);
   await owner.locator('.hs-dock [data-dock="view:threads"]').click();
@@ -369,6 +376,30 @@ try {
   await narrow(owner, "e2e-viewing-owner");
   await shoot(asya, "e2e-viewing-guest-1440");
   await narrow(asya, "e2e-viewing-guest");
+
+  const [ownKind, ownRest] = (await owner.locator(".ch-list [data-chat]").evaluateAll((rows, first) => rows.map((row) => row.getAttribute("data-chat")).find((key) => key !== first), firstKey)).split(/:(.*)/s);
+  const ownId = ownRest.split("@")[0];
+  ownSocket.core.send(JSON.stringify({ kind: "model.configure", payload: { choice: { tag: "claude_model", model: "sonnet" }, key: null } }));
+  await owner.waitForTimeout(800);
+  ownSocket.core.send(JSON.stringify({ kind: "chat.model", payload: { session: ownKind === "goal" ? { tag: "goal", goal: ownId } : { tag: "thread", conversation: ownId }, choice: { tag: "claude_model", model: "sonnet" } } }));
+  await owner.waitForTimeout(800);
+  await owner.locator(".hs-appbar [data-share]").click();
+  check(
+    "Here now lists the chat's agent after the people: Claude · agent with Claude's mark",
+    await settled(
+      owner,
+      (host) => {
+        const words = [...document.querySelectorAll(".hs-sheet-blocks .hs-here-now > span")].map((span) => span.textContent);
+        const claude = [...document.querySelectorAll(".hs-sheet-blocks .hs-here-now > span")].find((span) => span.textContent === "Claude · agent");
+        return words[0] === `${host.charAt(0)}${host} (you) · owner` && words.indexOf("Claude · agent") > 0 && !!claude?.querySelector('.hs-face[data-ink="cyan"] .hs-face-mark');
+      },
+      capitalised,
+    ),
+    await owner.locator(".hs-sheet-blocks .hs-here-now").first().textContent().catch(() => ""),
+  );
+  await shoot(owner, "e2e-here-agents-1440");
+  await narrow(owner, "e2e-here-agents");
+  await closeSheet();
 
   check("no page errors", errors.length === 0, errors.join(" | "));
 } catch (error) {

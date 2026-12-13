@@ -15,7 +15,7 @@ let events ~(identity : Home.identity) ~asker log =
               (fun (later : Protocol.event) ->
                 let answered turn = Some ({ Event.id = derived later ("answer/" ^ key); conversation; stamp = stamped later; author = Author.assistant ~model:"Ask"; change = Turn { turn; quoted = None } } : Event.t) in
                 match later.body with
-                | Question_answered { question = settled; answer; sources; tokens } when settled = question ->
+                | Question_answered { question = settled; answer; sources; tokens; _ } when settled = question ->
                     answered (Answered { reply_to = said; text = answer; sources; tokens })
                 | Question_failed { question = settled; fault } when settled = question -> answered (Unanswered { reply_to = said; fault })
                 | _ -> None)

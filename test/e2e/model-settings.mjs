@@ -37,6 +37,13 @@ createInterface({ input: process.stdin }).on("line", async line => {
       tools = params.config.mcp_servers.teaide;
       reply({ thread: { id: threadId } });
       break;
+    case "thread/resume":
+      tools = params.config?.mcp_servers?.teaide ?? tools;
+      reply({ thread: { id: params.threadId } });
+      break;
+    case "turn/interrupt":
+      reply({});
+      break;
     case "turn/start": {
       const prompt = params.input[0].text;
       if (prompt.includes("without choosing a project")) {
@@ -56,7 +63,7 @@ createInterface({ input: process.stdin }).on("line", async line => {
         notify("turn/completed", { turn: { id: turnId, status: "completed" } });
         break;
       }
-      if (prompt.includes("Проверишь?") && (!prompt.includes("Which files are in this project?") || !prompt.includes("The project contains README.md."))) {
+      if (prompt.includes("Проверишь?") && (prompt.includes("Which files are in this project?") || prompt.includes("The project contains README.md."))) {
         process.exit(8);
       }
       if (tools && prompt.includes("открой sqlgg в отдельном worktree")) {
@@ -109,6 +116,8 @@ createInterface({ input: process.stdin }).on("line", async line => {
       notify("item/completed", { item: { type: "exitedReviewMode", review: "No findings in the working tree." } });
       notify("turn/completed", { turn: { id: turnId, status: "completed" } });
       break;
+    default:
+      if (id !== undefined) send({ id, error: { code: -32601, message: "The fixture does not know " + method } });
   }
 });
 `, { mode: 0o755 });

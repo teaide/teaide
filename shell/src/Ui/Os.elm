@@ -11,6 +11,7 @@ module Ui.Os exposing
     , Choice(..)
     , Chooser(..)
     , Colour(..)
+    , Face(..)
     , FaceSize(..)
     , Gathering
     , GuestPage(..)
@@ -257,6 +258,13 @@ type Colour
 -}
 type alias Person =
     { name : String, colour : Colour }
+
+
+{-| A face as drawn: a person's first letter, or an agent's maker's mark by its name, on their colour.
+-}
+type Face
+    = Lettered Person
+    | Marked { person : Person, mark : String }
 
 
 {-| How big a face is: 24 px beside words, 20 px in a chat's header and its row in the list.
@@ -743,6 +751,11 @@ colour name =
 
 person : FaceSize -> Person -> Html msg
 person size someone =
+    faceOn size someone [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
+
+
+faceOn : FaceSize -> Person -> List (Html msg) -> Html msg
+faceOn size someone inside =
     Html.span
         [ class
             (case size of
@@ -781,7 +794,7 @@ person size someone =
         , attribute "role" "img"
         , attribute "aria-label" someone.name
         ]
-        [ Html.text (String.left 1 (String.toUpper (String.trim someone.name))) ]
+        inside
 
 
 presence : { screen : String, item : Maybe String, draft : String, onGathered : Gathering -> msg } -> Html msg
@@ -1746,7 +1759,7 @@ scan shown =
         ]
 
 
-entry : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg, slot : String } -> Html msg
+entry : { label : String, helper : String, text : String, onInput : String -> msg, onSubmit : String -> msg, slot : String } -> Html msg
 entry field =
     Html.label [ class "hs-entry" ]
         (Html.span [ class "hs-entry-label" ] [ Html.text field.label ]
@@ -1755,6 +1768,7 @@ entry field =
             , id field.slot
             , attribute "type" "text"
             , attribute "autocomplete" "name"
+            , property "value" (Json.Encode.string field.text)
             , Html.Events.onInput field.onInput
             , Html.Events.on "keydown"
                 (Json.Decode.field "key" Json.Decode.string
@@ -1911,9 +1925,23 @@ linkField shown =
         ]
 
 
-hereNow : List { person : Person, words : String } -> Html msg
-hereNow people =
-    Html.div [ class "hs-here-now" ] (List.map (\each -> Html.span [] [ person Face24 each.person, Html.text each.words ]) people)
+hereNow : List { face : Face, words : String } -> Html msg
+hereNow present =
+    Html.div [ class "hs-here-now" ]
+        (List.map
+            (\each ->
+                Html.span []
+                    [ case each.face of
+                        Lettered someone ->
+                            person Face24 someone
+
+                        Marked marked ->
+                            faceOn Face24 marked.person [ Html.span [ class "hs-face-mark", attribute "style" ("--mark: url(/icons/models/" ++ marked.mark ++ ".svg)") ] [] ]
+                    , Html.text each.words
+                    ]
+            )
+            present
+        )
 
 
 caution : Caution -> String -> Html msg

@@ -107,7 +107,7 @@ let events ops =
                incr questions;
                [ Question_asked { question = question !questions; text = "why?"; items = []; conversation = Some (thread c); turn = None } ]
            | Question_step _ -> [ Question_step { question = question !questions; step = seq; description = "reading" } ]
-           | Question_done _ -> [ Question_answered { question = question !questions; answer = "because"; sources = []; tokens = 1 } ]
+           | Question_done _ -> [ Question_answered { question = question !questions; answer = "because"; sources = []; tokens = 1; cost_usd = None } ]
            | Open_project g -> [ Workspace_suggested { goal = goal g; project = "sqlgg"; choices = []; direct = Some "/w/sqlgg" } ]))
        ops)
 
@@ -406,7 +406,7 @@ let () =
           let log =
             logged 0 (Protocol.Question_asked { question; text = "why?"; items = []; conversation = Some (thread 0); turn = Some (Chat.Ulid.to_string (ulid 2)) })
             :: List.mapi (fun at read -> logged (at + 1) (Protocol.Question_touched { question; read })) reads
-            @ match answering with `Answered -> [ logged 99 (Question_answered { question; answer = "because"; sources = []; tokens = 1 }) ] | `Answering -> []
+            @ match answering with `Answered -> [ logged 99 (Question_answered { question; answer = "because"; sources = []; tokens = 1; cost_usd = None }) ] | `Answering -> []
           in
           let expected =
             Protocol.Chat_said { text = "why?"; attachments = None; by = Some { person = "checkout:p1"; name = "Ada" } }

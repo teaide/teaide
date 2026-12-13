@@ -162,6 +162,7 @@ module Widget exposing
     , Chooser(..)
     , Option(..)
     , Offered
+    , Here(..)
     , Someone
     , oneOf
     , pair
@@ -755,6 +756,13 @@ type Option msg
 type alias Someone =
     { name : String, color : Color, words : String }
 
+{-| Who is here now: a person by face, or an agent by its maker's mark ("claude", "openai", "qwen"; the first letter of
+its name when there is none) on its colour, with the words beside it.
+-}
+type Here
+    = PersonHere Someone
+    | AgentHere { name : String, color : Color, mark : Maybe String, words : String }
+
 oneOf : { chooser : Chooser, label : String, before : List (Option msg), picked : Offered msg, after : List (Option msg), helper : String } -> Widget msg
 
 pair : Widget msg -> Widget msg -> Widget msg
@@ -763,7 +771,7 @@ linkField : { label : String, link : String } -> Widget msg
 
 helper : String -> Widget msg
 
-hereNow : List Someone -> Widget msg
+hereNow : List Here -> Widget msg
 
 sheet : { opener : Opener, heading : String, body : List (Widget msg) } -> Widget msg
 
@@ -785,7 +793,7 @@ scan : { image : String, label : String, code : String, helper : String, presses
 
 presses : List (Press msg) -> Widget msg
 
-entryField : { label : String, helper : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
+entryField : { label : String, helper : String, start : String, onInput : String -> msg, onSubmit : String -> msg } -> Widget msg
 
 {-| The size of a live tile on a start screen, in cells of its grid: small (1×1), medium (2×2), wide (4×2), large (4×4).
 -}
@@ -1724,7 +1732,7 @@ appear : Appearance msg -> Widget msg -> Widget msg
 Who is here and invite links, as the person running the widget: `People.here GotPeople` (who is in the project and where), `People.project GotProject` (the project's name, its folder's), `People.zone GotZone` (the owner's clock in minutes east of UTC) and `People.invites GotInvites` in subscriptions, `People.invite { name, role, hours, scope }` and `People.revoke id` as tasks. Roles are Watch, Comment, Drive and RunAndApprove; an invite never has a role above the runner's, only an owner or an approver makes one, and each one asks the person. It needs `"people": "see"` or `"people": "invite"` in app.json's rights.
 
 ```elm
-module People exposing (Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, here, invite, invites, project, revoke, zone)
+module People exposing (Agent, Invite, Invited, Person, Problem(..), Role(..), Scope(..), Standing(..), Where, agents, here, invite, invites, project, revoke, zone)
 
 {-| What a person may do here: watch, comment, drive the agents, or run and approve (and invite).
 -}
@@ -1756,6 +1764,12 @@ type alias Where =
 type alias Person =
     { id : String, name : String, colour : String, role : Role, standing : Standing, here : Maybe Where }
 
+{-| An agent in the chat: the name people know its model by, the model as named, its Carbon tag colour, and the name of
+its maker's mark ("claude", "openai", "qwen") when one is known.
+-}
+type alias Agent =
+    { name : String, model : String, colour : String, mark : Maybe String }
+
 {-| A live invite link, without its secret.
 -}
 type alias Invited =
@@ -1782,6 +1796,8 @@ type Problem
     | Failed String
 
 here : (List Person -> msg) -> Sub msg
+
+agents : (List Agent -> msg) -> Sub msg
 
 project : (String -> msg) -> Sub msg
 
@@ -1864,7 +1880,7 @@ wifi : Switch -> Task Problem ()
 This computer's TeaIDE account and its devices: `Cloud.account GotAccount` (`Unconfigured` when no cloud server is set, `SignedOut` or `SignedIn { name, device }`) and `Cloud.devices GotDevices` (this computer, the account's other devices, and the phones paired here when app.json also grants `"devices"`) in subscriptions, `Cloud.signIn name`, `Cloud.signOut` and `Cloud.revoke device` as tasks (revoking a phone paired here unpairs it, which also needs `"devices": "pair"`). `Cloud.waiting GotWaiting` lists this widget's calls waiting for the person's answer on a consent card (`WaitingToSignIn`, `WaitingToSignOut`, `WaitingToRevoke id`), to say so while one waits. One account per cloud server: another name is refused with `OneAccountOnly`. Only the computer's owner signs in. It needs `"account": "see"` or `"account": "sign-in"` in app.json's rights.
 
 ```elm
-module Cloud exposing (Account(..), Device, Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, revoke, signIn, signOut, waiting)
+module Cloud exposing (Account(..), Device, Form(..), Kind(..), Naming(..), Problem(..), Waiting(..), account, devices, owner, revoke, signIn, signOut, waiting)
 
 {-| Whether a cloud server is set, and whether this computer is signed in to it: the account's name and this
 computer's device name.
@@ -1887,6 +1903,15 @@ type Kind
     | OnTheAccount
     | PairedHere
 
+{-| What a device is: a phone, this computer when TeaIDE knows it is a Mac, another computer, or unrecorded (enrolled
+before kinds were recorded).
+-}
+type Form
+    = Phone
+    | Mac
+    | Computer
+    | Unrecorded
+
 {-| A call of this widget's that waits for the person's answer on a consent card: a sign-in, a sign-out, or removing
 the device of that id.
 -}
@@ -1895,10 +1920,10 @@ type Waiting
     | WaitingToSignOut
     | WaitingToRevoke String
 
-{-| A device: its id, its name and what it is to this computer.
+{-| A device: its id, its name, what it is to this computer, and what it is.
 -}
 type alias Device =
-    { id : String, name : String, kind : Kind }
+    { id : String, name : String, kind : Kind, form : Form }
 
 {-| Why a sign-in, a sign-out or a revoke did not happen.
 -}
@@ -1921,6 +1946,8 @@ type Problem
 account : (Account -> msg) -> Sub msg
 
 devices : (List Device -> msg) -> Sub msg
+
+owner : (String -> msg) -> Sub msg
 
 waiting : (List Waiting -> msg) -> Sub msg
 

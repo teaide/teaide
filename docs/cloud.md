@@ -19,6 +19,7 @@ A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top
 
 - **One account.** The first sign-in on a fresh server creates the account. Signing in again under the same name opens a new session for that account and reuses this machine's device: a core keeps its keys in `cloud.json` and signs in with them again, and the server answers an enrolment whose signing key a live device of the account already has with that device, so any number of sign-ins from one key leave one device (`test/pbt/cloud`). A core signs in once at a time. Only when another live device with *different* keys already has this machine's name (a fresh config folder on the same computer, say) does it enrol beside it as `<name> 2` and say which device holds the name; the old one stays listed with Revoke and is never revoked silently. Any other name gets `one_account_only` (403). The server refuses a second account in its schema as well: `account.slot` is `CHECK (slot = 1)`.
 - **Sign-in is pseudo.** In v0, `Identity.Dev name` signs in with the name alone and no proof, for local testing only. `Identity.t` is a variant with a provider and a subject, so OAuth providers can be added as new constructors without changing the store.
+- **What a device is.** Each device records its kind, `phone` or `computer`, when it enrols (`Cloud_wire.Kind`, the `kind` column of `devices`): a core enrolling itself (`teaide cloud login`, the Sign in sheet) is a computer; a phone signing in through the PWA enrols as a phone. No phone enrols in the cloud yet (that is "The phone's browser through the cloud", below): a phone pairs with one computer and is listed there as a phone paired here. The column is added to a database made before it existed (`ALTER TABLE` through sqlgg on every open, harmless once it is there), and a device enrolled before kinds were reads as unknown, never guessed from its name. A device keeps the kind its first enrolment recorded through any re-enrolment with its key; one with none records the kind of its next enrolment, so a core signing in again fills its own (`test/pbt/cloud`, "a device keeps the kind…"). Your devices draws it (`Cloud.devices`'s `form`, docs/apps.md).
 - **Devices.** `teaide cloud login` makes an Ed25519 key (to sign challenges) and an X25519 key (for end-to-end keys) on the machine. Only the public halves go to the server. The secrets stay in `<config>/cloud.json`, mode 0600.
 - **Device sessions.** These use challenge and response:
   - `POST /challenge {device}` returns 32 random octets.
@@ -41,8 +42,8 @@ A core started with `TEAIDE_CLOUD=http://host:port` knows its server. Home's top
 | Route | Who | What |
 | --- | --- | --- |
 | `POST /signin {name}` | anyone | `{account, session}` (an account session, 30 days) |
-| `POST /devices {name, sign, box}` | account session | enrol a device; a live device with the same `sign` key is answered as it is; else `device_name_taken` (409) if a live device has the name |
-| `GET /devices` | either session | the account's live devices |
+| `POST /devices {name, sign, box, kind}` | account session | enrol a device, `kind` `phone` or `computer` (absent from older clients); a live device with the same `sign` key is answered as it is, with this `kind` recorded only if it had none; else `device_name_taken` (409) if a live device has the name |
+| `GET /devices` | either session | the account's live devices, each with its `kind` when one was recorded |
 | `POST /devices/:id/revoke` | account session | revoke; the device's links are dropped |
 | `POST /challenge {device}`, `POST /session {device, challenge, signature}` | anyone | a device session |
 | `GET /link` (WebSocket) | device session | presence and streams |
@@ -85,4 +86,6 @@ On `/link`, a device sends a batch of `serve`, `open`, `frame` and `close` messa
 
 ## Known bugs (found by the maintainer, 2026-12-13)
 
+- **The server spins on a closed relay socket.** After about 8 hours one `/link` WebSocket peer went CLOSED, and the Lwt loop spun in `lwt_unix_writev` raising errors. No request was served, so the Your devices sheet showed Revoking… forever. `sample` showed the main thread in `writev` → `caml_unix_error`, with fd 8 CLOSED. Suspected cause: the websocket writer retrying on EPIPE (Dream/gluten). The fix should add a ping or idle timeout that drops dead links, find the writer loop, and add a regression test that kills a peer mid-send.
+- **A cloud call can hang in a widget.** While the cloud is silent, Revoking… never ends. Every Cloud call needs the same 10 s "no answer" ending that sign-in has.
 - **`pbt_chats` "a reply shows once" fails on seed 961590953** (`PBT_SEED=961590953 dune exec test/pbt/chats/pbt_chats.exe`); unrelated to the cloud, recorded here until it has a home.

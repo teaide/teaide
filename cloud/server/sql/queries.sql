@@ -21,19 +21,25 @@ FROM account_sessions JOIN account ON account.id = account_sessions.account
 WHERE account_sessions.digest = @digest AND account_sessions.expires > @now LIMIT 1;
 
 -- @add_device
-INSERT INTO devices (id, account, name, sign_key, box_key, enrolled) VALUES (@id, @account, @name, @sign_key, @box_key, @enrolled);
+INSERT INTO devices (id, account, name, sign_key, box_key, enrolled, kind) VALUES (@id, @account, @name, @sign_key, @box_key, @enrolled, @kind);
+
+-- @device_kinds_readable
+SELECT COUNT(kind) FROM devices;
+
+-- @record_device_kind
+UPDATE devices SET kind = @kind WHERE id = @id AND kind IS NULL;
 
 -- @live_devices
-SELECT id, name, sign_key, box_key FROM devices WHERE account = @account AND revoked IS NULL ORDER BY enrolled, id;
+SELECT id, name, sign_key, box_key, kind FROM devices WHERE account = @account AND revoked IS NULL ORDER BY enrolled, id;
 
 -- @live_device_named
 SELECT id FROM devices WHERE account = @account AND name = @name AND revoked IS NULL LIMIT 1;
 
 -- @live_device_keyed
-SELECT id, name, sign_key, box_key FROM devices WHERE account = @account AND sign_key = @sign_key AND revoked IS NULL ORDER BY enrolled, id LIMIT 1;
+SELECT id, name, sign_key, box_key, kind FROM devices WHERE account = @account AND sign_key = @sign_key AND revoked IS NULL ORDER BY enrolled, id LIMIT 1;
 
 -- @device_standing
-SELECT account, name, sign_key, box_key, revoked FROM devices WHERE id = @id;
+SELECT account, name, sign_key, box_key, kind, revoked FROM devices WHERE id = @id;
 
 -- @revoke_device
 UPDATE devices SET revoked = @revoked WHERE id = @id AND account = @account AND revoked IS NULL;
@@ -57,6 +63,6 @@ DELETE FROM challenges WHERE expires <= @now;
 INSERT INTO device_sessions (digest, device, expires) VALUES (@digest, @device, @expires);
 
 -- @device_of_session
-SELECT devices.id, devices.account, devices.name, devices.sign_key, devices.box_key
+SELECT devices.id, devices.account, devices.name, devices.sign_key, devices.box_key, devices.kind
 FROM device_sessions JOIN devices ON devices.id = device_sessions.device
 WHERE device_sessions.digest = @digest AND device_sessions.expires > @now AND devices.revoked IS NULL LIMIT 1;

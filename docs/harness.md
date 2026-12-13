@@ -180,7 +180,7 @@ Where an adapter does use `fs/*` or `terminal/*`, TeaIDE as the ACP client answe
 | Subagents only as teagent `spawn` | The runtime's subagents | `spawn` for hosted models |
 | Two MCP listings in waiting: TeaIDE's `Mcp_host` (integrations) and `teagent --mcp` (files, shell, programs) | — (ours, merged) | One server per agent: the surface and teagent's tools, through R-T192 |
 
-**Order.**
+**Order.** Steps 1 and 2 are built (§8).
 1. **A runtime adapter in core**, one signature for Claude Code, the Codex app server, ACP and hosted. Codex goes first, because it is the smallest step. Drop `ephemeral` and store the thread id in the chat journal, then resume and fork natively. Then one app server per machine.
 2. **Claude Code native.** A persistent `stream-json` process per live chat, the session id in the journal, `--resume`, `--fork-session`, and our MCP server with the built-in tools off. The queue's messages go to stdin. Probe `resumeSessionAt` for a fork at a message.
 3. **One tool surface.** teagent's file and shell calls join the MCP listing under the lane's job (R-T192). Meanwhile, `Mcp_host` lists them and performs them through the turn's handler.
@@ -196,9 +196,41 @@ Where an adapter does use `fs/*` or `terminal/*`, TeaIDE as the ACP client answe
 - **R-T189** (prepared before): grants to a running session. The harness needs it for a room that widens what an agent may use mid-turn.
 - R-T13 and R-T14 stay, for hosted models only.
 
-## 7. To probe before building
+## 7. Probes
 
-- Claude: `resumeSessionAt` (fork at a message), and `--resume <path.jsonl>` on another machine with another login (handoff).
-- `claude-agent-acp`: does it route Claude's Read, Write, Edit and Bash through ACP `fs/*` and `terminal/*` when the client offers them?
+Run on 2026-12-13 against the installed CLIs, Claude Code 2.1.346 and codex-cli 0.177.4, each pointed at a fake local endpoint (no model, no network). The recorded wires are the tapes in `test/pbt/runtimes/tapes/`.
+
+**Claude Code: answered offline.**
+- Every flag the live process uses is in `--help`: `--session-id`, `--resume`, `--fork-session`, `--input-format stream-json`, `--replay-user-messages`, `--mcp-config` (a JSON string works), `--strict-mcp-config`, `--allowedTools`, `--tools ""`, `--permission-prompts none`, `--setting-sources ""`, `--disable-slash-commands`, `--include-partial-messages`.
+- Hidden but present in the binary: `--system-prompt-file`, and `--resume-session-at <message id>`, which needs `--resume`. That is the CLI's `resumeSessionAt`.
+- **Fork at a message works.** `--resume P --fork-session --session-id N --resume-session-at M` gives the new session N with the history up to assistant message M, and leaves P untouched. `--session-id` together with `--resume` needs `--fork-session`. So TeaIDE names the fork's id itself, and it is never the parent's.
+- The mark of a turn is the `uuid` of its last assistant message. It matches the session file `$CLAUDE_CONFIG_DIR/projects/<cwd>/<session>.jsonl`.
+- **`--safe-mode` drops `--mcp-config` servers** (init lists `mcp_servers: []`). The live process therefore runs without it. The person's CLAUDE.md, settings, hooks and slash commands stay out through `--setting-sources ""`, `--strict-mcp-config`, `--disable-slash-commands` and `--tools ""`.
+- `--allowedTools mcp__teaide` allows every TeaIDE tool with no prompt. The tool is `mcp__teaide__<integration>__<tool>`.
+- A message written to stdin while a turn runs is echoed (`isReplay`) when Claude takes it, and runs as its own turn with its own `result`. TeaIDE counts both within one TeaIDE turn.
+- `result.usage` covers its own turn. `total_cost_usd` is cumulative for the process, and carries across `--resume`. `model_usage_since_last_result.*.costUSD` is the turn's own, and TeaIDE reads that.
+
+**Codex: answered offline.**
+- `codex app-server generate-json-schema` gives the protocol. `thread/fork` takes `lastTurnId` and requires `ephemeral`.
+- Verified on one server: `thread/start` with no `ephemeral` flag, then two turns on the loaded thread. Verified across servers: a restart, `thread/resume` with the history kept, `turn/steer` on the running turn, and `thread/fork` through turn 1 (a new id with `forkedFromId`, history cut after that turn).
+- Rollouts are kept at `$CODEX_HOME/sessions/YYYY/MM/DD/rollout-<time>-<thread>.jsonl`.
+- `thread/tokenUsage/updated` carries `total`, which is cumulative per thread across resume and fork, and `last`. A resume replays the previous turn's usage. So a turn's usage is the sum of `last` over its own notifications.
+- **Codex's own tools are still listed** next to `mcp__teaide`: `exec_command`, `write_stdin` and others, under the `read-only` sandbox. Same as before this change. Turning them off fully needs a config switch, still to be found.
+
+**Needs a live run (the maintainer's yes).**
+- One real turn on each runtime through TeaIDE: a new chat, a second turn in the same process, a restart (resume), "Fork this chat", and a queued message. Check usage and cost against the vendor's dashboard.
+- Claude: `--resume <path.jsonl>` on another machine with another login (handoff).
+- Claude: does a real model ever reply with no assistant `uuid`? A turn with no mark leaves the chat's binding unchanged.
 - Codex: `thread/resume` from a rollout carried from another machine. When does `thread/environment/attach` become stable?
+- `claude-agent-acp`: does it route Claude's Read, Write, Edit and Bash through ACP `fs/*` and `terminal/*` when the client offers them?
 - The latency of one relayed tool call, measured. The budget is that a relayed `read` adds under 150 ms at the median on the relay. A same-machine fast path, where the runtime's native read tools run in the lane, waits for that measurement (memory: optimization last).
+
+## 8. Steps 1 and 2 as built
+
+- **Bookkeeping.** `Native_session` names a runtime's session: the runtime, the id and the mark (a Codex turn id, or a Claude assistant message uuid). After a native answer, the chat journal gets a `Bound (Answered_in {place; reply})` event. A fork gets `Bound (Fork_of place)` when its turn was answered natively. The event is local reach and never published. `Conversation.native` folds these events into the next turn's step: `Opening`, `Continuing` or `Branching`. A session of another runtime counts as `Opening`.
+- **Live processes.** `Runtimes.Live` keeps one process per chat between turns, and stops it after 600 s idle (`Live.Idle`, a pure policy). It never stops a process while a turn runs. A process started with other settings (model, effort, folder) is stopped and replaced; the replacement resumes the session. Each live chat gets one `Mcp_host`, kept with the process. The host answers through the running turn's handler, and refuses calls between turns.
+- **Codex** (`Runtimes.Codex_server`). A persistent app server: `thread/start` with no `ephemeral` flag, a loaded thread is not resumed again, `thread/resume` after a restart, `thread/fork {lastTurnId}` for a fork, and `turn/steer` for queued messages. A turn outside a chat (planner, maker, goal agents) runs one app server per turn on an ephemeral thread, because it has no session to keep. `codex exec` and `Streaming.Codex_exec` are gone.
+- **Claude Code** (`Runtimes.Claude_live`, `Claude.live`). One `claude -p --input-format stream-json` process per chat. It starts with `--session-id` and continues with `--resume`. A fork uses `--resume P --fork-session --session-id N --resume-session-at M`. TeaIDE's MCP server is its only tool. Queued messages go to stdin. Claude chats move from `Hosted` to `Native`. Turns outside a chat keep the one-shot `Claude.run`.
+- **Turns send only what the session has not heard.** The briefing goes with each turn, and the recalled history only on `Opening`. Claude's system prompt is the stable part and stays in the session.
+- **Cost.** `Model.answer.cost`, then `Meter.spent.cost`, then `Agents.answered.cost`, then a new optional `cost_usd` on `question.answered`. Claude reports it; Codex reports none.
+- **Wire tapes.** `Runtimes.Wire` is either a process or a tape. Set `TEAIDE_WIRE_RECORD=<folder>` to record a real run. A tape checks each line TeaIDE sends against the recorded one, field by field, maps the JSON-RPC ids, then plays the answers back. `test/pbt/runtimes` drives the real adapters through tapes: start, MCP call, resume, steer, fork, usage and cost. It also covers the flags against the CLI's accepted run, the idle stop, and the journal bookkeeping across a restart.

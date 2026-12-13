@@ -25,8 +25,12 @@ type here = This_device | Elsewhere
 (** The person's Wi-Fi switch for phones: on at an origin, off with the origin it would open, or off with no way on and why. *)
 type wifi = Wifi_on of string | Wifi_off of string | Wifi_unavailable of string
 
+(** What a device is, as its enrolment recorded it: a phone, a computer the core knows runs macOS, another computer,
+    or unrecorded for a device enrolled before kinds were. *)
+type form = Phone | Mac | Computer | Unrecorded
+
 (** A device of the person's TeaIDE account, as [Cloud.devices] lists it. *)
-type enrolled = { device : string; name : string; here : here }
+type enrolled = { device : string; name : string; here : here; form : form }
 
 (** The workspace program (docs/os.md §2): the packs whose desktop modules are starters, each with a stack of its own
     (the first is the default, which proposals change; another starter's program and stack are built only once some
@@ -44,6 +48,8 @@ type workspace = {
   paired : unit -> paired list;  (** The devices paired now. *)
   account : unit -> account;  (** This computer's standing with the cloud. *)
   enrolled : unit -> enrolled list;  (** The account's devices as last read. *)
+  owner : unit -> string;  (** The owner's name as people see it: the account's when signed in, else the system's, capitalised. *)
+  agents : Team.Room.t -> Team.Crew.t list;  (** The agents in one chat. *)
   reach : unit -> Protocol.reach * string;  (** How a phone reaches this computer now, and at which origin. *)
   wifi : unit -> wifi;  (** The person's Wi-Fi switch for phones. *)
 }

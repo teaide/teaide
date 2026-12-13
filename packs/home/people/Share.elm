@@ -1,6 +1,7 @@
 module Share exposing (main)
 
 {-| People (board L, People.dc.html): the sheet the Share button in the Chats app's bar opens. It says who is here now,
+the people and then the agents in the chat,
 makes an invite link for a named person, to this chat (the one the owner is in, as `People.here` says; the default) or
 to the whole project (named by `People.project`), with a role and a lifetime, shows the link once with Copy, and
 lists the links that still let people in, each revoked after it asks in its row. A factory widget: it uses only the
@@ -43,6 +44,7 @@ type Note
 
 type alias Model =
     { here : List People.Person
+    , agents : List People.Agent
     , project : String
     , offset : Int
     , invites : List People.Invited
@@ -59,6 +61,7 @@ type alias Model =
 
 type Msg
     = GotHere (List People.Person)
+    | GotAgents (List People.Agent)
     | GotProject String
     | GotZone Int
     | GotInvites (List People.Invited)
@@ -81,10 +84,10 @@ type Msg
 main : Live.Program Model Msg (Widget Msg)
 main =
     Live.program
-        { init = ( { here = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
+        { init = ( { here = [], agents = [], project = "this project", offset = 0, invites = [], reach = Phone.NotReachable, name = "", role = People.Drive, lasting = ADay, where_ = InThisChat, stage = Inviting, asking = NotAsking, note = Quiet }, Cmd.none )
         , update = update
         , view = view
-        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.project GotProject, People.zone GotZone, People.invites GotInvites, Phone.reach GotReach ]
+        , subscriptions = \_ -> Sub.batch [ People.here GotHere, People.agents GotAgents, People.project GotProject, People.zone GotZone, People.invites GotInvites, Phone.reach GotReach ]
         }
 
 
@@ -162,6 +165,9 @@ update msg model =
     case msg of
         GotHere people ->
             ( { model | here = people }, Cmd.none )
+
+        GotAgents agents ->
+            ( { model | agents = agents }, Cmd.none )
 
         GotProject project ->
             ( { model | project = project }, Cmd.none )
@@ -325,18 +331,20 @@ view model =
                         [ Widget.hereNow
                             (List.map
                                 (\person ->
-                                    { name = person.name
-                                    , color = colourOf person.colour
-                                    , words =
-                                        case person.standing of
-                                            People.Owner ->
-                                                person.name ++ " (you) · owner"
+                                    Widget.PersonHere
+                                        { name = person.name
+                                        , color = colourOf person.colour
+                                        , words =
+                                            case person.standing of
+                                                People.Owner ->
+                                                    person.name ++ " (you) · owner"
 
-                                            People.Joined ->
-                                                person.name ++ " · " ++ roleWords person.role
-                                    }
+                                                People.Joined ->
+                                                    person.name ++ " · " ++ roleWords person.role
+                                        }
                                 )
                                 people
+                                ++ List.map (\agent -> Widget.AgentHere { name = agent.name, color = colourOf agent.colour, mark = agent.mark, words = agent.name ++ " · agent" }) model.agents
                             )
                         ]
                     ]
@@ -431,7 +439,7 @@ view model =
                         "Invite to " ++ model.project
                 )
                 ([ Widget.pair
-                    (Widget.entryField { label = "Name", helper = "", onInput = Typed, onSubmit = Submitted })
+                    (Widget.entryField { label = "Name", helper = "", start = "", onInput = Typed, onSubmit = Submitted })
                     (oneOf Widget.AsDropdown
                         "The link works for"
                         (around model.lasting

@@ -13,6 +13,7 @@ val session : Credentials.t -> (Cloud_wire.Proof.answer, [> `Client of error ]) 
 (** The name this device was enrolled under: the one asked for, or the next free one beside the live device with other keys that holds it. *)
 type naming = As_asked | Beside of Cloud_wire.Device.t
 
+(** A sign-in and its enrolment: a core enrols itself as a computer, and records that on a device of its own keys enrolled before kinds were. *)
 type login = { credentials : Credentials.t; naming : naming }
 
 val login :

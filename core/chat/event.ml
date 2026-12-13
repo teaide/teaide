@@ -10,6 +10,8 @@ type pin = Pinned | Unpinned
 type shelf = Active | Archived
 type visibility = Private | Shared
 
+type bound = Answered_in of { place : Native_session.place; reply : Ulid.t } | Fork_of of Native_session.place
+
 type change =
   | Turn of { turn : turn; quoted : Ulid.t option }
   | Forked of { source : Ulid.t; through : Ulid.t }
@@ -21,6 +23,7 @@ type change =
   | Hidden
   | Placed of { project : Ulid.t; place : place }
   | Linked of place
+  | Bound of bound
 
 type t = { id : Ulid.t; conversation : Ulid.t; stamp : Stamp.t; author : Author.t; change : change }
 type reach = Published | Local
@@ -33,6 +36,7 @@ type refusal =
   | Bad_part of { field : string; fault : Protocol.fault }
   | Bad_place of string
   | Unknown_change of string
+  | Bad_session
 
 let place ~worktree ~branch =
   match (worktree, Filename.is_relative worktree) with
@@ -42,7 +46,7 @@ let place ~worktree ~branch =
 let compare one other = match Stamp.compare one.stamp other.stamp with 0 -> Ulid.compare one.id other.id | order -> order
 let reach t =
   match t.change with
-  | Pin _ | Shelf _ | Hidden -> Local
+  | Pin _ | Shelf _ | Hidden | Bound _ -> Local
   | Turn _ | Forked _ | Titled _ | Visibility _ | Deleted | Placed _ | Linked _ -> Published
 
 let to_json { id; conversation; stamp; author; change } =
@@ -85,7 +89,9 @@ let to_json { id; conversation; stamp; author; change } =
         | Deleted -> tagged "deleted" []
         | Hidden -> tagged "hidden" []
         | Placed { project; place } -> tagged "placed" (("project", ulid project) :: placed place)
-        | Linked place -> tagged "linked" (placed place) );
+        | Linked place -> tagged "linked" (placed place)
+        | Bound (Answered_in { place; reply }) -> tagged "bound" ((("reply", ulid reply) :: Native_session.place_to_json place) @ [ ("kind", `String "answered") ])
+        | Bound (Fork_of place) -> tagged "bound" (Native_session.place_to_json place @ [ ("kind", `String "fork") ]) );
     ]
 
 let of_json json =
@@ -161,6 +167,11 @@ let of_json json =
         let* project = ulid changed "project" in
         Result.map (fun place -> Placed { project; place }) (located changed)
     | Some (`String "linked") -> Result.map (fun place -> Linked place) (located changed)
+    | Some (`String "bound") -> (
+        match (Native_session.place_of_json changed, member changed "kind") with
+        | Some place, Some (`String "answered") -> Result.map (fun reply -> Bound (Answered_in { place; reply })) (ulid changed "reply")
+        | Some place, Some (`String "fork") -> Ok (Bound (Fork_of place))
+        | Some _, _ | None, _ -> Error (`Event Bad_session))
     | Some (`String other) -> Error (`Event (Unknown_change other))
     | Some _ | None -> Error (`Event (Missing "tag"))
   in
